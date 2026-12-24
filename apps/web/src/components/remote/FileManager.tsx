@@ -1299,15 +1299,16 @@ export default function FileManager({
       ) : (
         <div
           className={cn(
-            'flex-1 overflow-auto',
+            'relative flex min-w-0 flex-1 flex-col',
             isDragging && canUpload && 'ring-2 ring-primary ring-inset'
           )}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
+          {/* Beside the scroll frame: inside it, the hint would scroll away with a long folder. */}
           {isDragging && canUpload && (
-            <div className="absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>
@@ -1315,6 +1316,7 @@ export default function FileManager({
             </div>
           )}
 
+          <div className="min-h-0 flex-1 overflow-auto">
           {truncated && !loading && !error && (
             <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
               {t('fileManager.truncated', { count: entries.length })}
@@ -1481,7 +1483,7 @@ export default function FileManager({
               )}
             </tbody>
           </table>
-
+          </div>
         </div>
       )}
 

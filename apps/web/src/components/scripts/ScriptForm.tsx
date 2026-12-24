@@ -156,7 +156,9 @@ function TenantVariableBindingField({
 }
 
 type ScriptFormProps = {
-  onSubmit?: (values: ScriptSubmitValues, options?: { navigate?: boolean }) => void | Promise<void>;
+  onSubmit?: (values: ScriptSubmitValues) => void | Promise<void>;
+  /** After Save, once the form no longer asks about unsaved changes. Not after the save before a test run. */
+  onSaved?: () => void;
   onCancel?: () => void;
   defaultValues?: ScriptFormDefaults;
   submitLabel?: string;
@@ -172,6 +174,7 @@ type ScriptFormProps = {
 
 export default function ScriptForm({
   onSubmit,
+  onSaved,
   onCancel,
   defaultValues,
   submitLabel,
@@ -364,9 +367,12 @@ export default function ScriptForm({
     },
   }), [getValues, setValue, scriptId]);
 
-  // Set while the form is saved: the navigation that follows a save asks nothing.
-  const [saving, setSaving] = useState(false);
-  useUnsavedGuard(isDirty && !saving, t('scriptForm.unsavedConfirm'));
+  // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
+  const [saved, setSaved] = useState(false);
+  useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  useEffect(() => { if (saved) onSavedRef.current?.(); }, [saved]);
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -494,10 +500,7 @@ export default function ScriptForm({
       async values => {
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
-          await onSubmit?.(
-            { ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) },
-            { navigate: false }
-          );
+          await onSubmit?.({ ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) });
           // Baseline on the SAVED snapshot, keeping the live buffer: edits
           // typed while the PUT was in flight stay dirty (so the next run
           // re-saves them and the nav guard still protects them).
@@ -592,7 +595,6 @@ export default function ScriptForm({
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
       onSubmit={handleSubmit(async values => {
-        setSaving(true);
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
           const submitValues: ScriptSubmitValues = {
@@ -600,9 +602,9 @@ export default function ScriptForm({
             exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
           };
           await onSubmit?.(submitValues);
+          setSaved(true);
         } catch {
-          // Save failed — re-arm the nav guard so user doesn't lose work
-          setSaving(false);
+          // Save failed: the page says why, and the form still asks before it is left.
         }
       }, onInvalid)}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"

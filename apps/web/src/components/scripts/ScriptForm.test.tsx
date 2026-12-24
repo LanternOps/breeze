@@ -1114,25 +1114,31 @@ describe('ScriptForm unsaved changes', () => {
     fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
   });
 
-  it('asks before the page is left with an edit, not for the step after a save, and again after a save that failed', async () => {
+  it('asks before the page is left with an edit, also while it is saved and after a save that failed, not for the step after a save', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     let settle: { ok: () => void; fail: (err: Error) => void } | undefined;
     const onSubmit = vi.fn(() => new Promise<void>((ok, fail) => { settle = { ok, fail }; }));
+    const onSaved = vi.fn(() => expect(confirmLeave()).toBe(true));
     render(
-      <ScriptForm onSubmit={onSubmit} defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', content: 'exit 0' }} />,
+      <ScriptForm onSubmit={onSubmit} onSaved={onSaved} defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', content: 'exit 0' }} />,
     );
     expect(confirmLeave()).toBe(true);
     fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Edited' } });
     await waitFor(() => expect(confirmLeave()).toBe(false));
 
-    fireEvent.click(screen.getByRole('button', { name: /save (script|changes)/i }));
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /save (script|changes)/i }));
+    save();
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
-    confirm.mockClear();
-    expect(confirmLeave()).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
-
+    expect(confirmLeave()).toBe(false);
     await act(async () => settle!.fail(new Error('refused')));
     expect(confirmLeave()).toBe(false);
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    confirm.mockClear();
+    await act(async () => settle!.ok());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

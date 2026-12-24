@@ -137,7 +137,7 @@ export async function applyOrgSwitch(
   const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const inPlace = destination !== undefined && destination === here && here.includes('#');
   // Before the switch: whoever stays with unsaved work keeps the organization too.
-  if (!inPlace && !confirmLeave()) return;
+  if (!inPlace && !confirmLeave({ hold: true })) return;
   const store = useOrgStore.getState();
   if (orgId) {
     store.selectOrganization(orgId);

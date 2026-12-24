@@ -208,6 +208,14 @@ describe('RecordHeader: identity and scope', () => {
     expect(screen.getByTestId('rec-scope-line')).toHaveTextContent('The header shows Other Co; this page shows Acme Corp');
   });
 
+  it('a long organization name without spaces breaks inside the header', () => {
+    const orgName = 'Donaudampfschifffahrtsgesellschaft'.repeat(3);
+    draw({ scope: { orgId: 'org-1', orgName, line: { show: true } } });
+    expect(screen.getByTestId('rec-org-link')).toHaveClass('min-w-0', 'max-w-full');
+    expect(screen.getByTestId('rec-scope-badge')).toHaveClass('max-w-full', '[overflow-wrap:anywhere]');
+    expect(screen.getByTestId('rec-scope-line').firstElementChild).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+  });
+
   // The widths are measured in a browser; here the classes stand for them.
   it('the actions take their own line when the title has no room left beside them, at any window width', () => {
     draw({ actions: [action('Edit', { primary: true })] });

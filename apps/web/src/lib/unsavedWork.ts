@@ -26,8 +26,8 @@ export interface UnsavedWork {
 // How long a confirmed Leave stays armed waiting for its navigation to start.
 const LEAVING_GRACE_MS = 1000;
 
-/** A history entry: `key` from the browser, `index` is Astro's number for it. Either can be missing. */
-type HistoryEntry = { href: string; state: unknown; key: string | null; index: number | null };
+/** A history entry. `key` is the browser's name for it, and missing where it has no Navigation API. */
+type HistoryEntry = { href: string; state: unknown; key: string | null };
 type BrowserNavigation = {
   currentEntry: { key: string } | null;
   entries: () => { key: string }[];
@@ -36,11 +36,11 @@ type BrowserNavigation = {
 
 const browserNavigation = () => (window as { navigation?: BrowserNavigation }).navigation;
 
-const currentEntry = (): HistoryEntry => {
-  const state: unknown = history.state;
-  const index = (state as { index?: unknown } | null)?.index;
-  return { href: document.URL, state, key: browserNavigation()?.currentEntry?.key ?? null, index: typeof index === 'number' ? index : null };
-};
+const currentEntry = (): HistoryEntry => ({
+  href: document.URL,
+  state: history.state,
+  key: browserNavigation()?.currentEntry?.key ?? null,
+});
 const samePage = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
 
 const held: UnsavedWork[] = [];
@@ -53,7 +53,8 @@ let returning: boolean | 1 | -1 = false;
 // Set once the person chose Leave, so the navigation that follows does not ask
 // again. It is only good for that one navigation: if none follows (another
 // handler cancels the click, or the link is mailto:/tel:), it is cleared after
-// LEAVING_GRACE_MS so the next real attempt to leave still asks (#12750).
+// LEAVING_GRACE_MS so the next real attempt to leave still asks (#12750). So it
+// is when the navigation did start, but the page is still there after it.
 let leaving = false;
 let leavingTimer: ReturnType<typeof setTimeout> | undefined;
 const setLeaving = (value: boolean) => {
@@ -67,13 +68,26 @@ export function noteAddress(): void {
   if (!returning) page = currentEntry();
 }
 
-/** Whether the page may go. Asks when work would be lost; true after Leave, and for the navigation that follows. */
-export function confirmLeave(): boolean {
-  if (leaving) return true;
-  const work = held.find((w) => w.dirty());
-  if (!work) return true;
-  setLeaving(window.confirm(work.question()));
+/**
+ * Whether the page may go. Asks when work would be lost; true after Leave, and for the navigation that
+ * follows. `hold`: other work comes before that navigation, so Leave stays good until `letLeaveExpire`.
+ */
+export function confirmLeave({ hold = false } = {}): boolean {
+  if (!leaving) {
+    const work = held.find((w) => w.dirty());
+    if (!work) return true;
+    setLeaving(window.confirm(work.question()));
+  }
+  if (hold) {
+    clearTimeout(leavingTimer);
+    leavingTimer = undefined;
+  }
   return leaving;
+}
+
+/** The confirmed navigation is over, or left to the browser. A page that is still here asks again after a moment. */
+export function letLeaveExpire(): void {
+  if (leaving && leavingTimer === undefined) setLeaving(true);
 }
 
 function returnTo(entry: HistoryEntry, from: HistoryEntry): void {
@@ -90,11 +104,12 @@ function returnTo(entry: HistoryEntry, from: HistoryEntry): void {
     // that it still lists is the earlier one, but not how far the other is from it.
     returning = listed ? -1 : 1;
     history.go(returning);
-  } else if (entry.index !== null && from.index !== null && entry.index !== from.index) {
-    returning = true;
-    history.go(entry.index - from.index);
   } else {
+    // Older Safari and Firefox. The router's own numbers (`history.state.index`) do not say how far
+    // the entry is: a tab click makes an entry 0, and an entry that a page adds repeats a number.
+    returning = false;
     history.pushState(entry.state, '', entry.href);
+    noteAddress();
   }
 }
 
@@ -132,23 +147,31 @@ function onClick(e: MouseEvent): void {
 
 /** Any other soft navigation, and the start of one that was confirmed. */
 function onAstroNavigation(e: Event): void {
-  if (!confirmLeave()) e.preventDefault();
-  // The navigation did start: stop the expiry so a slow fetch that falls back
-  // to a full page load does not raise a second, browser prompt.
-  else clearTimeout(leavingTimer);
+  // Held: the navigation did start, and a slow fetch that falls back to a full
+  // page load must not raise a second, browser prompt.
+  if (!confirmLeave({ hold: true })) e.preventDefault();
+  // Back while the next page loads stops it, and this page stays.
+  else (e as Event & { signal?: AbortSignal }).signal?.addEventListener('abort', letLeaveExpire, { once: true });
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {
   if (!leaving && held.some((w) => w.dirty())) e.preventDefault();
+  // A file that the browser downloads leaves the page here, and Back can restore it as it was.
+  letLeaveExpire();
 }
 
 const pageIsGone = () => setLeaving(false);
+/** The browser put this page back as it was, also a Leave that was still good. */
+const onPageShow = (e: PageTransitionEvent) => {
+  if (e.persisted) setLeaving(false);
+};
 
 let releaseClaim = () => {};
 function listen(): void {
   noteAddress();
   releaseClaim = claimSamePageHistory(onPopState, { first: true });
   window.addEventListener('beforeunload', onBeforeUnload);
+  window.addEventListener('pageshow', onPageShow);
   window.addEventListener('hashchange', noteAddress);
   window.addEventListener(URL_CHANGE_EVENT, noteAddress);
   document.addEventListener('astro:before-preparation', onAstroNavigation);
@@ -158,6 +181,7 @@ function listen(): void {
 function stopListening(): void {
   releaseClaim();
   window.removeEventListener('beforeunload', onBeforeUnload);
+  window.removeEventListener('pageshow', onPageShow);
   window.removeEventListener('hashchange', noteAddress);
   window.removeEventListener(URL_CHANGE_EVENT, noteAddress);
   document.removeEventListener('astro:before-preparation', onAstroNavigation);

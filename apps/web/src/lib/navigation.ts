@@ -1,6 +1,6 @@
 import { getSafeNext } from './authNext';
 import { seedRouterHistoryState } from './replaceUrl';
-import { confirmLeave } from './unsavedWork';
+import { confirmLeave, letLeaveExpire } from './unsavedWork';
 
 interface NavigateOptions {
   replace?: boolean;
@@ -100,7 +100,7 @@ export async function navigateTo(path: string, options: NavigateOptions = {}): P
 
   // Asked here, not in the router: it answers a refusal with a full page load,
   // and that raises the browser's own prompt as a second question.
-  if (!confirmLeave()) return 'stayed';
+  if (!confirmLeave({ hold: true })) return 'stayed';
 
   let swapped = false;
   const onSwap = () => { swapped = true; };
@@ -127,5 +127,6 @@ export async function navigateTo(path: string, options: NavigateOptions = {}): P
     return 'hard';
   } finally {
     document.removeEventListener('astro:after-swap', onSwap);
+    letLeaveExpire();
   }
 }

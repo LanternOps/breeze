@@ -37,6 +37,16 @@ describe('scroll-frames-hold-hidden-text', () => {
     expect([...classes].filter((name) => !matches(`rounded-md ${name} border`))).toEqual([]);
   });
 
+  // The rule reads class names: a frame that scrolls by any other means gets no position from it.
+  it('no scroll frame is written in a spelling that the rule does not see', () => {
+    const other = /\[overflow(?:-[xy])?:(?:auto|scroll)\]|\boverflow[XY]?:\s*['"`](?:auto|scroll)\b|\boverflow(?:-[xy])?:\s*(?:auto|scroll)\b/;
+    for (const spelling of ['[overflow-x:auto]', "overflowY: 'scroll'", 'overflow: auto']) expect(spelling).toMatch(other);
+    const found = listSourceFiles(['.tsx', '.ts', '.astro', '.css'])
+      .filter((rel) => !/(?:^|\/)__tests__\/|\.test\./.test(rel))
+      .filter((rel) => other.test(stripComments(readFileSync(join(WEB_SRC, rel), 'utf8'))));
+    expect(found, 'Use a Tailwind overflow class, or give the frame a position').toEqual([]);
+  });
+
   it('it leaves boxes that do not scroll alone', () => {
     expect(matches('overflow-hidden truncate')).toBe(false);
     expect(matches('overflow-x-clip')).toBe(false);

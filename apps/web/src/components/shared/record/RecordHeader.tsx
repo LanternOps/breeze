@@ -325,6 +325,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
       isSystem={false}
       orgName={scope.orgName ?? storeName}
       testId={slot('scopeBadge', 'scope-badge')}
+      className="max-w-full [overflow-wrap:anywhere]"
     />
   );
   const wrapped = (children: ReactNode) => (
@@ -341,7 +342,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
         <a
           href={entityHref('org', scope.orgId)}
           data-testid={slot('orgLink', 'org-link')}
-          className="rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 max-w-full rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {badge}
         </a>
@@ -383,7 +384,7 @@ interface ScopeLineProps {
 function ScopeLine({ id, text, action, testId }: ScopeLineProps): JSX.Element {
   return (
     <p data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-      <span id={id}>{text}</span>
+      <span id={id} className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
       {action && (
         <button
           type="button"
