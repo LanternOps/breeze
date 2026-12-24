@@ -15,10 +15,12 @@ import { fetchWithAuth } from "../../stores/auth";
 import { cancelDeployment } from "./cancelDeployment";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
-import type {
-  SoftwareDeploymentAggregateStatus,
-  SoftwareDeploymentCounts,
+import {
+  waitsForMaintenanceWindow,
+  type SoftwareDeploymentAggregateStatus,
+  type SoftwareDeploymentCounts,
 } from "./DeploymentList";
+import { installErrorText } from "./installRefusal";
 import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt, type ListPageSize } from "@breeze/shared";
 import { describeInFlight, type InFlightStage } from "./deploymentInFlight";
 import { DeviceCell } from "../shared/list";
@@ -47,6 +49,7 @@ type DeploymentDetail = {
   name: string;
   scheduleType?: string;
   scheduledAt?: string | null;
+  dispatchedAt?: string | null;
   createdAt: string;
   status: SoftwareDeploymentAggregateStatus;
   counts: SoftwareDeploymentCounts;
@@ -79,7 +82,11 @@ type DeploymentResultRow = {
 
 export interface DeploymentProgressProps {
   deploymentId: string;
+  /** The deployment's organization, when the address names it: every read and action is asked in it. */
+  orgId?: string;
   onBack?: () => void;
+  /** The signed-in user may deploy (`devices.execute`); without it nothing can be cancelled or retried here. */
+  canDeploy?: boolean;
 }
 
 const resultStatusStyles: Record<
@@ -131,6 +138,9 @@ function headerStatusLabel(d: DeploymentDetail): string {
     case "cancelled":
       return i18n.t("policies:software.deploymentProgress.cancelled");
     case "pending": {
+      if (waitsForMaintenanceWindow(d)) {
+        return i18n.t("policies:software.deploymentList.waitingForWindow");
+      }
       const at = d.scheduledAt ? Date.parse(d.scheduledAt) : NaN;
       if (Number.isFinite(at) && at > Date.now()) {
         return i18n.t("policies:software.deploymentProgress.scheduledFor", {
@@ -199,21 +209,27 @@ type ResultsView = { status: string; page: number; pageSize: ListPageSize };
 
 const FIRST_VIEW: ResultsView = { status: ALL, page: 1, pageSize: RESULTS_LIMIT };
 
-function resultsUrl(deploymentId: string, { status, page, pageSize }: ResultsView): string {
+/** `?orgId=` for a deployment whose organization is known, else nothing: the header's organization is used. */
+const inOrg = (orgId: string | undefined) => (orgId ? `?${new URLSearchParams({ orgId })}` : "");
+
+function resultsUrl(deploymentId: string, orgId: string | undefined, { status, page, pageSize }: ResultsView): string {
   const params = new URLSearchParams({ limit: String(pageSize) });
   if (page > 1) params.set("offset", String((page - 1) * pageSize));
   if (status !== ALL) params.set("status", status);
+  if (orgId) params.set("orgId", orgId);
   return `/software/deployments/${deploymentId}/results?${params}`;
 }
 
 /** Another deployment starts anew, at its first page and without a filter. */
 export default function DeploymentProgress(props: DeploymentProgressProps) {
-  return <DeploymentProgressView key={props.deploymentId} {...props} />;
+  return <DeploymentProgressView key={`${props.orgId ?? ""}:${props.deploymentId}`} {...props} />;
 }
 
 function DeploymentProgressView({
   deploymentId,
+  orgId,
   onBack,
+  canDeploy = true,
 }: DeploymentProgressProps) {
   const { t } = useTranslation(["policies", "common"]);
   const [deployment, setDeployment] = useState<DeploymentDetail | null>(null);
@@ -239,8 +255,8 @@ function DeploymentProgressView({
     reading.current = true;
     try {
       const [detail, results] = await Promise.all([
-        fetchWithAuth(`/software/deployments/${deploymentId}`).then((res) => readBody<{ data?: DeploymentDetail } | null>(res)),
-        fetchWithAuth(resultsUrl(deploymentId, asked)).then((res) => readBody<{ data?: DeploymentResultRow[]; total?: number } | null>(res)),
+        fetchWithAuth(`/software/deployments/${deploymentId}${inOrg(orgId)}`).then((res) => readBody<{ data?: DeploymentDetail } | null>(res)),
+        fetchWithAuth(resultsUrl(deploymentId, orgId, asked)).then((res) => readBody<{ data?: DeploymentResultRow[]; total?: number } | null>(res)),
       ]);
       if (id !== newestRead.current) return;
       const rows = results?.data;
@@ -264,7 +280,7 @@ function DeploymentProgressView({
         setLoading(false);
       }
     }
-  }, [deploymentId]);
+  }, [deploymentId, orgId]);
 
   useEffect(() => {
     setLoading(true);
@@ -296,11 +312,9 @@ function DeploymentProgressView({
   }, [isPolling]);
 
   const mutationUrl = useCallback(
-    (action: "retry" | "cancel") => {
-      const base = `/software/deployments/${deploymentId}/${action}`;
-      return deployment?.orgId ? `${base}?orgId=${deployment.orgId}` : base;
-    },
-    [deploymentId, deployment?.orgId],
+    (action: "retry" | "cancel") =>
+      `/software/deployments/${deploymentId}/${action}${inOrg(orgId ?? deployment?.orgId)}`,
+    [deploymentId, orgId, deployment?.orgId],
   );
 
   const handleRetryFailed = useCallback(async () => {
@@ -405,7 +419,7 @@ function DeploymentProgressView({
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
   const cancellable =
-    deployment.status === "pending" || deployment.status === "in_progress";
+    canDeploy && (deployment.status === "pending" || deployment.status === "in_progress");
   const progressVariant =
     counts.failed > 0 && counts.completed === 0
       ? ("error" as const)
@@ -542,6 +556,7 @@ function DeploymentProgressView({
               {i18n.t("common:actions.cancel")}
             </button>
           )}
+          {canDeploy && (
           <button
             type="button"
             data-testid="deployment-retry-failed"
@@ -552,6 +567,7 @@ function DeploymentProgressView({
             <RefreshCcw className="h-4 w-4" />
             {i18n.t("policies:software.deploymentProgress.retryFailed")}
           </button>
+          )}
         </div>
       </div>
 
@@ -765,7 +781,7 @@ function DeploymentProgressView({
                           ) : (
                             <AlertTriangle className="h-3.5 w-3.5" />
                           )}
-                          {result.errorMessage}
+                          {installErrorText(result.errorMessage)}
                         </span>
                       ) : (
                         !outputExcerpt && "—"
@@ -810,6 +826,7 @@ function DeploymentProgressView({
         <CancelDeploymentDialog
           name={deployment.name}
           pendingCount={counts.pending}
+          runningCount={counts.inProgress}
           isLoading={cancelling}
           onClose={() => setCancelOpen(false)}
           onConfirm={() => void handleCancel()}

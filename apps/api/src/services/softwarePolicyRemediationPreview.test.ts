@@ -32,6 +32,20 @@ describe('summarizeRemediationTargets (#3616)', () => {
     expect(summary.uninstallCount).toBe(1);
   });
 
+  it('leaves the Breeze agent and Breeze Assist out of the count, the list and the samples, as the job does', () => {
+    const summary = summarizeRemediationTargets([
+      { deviceId: dev(1), hostname: 'alpha', violations: [
+        { type: 'unauthorized', software: { name: ' Breeze Agent ', version: '1.0' } },
+        { type: 'unauthorized', software: { name: 'Zoom', version: '5.1' } },
+      ] },
+      { deviceId: dev(2), hostname: 'bravo', violations: [{ type: 'unauthorized', software: { name: 'Breeze Helper' } }] },
+    ]);
+
+    expect(summary).toMatchObject({ deviceIds: [dev(1)], deviceCount: 1, uninstallCount: 1, softwareDistinctCount: 1 });
+    expect(summary.software).toEqual([{ name: 'Zoom', deviceCount: 1 }]);
+    expect(summary.sampleDevices.map((d) => d.uninstalls)).toEqual([[{ name: 'Zoom', version: '5.1' }]]);
+  });
+
   it('dedupes a device\'s repeated (name, version) exactly like the worker does', () => {
     const summary = summarizeRemediationTargets([
       {

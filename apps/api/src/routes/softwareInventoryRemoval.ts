@@ -136,10 +136,11 @@ softwareInventoryRemovalRoutes.post(
           titles: [{ name: input.name, vendor: input.vendor ?? null }],
           actorUserId: auth.user.id,
           audit: (event) => writeRouteAudit(c, event),
+          deferFinish: true,
         });
         if (!outcome.ok) return outcome;
         if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
-        return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras } };
+        return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras }, finish: outcome.finish };
       };
     }
 
