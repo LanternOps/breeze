@@ -111,7 +111,7 @@ func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 		if err := os.WriteFile(name, []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		place, ok := r.realPlace(name)
+		place, ok := r.placeOf(name)
 		if !ok {
 			t.Fatalf("no place for %s", name)
 		}
@@ -124,6 +124,30 @@ func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 	}
 }
 
+// Many files can have names that differ only in what anySpelling leaves out.
+// Each still has a place of its own, so none is compared with all others.
+func TestRecoveryLinks_LikeNamesHavePlacesOfTheirOwn(t *testing.T) {
+	root := t.TempDir()
+	r := &recoveryLinks{kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
+	const n = 40
+	for i := range n {
+		name := filepath.Join(root, "a"+string(rune(0x300+i)))
+		if anySpelling(filepath.Base(name)) != "a" {
+			t.Fatalf("%q is another name", name)
+		}
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.restored(manifestFile{}, name)
+		if _, ok := r.restoredAt(name); !ok {
+			t.Fatalf("%q is not known", name)
+		}
+	}
+	if len(r.kept) != n || len(r.keptToo) != 0 {
+		t.Fatalf("%d places for %d files, %d shared", len(r.kept), n, len(r.keptToo))
+	}
+}
+
 // A path leads elsewhere once a link on it is in place.
 func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 	root := t.TempDir()
@@ -133,14 +157,17 @@ func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &recoveryLinks{seed: maphash.MakeSeed()}
-	if place, ok := r.realPlace(filepath.Join(cur, "a")); ok {
-		t.Fatalf("place %x without a folder", place)
+	if place, ok := r.placeOf(filepath.Join(cur, "a")); ok {
+		t.Fatalf("place %x of nothing", place)
 	}
 	if err := r.create(&recordedLink{dest: cur, target: "real"}); err != nil {
 		t.Fatal(err)
 	}
-	after, ok := r.realPlace(filepath.Join(cur, "a"))
-	if real, _ := r.realPlace(filepath.Join(folder, "a")); !ok || after != real {
+	if err := os.WriteFile(filepath.Join(folder, "a"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, ok := r.placeOf(filepath.Join(cur, "a"))
+	if real, _ := r.placeOf(filepath.Join(folder, "a")); !ok || after != real {
 		t.Fatalf("place %x, behind the link %x", after, real)
 	}
 }

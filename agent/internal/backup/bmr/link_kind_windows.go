@@ -65,8 +65,8 @@ func longPath(path string) string {
 	return path
 }
 
-// folderIdentity tells one folder from another, whatever path leads to it.
-func folderIdentity(path string) (id [2]uint64, ok bool) {
+// identity tells one file or folder from another, whatever path leads to it.
+func identity(path string) (id [2]uint64, ok bool) {
 	name, err := windows.UTF16PtrFromString(longPath(path))
 	if err != nil {
 		return id, false

@@ -205,7 +205,7 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 	if _, ok := r.linkNames[anySpelling(name)]; !ok && !r.shortNames {
 		return
 	}
-	place, ok := r.realPlace(dest)
+	place, ok := r.placeOf(dest)
 	if !ok {
 		return
 	}
@@ -229,7 +229,7 @@ func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
 	if err != nil || a.Mode()&os.ModeSymlink != 0 {
 		return nil, false
 	}
-	place, ok := r.realPlace(dest)
+	place, ok := r.placeOf(dest)
 	if !ok {
 		return nil, false
 	}
@@ -255,12 +255,15 @@ func (r *recoveryLinks) realPath(dest string) string {
 	return filepath.Join(r.lastFolder, filepath.Base(dest))
 }
 
-// realPlace is a hash of the folder that holds dest, whatever path leads to
-// it, and of the name there in any spelling. ok is false if there is no folder.
-func (r *recoveryLinks) realPlace(dest string) (place uint64, ok bool) {
+// placeOf is a hash of what stands at dest, no link: the file itself, the
+// folder that holds it, whatever path leads there, and its name in any
+// spelling. The file alone is not enough, as hard links are other places. ok is
+// false if nothing stands there.
+func (r *recoveryLinks) placeOf(dest string) (place uint64, ok bool) {
 	path := r.realPath(dest)
-	folder, ok := folderIdentity(filepath.Dir(path))
-	if !ok {
+	folder, okFolder := identity(filepath.Dir(path))
+	file, ok := identity(path)
+	if !ok || !okFolder {
 		return 0, false
 	}
 	name := filepath.Base(path)
@@ -268,9 +271,9 @@ func (r *recoveryLinks) realPlace(dest string) (place uint64, ok bool) {
 		name = filepath.Base(longNames(path))
 	}
 	return maphash.Comparable(r.seed, struct {
-		folder [2]uint64
-		name   string
-	}{folder, anySpelling(name)}), true
+		folder, file [2]uint64
+		name         string
+	}{folder, file, anySpelling(name)}), true
 }
 
 // anySpelling gives all names that some volume takes for one the same form:
