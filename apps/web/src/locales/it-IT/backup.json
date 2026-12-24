@@ -626,8 +626,9 @@
       },
       "continuity": {
         "missing_full_backup": "Manca un backup completo su cui si basano i backup successivi. Esegui un backup completo per ricominciare.",
-        "database_backup_lsn_mismatch": "Questo backup non corrisponde al backup completo della catena. Esegui un backup completo per ricominciare."
+        "database_backup_lsn_mismatch": "Un backup differenziale non corrisponde al backup completo della catena, quindi i differenziali successivi non si basano su di esso. I backup del log non sono interessati. Esegui un backup completo per iniziare una nuova catena."
       },
+      "fullBackupKept": "Il backup completo della catena viene conservato fino al backup completo successivo.",
       "activeMeaning": "“Nessuna interruzione registrata” significa solo che Breeze non ha registrato interruzioni. Non verifica che ogni backup successivo a quello completo sia ancora archiviato.",
       "inUse": "Attiva",
       "notInUse": "Non attiva",
