@@ -105,7 +105,9 @@ describe('OrganizationsBoardPage — cold load', () => {
     expect(screen.getByTestId('org-board-band-accountMissing-count')).toHaveTextContent('1');
     expect(screen.getByTestId('org-board-band-openTickets-count')).toHaveTextContent('1');
     expect(screen.getByTestId('org-board-band-all')).toHaveTextContent('1 trial · 0 suspended');
-    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('1 SLA breached');
+    // The big number counts organizations, the line below tickets: both are named.
+    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('With open tickets');
+    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('Tickets: 2 open, 1 SLA breached');
     expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices · 2 open tickets');
   });
 

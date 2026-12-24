@@ -13,9 +13,11 @@ import {
   UNGROUPED_LABEL
 } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
+import AccessDenied from '../shared/AccessDenied';
+import { arrangeUnplaced } from './topologyArrange';
 
 // Register the fcose layout once at module scope (guarded — re-registering on a
-// hot-reload throws). Used for Auto-arrange of never-placed nodes only.
+// hot-reload throws). Used for never-placed nodes only.
 let fcoseRegistered = false;
 function registerFcose() {
   if (fcoseRegistered) return;
@@ -613,6 +615,7 @@ export default function NetworkTopologyMap({
   const [profileSubnets, setProfileSubnets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
 
   const localizedNodeLabel = useCallback(
     (label: string, kind?: 'manual' | 'discovered' | null, role?: ManualRole | null) => {
@@ -684,6 +687,8 @@ export default function NetworkTopologyMap({
       setError(undefined);
       const response = await fetchWithAuth('/discovery/topology');
       if (!isCurrent()) return;
+      setDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('networkTopologyMap.errors.fetch'));
       }
@@ -1044,7 +1049,7 @@ export default function NetworkTopologyMap({
       container: mountRef.current,
       elements,
       style: buildStylesheet(readTopologyTheme()),
-      // preset: consume saved positions; never auto-layout on every render.
+      // preset: consume saved positions; nodes without one are arranged below.
       layout: { name: 'preset' },
       wheelSensitivity: 0.2,
       // Pan + scroll-zoom are always on; only node-dragging is edit-only (#1728).
@@ -1055,6 +1060,7 @@ export default function NetworkTopologyMap({
       boxSelectionEnabled: false
     });
     cyRef.current = cy;
+    arrangeUnplaced(cy, placedRef.current);
 
     // The container may have been laid out (or resized from a hidden tab) after
     // cytoscape measured it; re-measure and frame the saved positions so nodes
@@ -1358,6 +1364,8 @@ export default function NetworkTopologyMap({
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="topology-map-denied" />;
 
   if (error && nodes.length === 0) {
     return (

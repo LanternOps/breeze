@@ -71,7 +71,11 @@ export type TicketReplyState = {
   lastHold: TicketReplyHoldCode | null;
 };
 
-export type UserOption = { id: string; name: string | null; email: string };
+export type UserOption = { id: string; name: string | null; email: string; status?: string };
+
+/** The people a ticket can be given to: those who can sign in, not the invited or disabled. */
+export const assignableUsers = <U extends { status?: string }>(users: readonly U[]): U[] =>
+  users.filter((u) => u.status === undefined || u.status === 'active');
 export type OrgOption = { id: string; name: string; currencyCode?: string };
 
 export const STATUS_OPTIONS: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'];

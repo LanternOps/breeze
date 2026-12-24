@@ -1159,6 +1159,24 @@ describe('TicketsPage', () => {
     });
   });
 
+  it('offers for bulk assignment only people who can sign in', async () => {
+    mockListApi([healthy]);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/users'
+      ? makeJsonResponse({ data: [
+        { id: 'u-on', name: 'Active Ann', email: 'a@test.com', status: 'active' },
+        { id: 'u-off', name: 'Disabled Dan', email: 'd@test.com', status: 'disabled' },
+        { id: 'u-inv', name: 'Invited Ivy', email: 'i@test.com', status: 'invited' },
+      ] })
+      : answer(input, init)));
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-select-tk-healthy'));
+    const select = await screen.findByTestId('tickets-bulk-assignee');
+    await waitFor(() => expect(select).toHaveTextContent('Active Ann'));
+    expect(select).not.toHaveTextContent('Disabled Dan');
+    expect(select).not.toHaveTextContent('Invited Ivy');
+  });
+
   describe('bulk outcome toasts', () => {
     it('partial result with skippedReasons shows a warning toast with counts and labels', async () => {
       fetchMock.mockImplementation(async (input) => {

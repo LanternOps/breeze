@@ -82,6 +82,9 @@ const { cyDragHandlers, cyInstance, cytoscapeFactory } = vi.hoisted(() => {
 });
 vi.mock('cytoscape', () => ({ default: cytoscapeFactory }));
 vi.mock('cytoscape-fcose', () => ({ default: vi.fn() }));
+// The arrangement needs the real library: topologyArrange.test.ts runs it.
+const { arrangeUnplaced } = vi.hoisted(() => ({ arrangeUnplaced: vi.fn() }));
+vi.mock('./topologyArrange', () => ({ arrangeUnplaced }));
 
 function lastCytoscapeConfig(): Record<string, unknown> | undefined {
   const calls = cytoscapeFactory.mock.calls;
@@ -278,6 +281,8 @@ describe('NetworkTopologyMap', () => {
     const cfg = lastCytoscapeConfig();
     // Preset layout (consume saved positions, never auto-layout-every-render).
     expect((cfg?.layout as { name?: string } | undefined)?.name).toBe('preset');
+    // What has no saved position is arranged once the graph is there.
+    expect(arrangeUnplaced).toHaveBeenCalledWith(cyInstance, new Set(['a']));
 
     // The measured LLDP edge carries its method onto the element data, so the
     // stylesheet can color it by provenance.
