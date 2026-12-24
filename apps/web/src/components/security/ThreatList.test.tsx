@@ -14,7 +14,7 @@ vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 import { i18n, loadLocale } from '@/lib/i18n';
 import ThreatDetail from './ThreatDetail';
-import ThreatList from './ThreatList';
+import ThreatList, { ALL_THREATS } from './ThreatList';
 
 const fetchWithAuthMock = fetchWithAuth;
 
@@ -432,6 +432,20 @@ describe('ThreatList device display name (#14589)', () => {
     expect(within(screen.getByTestId('responsive-table-desktop')).getByText('Blocked script')).toBeInTheDocument();
     const values = within(screen.getAllByRole('combobox')[2]).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(values).toEqual(['all', 'dev-1', 'dev-2']);
+  });
+});
+
+describe('ThreatList search with a device chosen', () => {
+  it('keeps the threats of a device that the text names, and sends any other text', async () => {
+    const pc = { ...threatFixture, deviceId: 'dev-2', deviceName: 'pc-02', deviceDisplayName: 'Kiosk' };
+    fetchWithAuth.mockImplementation(async () => ok({ data: [pc] }));
+    const { rerender } = render(<ThreatList filters={{ ...ALL_THREATS, query: 'PC-02' }} />);
+    await waitFor(() => expect(getThreatUrls().at(-1)).toContain('search=PC-02'));
+    await screen.findByTestId('responsive-table-desktop');
+    rerender(<ThreatList filters={{ ...ALL_THREATS, query: 'PC-02', device: 'dev-2' }} />);
+    await waitFor(() => expect(getThreatUrls().at(-1)).toMatch(/^\/security\/threats\/dev-2\?limit=100$/));
+    rerender(<ThreatList filters={{ ...ALL_THREATS, query: 'emotet', device: 'dev-2' }} />);
+    await waitFor(() => expect(getThreatUrls().at(-1)).toMatch(/dev-2\?limit=100&search=emotet$/));
   });
 });
 

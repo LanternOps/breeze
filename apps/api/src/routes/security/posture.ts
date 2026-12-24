@@ -65,7 +65,7 @@ postureRoutes.get(
       totalDevices: data.length,
       averageScore: data.length
         ? Math.round(data.reduce((sum, item) => sum + item.overallScore, 0) / data.length)
-        : 0,
+        : null, // no device was measured, which is not a score of 0
       lowRiskDevices: data.filter((item) => item.riskLevel === 'low').length,
       mediumRiskDevices: data.filter((item) => item.riskLevel === 'medium').length,
       highRiskDevices: data.filter((item) => item.riskLevel === 'high').length,

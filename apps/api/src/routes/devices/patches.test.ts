@@ -395,6 +395,20 @@ describe('device patch routes', () => {
       expect(data.installed).toHaveLength(1);
     });
 
+    it('has no percentage before the first scan, and 100 after one that found nothing', async () => {
+      const read = async (scan: unknown[]) => {
+        vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
+        vi.mocked(db.select)
+          .mockReturnValueOnce(selectPatchStatusResult([]) as any)
+          .mockReturnValueOnce(selectWhereOrderLimitResult(scan) as any);
+        const res = await app.request(`/devices/${DEVICE_ID}/patches`, { headers: { Authorization: 'Bearer token' } });
+        return (await res.json()).data.compliancePercent;
+      };
+      expect(await read([])).toBeNull();
+      expect(await read([{ status: 'pending', createdAt: '2026-02-09T10:00:00.000Z', completedAt: null, result: null }])).toBeNull();
+      expect(await read([{ status: 'completed', createdAt: '2026-02-09T10:00:00.000Z', completedAt: '2026-02-09T10:00:00.000Z', result: null }])).toBe(100);
+    });
+
     it('never lets unknown images change the percentage', async () => {
       vi.mocked(containerImageComplianceTerms).mockResolvedValueOnce(
         new Map([[DEVICE_ID, { stale: 0, current: 0, unknown: 9 }]]),
@@ -1492,7 +1506,7 @@ describe('device patch routes', () => {
     expect(body.data.pending).toEqual([]);
     expect(body.data.missing).toEqual([]);
     expect(body.data.installed).toEqual([]);
-    expect(body.data.compliancePercent).toBe(100);
+    expect(body.data.compliancePercent).toBeNull();
     expect(body.data.lastPatchScanAt).toBeNull();
     // Only the device-patch list and last-scan queries ran; the approvals query was skipped.
     expect(db.select).toHaveBeenCalledTimes(2);

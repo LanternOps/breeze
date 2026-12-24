@@ -77,9 +77,13 @@ const PAGE_SIZE = 100;
 type Pagination = { page: number; limit: number; total: number; totalPages: number };
 type ThreatsAnswer = { threats: Threat[]; total: number; totalPages: number };
 /** The list the server is asked for, without its page. */
-function threatsUrl(filters: ThreatFilters): string {
+function threatsUrl(filters: ThreatFilters, deviceNames: readonly string[]): string {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
-  if (filters.query.trim()) params.set("search", filters.query.trim());
+  // The search of the whole list also looks at the device's names. The list of
+  // one device does not: text that is in its name matches every one of its threats.
+  const search = filters.query.trim();
+  const namesDevice = deviceNames.some((name) => name.toLowerCase().includes(search.toLowerCase()));
+  if (search && !namesDevice) params.set("search", search);
   if (filters.severity !== "all") params.set("severity", filters.severity);
   if (filters.status !== "all") params.set("status", filters.status);
   if (filters.startDate) params.set("startDate", isoOr(new Date(filters.startDate), filters.startDate));
@@ -92,6 +96,7 @@ function threatsUrl(filters: ThreatFilters): string {
   return `/security/threats${path}?${params.toString()}`;
 }
 const NO_THREATS: Threat[] = [];
+type SeenDevice = { label: string; names: string[] };
 interface ThreatListProps {
   timezone?: string;
   /** The filters, when the page keeps them past this list (it is gone while a threat is open). */
@@ -137,7 +142,9 @@ export default function ThreatList({
   const inFlight = useThreatRequests();
   // The detail panel beside this list can have a request out for the same threat.
   const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
-  const listKey = threatsUrl(filters);
+  // The devices of every page seen, so that the chosen one stays among them.
+  const [seenDevices, setSeenDevices] = useState<ReadonlyMap<string, SeenDevice>>(new Map());
+  const listKey = threatsUrl(filters, seenDevices.get(filters.device)?.names ?? []);
   const answer = useRead<ThreatsAnswer>(page === 1 ? listKey : `${listKey}&page=${page}`, async (url, signal) => {
     const { data, pagination } = await readBody<{ data?: Threat[]; pagination?: Pagination }>(
       await fetchWithAuth(url, { signal }),
@@ -159,21 +166,22 @@ export default function ThreatList({
   // ones on screen at that moment.
   const reloadRef = useRef(read.reload);
   reloadRef.current = read.reload;
-  // The devices of every page seen, so that the chosen one stays among them.
-  const [seenDevices, setSeenDevices] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     if (threats.length === 0) return;
     setSeenDevices((seen) => new Map([
       ...seen,
-      ...threats.map((threat): [string, string] => [
+      ...threats.map((threat): [string, SeenDevice] => [
         threat.deviceId,
-        deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName),
+        {
+          label: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName),
+          names: [threat.deviceDisplayName, threat.deviceName].filter((name): name is string => !!name),
+        },
       ]),
     ]));
   }, [threats]);
   const deviceOptions = useMemo(
     () =>
-      Array.from(seenDevices, ([id, label]) => ({ id, label }))
+      Array.from(seenDevices, ([id, { label }]) => ({ id, label }))
         .sort((a, b) => a.label.localeCompare(b.label)),
     [seenDevices],
   );

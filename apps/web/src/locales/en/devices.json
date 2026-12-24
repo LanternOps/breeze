@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} container image not checked",
       "imagesNotChecked_other": "{{count}} container images not checked",
       "imagesBehind_one": "{{count}} container image behind",
-      "imagesBehind_other": "{{count}} container images behind"
+      "imagesBehind_other": "{{count}} container images behind",
+      "notScanned": "Not scanned"
     },
     "confirm": {
       "install": "Install",

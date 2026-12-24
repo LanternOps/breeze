@@ -44,7 +44,7 @@ export function encryptionStatusLabel(
   status: string | null | undefined,
   t: Translate,
 ): string {
-  if (!status) return t("securityDeviceList.notReported");
+  if (!status) return t("security:securityDeviceList.notReported");
   const key = STATUS_KEYS[normalize(status)];
   return key ? t(/* i18n-dynamic */ key) : sentenceCase(status);
 }

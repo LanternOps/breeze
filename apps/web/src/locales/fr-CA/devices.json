@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
       "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
       "imagesBehind_one": "{{count}} image de conteneur en retard",
-      "imagesBehind_other": "{{count}} images de conteneur en retard"
+      "imagesBehind_other": "{{count}} images de conteneur en retard",
+      "notScanned": "Non analysé"
     },
     "confirm": {
       "install": "Installer",

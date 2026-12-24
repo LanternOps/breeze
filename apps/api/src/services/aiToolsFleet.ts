@@ -33,6 +33,7 @@ import {
   patchApprovals,
   patchPolicies,
   devicePatches,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patchJobs,
   patchJobResults,
 } from '../db/schema/patches';
@@ -1553,7 +1554,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
           // A device without a patch row was never scanned: neither compliant nor not.
           scannedDevices: sql<number>`count(distinct ${devicePatches.deviceId})`,
-          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${devicePatches.status} in ('pending','missing','failed'))`,
+          // As on the Patches page: 'missing' is a tombstone, not an outstanding patch.
+          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES])})`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
           .where(and(orgIdIn(devicePatches.orgId, complianceOrgIds), ...populationConds));

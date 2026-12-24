@@ -77,7 +77,8 @@ type PatchItem = {
 };
 
 type PatchPayload = {
-  compliancePercent?: number;
+  /** Null: the device was never scanned. */
+  compliancePercent?: number | null;
   compliance?: number;
   lastPatchScanAt?: string | null;
   lastPatchScanStatus?: string | null;
@@ -1111,7 +1112,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     const images = readContainerImages(data.containerImages);
     const total = inferredPending.length + effectiveInstalled.length;
     const computedCompliance = compliancePercentWithImageTerm(effectiveInstalled.length, total, images);
-    const compliance = normalizedOsType === 'linux'
+    const compliance = data.compliancePercent === null ? null : normalizedOsType === 'linux'
       ? computedCompliance
       : data.compliancePercent ?? data.compliance ?? computedCompliance;
 
@@ -1663,13 +1664,19 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             <p className="text-sm text-muted-foreground">{t('devicePatchStatusTab.compliance.description')}</p>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CheckCircle className="h-4 w-4 text-green-500" />
-            {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
+            {compliancePercent === null ? (
+              <span data-testid="patch-compliance-not-scanned">{t('devicePatchStatusTab.compliance.notScanned')}</span>
+            ) : (
+              <>
+                <CheckCircle className="h-4 w-4 text-green-500" />
+                {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
+              </>
+            )}
           </div>
         </div>
         <div className="mt-4">
           <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-            <div className={`h-full rounded-full bg-primary ${widthPercentClass(compliancePercent)}`} />
+            <div className={`h-full rounded-full bg-primary ${widthPercentClass(compliancePercent ?? 0)}`} />
           </div>
           <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
             <span>{t('devicePatchStatusTab.compliance.pending', { count: pendingNative.length + pendingOther.length })}</span>

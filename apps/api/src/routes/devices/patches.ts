@@ -593,7 +593,12 @@ patchesRoutes.get(
     // and no `containerImages` key.
     const imageTerms = (await containerImageComplianceTerms({ deviceIds: [deviceId] })).get(deviceId) ?? null;
     const total = pending.length + installed.length;
-    const compliancePercent = compliancePercentWithImageTerm(installed.length, total, imageTerms);
+    // Neither a patch row, a completed scan nor an image that was compared: nothing
+    // was measured, so there is no percentage.
+    const measured = devicePatchList.length > 0
+      || lastPatchScan?.status === 'completed'
+      || (imageTerms !== null && imageTerms.stale + imageTerms.current > 0);
+    const compliancePercent = measured ? compliancePercentWithImageTerm(installed.length, total, imageTerms) : null;
 
     return c.json({
       data: {
