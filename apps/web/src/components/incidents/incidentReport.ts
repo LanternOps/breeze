@@ -93,7 +93,7 @@ export function reportText(t: T, { incident, report }: IncidentReport, orgName: 
   };
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const oneLine = (text: string): string => text.replace(/[\s\u0085]+/g, ' ').trim();
 const indented = (text: string, by: string): string =>
   text.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map((line) => (line.trim() ? by + line : '')).join('\n');
 

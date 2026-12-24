@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { reportAsPlainText, type ReportText } from './incidentReport';
 
 const REPORT: ReportText = {
-  title: 'Ransom note\n on a  file server',
+  title: 'Ransom note\n on a \u0085file server',
   facts: ['Organization: Acme\nDental', 'Severity: P1'],
   sections: [
     { heading: 'Summary', entries: [{ text: 'Rebuilt\n\nEvidence\n--------' }] },

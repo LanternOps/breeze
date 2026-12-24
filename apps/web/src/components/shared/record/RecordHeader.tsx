@@ -104,6 +104,10 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   const confirmed = async ({ id: actionId, label }: RecordAction<T>) => {
     // The record can have changed under the open dialog.
     const now = actions.find((a) => a.id === actionId);
+    if (now?.busy) {
+      setAsked(null);
+      return;
+    }
     const reason = now && reasonFor(now, record);
     if (!now || reason) {
       setAsked(null);

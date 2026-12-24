@@ -209,4 +209,16 @@ describe('RecordHeader: focus after an action', () => {
     expect(run).toHaveBeenCalledTimes(1);
     await settle();
   });
+
+  it('a question that is open when its action comes under way does not start it again', async () => {
+    const run = vi.fn(async () => undefined);
+    const step = (busy: boolean): RecordAction<object> => ({ ...archive(run), primary: true, confirm: 'warning', confirmation: { message: 'Sure?' }, busy });
+    render(<Page initial={[step(false)]} />);
+    fireEvent.click(screen.getByTestId('rec-action-archive'));
+    act(() => setActions([step(true)]));
+    fireEvent.click(screen.getByTestId('rec-confirm'));
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('rec-confirm')).toBeNull();
+  });
 });

@@ -2653,7 +2653,7 @@
         "steps": {
           "analyzing": "Analyse beginnen",
           "contained": "Als eingedämmt markieren",
-          "containedConfirm": "Damit wird festgehalten, dass der Vorfall eingedämmt ist; auf einem Gerät geschieht nichts. Das lässt sich nicht rückgängig machen.",
+          "containedConfirm": "Damit wird festgehalten, dass der Vorfall eingedämmt ist; auf einem Gerät geschieht nichts. Danach können Sie nicht mehr zur Analyse zurückkehren.",
           "recovering": "Wiederherstellung beginnen",
           "done": "Status geändert in {{status}}",
           "failed": "Der Status konnte nicht geändert werden"

@@ -7,7 +7,7 @@
  * - execute_containment (Tier 3): Execute containment actions on a device
  * - release_containment (Tier 3, four-eyes): Release a network isolation through the isolation service
  * - collect_evidence (Tier 2; Tier 3 supervised when evidenceTypes includes screenshot): Collect forensic evidence from a device
- * - get_incident_timeline (Tier 1): View full incident timeline
+ * - get_incident_timeline (Tier 1): View the newest entries of an incident's timeline
  * - generate_incident_report (Tier 1): Generate structured incident report
  */
 

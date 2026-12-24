@@ -191,7 +191,7 @@ describe('the next steps', () => {
     expect(callsTo('/status')).toHaveLength(1);
     const question = screen.getByTestId('incident-confirm-dialog');
     expect(question).toHaveTextContent('Mark as contained');
-    expect(question).toHaveTextContent('It cannot be taken back.');
+    expect(question).toHaveTextContent('you cannot go back to the analysis');
 
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(callsTo('/status')).toHaveLength(1);
@@ -397,6 +397,10 @@ describe('notes', () => {
     expect(await screen.findByTestId('incident-note-refused')).toHaveTextContent('This incident has 500 notes, which is as many as it can take.');
     expect(screen.queryByTestId('incident-note-unsure')).toBeNull();
     expect(screen.getByTestId('incident-note-text')).toHaveValue('One more');
+    // Opened again, the dialog has not been refused anything yet.
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await choose('note');
+    expect(screen.queryByTestId('incident-note-refused')).toBeNull();
   });
 
   it('takes as many characters as the server does', async () => {
@@ -460,7 +464,10 @@ describe('report', () => {
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('Patch sooner');
     for (const at of ['2026-06-20T00:00:00Z', '2026-06-20T01:00:00Z', '2026-06-22T00:00:00Z']) {
-      expect(dialog).toHaveTextContent(formatDateTime(at, { timeZoneName: 'short' }));
+      const withZone = formatDateTime(at, { timeZoneName: 'short' });
+      expect(withZone).toMatch(/ (UTC|GMT|[A-Z]{3,4})/);
+      expect(withZone).not.toBe(formatDateTime(at));
+      expect(dialog).toHaveTextContent(withZone);
     }
   });
 

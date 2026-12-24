@@ -61,7 +61,7 @@ export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & 
   testId?: string;
   /** What it does, one line under its label in the menu. While it is blocked the reason stands there instead. */
   hint?: string;
-  /** It is under way, as the page knows: the button in front says so, and neither it nor the menu starts it again. */
+  /** It, or an action it has to wait for, is under way, as the page knows: the button in front says so, and neither it nor the menu starts it again. */
   busy?: boolean;
   /** The button in front is described by the scope line too, while that shows ("Work in this organization"). */
   describedByScopeLine?: boolean;

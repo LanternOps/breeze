@@ -40,6 +40,12 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
 
   const [refusal, setRefusal] = useState<string | null>(null);
 
+  const close = () => {
+    if (sending) return;
+    setRefusal(null);
+    onClose();
+  };
+
   const submit = async () => {
     if (sending || !ready) return;
     setSending(true);
@@ -62,7 +68,7 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
   return (
     <Dialog
       open={open}
-      onClose={() => { if (!sending) onClose(); }}
+      onClose={close}
       title={title}
       labelledBy={titleId}
       dismissOnBackdrop={!dirty}
@@ -89,7 +95,7 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={sending}
             className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >

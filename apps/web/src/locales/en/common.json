@@ -2653,7 +2653,7 @@
         "steps": {
           "analyzing": "Start analysis",
           "contained": "Mark as contained",
-          "containedConfirm": "This records that the incident is contained and does nothing on a device. It cannot be taken back.",
+          "containedConfirm": "This records that the incident is contained and does nothing on a device. Afterwards you cannot go back to the analysis.",
           "recovering": "Start recovery",
           "done": "Status changed to {{status}}",
           "failed": "The status could not be changed"

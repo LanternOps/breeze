@@ -2653,7 +2653,7 @@
         "steps": {
           "analyzing": "Iniciar el análisis",
           "contained": "Marcar como contenido",
-          "containedConfirm": "Esto registra que el incidente está contenido y no hace nada en ningún dispositivo. No se puede deshacer.",
+          "containedConfirm": "Esto registra que el incidente está contenido y no hace nada en ningún dispositivo. Después no podrá volver al análisis.",
           "recovering": "Iniciar la recuperación",
           "done": "El estado cambió a {{status}}",
           "failed": "No se pudo cambiar el estado"
