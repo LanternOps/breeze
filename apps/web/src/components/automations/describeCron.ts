@@ -48,7 +48,8 @@ export function describeCron(expression: string, t: TFunction<'scripts'>): strin
     return step > 1 && step < 60 && 60 % step === 0 ? t('scripts:automationForm.cron.everyNMinutes', { count: step }) : null;
   }
   if (minute && isMinuteList(minute)) return t('scripts:automationForm.cron.everyHourAtMinute', { minute });
-  const parsed = parseSimpleCron(cron);
+  // The scheduler reads numbers only: with a day's name or a `?` it never runs.
+  const parsed = /[a-z?]/i.test(cron) ? null : parseSimpleCron(cron);
   switch (parsed?.cadence) {
     case 'daily': return t('scripts:automationRunHistory.trigger.daily', { time: parsed.time });
     case 'weekly': return t('discovery:discoveryPage.schedule.weekly', {

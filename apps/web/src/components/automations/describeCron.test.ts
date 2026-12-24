@@ -21,7 +21,7 @@ describe('describeCron', () => {
     ['*/1 * * * *', 'Every minute'],
     ['*/60 * * * *', 'Every hour at minute 0'],
     ['0 9 * * 2', 'Weekly on Tuesday at 09:00'],
-    ['30 22 * * SUN', 'Weekly on Sunday at 22:30'],
+    ['30 22 * * 7', 'Weekly on Sunday at 22:30'],
     ['0 2 1 * *', 'Monthly on 1 at 02:00'],
   ])('%s: %s', (cron, words) => {
     expect(describeCron(cron, t)).toBe(words);
@@ -34,6 +34,11 @@ describe('describeCron', () => {
       expect(describeCron(cron, t)).toBeNull();
     },
   );
+
+  // The scheduler reads numbers only, so these never run: words would promise a run.
+  it.each(['30 22 * * SUN', '0 9 * * mon', '0 9 ? * *', '0 9 * * ?', '0 9 1 * ?'])('has no words for "%s", which never runs', (cron) => {
+    expect(describeCron(cron, t)).toBeNull();
+  });
 
   it('in Turkish, a minute of the hour is not said as every minute', async () => {
     const tr = (await import('../../locales/tr-TR/scripts.json')).default;
