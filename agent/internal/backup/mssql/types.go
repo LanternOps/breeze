@@ -3,7 +3,10 @@
 // receive stubs that return ErrMSSQLNotSupported.
 package mssql
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Sentinel errors returned by the MSSQL package.
 var (
@@ -46,7 +49,16 @@ type BackupResult struct {
 	FirstLSN     string `json:"firstLsn"`
 	LastLSN      string `json:"lastLsn"`
 	DatabaseLSN  string `json:"databaseBackupLsn"`
-	DurationMs   int64  `json:"durationMs"`
+	// CheckpointLSN is the position later differential and log backups name
+	// as their DatabaseBackupLSN when they build on this (full) backup.
+	CheckpointLSN string `json:"checkpointLsn,omitempty"`
+	// FinishedAt is when SQL Server finished the backup, before any upload.
+	// Zero when the header did not say.
+	FinishedAt time.Time `json:"backupFinishDate,omitzero"`
+	// CopyOnly is true when the header marks the backup as copy-only: such a
+	// full backup is never the base of a differential.
+	CopyOnly   bool  `json:"isCopyOnly,omitempty"`
+	DurationMs int64 `json:"durationMs"`
 }
 
 // RestoreResult holds the outcome of a MSSQL restore operation.

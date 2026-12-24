@@ -513,6 +513,10 @@
       "created": "Modèle créé",
       "archiveError": "Échec de l’archivage du modèle",
       "archiveSuccess": "Modèle archivé",
+      "restore": "Restaurer",
+      "restoreNamed": "Restaurer {{name}}",
+      "restoreError": "Échec de la restauration du modèle",
+      "restoreSuccess": "« {{name}} » est de nouveau actif",
       "columns": {
         "name": "Nom",
         "owner": "Propriétaire",
@@ -619,7 +623,7 @@
       "autoVariables": "Variables automatiques",
       "manualVariables": "Variables manuelles",
       "noManualVariables": "Aucune détectée",
-      "archivedNotice": "Ce modèle est archivé. Aucune nouvelle version ne peut être ajoutée.",
+      "archivedNotice": "Ce modèle est archivé. Aucune nouvelle version ne peut être ajoutée tant que vous ne l’avez pas restauré.",
       "saveError": "Échec de l’enregistrement de la version brouillon",
       "saveSuccess": "Version brouillon enregistrée",
       "uploadError": "Échec de l’import du PDF",
@@ -773,7 +777,7 @@
       "oneOrganization": "Une organisation",
       "archiveConfirm": {
         "title": "Archiver ce modèle de convention ?",
-        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis et les demandes de signature déjà envoyés le conservent. Dans un devis à l'état de brouillon, son bloc de convention ne peut plus être modifié. Pour le moment, Breeze ne peut pas rétablir un modèle archivé.",
+        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis et les demandes de signature déjà envoyés le conservent. Dans un devis à l'état de brouillon, son bloc de convention ne peut plus être modifié. Vous pourrez le restaurer plus tard.",
         "usageReading": "Vérification de l'utilisation de ce modèle…",
         "usageNotCounted": "Les demandes de convention en attente de signature ne sont pas comptées.",
         "usageUnknown": "Impossible de vérifier où ce modèle est utilisé.",

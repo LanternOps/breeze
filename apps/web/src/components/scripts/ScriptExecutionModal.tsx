@@ -23,6 +23,7 @@ import {
   type ScriptExecuteResult,
   type ScriptRunTarget,
 } from '../../lib/scriptExecute';
+import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 
 export type Device = {
   id: string;
@@ -465,6 +466,14 @@ export default function ScriptExecutionModal({
         }, 1500);
       }
     } catch (err) {
+      if (toastUnknownScriptOutcome(err, script.id, t)) {
+        // It may be running. The toast stays and links to the runs; an open
+        // form with the same devices would only invite a second run.
+        setExecutionState('idle');
+        setShowConfirm(false);
+        onClose();
+        return;
+      }
       setExecutionState('transport_error');
       setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);

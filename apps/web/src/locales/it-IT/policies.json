@@ -1974,6 +1974,22 @@
       "issueScriptTooLarge": "Ogni script di installazione deve essere di 64 KiB o meno.",
       "issueArgsUnsupportedForFileType": "Gli argomenti di installazione silenziosa non sono supportati per questo tipo di installer."
     },
+    "editPackageDialog": {
+      "title": "Modifica pacchetto",
+      "editNamed": "Modifica {{name}}",
+      "sharedByAll": "Tutte le organizzazioni condividono questo pacchetto. La modifica vale per ognuna.",
+      "noCategory": "Nessuna categoria",
+      "nameHint": "I flussi confrontano questo nome con il software installato. Finché nessun software installato ha il nuovo nome, un flusso installa di nuovo il pacchetto a ogni esecuzione.",
+      "website": "Sito web",
+      "icon": "Indirizzo dell’icona",
+      "iconHint": "Viene salvato con il pacchetto. La libreria non mostra ancora l’icona.",
+      "managed": "Pacchetto gestito",
+      "managedHint": "Un contrassegno per i tuoi registri. Non installa né aggiorna nulla.",
+      "addressInvalid": "Inserisci un indirizzo che inizi con https:// o http://",
+      "addressCannotBeRemoved": "L’indirizzo può essere modificato, ma non rimosso.",
+      "saved": "“{{name}}” salvato",
+      "failed": "Impossibile salvare il pacchetto"
+    },
     "builtinPackageDetail": {
       "website": "sito web",
       "checkingSetup": "Controllo configurazione…",

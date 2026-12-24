@@ -8,6 +8,7 @@ import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { postScriptExecute } from '@/lib/scriptExecute';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
 // The group picker reads the signed-in user's partner-wide access; none here.
@@ -342,6 +343,27 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await vi.waitFor(() => expect(screen.getByText('network unavailable')).toBeInTheDocument());
     expect(screen.queryByText('No devices were admitted. Review the reasons below.')).toBeNull();
+  });
+
+  it('says that the outcome is not known when no answer came, links to the runs and closes, so nothing invites a second run', async () => {
+    const onClose = vi.fn();
+    fetchWithAuthMock.mockImplementation((url: string) => (url === '/scripts/sc-1/execute'
+      ? Promise.reject(new TypeError('Failed to fetch'))
+      : Promise.resolve(new Response('{}'))));
+    renderModal([], vi.fn((id, target, parameters, runAs) => postScriptExecute(id, target, parameters, runAs, 'Failed to execute script')), onClose);
+
+    await execute();
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock.mock.calls[0]![0]).toMatchObject({
+      type: 'warning', duration: 0,
+      message: expect.stringContaining('it is not known whether the script was queued'),
+      action: { label: 'Open the list of runs' },
+    });
+    expect(screen.queryByText('Failed to execute script')).toBeNull();
+    expect(screen.queryByText('Confirm Execute')).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/scripts/sc-1/execute')).toHaveLength(1);
   });
 
   // #5128 W2 — an admitted target is not necessarily running: one dispatched
