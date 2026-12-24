@@ -1,3 +1,4 @@
+import { withDbTransaction } from '../../db';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -67,7 +68,7 @@ function validationFailed(c: Context, message: string, field?: string) {
   return c.json({ error: message, code: ERROR_CODES.VALIDATION_FAILED, ...(field ? { details: { fieldErrors: { [field]: [message] } } } : {}) }, 400);
 }
 
-/** Domain/constraint failures become 400; anything else is rethrown (500). */
+/** Domain/constraint failures become 400; anything else is rethrown (500). The write must run in `withDbTransaction`. */
 function handleWriteError(c: Context, err: unknown): Response {
   if (err instanceof ServiceCatalogError) return validationFailed(c, err.message, err.field);
   const code = pgErrorCode(err);
@@ -121,7 +122,7 @@ serviceCatalogRoutes.put(
     if ('status' in p) return c.json(p.body, p.status);
     const payload = c.req.valid('json');
     try {
-      const row = await updateCatalog(p.partnerId, payload);
+      const row = await withDbTransaction(() => updateCatalog(p.partnerId, payload));
       writeRouteAudit(c, {
         orgId: null,
         action: 'service_catalog.update',
@@ -162,7 +163,7 @@ serviceCatalogRoutes.post(
     const p = resolveWritePartner(c.get('auth'));
     if ('status' in p) return c.json(p.body, p.status);
     try {
-      const row = await createItem(p.partnerId, c.req.valid('json'));
+      const row = await withDbTransaction(() => createItem(p.partnerId, c.req.valid('json')));
       writeRouteAudit(c, {
         orgId: null,
         action: 'service_catalog_item.create',
@@ -207,7 +208,7 @@ serviceCatalogRoutes.patch(
     const { id } = c.req.valid('param');
     const payload = c.req.valid('json');
     try {
-      const result = await updateItem(p.partnerId, id, payload);
+      const result = await withDbTransaction(() => updateItem(p.partnerId, id, payload));
       if (!result) return itemNotFound(c);
       const { before, after } = result;
       const action =

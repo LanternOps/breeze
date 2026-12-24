@@ -37,7 +37,7 @@ import {
 } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { selectRunIntentsForCaller } from '../services/aiAgents/runIntentsForCaller';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   actionIntents, aiAgentGraduation, aiAgentRuns, aiAgents, aiToolExecutions, devices, organizations,
   reportRuns, reports, sites, ticketDrafts, users, wispGrants, type AiAgentRow,
@@ -2590,10 +2590,9 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
 
       // Pre-check the two partial unique indexes on (partner_id, kind) and
       // (org_id, kind) WHERE disabled_at IS NULL — a live agent of this kind
-      // may well have been created while this one was disabled. Letting the
-      // UPDATE trip 23505 is not an option: the whole request runs inside one
-      // withDbAccessContext transaction, so an in-statement error poisons it
-      // and the COMMIT 500s (the same reason `createAgent` pre-checks).
+      // may well have been created while this one was disabled. One created
+      // between this read and the UPDATE trips the index, in a savepoint so
+      // mapError can answer it.
       const [conflict] = await db
         .select({ id: aiAgents.id })
         .from(aiAgents)
@@ -2607,7 +2606,7 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
         .limit(1);
       if (conflict) throw new AgentKindConflictError(existing.kind);
 
-      const [updated] = await db
+      const [updated] = await withDbTransaction(() => db
         .update(aiAgents)
         .set({
           disabledAt: null,
