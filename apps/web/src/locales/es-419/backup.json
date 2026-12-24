@@ -322,7 +322,8 @@
     "showRecent": "Mostrar recientes",
     "viewAll": "Ver todos",
     "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
-    "setUpBackup": "Configurar copias de seguridad"
+    "setUpBackup": "Configurar copias de seguridad",
+    "success": "Correcto"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",
@@ -543,7 +544,7 @@
     "filterByState": "Filtrar por estado",
     "allStates": "Todos los estados",
     "running": "En ejecución",
-    "off": "Apagado",
+    "off": "Desactivado",
     "saved": "Guardado",
     "paused": "En pausa",
     "filterByHost": "Filtrar por anfitrión",
@@ -558,7 +559,7 @@
     "warnings": "Advertencias",
     "actions": "Acciones",
     "noVmsMatchYourFilters": "Ninguna máquina virtual coincide con sus filtros.",
-    "on": "En",
+    "on": "Activado",
     "passThrough": "paso a través",
     "manage": "Administrar",
     "checkpoints": "Puntos de control",
@@ -570,7 +571,8 @@
     "stateNotRefreshed": "Después de una acción no se pudo leer el nuevo estado del host. La tabla sigue mostrando el estado de la hora indicada al lado. Ejecute una detección para actualizarlo.",
     "discoveryUnreadable": "El host respondió, pero no se pudo leer su lista de máquinas virtuales. La tabla no se actualizó.",
     "discoveryFailed": "La detección falló. Inténtelo de nuevo.",
-    "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó."
+    "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó.",
+    "earlyAccess": "La copia de seguridad y la restauración de VM de Hyper-V están en acceso anticipado. La exportación, la importación y la gestión de puntos de control funcionan, pero es posible que no cubran todas las configuraciones de VM."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energía",
@@ -698,7 +700,8 @@
     "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
     "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó.",
     "discoveryUnknown": "No llegó respuesta, por lo que el resultado no se conoce. La lista se leyó de nuevo.",
-    "discoveryUnknownUnread": "No llegó respuesta, por lo que el resultado no se conoce. No se pudo leer la lista de nuevo."
+    "discoveryUnknownUnread": "No llegó respuesta, por lo que el resultado no se conoce. No se pudo leer la lista de nuevo.",
+    "earlyAccess": "La copia de seguridad de SQL Server está en acceso anticipado. La detección y las cadenas de copias funcionan, pero la recuperación todavía requiere usar la API directamente o la intervención de un operador."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Cargando herramientas de arranque de recuperación...",
@@ -927,7 +930,21 @@
     "keepRestoreRunning": "Dejar que continúe",
     "historyLoadFailed": "No se pudo leer el historial de restauraciones, así que Breeze no puede decir cuáles se ejecutaron.",
     "filesLoadFailed": "No se pudieron leer los archivos de esta carpeta.",
-    "noSnapshotSelected": "Ninguna instantánea seleccionada"
+    "noSnapshotSelected": "Ninguna instantánea seleccionada",
+    "earlyAccess": "La restauración de archivos con carpeta intermedia y rutas seleccionadas está en acceso anticipado. Es posible reanudar restauraciones interrumpidas, pero no se ha probado a fondo.",
+    "steps": {
+      "snapshot": "Seleccionar instantánea",
+      "files": "Seleccionar archivos",
+      "review": "Revisar"
+    },
+    "up": "Subir",
+    "loadMore": "Cargar más",
+    "loadingContents": "Cargando el contenido de la instantánea...",
+    "noFiles": "No hay archivos disponibles para esta instantánea.",
+    "alternatePathReview": "Ruta alternativa: {{path}}",
+    "noPathEntered": "(sin indicar)",
+    "startRestore": "Iniciar restauración",
+    "startFailed": "No se pudo iniciar la restauración"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",
@@ -988,7 +1005,8 @@
     "figuresFailed": "No se pudieron cargar las cifras del SLA.",
     "configsFailed": "No se pudieron cargar las configuraciones de SLA.",
     "eventsFailed": "No se pudieron cargar los eventos de incumplimiento.",
-    "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo."
+    "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo.",
+    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -1065,7 +1083,7 @@
     "verifyTheRestoreConfigurationBeforeStarting": "Verifique la configuración de restauración antes de comenzar.",
     "snapshot": "Instantánea",
     "targetHost": "Anfitrión objetivo",
-    "vmSpecs": "VM Especificaciones",
+    "vmSpecs": "Especificaciones de la VM",
     "cpu": "CPU,",
     "mbRam": "MB RAM,",
     "gbDisk": "GB Disco",
@@ -1075,7 +1093,9 @@
     "rebuildEngine": "Motor de reconstrucción",
     "manualAttachNote": "Conecte el VHDX a una VM de Hyper-V manualmente. Breeze crea la VM por usted solo cuando una instantánea de Windows se reconstruye en un host Windows con un nombre de VM indicado.",
     "hypervVmNote": "Breeze crea la VM de Hyper-V \"{{vmName}}\" en el host de reconstrucción en cuanto se valida la imagen.",
-    "newIdentityNote": "La imagen reconstruida siempre recibe una identidad de máquina nueva y nunca retoma la identidad del dispositivo original."
+    "newIdentityNote": "La imagen reconstruida siempre recibe una identidad de máquina nueva y nunca retoma la identidad del dispositivo original.",
+    "noneSelected": "Nada seleccionado",
+    "noOutputPath": "Sin indicar"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Especificaciones de VM",
@@ -1153,7 +1173,12 @@
     "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
     "chooseARebuildHostToContinue": "Elige un host de reconstrucción para continuar.",
     "enterAnOutputPathToContinue": "Introduce la ruta de salida para continuar.",
-    "allDevices": "Todos los dispositivos"
+    "allDevices": "Todos los dispositivos",
+    "earlyAccess": "La restauración de copias de seguridad como VM de Hyper-V y el arranque instantáneo están en acceso anticipado. Estas funciones crean VM nuevas a partir de copias a nivel de archivo y pueden requerir la instalación manual de controladores en algunas configuraciones de hardware.",
+    "startFullRestore": "Iniciar restauración completa",
+    "startInstantBoot": "Iniciar arranque instantáneo",
+    "fullRestoreStarted": "La restauración de la VM se inició.",
+    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1795,5 +1820,14 @@
   "snapshotCards": {
     "shown": "Mostrando {{shown}} de {{total}}",
     "showMore": "Mostrar más"
+  },
+  "backupTabs": {
+    "overview": "Resumen",
+    "verification": "Verificación",
+    "profiles": "Perfiles",
+    "restore": "Restaurar",
+    "vault": "Bóveda",
+    "sla": "SLA",
+    "encryption": "Cifrado"
   }
 }

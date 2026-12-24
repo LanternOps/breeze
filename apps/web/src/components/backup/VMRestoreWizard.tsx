@@ -157,14 +157,14 @@ const canBecomeMachine = (snapshot: Snapshot): boolean =>
 
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
-const STEP_LABELS: Record<StepId, string> = {
-  snapshot: 'Snapshot',
-  mode: 'Mode',
-  target: 'Target Host',
-  specs: 'VM Specs',
-  name: 'VM Name',
-  review: 'Review',
-};
+const STEP_LABELS = {
+  snapshot: 'vMRestoreConfirmStep.snapshot',
+  mode: 'vMRestoreConfirmStep.mode',
+  target: 'vMRestoreConfirmStep.targetHost',
+  specs: 'vMRestoreConfirmStep.vmSpecs',
+  name: 'vMRestoreWizard.vmName',
+  review: 'restoreWizard.steps.review',
+} as const satisfies Record<StepId, string>;
 
 // The mode decides which inputs the restore needs, so it is picked right after
 // the snapshot. Full restore and instant boot run on a Hyper-V target host and
@@ -541,9 +541,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
 
     const successMessage =
       mode === 'full'
-        ? 'VM restore started successfully.'
+        ? t('vMRestoreWizard.fullRestoreStarted')
         : mode === 'instant'
-          ? 'Instant boot initiated. The VM will be available shortly.'
+          ? t('vMRestoreWizard.instantBootStarted')
           : t('vMRestoreWizard.rebuildStarted');
 
     try {
@@ -553,7 +553,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
             method: 'POST',
             body: JSON.stringify({ ...payload, ...extras }),
           }),
-        errorFallback: 'Failed to start restore',
+        errorFallback: t('restoreWizard.startFailed'),
         successMessage,
         friendly: (code, _message, body) => friendlyRestoreError(t, code, body),
         parseSuccess: requireApiAnswer,
@@ -572,9 +572,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
       end(startedAt);
       // The confirmation prompt handles a step-up request.
       if (isUnattestedRestoreStepUp(err)) throw err;
-      handleActionError(err, 'Failed to start restore');
+      handleActionError(err, t('restoreWizard.startFailed'));
       if (err instanceof ActionError && err.status === 401) return false;
-      setRestoreError(err instanceof Error ? err.message : 'Failed to start restore');
+      setRestoreError(err instanceof Error ? err.message : t('restoreWizard.startFailed'));
       return false;
     } finally {
       setRestoring(false);
@@ -604,7 +604,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
       <MaturityBadge
         feature={fullMode.available ? 'backup_vm_restore_new' : 'backup_instant_boot'}
         variant="banner"
-        disclaimer="Restoring backups as Hyper-V VMs and Instant Boot are in early access. These features create new VMs from file-level backups and may require manual driver installation for some hardware configurations."
+        disclaimer={t('vMRestoreWizard.earlyAccess')}
       />
       <div>
         <h2 className="text-xl font-semibold text-foreground">{t('vMRestoreWizard.vmRestoreWizard')}</h2>
@@ -643,7 +643,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                   : 'border-muted bg-muted/30 text-muted-foreground hover:text-foreground'
               )}
             >
-              {index + 1}. {STEP_LABELS[id]}
+              {index + 1}. {t(/* i18n-dynamic */ STEP_LABELS[id])}
             </button>
           ))}
         </div>
@@ -978,9 +978,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                 ) : (
                   <>
                     {mode === 'full'
-                      ? 'Start Full Restore'
+                      ? t('vMRestoreWizard.startFullRestore')
                       : mode === 'instant'
-                        ? 'Start Instant Boot'
+                        ? t('vMRestoreWizard.startInstantBoot')
                         : t('vMRestoreWizard.startRebuild')}
                     <ArrowRight className="h-4 w-4" />
                   </>

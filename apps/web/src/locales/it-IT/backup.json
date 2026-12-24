@@ -322,7 +322,8 @@
     "showRecent": "Mostra recenti",
     "viewAll": "Mostra tutti",
     "nothingBackedUpYet": "Non è ancora stato eseguito alcun backup.",
-    "setUpBackup": "Configura il backup"
+    "setUpBackup": "Configura il backup",
+    "success": "Riuscito"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",
@@ -543,7 +544,7 @@
     "filterByState": "Filtra per stato",
     "allStates": "Tutti gli stati",
     "running": "In esecuzione",
-    "off": "Spento",
+    "off": "Non attivo",
     "saved": "Salvato",
     "paused": "In pausa",
     "filterByHost": "Filtra per host",
@@ -558,7 +559,7 @@
     "warnings": "Avvisi",
     "actions": "Azioni",
     "noVmsMatchYourFilters": "Nessuna VM corrisponde ai filtri.",
-    "on": "Acceso",
+    "on": "Attivo",
     "passThrough": "Pass-through",
     "manage": "Gestisci",
     "checkpoints": "Checkpoint",
@@ -570,7 +571,8 @@
     "stateNotRefreshed": "Dopo un’azione non è stato possibile leggere il nuovo stato dall’host. La tabella mostra ancora lo stato all’ora indicata accanto. Esegui un rilevamento per aggiornarlo.",
     "discoveryUnreadable": "L'host ha risposto, ma non è stato possibile leggere il suo elenco di macchine virtuali. La tabella non è stata aggiornata.",
     "discoveryFailed": "Il rilevamento non è riuscito. Riprova.",
-    "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata."
+    "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata.",
+    "earlyAccess": "Il backup e il ripristino delle VM Hyper-V sono in accesso anticipato. Esportazione, importazione e gestione dei checkpoint funzionano, ma potrebbero non coprire tutte le configurazioni delle VM."
   },
   "hypervVMActions": {
     "powerControls": "Controlli alimentazione",
@@ -698,7 +700,8 @@
     "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
     "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato.",
     "discoveryUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. L’elenco è stato riletto.",
-    "discoveryUnknownUnread": "Non è arrivata alcuna risposta, quindi il risultato non è noto. Impossibile rileggere l’elenco."
+    "discoveryUnknownUnread": "Non è arrivata alcuna risposta, quindi il risultato non è noto. Impossibile rileggere l’elenco.",
+    "earlyAccess": "Il backup di SQL Server è in accesso anticipato. Il rilevamento e le catene di backup funzionano, ma il ripristino richiede ancora l'uso diretto dell'API o l'intervento di un operatore."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Caricamento strumenti di bootstrap ripristino...",
@@ -927,7 +930,21 @@
     "keepRestoreRunning": "Lascia continuare",
     "historyLoadFailed": "Impossibile leggere la cronologia dei ripristini, quindi Breeze non può dire quali sono stati eseguiti.",
     "filesLoadFailed": "Impossibile leggere i file di questa cartella.",
-    "noSnapshotSelected": "Nessuno snapshot selezionato"
+    "noSnapshotSelected": "Nessuno snapshot selezionato",
+    "earlyAccess": "Il ripristino di file con cartella intermedia e percorsi selezionati è in accesso anticipato. È possibile riprendere i ripristini interrotti, ma la funzione non è stata testata a fondo.",
+    "steps": {
+      "snapshot": "Seleziona snapshot",
+      "files": "Seleziona file",
+      "review": "Riepilogo"
+    },
+    "up": "Livello superiore",
+    "loadMore": "Carica altri",
+    "loadingContents": "Caricamento del contenuto dello snapshot...",
+    "noFiles": "Nessun file disponibile per questo snapshot.",
+    "alternatePathReview": "Percorso alternativo: {{path}}",
+    "noPathEntered": "(non indicato)",
+    "startRestore": "Avvia ripristino",
+    "startFailed": "Impossibile avviare il ripristino"
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
@@ -988,7 +1005,8 @@
     "figuresFailed": "Impossibile caricare i dati SLA.",
     "configsFailed": "Impossibile caricare le configurazioni SLA.",
     "eventsFailed": "Impossibile caricare gli eventi di violazione.",
-    "updateFailed": "Impossibile modificare la configurazione SLA. Riprova."
+    "updateFailed": "Impossibile modificare la configurazione SLA. Riprova.",
+    "earlyAccess": "Il monitoraggio degli SLA di backup è in accesso anticipato. Il controllo della conformità RPO/RTO e gli avvisi di violazione funzionano, ma le soglie e i tempi di rilevamento potrebbero richiedere una regolazione."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Caricamento snapshot...",
@@ -1069,13 +1087,15 @@
     "cpu": "CPU,",
     "mbRam": "MB RAM,",
     "gbDisk": "GB disco",
-    "mode": "Modalita",
+    "mode": "Modalità",
     "rebuildHost": "Host di ricostruzione",
     "outputPath": "Percorso di output",
     "rebuildEngine": "Motore di ricostruzione",
     "manualAttachNote": "Collega manualmente il VHDX a una VM Hyper-V. Breeze crea la VM al posto tuo solo quando uno snapshot Windows viene ricostruito su un host Windows con un nome VM indicato.",
     "hypervVmNote": "Breeze crea la VM Hyper-V \"{{vmName}}\" sull'host di ricostruzione non appena l'immagine viene convalidata.",
-    "newIdentityNote": "L'immagine ricostruita riceve sempre una nuova identità macchina e non riprende mai l'identità del dispositivo originale."
+    "newIdentityNote": "L'immagine ricostruita riceve sempre una nuova identità macchina e non riprende mai l'identità del dispositivo originale.",
+    "noneSelected": "Nessuna selezione",
+    "noOutputPath": "Non indicato"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Specifiche VM",
@@ -1153,7 +1173,12 @@
     "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
     "chooseARebuildHostToContinue": "Scegli un host di ricostruzione per continuare.",
     "enterAnOutputPathToContinue": "Inserisci il percorso di output per continuare.",
-    "allDevices": "Tutti i dispositivi"
+    "allDevices": "Tutti i dispositivi",
+    "earlyAccess": "Il ripristino dei backup come VM Hyper-V e l'avvio istantaneo sono in accesso anticipato. Queste funzioni creano nuove VM da backup a livello di file e, per alcune configurazioni hardware, possono richiedere l'installazione manuale dei driver.",
+    "startFullRestore": "Avvia ripristino completo",
+    "startInstantBoot": "Avvia l'avvio istantaneo",
+    "fullRestoreStarted": "Ripristino della VM avviato.",
+    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1795,5 +1820,14 @@
   "snapshotCards": {
     "shown": "{{shown}} di {{total}} mostrati",
     "showMore": "Mostra altri"
+  },
+  "backupTabs": {
+    "overview": "Panoramica",
+    "verification": "Verifica",
+    "profiles": "Profili",
+    "restore": "Ripristino",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Crittografia"
   }
 }

@@ -237,7 +237,8 @@ const namespaceDuplicateBaselines = {
     // "Exchange", "OneDrive", "Teams" — are vendor proper nouns, identical in
     // every locale.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 42,
+    // +3 (backup page details): "SQL Server", "Hyper-V" (job kinds) are product names, "Incremental" is the Spanish word, and "SLA" is the tab name.
+    'backup.json': 45,
     // +3: contract-template format strings ("v{{number}} · {{status}}",
     // "v{{number}}", "{{name}} — v{{number}}") that are legitimately identical
     // to English in es-419.
@@ -428,7 +429,8 @@ const namespaceDuplicateBaselines = {
     // "Exchange", "OneDrive", "Teams" — are vendor proper nouns, identical in
     // every locale.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 73,
+    // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
+    'backup.json': 76,
     // +7: contract-template format strings + French cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Description",
     // "Versions", "Documents" ×2) that are legitimately identical to English
@@ -652,7 +654,8 @@ const namespaceDuplicateBaselines = {
     // "Exchange", "OneDrive", "Teams" — are vendor proper nouns, identical in
     // every locale.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 74,
+    // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
+    'backup.json': 77,
     // Contract-template format strings, French cognates, and locale-invariant
     // quote composer fields are intentionally identical to English.
     // +2: liveTotals "Total" is the identical French cognate (already accepted
@@ -871,7 +874,8 @@ const namespaceDuplicateBaselines = {
     // exact duplicate here).
     // +1 (sweep F3): backupHealth.osType.server — "Server" is the identical German term.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 78,
+    // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
+    'backup.json': 80,
     // +6: contract-template format strings + German cognates ("v{{number}} ·
     // {{status}}", "v{{number}}", "{{name}} — v{{number}}", "Name", "Status")
     // that are legitimately identical to English in de-DE.
@@ -1079,7 +1083,8 @@ const namespaceDuplicateBaselines = {
     // every locale.
     // +2 (sweep F3): backupHealth.osType.workstation/server — "Workstation"/"Server" are the standard Italian IT terms.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 59,
+    // +2 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
+    'backup.json': 61,
     // +1: unassigned.qtyPrice "{{qty}} × {{price}}" is two interpolations plus a
     // multiplication sign with no wording to translate.
     // +1: order breakdown — "SKU" is a locale-invariant acronym.
@@ -1245,7 +1250,8 @@ const namespaceDuplicateBaselines = {
     // "Exchange", "OneDrive", "Teams" — are vendor proper nouns, identical in
     // every locale.
     // +3 W02 #10600: SaaS, Google Drive, and Microsoft 365 / Google Workspace are locale-invariant names.
-    'backup.json': 37,
+    // +3 (backup page details): "SQL Server" and "Hyper-V" (job kinds) are product names, and "SLA" is the tab name.
+    'backup.json': 40,
     // +1: the quote/invoice bulk-result strings ("{{succeeded}} {{verb}}") are
     // pure interpolation with no prose to translate, so they are necessarily
     // identical to English. They arrived from #3501 after tr-TR (#3497) forked,

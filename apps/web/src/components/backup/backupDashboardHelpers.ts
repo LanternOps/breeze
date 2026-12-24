@@ -121,17 +121,17 @@ export type UsageHistoryPoint = {
 export const statusConfig = {
   success: {
     icon: CheckCircle2,
-    label: 'Success',
+    labelKey: 'backupOverviewContent.success',
     className: 'text-success bg-success/10'
   },
   running: {
     icon: Activity,
-    label: 'Running',
+    labelKey: 'backupJobList.running',
     className: 'text-primary bg-primary/10'
   },
   failed: {
     icon: XCircle,
-    label: 'Failed',
+    labelKey: 'backupJobList.failed',
     className: 'text-destructive bg-destructive/10'
   },
   // A partial run is a warning-severity outcome in its own right: restorable,
@@ -139,7 +139,7 @@ export const statusConfig = {
   // `warning` bucket so the dashboard can name what actually happened.
   partial: {
     icon: AlertTriangle,
-    label: 'Partial',
+    labelKey: 'backupJobList.partial',
     className: 'text-warning bg-warning/10'
   },
   // completed_with_errors (#5396) is a milder, distinct degraded outcome from
@@ -148,24 +148,24 @@ export const statusConfig = {
   // `partial` or the generic `warning` bucket.
   completed_with_errors: {
     icon: AlertTriangle,
-    label: 'Completed with errors',
+    labelKey: 'backupJobList.completedWithErrors',
     className: 'text-warning bg-warning/10'
   },
   // Neutral outcomes: a queued run (pending, e.g. a catch-up waiting for its
   // device) and a cancelled run are neither healthy nor a problem.
   pending: {
     icon: Clock,
-    label: 'Queued',
+    labelKey: 'backupJobList.queued',
     className: 'text-muted-foreground bg-muted'
   },
   cancelled: {
     icon: Ban,
-    label: 'Cancelled',
+    labelKey: 'backupJobList.cancelled',
     className: 'text-muted-foreground bg-muted'
   },
   warning: {
     icon: AlertTriangle,
-    label: 'Warning',
+    labelKey: 'backupJobList.warningLabel',
     className: 'text-warning bg-warning/10'
   }
 } as const;

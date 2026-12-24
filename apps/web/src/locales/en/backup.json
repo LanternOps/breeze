@@ -322,7 +322,8 @@
     "showRecent": "Show recent",
     "viewAll": "View all",
     "nothingBackedUpYet": "Nothing is backed up yet.",
-    "setUpBackup": "Set up backup"
+    "setUpBackup": "Set up backup",
+    "success": "Success"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
@@ -570,7 +571,8 @@
     "stateNotRefreshed": "After an action, the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
     "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
     "discoveryFailed": "The discovery failed. Please try again.",
-    "discoveryNoAnswer": "The host did not answer in time. The table was not updated."
+    "discoveryNoAnswer": "The host did not answer in time. The table was not updated.",
+    "earlyAccess": "Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations."
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -698,7 +700,8 @@
     "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryNoAnswer": "The device did not answer in time. The list was not updated.",
     "discoveryUnknown": "No answer came, so the result is not known. The list was read again.",
-    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again."
+    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again.",
+    "earlyAccess": "SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -927,7 +930,21 @@
     "keepRestoreRunning": "Keep it running",
     "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
     "filesLoadFailed": "The files in this folder could not be read.",
-    "noSnapshotSelected": "No snapshot selected"
+    "noSnapshotSelected": "No snapshot selected",
+    "earlyAccess": "File restore with staging and selective paths is in early access. Resume support for interrupted restores is available but has not been extensively tested.",
+    "steps": {
+      "snapshot": "Select snapshot",
+      "files": "Select files",
+      "review": "Review"
+    },
+    "up": "Up",
+    "loadMore": "Load more",
+    "loadingContents": "Loading snapshot contents...",
+    "noFiles": "No files available for this snapshot.",
+    "alternatePathReview": "Alternate path: {{path}}",
+    "noPathEntered": "(none entered)",
+    "startRestore": "Start restore",
+    "startFailed": "Failed to start restore"
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -988,7 +1005,8 @@
     "figuresFailed": "The SLA figures could not be loaded.",
     "configsFailed": "The SLA configurations could not be loaded.",
     "eventsFailed": "The breach events could not be loaded.",
-    "updateFailed": "Could not change the SLA configuration. Please try again."
+    "updateFailed": "Could not change the SLA configuration. Please try again.",
+    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -1075,7 +1093,9 @@
     "rebuildEngine": "Rebuild engine",
     "manualAttachNote": "Attach the VHDX to a Hyper-V VM manually. Breeze creates the VM for you only when a Windows snapshot is rebuilt on a Windows host with a VM name set.",
     "hypervVmNote": "Breeze creates the Hyper-V VM \"{{vmName}}\" on the rebuild host once the image validates.",
-    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity."
+    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity.",
+    "noneSelected": "None selected",
+    "noOutputPath": "None"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "VM specifications",
@@ -1153,7 +1173,12 @@
     "chooseATargetHostToContinue": "Choose a target host to continue.",
     "chooseARebuildHostToContinue": "Choose a rebuild host to continue.",
     "enterAnOutputPathToContinue": "Enter the output path to continue.",
-    "allDevices": "All devices"
+    "allDevices": "All devices",
+    "earlyAccess": "Restoring backups as Hyper-V VMs and Instant Boot are in early access. These features create new VMs from file-level backups and may require manual driver installation for some hardware configurations.",
+    "startFullRestore": "Start Full Restore",
+    "startInstantBoot": "Start Instant Boot",
+    "fullRestoreStarted": "VM restore started successfully.",
+    "instantBootStarted": "Instant boot initiated. The VM will be available shortly."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1795,5 +1820,14 @@
   "snapshotCards": {
     "shown": "Showing {{shown}} of {{total}}",
     "showMore": "Show more"
+  },
+  "backupTabs": {
+    "overview": "Overview",
+    "verification": "Verification",
+    "profiles": "Profiles",
+    "restore": "Restore",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Encryption"
   }
 }

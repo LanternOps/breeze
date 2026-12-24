@@ -204,7 +204,7 @@ export default function SLADashboard() {
 
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={"Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."} />
+      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={t('sLADashboard.earlyAccess')} />
       {failed.figures && (
         <LoadErrorState error={failed.figures} testId="sla-figures-error" title={t('sLADashboard.figuresFailed')} onRetry={fetchData} />
       )}

@@ -54,14 +54,14 @@ export default function VMRestoreConfirmStep({
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <CheckCircle2 className="h-4 w-4 text-success" /> {t('vMRestoreConfirmStep.snapshot')} </div>
           <p data-testid="vm-restore-review-snapshot" className="mt-2 text-xs text-muted-foreground">
-            {snapshotLabel ?? 'None selected'}
+            {snapshotLabel ?? t('vMRestoreConfirmStep.noneSelected')}
           </p>
         </div>
         <div className="rounded-md border border-dashed bg-muted/30 p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Monitor className="h-4 w-4 text-primary" /> {isRebuild ? t('vMRestoreConfirmStep.rebuildHost') : t('vMRestoreConfirmStep.targetHost')} </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {hostname ?? 'None selected'}
+            {hostname ?? t('vMRestoreConfirmStep.noneSelected')}
           </p>
         </div>
         {isRebuild ? (
@@ -69,7 +69,7 @@ export default function VMRestoreConfirmStep({
             <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <FolderOutput className="h-4 w-4 text-primary" /> {t('vMRestoreConfirmStep.outputPath')} </div>
             <p className="mt-2 break-all font-mono text-xs text-muted-foreground">
-              {outputPath || 'None'}
+              {outputPath || t('vMRestoreConfirmStep.noOutputPath')}
             </p>
           </div>
         ) : (
@@ -86,7 +86,7 @@ export default function VMRestoreConfirmStep({
             {mode === 'full' ? <Server className="h-4 w-4 text-primary" /> : isRebuild ? <Wrench className="h-4 w-4 text-primary" /> : <Zap className="h-4 w-4 text-primary" />}
             {t('vMRestoreConfirmStep.mode')} </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {mode === 'full' ? 'Full Restore' : isRebuild ? t('vMRestoreConfirmStep.rebuildEngine') : 'Instant Boot'}
+            {mode === 'full' ? t('vMRestoreWizard.fullRestore') : isRebuild ? t('vMRestoreConfirmStep.rebuildEngine') : t('vMRestoreWizard.instantBoot')}
             {!isRebuild && vmName && ` - ${vmName}`}
           </p>
         </div>

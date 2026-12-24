@@ -9,7 +9,7 @@ import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, TAB_LABELS, useBackupTab, type BackupTab } from './BackupTabStrip';
+import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
 import { useOverdueRun } from './useOverdueRun';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
@@ -542,7 +542,7 @@ function BackupAllOrganizations() {
           <BackupProfilesTab />
         </Suspense>
       ) : (
-        <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: TAB_LABELS[activeTab] })} />
+        <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: tabLabel(activeTab, t) })} />
       )}
     </div>
   );

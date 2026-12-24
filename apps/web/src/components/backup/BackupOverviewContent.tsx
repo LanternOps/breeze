@@ -354,9 +354,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 }
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
                 const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
+                const known = mapped ?? statusConfig.warning;
                 const status = partLabel
                   ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
-                  : mapped ?? statusConfig.warning;
+                  : { ...known, label: t(/* i18n-dynamic */ known.labelKey) };
                 const StatusIcon = status.icon;
                 const rawLog = job.errorLog ? stripInternalTagPrefix(job.errorLog) : job.warning;
                 const skipped = isSkippedBackupMessage(job.status, rawLog);
