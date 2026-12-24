@@ -212,7 +212,7 @@
         "unknownTriggerType": "Diese Automatisierung hat einen Trigger-Typ, den diese Version nicht kennt (\"{{type}}\"). Er bleibt unverändert gespeichert; füge einen Trigger hinzu, um ihn zu ersetzen.",
         "removeLastConfirm": "Auslöser entfernen",
         "quietPeriod": "Ruhezeit (Minuten)",
-        "quietPeriodHelp": "Minuten, die nach einem Lauf auf einem Gerät gewartet werden, bevor ein Auslöser diese Automatisierung dort erneut starten kann. 0 schaltet die Ruhezeit aus.",
+        "quietPeriodHelp": "Ein Gerät führt diese Automatisierung in so vielen Minuten höchstens einmal aus, gezählt ab der geplanten Zeit oder dem Ereignis. 0: Jeder Auslöser startet einen Lauf.",
         "errTriggerLimit": "Eine Automatisierung kann bis zu {{max}} Auslöser haben.",
         "errScheduleLimit": "Eine Automatisierung kann bis zu {{max}} Zeitplan-Auslöser haben.",
         "errCron": "Geben Sie einen Cron-Ausdruck mit fünf Feldern ein, zum Beispiel 0 */6 * * *.",
@@ -1973,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Installationsskripte benötigen genau ein Zielbetriebssystem.",
       "issueScriptTooLarge": "Jedes Installationsskript darf höchstens 64 KiB groß sein.",
       "issueArgsUnsupportedForFileType": "Argumente für die stille Installation werden für diesen Installationstyp nicht unterstützt."
+    },
+    "editPackageDialog": {
+      "title": "Paket bearbeiten",
+      "editNamed": "{{name}} bearbeiten",
+      "sharedByAll": "Alle Organisationen teilen sich dieses Paket. Die Änderung gilt für jede von ihnen.",
+      "noCategory": "Keine Kategorie",
+      "nameHint": "Abläufe vergleichen diesen Namen mit der installierten Software. Solange keine installierte Software den neuen Namen hat, installiert ein Ablauf das Paket bei jeder Ausführung erneut.",
+      "website": "Website",
+      "icon": "Symboladresse",
+      "iconHint": "Wird mit dem Paket gespeichert. Die Bibliothek zeigt das Symbol noch nicht an.",
+      "managed": "Verwaltetes Paket",
+      "managedHint": "Eine Kennzeichnung für Ihre Unterlagen. Sie installiert und aktualisiert nichts.",
+      "addressInvalid": "Geben Sie eine Adresse ein, die mit https:// oder http:// beginnt",
+      "addressCannotBeRemoved": "Die Adresse kann geändert, aber nicht entfernt werden.",
+      "saved": "„{{name}}“ gespeichert",
+      "failed": "Paket konnte nicht gespeichert werden"
     },
     "builtinPackageDetail": {
       "website": "Website",

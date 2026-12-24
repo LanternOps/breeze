@@ -1124,7 +1124,8 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   //   rate-card assignment picks what that org is billed (the manage_billing_catalog:set_org_price precedent);
   // - partner billing settings rewrite every org's invoice defaults and customer-facing text; org billing settings
   //   change one org's tax, terms and the contact its invoices are emailed to;
-  // - an org-owned agreement template's draft versions are append-only, and publish / archive cannot be undone
+  // - an org-owned agreement template's draft versions are append-only, publish cannot be undone, and an
+  //   archived template comes back only in the web app
   //   (the partner-wide ones are refused in the handler, W14-D5); filing a signed agreement cannot be undone.
   // Every write's result and audit row carries the previous values (QW3).
   manage_billing_profiles: [

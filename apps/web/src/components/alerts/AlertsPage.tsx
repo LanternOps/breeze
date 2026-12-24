@@ -23,7 +23,11 @@ import { fillDevicePlaceholders, type FilterConditionGroup } from '@breeze/share
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import type { SetListFilter } from '../shared/filter/types';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -165,7 +169,7 @@ export default function AlertsPage() {
   // neutral spinner (no false "healthy" flash), and 'error' falls through to
   // the neutral all-clear rather than fabricating a zero-device claim.
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [selectedAlertNotifications, setSelectedAlertNotifications] = useState<NotificationHistory[]>([]);
@@ -368,10 +372,12 @@ export default function AlertsPage() {
           void navigateTo('/login', { replace: true });
           return;
         }
-        throw new Error(stableT('alertsPage.failedToFetchAlerts'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
       const data = await response.json();
       if (fetchId !== alertsFetchId.current) return;
+      // Never "All clear" for an answer without a list.
+      if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
       setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
       setListTotal(readListTotal(data, raw.length));
@@ -379,9 +385,11 @@ export default function AlertsPage() {
       setFailedView(null);
     } catch (err) {
       if (fetchId !== alertsFetchId.current) return;
-      console.error('Failed to fetch alerts:', err);
-      setError(err instanceof Error ? err.message : stableT('alertsPage.genericError'));
-      if (rowsOutdated.current) {
+      const loadError = loadErrorFromThrown(err);
+      if (!loadError) return; // the session ended: the login page takes over
+      setError(loadError);
+      // Rows a person may no longer read do not stay under a notice.
+      if (rowsOutdated.current || loadError.kind === 'forbidden') {
         setAlerts([]);
         setListTotal(0);
         setLoadedView(null);
@@ -746,13 +754,19 @@ export default function AlertsPage() {
       {pageHeading}
       {siteChip}
 
-      {!siteHeld && !held && error && !listFailed && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <StateRegion label={t('alertsPage.alerts')} className="empty:!mt-0">
+        {!siteHeld && !held && error && !listFailed && (
+          <ReadFailed
+            variant="warning"
+            message={t('alertsPage.failedToFetchAlerts')}
+            onRetry={() => fetchAlerts({ background: true })}
+            testId="alerts-refresh-failed"
+            retryTestId="alerts-refresh-retry"
+          />
+        )}
+      </StateRegion>
 
-      {!siteHeld && !held && openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
+      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
@@ -783,56 +797,38 @@ export default function AlertsPage() {
             </button>
           </div>
         ) : waitsForRows ? (
-          <div className="flex items-center justify-center py-12">
+          <div role="status" data-state-loading="" className="flex items-center justify-center py-12">
             <div className="text-center">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
               <p className="mt-4 text-sm text-muted-foreground">{t('alertsPage.loadingAlerts')}</p>
             </div>
           </div>
-        ) : listFailed && deviceFiltered ? (
-          <div role="alert" data-testid="alert-device-filter-error" className="flex items-center gap-3 text-sm">
-            <span>{t('devices:deviceList.advancedFilterFailed')}</span>
-            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        ) : listFailed && filtersActive ? (
-          <div role="alert" data-testid="alert-list-fetch-error" className="flex items-center gap-3 text-sm">
-            <span>{t('alertsPage.failedToFetchAlerts')}</span>
-            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
-              {t('alertsPage.tryAgain')}
-            </button>
-          </div>
-        ) : listFailed ? (
-          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-            <p className="text-sm text-destructive">{error}</p>
-            <button
-              type="button"
-              onClick={() => void fetchAlerts()}
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              {t('alertsPage.tryAgain')}
-            </button>
-          </div>
+        ) : listFailed && error ? (
+          <LoadErrorState
+            error={error}
+            title={deviceFiltered && error.kind !== 'timeout' ? t('devices:deviceList.advancedFilterFailed') : t('alertsPage.failedToFetchAlerts')}
+            onRetry={retryList}
+            testId={deviceFiltered ? 'alert-device-filter-error' : 'alert-list-fetch-error'}
+          />
         ) : noDevices ? (
           // No devices are enrolled yet, so "all clear" would be a false health
           // signal. Point the user at enrolling their first device instead.
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-muted p-4 mb-4">
-              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noDevicesTitle')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm mb-4">
-              {t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
-            </p>
-            <a
-              href="/devices#add-device"
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
-            >
-              <HardDriveDownload className="h-4 w-4" />
-              {t('alertsPage.installYourFirstDevice')}
-            </a>
-          </div>
+          <EmptyState
+            icon={<HardDriveDownload className="h-7 w-7" />}
+            title={t('alertsPage.noDevicesTitle')}
+            headingLevel={2}
+            description={t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
+            testId="alerts-empty-no-devices"
+            action={(
+              <a
+                href="/devices#add-device"
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
+              >
+                <HardDriveDownload className="h-4 w-4" />
+                {t('alertsPage.installYourFirstDevice')}
+              </a>
+            )}
+          />
         ) : showEmptyState && deviceStatus === 'loading' ? (
           // Device status not yet known — show a neutral spinner rather than
           // flashing either "no devices" or "your fleet is healthy".
@@ -843,32 +839,30 @@ export default function AlertsPage() {
           // The devices request failed, so we cannot prove the fleet is empty OR
           // healthy. State the one fact we have (no active alerts) and flag the
           // unknown device status instead of asserting all-clear.
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-muted p-4 mb-4">
-              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noActiveAlerts')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm">
-              {t('alertsPage.deviceStatusUnavailable')}
-            </p>
-          </div>
+          <EmptyState
+            icon={<HardDriveDownload className="h-7 w-7" />}
+            title={t('alertsPage.noActiveAlerts')}
+            headingLevel={2}
+            description={t('alertsPage.deviceStatusUnavailable')}
+            testId="alerts-empty-device-status-unknown"
+          />
         ) : showEmptyState ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-success/10 p-4 mb-4">
-              <CheckCircle className="h-8 w-8 text-success" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.allClear')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm mb-4">
-              {t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
-            </p>
-            <a
-              href="/alerts/monitors"
-              className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
-            >
-              <Settings2 className="h-4 w-4" />
-              {t('alertsPage.setUpMonitors')}
-            </a>
-          </div>
+          <EmptyState
+            icon={<CheckCircle className="h-7 w-7 text-success" />}
+            title={t('alertsPage.allClear')}
+            headingLevel={2}
+            description={t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
+            testId="alerts-empty-all-clear"
+            action={(
+              <a
+                href="/alerts/monitors"
+                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
+              >
+                <Settings2 className="h-4 w-4" />
+                {t('alertsPage.setUpMonitors')}
+              </a>
+            )}
+          />
         ) : (
           <AlertList
             alerts={alerts}

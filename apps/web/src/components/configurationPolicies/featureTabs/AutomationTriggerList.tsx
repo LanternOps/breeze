@@ -322,7 +322,8 @@ export default function AutomationTriggerList({
         </p>
       )}
 
-      {allEvents && !isFlow && <EventRateLimitNote className="mt-2" />}
+      {/* The limit is for items with a quiet period. */}
+      {allEvents && !isFlow && quietPeriodMinutes > 0 && <EventRateLimitNote className="mt-2" />}
       {allEvents && isFlow && (
         <p data-testid={`${idPrefix}-flow-rate-limit-note`} className="mt-2 text-xs text-muted-foreground">
           {copy("rateLimitNote")}

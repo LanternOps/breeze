@@ -43,13 +43,13 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `components/ticketImport/MappingsStep.tsx:152-154` turns the failure into an empty list; the selects at `:273-277` then offer only "no category". Verified in code.
 - Cost: A. Size: S.
-- Fix: a message with Retry above the group mapping. Filed: . Fixed: .
+- Fix: a message with Retry above the group mapping. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the group mapping says that the categories could not be loaded, with Retry, and Save waits for them.
 
 ### F3. When the list of source systems fails to load, Connect can never be pressed and nothing says why
 - Rule: 15. Mark: Partial.
 - Evidence: `components/ticketImport/TicketImportPage.tsx:149` turns the failure into an empty list; the select is then empty (`components/ticketImport/ConnectStep.tsx:161-163`), and the button needs a choice from it (`:101`). Verified in code.
 - Cost: A. Size: S.
-- Fix: `ErrorState` with Retry in place of the form. Filed: . Fixed: .
+- Fix: `ErrorState` with Retry in place of the form. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the step says in place of the choice that the help desks could not be loaded, with Retry; what was typed stays.
 
 ### F4. A source organization without an exact name match is chosen in a plain select with every organization in it
 - Rule: 6. Mark: Partial.
@@ -67,7 +67,7 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: sources (`components/ticketImport/TicketImportPage.tsx:227`), windows (`components/ticketImport/MigrationWindows.tsx:110`), issues (`components/ticketImport/RunReport.tsx:194`), created contacts (`components/ticketImport/CreatedContactsPanel.tsx:128`), existing service principals (`components/ticketImport/ConnectStep.tsx:228`); runs (`components/ticketImport/TicketImportPage.tsx:140-142`). Loading one source does offer it (`:274-282`). Verified in code.
 - Cost: B. Size: S.
-- Fix: `ErrorState` with Retry. Filed: . Fixed: .
+- Fix: `ErrorState` with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: sources, runs, windows, issues, created contacts and service principals each say what failed, with Retry.
 
 ### F7. Connect is grey without saying which field is missing
 - Rule: 9. Mark: Partial.

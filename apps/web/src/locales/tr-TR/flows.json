@@ -116,7 +116,8 @@
       "create_alert": "Uyarı oluştur"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "openDelivery": "Teslimat ayarlarını aç"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Henüz çalıştırma yok.",
     "emptyFiltered": "Bu filtreyle eşleşen çalıştırma yok.",
+    "newer_one": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "newer_other": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "showNewest": "En yeni çalıştırmaları göster",
     "status": {
       "queued": "Sırada",
       "running": "Çalışıyor",
@@ -283,9 +287,19 @@
     },
     "filter": {
       "label": "Durum",
-      "all": "Tüm durumlar"
+      "all": "Tüm durumlar",
+      "unknown": "Bilinmeyen durum"
     },
-    "loadFailed": "Çalıştırmalar yüklenemedi."
+    "scope": {
+      "limited": "Yalnızca {{org}} çalıştırmaları gösteriliyor.",
+      "limitedUnnamed": "Yalnızca seçili kuruluşun çalıştırmaları gösteriliyor.",
+      "all": "Tüm kuruluşlarınızın çalıştırmaları gösteriliyor.",
+      "showAll": "Tüm kuruluşları göster",
+      "showOne": "Yalnızca {{org}} göster",
+      "showOneUnnamed": "Yalnızca seçili kuruluşu göster"
+    },
+    "loadFailed": "Çalıştırmalar yüklenemedi.",
+    "refreshFailed": "Liste güncellenemedi. Son okunan çalıştırmaları gösteriyor."
   },
   "runDetail": {
     "title": "Akış çalıştırması",
@@ -447,7 +461,6 @@
     "title": "Son teslimatlar",
     "empty": "Henüz teslimat yok.",
     "loadFailed": "Teslimatlar yüklenemedi.",
-    "loadMore": "Daha fazla yükle",
     "hidden": "Teslimat kimlikleri ve kuruluş değerleri erişiminizle gizlenir.",
     "columns": {
       "received": "Alındı",

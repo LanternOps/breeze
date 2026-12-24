@@ -1,10 +1,15 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import AccessDenied from '../shared/AccessDenied';
+import { readBody, useRead } from '../shared/states/useRead';
+import { ReadRegion } from '../shared/states/ReadRegion';
+import { StateRegion } from '../shared/states/StateRegion';
 // Initializes the shared i18next singleton — same reasoning as the sibling
 // monitoring components (see MonitorEditor.tsx).
 import '../../lib/i18n';
@@ -75,52 +80,73 @@ function sortEpisodesNewestFirst(episodes: MonitorEpisodeView[]): MonitorEpisode
   return [...episodes].sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
 }
 
+/** A list answer. Another shape is not a read, so it is not shown as "nothing yet". */
+async function loadRows<T>(url: string, signal: AbortSignal): Promise<T[]> {
+  const body = await readBody<{ data?: unknown }>(await fetchWithAuth(url, { signal }));
+  if (!Array.isArray(body?.data)) throw new Error('monitor activity response has no list');
+  return body.data as T[];
+}
+
+const loadActivity = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
+const loadEpisodes = async (url: string, signal: AbortSignal) =>
+  sortEpisodesNewestFirst(await loadRows<MonitorEpisodeView>(url, signal));
+
+/** The episodes of the opened device, read each time it is opened. */
+function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: string }) {
+  const { t } = useTranslation('monitoring');
+  const { data: episodes, error, reload } = useRead(`/monitor-definitions/${monitorId}/episodes?deviceId=${deviceId}`, loadEpisodes);
+  return (
+    <StateRegion label={t('activity.episodes.title')} className="mt-2">
+      {error?.kind === 'forbidden' ? (
+        <AccessDenied testId={`monitor-activity-episodes-denied-${deviceId}`} />
+      ) : error ? (
+        <ReadFailed
+          message={t('activity.episodes.loadFailed')}
+          onRetry={reload}
+          testId={`monitor-activity-episodes-error-${deviceId}`}
+          retryTestId={`monitor-activity-episodes-retry-${deviceId}`}
+        />
+      ) : !episodes ? (
+        <p className="text-xs text-muted-foreground" data-state-loading="">{t('editor.loading')}</p>
+      ) : episodes.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('activity.episodes.empty')}</p>
+      ) : (
+        <ul className="space-y-1">
+          {episodes.map((ep) => (
+            <li
+              key={ep.id}
+              data-testid={`monitor-activity-episode-${ep.id}`}
+              className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5 text-xs last:border-b-0"
+            >
+              <span>{formatTimeAgo(ep.startedAt)}</span>
+              <span>
+                {ep.endReason
+                  ? END_REASON_KEYS[ep.endReason]
+                    ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
+                    : ep.endReason
+                  : '—'}
+              </span>
+              <span>
+                {ep.responseOutcome
+                  ? OUTCOME_KEYS[ep.responseOutcome]
+                    ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
+                    : ep.responseOutcome
+                  : '—'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </StateRegion>
+  );
+}
+
 export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: MonitorActivityTabProps) {
   const { t } = useTranslation('monitoring');
-  const [rows, setRows] = useState<MonitorActivityRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadActivity);
   const [expandedDeviceId, setExpandedDeviceId] = useState<string | null>(null);
-  const [episodesByDevice, setEpisodesByDevice] = useState<Record<string, MonitorEpisodeView[]>>({});
-  const [episodesLoading, setEpisodesLoading] = useState(false);
   const [resettingDeviceId, setResettingDeviceId] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
-
-  const fetchRows = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetchWithAuth(`/monitor-definitions/${monitorId}/devices`);
-      const data = response.ok ? await response.json() : { data: [] };
-      setRows(Array.isArray(data?.data) ? data.data : []);
-    } catch {
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [monitorId]);
-
-  useEffect(() => {
-    void fetchRows();
-  }, [fetchRows]);
-
-  const toggleExpand = (deviceId: string) => {
-    if (expandedDeviceId === deviceId) {
-      setExpandedDeviceId(null);
-      return;
-    }
-    setExpandedDeviceId(deviceId);
-    if (episodesByDevice[deviceId]) return;
-    setEpisodesLoading(true);
-    void fetchWithAuth(`/monitor-definitions/${monitorId}/episodes?deviceId=${deviceId}`)
-      .then((res) => (res.ok ? res.json() : { data: [] }))
-      .then((data) =>
-        setEpisodesByDevice((prev) => ({
-          ...prev,
-          [deviceId]: sortEpisodesNewestFirst(Array.isArray(data?.data) ? data.data : []),
-        })),
-      )
-      .catch(() => setEpisodesByDevice((prev) => ({ ...prev, [deviceId]: [] })))
-      .finally(() => setEpisodesLoading(false));
-  };
 
   const handleReset = async (deviceId: string) => {
     setResetting(true);
@@ -132,7 +158,7 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
         onUnauthorized: UNAUTHORIZED,
       });
       setResettingDeviceId(null);
-      void fetchRows();
+      read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('activity.reset.error'));
@@ -141,26 +167,16 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12" data-testid="monitor-activity-loading">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
+  const resettingRow = read.data?.find((r) => r.deviceId === resettingDeviceId);
 
-  if (rows.length === 0) {
-    return (
+  return (
+    <ReadRegion read={read} label={t('activity.title')} errorTitle={t('activity.loadFailed')} layout="rows" testId="monitor-activity">
+    {(rows) => rows.length === 0 ? (
       <div className="rounded-lg border bg-card p-8 text-center" data-testid="monitor-activity-empty">
         <p className="text-sm font-medium">{t('activity.empty.title')}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t('activity.empty.body')}</p>
       </div>
-    );
-  }
-
-  const resettingRow = rows.find((r) => r.deviceId === resettingDeviceId);
-
-  return (
+    ) : (
     <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs" data-testid="monitor-activity-tab">
       <h2 className="text-sm font-semibold">{t('activity.title')}</h2>
       <table className="w-full text-sm">
@@ -179,7 +195,6 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
           {rows.map((row) => {
             const escalated = row.escalatedAt != null;
             const expanded = expandedDeviceId === row.deviceId;
-            const episodes = episodesByDevice[row.deviceId];
             return (
               <Fragment key={row.deviceId}>
                 <tr data-testid={`monitor-activity-row-${row.deviceId}`}>
@@ -187,7 +202,7 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
                     <button
                       type="button"
                       data-testid={`monitor-activity-expand-${row.deviceId}`}
-                      onClick={() => toggleExpand(row.deviceId)}
+                      onClick={() => setExpandedDeviceId(expanded ? null : row.deviceId)}
                       className="font-medium text-primary hover:underline"
                     >
                       {row.deviceName}
@@ -243,37 +258,7 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
                   <tr>
                     <td colSpan={7} className="bg-muted/30 px-4 py-3" data-testid={`monitor-activity-episodes-${row.deviceId}`}>
                       <h3 className="text-xs font-semibold uppercase text-muted-foreground">{t('activity.episodes.title')}</h3>
-                      {episodesLoading && !episodes ? (
-                        <p className="mt-2 text-xs text-muted-foreground">{t('editor.loading')}</p>
-                      ) : (episodes ?? []).length === 0 ? (
-                        <p className="mt-2 text-xs text-muted-foreground">{t('devices.empty')}</p>
-                      ) : (
-                        <ul className="mt-2 space-y-1">
-                          {(episodes ?? []).map((ep) => (
-                            <li
-                              key={ep.id}
-                              data-testid={`monitor-activity-episode-${ep.id}`}
-                              className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5 text-xs last:border-b-0"
-                            >
-                              <span>{formatTimeAgo(ep.startedAt)}</span>
-                              <span>
-                                {ep.endReason
-                                  ? END_REASON_KEYS[ep.endReason]
-                                    ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
-                                    : ep.endReason
-                                  : '—'}
-                              </span>
-                              <span>
-                                {ep.responseOutcome
-                                  ? OUTCOME_KEYS[ep.responseOutcome]
-                                    ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
-                                    : ep.responseOutcome
-                                  : '—'}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                      <DeviceEpisodes monitorId={monitorId} deviceId={row.deviceId} />
                     </td>
                   </tr>
                 )}
@@ -295,5 +280,7 @@ export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: M
         confirmTestId="monitor-activity-reset-confirm"
       />
     </div>
+    )}
+    </ReadRegion>
   );
 }

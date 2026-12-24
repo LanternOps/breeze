@@ -289,11 +289,16 @@ Breeze does not create simulated verification records or silent pending restores
 
 ## SQL Server backup chain broken
 
-**Symptom:** Differential or log backups fail with a chain continuity error.
+**Symptom:** The backup chain of a database is marked broken. Backups keep running and keep succeeding: the mark is about what they can be restored on.
 
-**Cause:** A full backup is needed to start a new chain. This happens after a database restore, a backup to a different tool, or a missed full backup.
+**Cause:** The reason stored with the chain says which of these it is:
 
-**Fix:** Run a manual **Full** backup for the affected database from the [SQL Server tab](/backup/sql-server/). Subsequent differential and log backups will chain from it.
+- `database_backup_lsn_mismatch`: a differential backup builds on a full backup that is not the one Breeze has for this chain. This happens after another tool made a full backup of the database, or when a full backup finished in SQL Server but its upload did not. Later differentials do not build on the stored full backup either. Log backups are not affected: they can still be restored on top of it, as long as none is missing.
+- `missing_full_backup`: Breeze has no full backup for the chain, so the differential and log backups cannot be restored from Breeze alone.
+
+**What happens to the stored backups:** The stored full backup is kept past its retention window until the next full backup has taken its place, because the backups already taken may still need it.
+
+**Fix:** Run a manual **Full** backup for the affected database from the [SQL Server tab](/backup/sql-server/). It starts a new chain, and later differential and log backups build on it. If another tool also backs up the database, have it make copy-only full backups, which leave the chain alone.
 
 ---
 

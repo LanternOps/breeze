@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Onayla",
       "approveSelected": "Seçileni onayla ({{count}})",
       "approving": "Onaylanıyor...",
       "clearAll": "Tümünü temizle",
       "clearSelection": "Seçimi temizle",
       "deselectAllVisible": "Tüm görünürlerin seçimini kaldır",
-      "dismiss": "Kapat",
       "dismissSelected": "Seçileni reddet ({{count}})",
       "dismissing": "Kapatılıyor...",
       "selectAllVisible": "Görünenlerin tümünü seç",
       "selectAllVisibleAssets": "Tüm görünür varlıkları seç",
       "selectAsset": "Varlık seçin {{asset}}",
-      "viewDetails": "Ayrıntıları görüntüle",
-      "settings": "Ayarlar…"
+      "viewDetails": "Ayrıntıları görüntüle"
     },
     "columns": {
       "approval": "Onay",

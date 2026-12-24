@@ -2080,6 +2080,7 @@
         },
         "title": "Hoja de horas",
         "selectTechnician": "Seleccionar técnico",
+        "techniciansFailed": "No se pudieron cargar los técnicos.",
         "myTimesheet": "mi hoja de horas",
         "previousWeek": "Semana anterior",
         "weekOf": "Semana de {{week}}",
@@ -2220,7 +2221,6 @@
         },
         "errors": {
           "fetchAssets": "No se pudieron recuperar los activos de monitoreo",
-          "generic": "Se produjo un error",
           "loadDetails": "No se pudieron cargar los detalles de monitoreo",
           "update": "No se pudo actualizar",
           "disableMonitoring": "No se pudo deshabilitar el monitoreo",
@@ -2234,9 +2234,6 @@
         "everyInterval": "cada {{interval}}",
         "lastPolled": "Último encuestado {{time}}",
         "configureMonitoring": "Configurar monitoreo",
-        "pauseSnmpPolling": "Pausar el sondeo SNMP",
-        "resumeSnmpPolling": "Reanudar el sondeo SNMP",
-        "disableSnmpMonitoring": "Deshabilitar monitoreo SNMP",
         "needsOrgSelection": "Los activos de monitoreo de red pertenecen a una sola organización.",
         "loadingAssets": "Cargando recursos de monitoreo...",
         "showingAllDiscoveredAssets": "Mostrando todos los activos descubiertos",
@@ -2311,7 +2308,6 @@
         "yesDisable": "Sí, desactivar",
         "monitoringNotActive": "El monitoreo no está activo para este activo.",
         "saving": "Guardando...",
-        "openSettings": "Configuración…",
         "reachability": {
           "responding": "Responde",
           "notResponding": "No responde",
@@ -3105,6 +3101,9 @@
     "onedrive": {
       "presetLabel": "Informa estado de OneDrive",
       "empty": "Todavía ningún dispositivo informa estado de OneDrive. Habilita la función OneDrive Helper en una política de configuración y asígnala a tus dispositivos: informarán en el siguiente latido después de que se aplique la política.",
+      "deviceLoading": "Cargando el estado de OneDrive…",
+      "deviceLoadFailed": "No se pudo cargar el estado de OneDrive",
+      "deviceEmpty": "Todavía no se informó ningún estado de OneDrive: el agente lo informa en el siguiente latido después de que se aplique una política.",
       "tiles": {
         "devicesReporting": "Dispositivos que informan",
         "devicesWithState": "dispositivos con estado de OneDrive",

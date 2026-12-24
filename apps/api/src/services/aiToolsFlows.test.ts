@@ -265,7 +265,7 @@ describe('flow run AI tools (W04)', () => {
   });
 
   it('list_flow_runs passes the filter through', async () => {
-    vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+    vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
     expect(await callAs(userAuth, 'list_flow_runs', { flowId: FLOW_ID, status: 'running', limit: 5 })).toEqual({ runs: [], total: 0 });
     expect(listFlowRuns).toHaveBeenCalledWith(userAuth, { flowId: FLOW_ID, orgId: undefined, status: 'running', limit: 5 });
   });
@@ -323,7 +323,7 @@ describe('flow run AI tools (W04)', () => {
   it.each([['a site-limited user', siteLimited], ['a device-bound agent', deviceBound]])(
     'list_flow_runs for %s passes its auth to the service (summaries carry no bodies)',
     async (_label, who) => {
-      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
       expect(await callAs(who, 'list_flow_runs', {})).toEqual({ runs: [], total: 0 });
       expect(listFlowRuns).toHaveBeenCalledWith(who, { flowId: undefined, orgId: undefined, status: undefined, limit: undefined });
     },

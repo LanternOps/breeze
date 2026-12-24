@@ -15,6 +15,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
 import { deviceScriptsViewHash, scriptsViewFromHash, type ScriptsView } from '@/lib/deviceScriptsLink';
 import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -584,7 +585,11 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       parameters,
       runAs,
       tScripts('scriptExecutionsPage.errors.execute'),
-    );
+    ).catch((err: unknown) => {
+      // It may be running, and the message points to the runs. The message does not wait for them.
+      if (err instanceof UnknownOutcomeError) void fetchHistory(true);
+      throw err;
+    });
 
     if (data.targets.some(target => target.admission === 'admitted')) {
       await fetchHistory(true);

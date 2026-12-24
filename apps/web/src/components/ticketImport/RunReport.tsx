@@ -5,7 +5,9 @@ import { formatDateTime } from '../../lib/dateTimeFormat';
 import { runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { PARTNER_WIDE, readImport, RUN_ISSUE_KINDS, type ImportRun, type RunIssue, type RunIssueKind } from './ticketImportApi';
-import { Notice, buttonSecondary, formatBytes, formatCount, inputClass, type TFunction } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Notice, buttonSecondary, formatBytes, formatCount, inputClass, type TFunction } from './importUi';
 
 /**
  * A run's report (#8313 W6; spec 2026-10-19 §5.10): the typed counters, a dry
@@ -156,22 +158,37 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
   const [issues, setIssues] = useState<RunIssue[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What could not be read, and from where: Retry reads that page again.
+  const [failure, setFailure] = useState<{ after: string | null; replace: boolean; error: LoadError } | null>(null);
+  const loadSeq = useRef(0);
+  const shownFor = useRef('');
 
   const load = useCallback(async (after: string | null, replace: boolean) => {
+    const seq = ++loadSeq.current;
+    const question = `${runId}:${kind}`;
+    if (shownFor.current !== question) {
+      // Rows and a failure of another run or kind say nothing about this one.
+      shownFor.current = question;
+      setIssues([]);
+      setNext(null);
+      setFailure(null);
+    }
     setLoading(true);
-    setFailed(false);
     const params = new URLSearchParams({ limit: String(PAGE) });
     if (kind) params.set('kind', kind);
     if (after) params.set('after', after);
     try {
       const page = await readImport<RunIssue[]>(`/ticket-imports/runs/${runId}/issues?${params}`);
+      if (seq !== loadSeq.current) return;
       setIssues((prev) => (replace ? page.data : [...prev, ...page.data]));
       setNext(page.next);
-    } catch {
-      setFailed(true);
+      setFailure(null);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      const error = loadErrorFromThrown(err);
+      setFailure(error && { after, replace, error });
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [runId, kind]);
 
@@ -191,8 +208,9 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
           {kinds.map((k) => <option key={k} value={k}>{t(/* i18n-dynamic */ `issues.kind.${k}`)}</option>)}
         </select>
       </div>
-      {failed && <Notice tone="error" testId="ticket-import-issues-failed">{t('issues.loadFailed')}</Notice>}
-      {!failed && issues.length === 0 && !loading && (
+      <StateRegion label={t('issues.title')} className="space-y-2">
+      {failure && <ImportReadFailed error={failure.error} message={t('issues.loadFailed')} onRetry={() => load(failure.after, failure.replace)} testId="ticket-import-issues-failed" />}
+      {!failure && issues.length === 0 && !loading && (
         <p className="text-sm text-muted-foreground" data-testid="ticket-import-issues-empty">{t('issues.empty')}</p>
       )}
       {issues.length > 0 && (
@@ -223,6 +241,7 @@ function IssueList({ runId, sourceId, focusKinds, refreshKey }: { runId: string;
           </table>
         </div>
       )}
+      </StateRegion>
       {next && (
         <button type="button" className={`${buttonSecondary} mt-2`} onClick={() => void load(next, false)} disabled={loading}
           data-testid="ticket-import-issues-more">{t('issues.more')}</button>

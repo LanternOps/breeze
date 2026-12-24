@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Contatos da organização",
+    "contactsFailed": "Não foi possível carregar os contatos da organização.",
+    "portalUsersFailed": "Não foi possível carregar os usuários do portal.",
     "saveContact": "Salvar solicitante como contato da organização",
     "saveContactHint": "Requer um endereço de e-mail. Nenhuma conta do portal ou convite é criado. Se vinculado a uma conta existente do portal, essa conta pode ver este ticket.",
     "limitHint": "São listados até 100 contatos da organização. Para outro contato, digite o nome e o e-mail manualmente.",
@@ -381,6 +383,7 @@
     "unknownSender": "(remetente desconhecido)",
     "noSubject": "(sem assunto)",
     "selectOrganization": "Selecionar organização…",
+    "orgsFailed": "Não foi possível carregar as organizações.",
     "createTicket": "Criar chamado",
     "convertToTicket": "Converter em chamado",
     "dismiss": "Dispensar",
@@ -421,12 +424,14 @@
     "requesterEmail": "E-mail do solicitante",
     "deviceOptional": "Dispositivo (opcional)",
     "category": "Categoria",
+    "categoriesFailed": "Não foi possível carregar as categorias.",
     "priority": "Prioridade",
     "creating": "Criando",
     "createTicket": "Criar chamado",
     "creationFailed": "Falha ao criar chamado. Tente novamente.",
     "createdToast": "Chamado {{number}} criado",
     "startFromForm": "Começar a partir de um formulário (opcional)",
+    "formsFailed": "Não foi possível carregar os formulários de abertura.",
     "blankTicketOption": "Chamado em branco",
     "priorityOptions": {
       "low": "Baixa",
@@ -517,8 +522,9 @@
       "closed": "Fechado"
     },
     "empty": {
-      "title": "Nenhum chamado ainda",
-      "description": "Chamados chegam pelo portal do cliente, por regras de alerta e por técnicos. Crie o primeiro ou configure uma regra de alerta para abrir chamados automaticamente."
+      "title": "Nenhum chamado aberto",
+      "description": "Os chamados resolvidos e fechados estão em Fechados. Os novos chegam pelo portal do cliente, por regras de alerta e por técnicos.",
+      "viewClosed": "Ver chamados fechados"
     },
     "bulk": {
       "assignToAria": "Atribuir em massa a",
@@ -668,11 +674,11 @@
       "reopened": "{{number}} foi reaberto.",
       "reopenFailed": "Não foi possível reabrir o ticket.",
       "loading": "Carregando chamados…",
-      "candidatesFailed": "Não foi possível carregar os chamados. Feche a caixa de diálogo e tente novamente.",
+      "candidatesFailed": "Não foi possível carregar os chamados.",
       "noCandidates": "Não há outros chamados abertos nesta organização.",
       "noCandidatesAll": "Nenhum outro ticket nesta organização.",
       "previewLoading": "Verificando a mesclagem…",
-      "previewFailed": "Não foi possível verificar esta mesclagem. Escolha o chamado novamente para tentar outra vez.",
+      "previewFailed": "Não foi possível verificar esta mesclagem.",
       "side": {
         "source": "Este chamado",
         "survivor": "O destino",
@@ -1174,11 +1180,13 @@
       "os": "Sistema operacional",
       "signedIn": "Conectado",
       "nobodySignedIn": "Ninguém conectado",
+      "sessionFailed": "Não foi possível carregar quem está conectado.",
       "lastUser": "Último usuário {{user}}",
       "activeAlerts": "Alertas ativos",
       "noAlerts": "Nenhum alerta ativo",
       "alertsFailed": "Não foi possível carregar os alertas.",
       "untitledAlert": "Alerta sem título",
+      "alertMenu": "Mais ações: {{title}}",
       "userSignedIn": "{{user}} conectado",
       "alertCount": "{{count}} alertas",
       "alertCount_one": "{{count}} alerta",

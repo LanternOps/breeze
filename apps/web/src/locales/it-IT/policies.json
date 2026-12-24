@@ -212,7 +212,7 @@
         "unknownTriggerType": "Questa automazione ha un tipo di trigger che questa versione non riconosce (\"{{type}}\"). Viene mantenuto così com'è salvato; aggiungi un trigger per sostituirlo.",
         "removeLastConfirm": "Rimuovi trigger",
         "quietPeriod": "Periodo di quiete (minuti)",
-        "quietPeriodHelp": "Minuti di attesa dopo un’esecuzione su un dispositivo prima che un trigger possa avviare di nuovo qui questa automazione. 0 lo disattiva.",
+        "quietPeriodHelp": "Un dispositivo esegue questa automazione al massimo una volta in questo numero di minuti, contati dall’orario pianificato o dall’evento. 0: ogni trigger avvia un’esecuzione.",
         "errTriggerLimit": "Un’automazione può avere fino a {{max}} trigger.",
         "errScheduleLimit": "Un’automazione può avere fino a {{max}} trigger di pianificazione.",
         "errCron": "Inserisci un’espressione cron a cinque campi, ad esempio 0 */6 * * *.",
@@ -1973,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Gli script di installazione richiedono esattamente un sistema operativo di destinazione.",
       "issueScriptTooLarge": "Ogni script di installazione deve essere di 64 KiB o meno.",
       "issueArgsUnsupportedForFileType": "Gli argomenti di installazione silenziosa non sono supportati per questo tipo di installer."
+    },
+    "editPackageDialog": {
+      "title": "Modifica pacchetto",
+      "editNamed": "Modifica {{name}}",
+      "sharedByAll": "Tutte le organizzazioni condividono questo pacchetto. La modifica vale per ognuna.",
+      "noCategory": "Nessuna categoria",
+      "nameHint": "I flussi confrontano questo nome con il software installato. Finché nessun software installato ha il nuovo nome, un flusso installa di nuovo il pacchetto a ogni esecuzione.",
+      "website": "Sito web",
+      "icon": "Indirizzo dell’icona",
+      "iconHint": "Viene salvato con il pacchetto. La libreria non mostra ancora l’icona.",
+      "managed": "Pacchetto gestito",
+      "managedHint": "Un contrassegno per i tuoi registri. Non installa né aggiorna nulla.",
+      "addressInvalid": "Inserisci un indirizzo che inizi con https:// o http://",
+      "addressCannotBeRemoved": "L’indirizzo può essere modificato, ma non rimosso.",
+      "saved": "“{{name}}” salvato",
+      "failed": "Impossibile salvare il pacchetto"
     },
     "builtinPackageDetail": {
       "website": "sito web",

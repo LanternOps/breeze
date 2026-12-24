@@ -358,6 +358,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Yedekleme verileri yükleniyor...",
     "noBackupConfigured": "Yedekleme yapılandırılmadı",
+    "statusLoadFailed": "Bu cihazın yedekleme durumu okunamadı.",
+    "seedingLoadFailed": "Bu cihazın aşamalı ilk yedekleme ilerlemesi okunamadı.",
+    "statusUnknownRunBackup": "Yedekleme durumu bilinmiyor. Bir yedekleme başlatmadan önce yeniden okuyun.",
     "assignABackupPolicyToProtectThisDevice": "Bu cihazı korumak için bir yedekleme ilkesi atayın.",
     "lastBackup": "Son yedekleme",
     "lastBackupEnded": "bitiş {{time}}",
@@ -376,6 +379,7 @@
     "fullLog": "Tam günlük",
     "refresh": "Yenile",
     "jobHistory": "İş Geçmişi",
+    "jobsLoadFailed": "İş geçmişi okunamadı.",
     "type": "Tür",
     "status": "Durum",
     "started": "Başlatıldı",
@@ -395,6 +399,7 @@
     "state": "Eyalet",
     "noVssWriterDetailsWereReportedForThe": "En son yedekleme için VSS yazıcı ayrıntıları bildirilmedi.",
     "restorePoints": "Geri Yükleme Noktaları",
+    "restorePointsLoadFailed": "Geri yükleme noktaları okunamadı.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Cihaz kaydından ayrılmadan bu cihaz için anlık görüntü korumasını yönetin.",
     "restorePoint": "geri yükleme noktası",
     "legalHold": "Yasal bekletme",
@@ -626,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "Sonraki yedeklemelerin dayandığı bir tam yedekleme yok. Yeniden başlamak için tam yedekleme çalıştırın.",
-        "database_backup_lsn_mismatch": "Bu yedekleme, zincirin tam yedeklemesiyle eşleşmiyor. Yeniden başlamak için tam yedekleme çalıştırın."
+        "database_backup_lsn_mismatch": "Bir diferansiyel yedekleme, zincirin tam yedeklemesiyle eşleşmiyor; bu nedenle sonraki diferansiyeller ona dayanmaz. Günlük yedeklemeleri etkilenmez. Yeni bir zincir başlatmak için tam yedekleme çalıştırın."
       },
+      "fullBackupKept": "Zincirin tam yedeklemesi, bir sonraki tam yedeklemeye kadar saklanır.",
       "activeMeaning": "“Kopma kaydedilmedi”, yalnızca Breeze’in bir kopma kaydetmediği anlamına gelir. Tam yedeklemeden sonraki her yedeklemenin hâlâ saklandığı denetlenmez.",
       "inUse": "Etkin",
       "notInUse": "Etkin değil",

@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Aktive Richtlinien",
     "emptyEvents": "Für dieses Gerät wurden keine Peripherieereignisse aufgezeichnet.",
+    "eventsLoadFailed": "Die Peripherieereignisse konnten nicht geladen werden",
     "emptyPolicies": "Keine aktiven Randpolitiken.",
+    "policiesLoadFailed": "Die Peripherierichtlinien konnten nicht geladen werden",
     "eventTypes": {
       "blocked": "Blockiert",
       "connected": "Verbunden",
@@ -2348,7 +2350,7 @@
     "duration": "Dauer: {{duration}}",
     "empty": "Für dieses Gerät wurden keine Playbook-Ausführungen gefunden.",
     "emptyHelp": "Playbooks können über Breeze AI ausgelöst werden, um Behebungsaufgaben zu automatisieren.",
-    "loading": "Playbook-Verlauf wird geladen...",
+    "loadFailed": "Der Playbook-Verlauf konnte nicht geladen werden",
     "noStepResults": "Es wurden keine Schrittergebnisse aufgezeichnet.",
     "rollbackExecuted": "Rollback wurde ausgeführt",
     "status": {
@@ -2665,7 +2667,7 @@
     "emptyStatus": "Keine {{status}}-Schwachstellen auf diesem Gerät.",
     "errors": {
       "acceptRisk": "Akzeptieren Sie das Risiko",
-      "load": "Laden",
+      "load": "Die Schwachstellen konnten nicht geladen werden",
       "mitigate": "Abmildern",
       "reopen": "Wieder öffnen",
       "scheduleRemediation": "Behebung konnte nicht geplant werden"
@@ -2792,6 +2794,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Anzahl der Geräte: {{total}}. Die Liste hat nicht alle angezeigt, sie können daher zu mehreren Organisationen gehören.",
     "confirmScriptRun": "Bestätigen Sie die Ausführung des Skripts",
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
+    "filterChoices": {
+      "failed": "Diese Filterauswahlen konnten nicht geladen werden: {{names}}.",
+      "denied": "Sie haben keine Berechtigung, diese Filterauswahlen anzuzeigen: {{names}}.",
+      "orgs": "Organisationen",
+      "sites": "Standorte",
+      "groups": "Gerätegruppen"
+    },
     "gridView": "Rasteransicht",
     "listView": "Listenansicht",
     "maintenanceVerb": {
@@ -2848,6 +2857,7 @@
       "restored": "Wiederhergestellt",
       "scriptQueueFailed": "Skript konnte nicht in die Warteschlange gestellt werden",
       "scriptOutcomeNotKnown": "Der Server hat nicht geantwortet, daher ist nicht bekannt, ob das Skript eingereiht wurde. Die Liste der Ausführungen des Skripts zeigt es.",
+      "scriptOutcomeNotKnownDevices": "Der Server hat nicht geantwortet, daher ist nicht bekannt, auf wie vielen der {{devices}} Geräte das Skript eingereiht wurde. Die Liste der Ausführungen des Skripts zeigt es.",
       "openScriptRuns": "Liste der Ausführungen öffnen",
       "scriptNotPermitted": "Sie haben keine Berechtigung, Skripte auszuführen.",
       "scriptQueuedMany": "Skript \"{{script}}\" für {{count}} Geräte in die Warteschlange gestellt",
@@ -3420,7 +3430,7 @@
         "resume": "Abfragen fortsetzen",
         "disable": "SNMP-Überwachung deaktivieren",
         "disableTitle": "SNMP-Überwachung deaktivieren?",
-        "disableMessage": "SNMP-Abfragen für dieses Asset beenden? Netzwerkprüfungen werden weiterhin unter Monitore verwaltet.",
+        "disableMessage": "SNMP-Abfragen für {{asset}} beenden? Netzwerkprüfungen werden weiterhin unter Monitore verwaltet.",
         "checksTitle": "Netzwerkprüfungen",
         "noChecks": "Keine Netzwerkprüfungen konfiguriert.",
         "addCheck": "Prüfung hinzufügen",
@@ -3747,7 +3757,6 @@
     "empty": "Keine Skripte verfügbar",
     "emptySearch": "Keine Skripte entsprechen Ihrer Suche",
     "errors": {
-      "fetch": "Skripte konnten nicht abgerufen werden",
       "load": "Skripte konnten nicht geladen werden"
     },
     "generalCategory": "Allgemein",
@@ -4347,6 +4356,7 @@
     "targetSitePlaceholder": "Wählen Sie einen Standort",
     "loadingSites": "Standorte werden geladen…",
     "noSites": "Diese Organisation hat keine Standorte.",
+    "sitesFailed": "Die Standorte dieser Organisation konnten nicht geladen werden.",
     "noOrgs": "Keine Organisation kann Geräte aufnehmen.",
     "possession": "Ich habe auf anderem Weg bestätigt, dass dieses Gerät zu diesem Kunden gehört",
     "collisionHeading": "An diesem Standort gibt es bereits ein Gerät mit diesem Rechnernamen.",
@@ -4413,12 +4423,11 @@
     "never": "Nie",
     "none": "Keine",
     "noDomain": "Keine AD-Domäne gemeldet",
-    "pageNote": "Gruppiert nur die Geräte auf dieser Seite: {{shown}} von {{total}} im Bericht.",
-    "onThisPage": "Geräte auf dieser Seite: {{shown}}",
-    "showDomain": "Geräte dieser Domäne von allen Seiten anzeigen",
+    "domainCount": "Domänen: {{shown}}, schlechtester Zustand zuerst. Die Geräte einer Organisation, die keine Domäne melden, bilden eine Zeile.",
+    "openDevices": "{{domain}}, {{name}}: {{shown}}. Diese Geräte anzeigen",
+    "readFromPdc": "Vom PDC gelesen:",
     "domain": "AD-Domäne",
     "clearDomain": "Alle Domänen anzeigen",
-    "pdcContext": "Der PDC wird zur Einordnung oben angezeigt und kann außerhalb der ausgewählten Filter oder Seite liegen.",
     "pdcMissing": "Der PDC ist nicht im zugänglichen Gerätebestand registriert. Möglicherweise fehlen Ihnen die Zugriffsrechte.",
     "exportCurrent": "Aktuellen Stand als CSV exportieren",
     "exportHistory": "Tagesdaten als CSV exportieren",

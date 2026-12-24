@@ -358,6 +358,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Carregando dados de backup...",
     "noBackupConfigured": "Nenhum backup configurado",
+    "statusLoadFailed": "Não foi possível ler o status de backup deste dispositivo.",
+    "seedingLoadFailed": "Não foi possível ler o progresso do backup inicial em etapas deste dispositivo.",
+    "statusUnknownRunBackup": "O status de backup é desconhecido. Leia-o novamente antes de iniciar um backup.",
     "assignABackupPolicyToProtectThisDevice": "Atribua uma política de backup para proteger este dispositivo.",
     "lastBackup": "Último backup",
     "lastBackupEnded": "concluído {{time}}",
@@ -376,6 +379,7 @@
     "fullLog": "Log completo",
     "refresh": "Atualizar",
     "jobHistory": "Histórico de jobs",
+    "jobsLoadFailed": "Não foi possível ler o histórico de jobs.",
     "type": "Tipo",
     "status": "Status",
     "started": "Iniciado",
@@ -395,6 +399,7 @@
     "state": "Estado",
     "noVssWriterDetailsWereReportedForThe": "Nenhum detalhe de VSS writer foi relatado para o backup mais recente.",
     "restorePoints": "Pontos de restauração",
+    "restorePointsLoadFailed": "Não foi possível ler os pontos de restauração.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Gerencie a proteção de snapshots deste dispositivo sem sair do registro do dispositivo.",
     "restorePoint": "ponto de restauração",
     "legalHold": "Retenção legal",
@@ -626,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "Não há um backup completo no qual os backups posteriores se baseiem. Execute um backup completo para recomeçar.",
-        "database_backup_lsn_mismatch": "Este backup não corresponde ao backup completo da cadeia. Execute um backup completo para recomeçar."
+        "database_backup_lsn_mismatch": "Um backup diferencial não corresponde ao backup completo da cadeia, portanto os diferenciais posteriores não se baseiam nele. Os backups de log não são afetados. Execute um backup completo para iniciar uma nova cadeia."
       },
+      "fullBackupKept": "O backup completo da cadeia é mantido até o próximo backup completo.",
       "activeMeaning": "“Nenhuma interrupção registrada” significa apenas que o Breeze não registrou nenhuma interrupção. Ele não verifica se cada backup posterior ao completo ainda está armazenado.",
       "inUse": "Ativa",
       "notInUse": "Não ativa",

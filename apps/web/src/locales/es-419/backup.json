@@ -358,6 +358,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Cargando datos de copia de seguridad...",
     "noBackupConfigured": "No hay copia de seguridad configurada",
+    "statusLoadFailed": "No se pudo leer el estado de respaldo de este dispositivo.",
+    "seedingLoadFailed": "No se pudo leer el progreso de la copia inicial por etapas de este dispositivo.",
+    "statusUnknownRunBackup": "El estado de respaldo es desconocido. Vuelva a leerlo antes de iniciar un respaldo.",
     "assignABackupPolicyToProtectThisDevice": "Asigne una política de respaldo para proteger este dispositivo.",
     "lastBackup": "Última copia de seguridad",
     "lastBackupEnded": "finalizó {{time}}",
@@ -376,6 +379,7 @@
     "fullLog": "Registro completo",
     "refresh": "Actualizar",
     "jobHistory": "Historial de Trabajo",
+    "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
     "type": "Tipo",
     "status": "Estado",
     "started": "Iniciado",
@@ -395,6 +399,7 @@
     "state": "Estado",
     "noVssWriterDetailsWereReportedForThe": "No se informaron detalles del escritor VSS para la última copia de seguridad.",
     "restorePoints": "Puntos de restauración",
+    "restorePointsLoadFailed": "No se pudieron leer los puntos de restauración.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Administre la protección de instantáneas para este dispositivo sin salir del registro del dispositivo.",
     "restorePoint": "punto de restauración",
     "legalHold": "Retención legal",
@@ -626,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "No hay una copia de seguridad completa en la que se basen las posteriores. Ejecute una copia completa para empezar de nuevo.",
-        "database_backup_lsn_mismatch": "Esta copia de seguridad no corresponde a la copia completa de la cadena. Ejecute una copia completa para empezar de nuevo."
+        "database_backup_lsn_mismatch": "Una copia diferencial no corresponde a la copia completa de la cadena, por lo que las diferenciales posteriores no se basan en ella. Las copias de registro no se ven afectadas. Ejecute una copia completa para iniciar una cadena nueva."
       },
+      "fullBackupKept": "La copia completa de la cadena se conserva hasta la siguiente copia completa.",
       "activeMeaning": "“Sin interrupciones registradas” solo significa que Breeze no registró ninguna interrupción. No comprueba que cada copia posterior a la completa siga almacenada.",
       "inUse": "Activa",
       "notInUse": "No activa",

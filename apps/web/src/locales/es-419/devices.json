@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Políticas activas",
     "emptyEvents": "No se registraron eventos periféricos para este dispositivo.",
+    "eventsLoadFailed": "No se pudieron cargar los eventos de periféricos",
     "emptyPolicies": "No hay políticas periféricas activas.",
+    "policiesLoadFailed": "No se pudieron cargar las políticas de periféricos",
     "eventTypes": {
       "blocked": "Bloqueado",
       "connected": "Conectado",
@@ -2348,7 +2350,7 @@
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "emptyHelp": "Los playbooks se pueden activar mediante Breeze AI para automatizar tareas de remediación.",
-    "loading": "Cargando el historial del libro de jugadas...",
+    "loadFailed": "No se pudo cargar el historial de playbooks",
     "noStepResults": "No se registraron resultados de pasos.",
     "rollbackExecuted": "Se ejecutó la reversión",
     "status": {
@@ -2665,7 +2667,7 @@
     "emptyStatus": "No hay vulnerabilidades {{status}} en este dispositivo.",
     "errors": {
       "acceptRisk": "Aceptar el riesgo",
-      "load": "Cargar",
+      "load": "No se pudieron cargar las vulnerabilidades",
       "mitigate": "Mitigar",
       "reopen": "Reabrir",
       "scheduleRemediation": "No se pudo programar la corrección"
@@ -2791,6 +2793,13 @@
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
+    "filterChoices": {
+      "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
+      "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",
+      "orgs": "organizaciones",
+      "sites": "sitios",
+      "groups": "grupos de dispositivos"
+    },
     "gridView": "Vista de cuadrícula",
     "listView": "Vista de lista",
     "maintenanceVerb": {
@@ -2847,6 +2856,7 @@
       "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
+      "scriptOutcomeNotKnownDevices": "El servidor no respondió, por lo que no se sabe en cuántos de los {{devices}} dispositivos se puso en cola el script. La lista de ejecuciones del script lo muestra.",
       "openScriptRuns": "Abrir la lista de ejecuciones",
       "scriptNotPermitted": "No tiene permiso para ejecutar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" en cola para {{count}} dispositivos",
@@ -3420,7 +3430,7 @@
         "resume": "Reanudar sondeo",
         "disable": "Deshabilitar monitoreo SNMP",
         "disableTitle": "¿Deshabilitar el monitoreo SNMP?",
-        "disableMessage": "¿Detener las consultas SNMP de este activo? Las verificaciones de red se siguen administrando en Monitores.",
+        "disableMessage": "¿Detener las consultas SNMP de {{asset}}? Las verificaciones de red se siguen administrando en Monitores.",
         "checksTitle": "Comprobaciones de red",
         "noChecks": "No hay comprobaciones de red configuradas.",
         "addCheck": "Agregar comprobación",
@@ -3747,7 +3757,6 @@
     "empty": "No hay scripts disponibles",
     "emptySearch": "Ningún script coincide con su búsqueda",
     "errors": {
-      "fetch": "No se pudieron recuperar los scripts",
       "load": "No se pudieron cargar los scripts"
     },
     "generalCategory": "General",
@@ -4347,6 +4356,7 @@
     "targetSitePlaceholder": "Elija un sitio",
     "loadingSites": "Cargando sitios…",
     "noSites": "Esta organización no tiene sitios.",
+    "sitesFailed": "No se pudieron cargar los sitios de esta organización.",
     "noOrgs": "Ninguna organización puede recibir dispositivos.",
     "possession": "Confirmé por otro medio que este equipo pertenece a este cliente",
     "collisionHeading": "Ya existe un dispositivo con este nombre de host en ese sitio.",
@@ -4413,12 +4423,11 @@
     "never": "Nunca",
     "none": "Ninguno",
     "noDomain": "No se informó ningún dominio de AD",
-    "pageNote": "Agrupa solo los dispositivos de esta página: {{shown}} de {{total}} del informe.",
-    "onThisPage": "Dispositivos en esta página: {{shown}}",
-    "showDomain": "Mostrar los dispositivos de este dominio de todas las páginas",
+    "domainCount": "Dominios: {{shown}}, primero los de peor estado. Los dispositivos de una organización que no informan ningún dominio forman una sola fila.",
+    "openDevices": "{{domain}}, {{name}}: {{shown}}. Mostrar estos dispositivos",
+    "readFromPdc": "Leído del PDC",
     "domain": "Dominio de AD",
     "clearDomain": "Mostrar todos los dominios",
-    "pdcContext": "El PDC se muestra fijo como referencia y puede estar fuera de los filtros o la página seleccionados.",
     "pdcMissing": "El PDC no está registrado en el inventario al que tienes acceso. Puede estar fuera de tu alcance de acceso.",
     "exportCurrent": "Exportar CSV actual",
     "exportHistory": "Exportar CSV diario",

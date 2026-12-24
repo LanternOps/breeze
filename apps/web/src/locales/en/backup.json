@@ -358,6 +358,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
     "noBackupConfigured": "No backup configured",
+    "statusLoadFailed": "The backup status of this device could not be read.",
+    "seedingLoadFailed": "The seeding progress of this device could not be read.",
+    "statusUnknownRunBackup": "The backup status is unknown. Read it again before you start a backup.",
     "assignABackupPolicyToProtectThisDevice": "Assign a backup policy to protect this device.",
     "lastBackup": "Last backup",
     "lastBackupEnded": "ended {{time}}",
@@ -376,6 +379,7 @@
     "fullLog": "Full log",
     "refresh": "Refresh",
     "jobHistory": "Job History",
+    "jobsLoadFailed": "The job history could not be read.",
     "type": "Type",
     "status": "Status",
     "started": "Started",
@@ -395,6 +399,7 @@
     "state": "State",
     "noVssWriterDetailsWereReportedForThe": "No VSS writer details were reported for the latest backup.",
     "restorePoints": "Restore Points",
+    "restorePointsLoadFailed": "The restore points could not be read.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Manage snapshot protection for this device without leaving the device record.",
     "restorePoint": "restore point",
     "legalHold": "Legal hold",
@@ -626,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "There is no full backup for the later backups to build on. Run a full backup to start again.",
-        "database_backup_lsn_mismatch": "This backup does not match the chain’s full backup. Run a full backup to start again."
+        "database_backup_lsn_mismatch": "A differential backup does not match the chain’s full backup, so later differentials do not build on it. Log backups are not affected. Run a full backup to start a new chain."
       },
+      "fullBackupKept": "Its full backup is kept until the next full backup.",
       "activeMeaning": "“No break recorded” means only that Breeze has not recorded a break. It does not check that every backup since the full one is still stored.",
       "inUse": "Active",
       "notInUse": "Not active",

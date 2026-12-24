@@ -6,7 +6,9 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { PARTNER_WIDE, type MigrationWindow } from './ticketImportApi';
-import { Notice, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Panel, buttonDanger, buttonSecondary, formatCount, importFriendly } from './importUi';
 
 /**
  * Migration windows on the import page (#8313 W6; spec 2026-10-19 §5.11;
@@ -95,9 +97,11 @@ export function closedReasonLabel(t: ReturnType<typeof useTranslation>['t'], win
   return win.closedReason ? t(/* i18n-dynamic */ `windows.reason.${win.closedReason}`) : '';
 }
 
-export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, onChanged }: {
+export default function MigrationWindowList({ windows, loadError, onRetry, nameOfOrg, onChanged }: {
   windows: MigrationWindow[];
-  loadFailed: boolean;
+  loadError: LoadError | null;
+  /** Reads the windows again. */
+  onRetry: () => unknown;
   nameOfOrg: (orgId: string) => string;
   onChanged: () => void;
 }) {
@@ -107,8 +111,9 @@ export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, on
 
   return (
     <Panel title={t('windows.title')} testId="ticket-import-windows">
-      {loadFailed && <Notice tone="error" testId="ticket-import-windows-failed">{t('windows.loadFailed')}</Notice>}
-      {!loadFailed && sorted.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-windows-empty">{t('windows.empty')}</p>}
+      <StateRegion label={t('windows.title')} className="space-y-2">
+      {loadError && <ImportReadFailed error={loadError} message={t('windows.loadFailed')} onRetry={onRetry} testId="ticket-import-windows-failed" />}
+      {!loadError && sorted.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-windows-empty">{t('windows.empty')}</p>}
       {sorted.length > 0 && (
         <ul className="divide-y" data-testid="ticket-import-windows-list">
           {sorted.map((w) => (
@@ -144,6 +149,7 @@ export default function MigrationWindowList({ windows, loadFailed, nameOfOrg, on
           ))}
         </ul>
       )}
+      </StateRegion>
     </Panel>
   );
 }

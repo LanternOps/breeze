@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   PlayCircle,
   RefreshCw,
@@ -16,6 +16,8 @@ import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadRegion } from '../shared/states/ReadRegion';
+import { readBody, useRead } from '../shared/states/useRead';
 
 type PlaybookStepResult = {
   stepIndex: number;
@@ -206,30 +208,17 @@ function ExecutionRow({
   );
 }
 
+async function readExecutions(deviceId: string): Promise<PlaybookExecution[]> {
+  const body = await readBody<{ executions?: PlaybookExecution[] }>(
+    await fetchWithAuth(`/api/playbooks/executions?deviceId=${deviceId}&limit=50`),
+  );
+  if (!Array.isArray(body.executions)) throw new Error('The answer has no list of playbook runs');
+  return body.executions;
+}
+
 export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlaybookHistoryProps) {
   const { t } = useTranslation('devices');
-  const [executions, setExecutions] = useState<PlaybookExecution[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchExecutions = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchWithAuth(`/api/playbooks/executions?deviceId=${deviceId}&limit=50`);
-      if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
-      const data = await res.json();
-      setExecutions(data.executions ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load playbook history');
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
-
-  useEffect(() => {
-    fetchExecutions();
-  }, [fetchExecutions]);
+  const read = useRead(deviceId, readExecutions);
 
   return (
     <div className="space-y-4">
@@ -241,44 +230,42 @@ export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlay
         </h2>
         <button
           type="button"
-          onClick={fetchExecutions}
-          disabled={loading}
+          onClick={read.reload}
+          disabled={read.loading}
           className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted transition disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${read.loading ? 'animate-spin' : ''}`} />
           {t('common:actions.refresh')}
         </button>
       </div>
 
-      {error && (
-        <div className="flex items-center gap-2 rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      {loading && executions.length === 0 ? (
-        <div className="flex items-center justify-center py-12 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin mr-2" />
-          {t('devicePlaybookHistory.loading')}
-        </div>
-      ) : executions.length === 0 ? (
-        <div className="rounded-lg border bg-card p-8 text-center">
-          <PlayCircle className="mx-auto h-10 w-10 text-muted-foreground/40" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t('devicePlaybookHistory.empty')}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground/70">
-            {t('devicePlaybookHistory.emptyHelp')}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {executions.map((exec) => (
-            <ExecutionRow key={exec.execution.id} exec={exec} timezone={timezone} />
-          ))}
-        </div>
-      )}
+      <ReadRegion
+        read={read}
+        label={t('devicePlaybookHistory.title')}
+        errorTitle={t('devicePlaybookHistory.loadFailed')}
+        layout="block"
+        testId="device-playbook-history"
+      >
+        {(executions) =>
+          executions.length === 0 ? (
+            <div className="rounded-lg border bg-card p-8 text-center">
+              <PlayCircle className="mx-auto h-10 w-10 text-muted-foreground/40" />
+              <p className="mt-3 text-sm text-muted-foreground">
+                {t('devicePlaybookHistory.empty')}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground/70">
+                {t('devicePlaybookHistory.emptyHelp')}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {executions.map((exec) => (
+                <ExecutionRow key={exec.execution.id} exec={exec} timezone={timezone} />
+              ))}
+            </div>
+          )
+        }
+      </ReadRegion>
     </div>
   );
 }

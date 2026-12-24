@@ -212,7 +212,7 @@
         "unknownTriggerType": "Bu otomasyonun, bu sürümün tanımadığı bir tetikleyici türü var (\"{{type}}\"). Kayıtlı haliyle korunur; değiştirmek için bir tetikleyici ekleyin.",
         "removeLastConfirm": "Tetikleyiciyi kaldır",
         "quietPeriod": "Bekleme süresi (dakika)",
-        "quietPeriodHelp": "Bir cihazda çalıştıktan sonra, bir tetikleyicinin bu otomasyonu orada yeniden başlatabilmesi için beklenecek dakika sayısı. 0 bunu kapatır.",
+        "quietPeriodHelp": "Bir cihaz bu otomasyonu, planlanan saatten veya olaydan itibaren sayılan bu dakika süresinde en fazla bir kez çalıştırır. 0: her tetikleyici çalıştırır.",
         "errTriggerLimit": "Bir otomasyonun en fazla {{max}} tetikleyicisi olabilir.",
         "errScheduleLimit": "Bir otomasyonun en fazla {{max}} zamanlama tetikleyicisi olabilir.",
         "errCron": "Beş alanlı bir cron ifadesi girin, örneğin 0 */6 * * *.",
@@ -1973,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Yükleme betikleri için tam olarak bir hedef işletim sistemi gerekir.",
       "issueScriptTooLarge": "Her yükleme betiği en fazla 64 KiB olmalıdır.",
       "issueArgsUnsupportedForFileType": "Sessiz yükleme argümanları bu yükleyici türü için desteklenmez."
+    },
+    "editPackageDialog": {
+      "title": "Paketi düzenle",
+      "editNamed": "{{name}} paketini düzenle",
+      "sharedByAll": "Bu paketi tüm kuruluşlar paylaşır. Değişiklik her biri için geçerli olur.",
+      "noCategory": "Kategori yok",
+      "nameHint": "Akışlar bu adı yüklü yazılımlarla karşılaştırır. Yüklü hiçbir yazılım yeni ada sahip olmadığı sürece akış, paketi her çalıştırmada yeniden yükler.",
+      "website": "Web sitesi",
+      "icon": "Simge adresi",
+      "iconHint": "Paketle birlikte saklanır. Kitaplık simgeyi henüz göstermez.",
+      "managed": "Yönetilen paket",
+      "managedHint": "Kayıtlarınız için bir işaret. Hiçbir şey yüklemez veya güncellemez.",
+      "addressInvalid": "https:// veya http:// ile başlayan bir adres girin",
+      "addressCannotBeRemoved": "Adres değiştirilebilir ancak kaldırılamaz.",
+      "saved": "“{{name}}” kaydedildi",
+      "failed": "Paket kaydedilemedi"
     },
     "builtinPackageDetail": {
       "website": "web sitesi",

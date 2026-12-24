@@ -358,6 +358,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Chargement des données de sauvegarde...",
     "noBackupConfigured": "Aucune sauvegarde configurée",
+    "statusLoadFailed": "Impossible de lire l’état de sauvegarde de cet appareil.",
+    "seedingLoadFailed": "Impossible de lire la progression de la sauvegarde initiale par étapes de cet appareil.",
+    "statusUnknownRunBackup": "L’état de sauvegarde est inconnu. Relisez-le avant de lancer une sauvegarde.",
     "assignABackupPolicyToProtectThisDevice": "Attribuez une politique de sauvegarde pour protéger cet appareil.",
     "lastBackup": "Dernière sauvegarde",
     "lastBackupEnded": "terminée {{time}}",
@@ -376,6 +379,7 @@
     "fullLog": "Journal complet",
     "refresh": "Actualiser",
     "jobHistory": "Historique professionnel",
+    "jobsLoadFailed": "Impossible de lire l’historique des tâches.",
     "type": "Type",
     "status": "Statut",
     "started": "Démarré",
@@ -395,6 +399,7 @@
     "state": "État",
     "noVssWriterDetailsWereReportedForThe": "Aucun détail de l’auteur VSS n’a été rapporté pour la dernière sauvegarde.",
     "restorePoints": "Points de restauration",
+    "restorePointsLoadFailed": "Impossible de lire les points de restauration.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Gérez la protection contre les instantanés pour cet appareil sans laisser l’enregistrement de l’appareil.",
     "restorePoint": "point de restauration",
     "legalHold": "Maintien légal",
@@ -626,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "Il n’y a aucune sauvegarde complète sur laquelle les sauvegardes suivantes s’appuient. Lancez une sauvegarde complète pour recommencer.",
-        "database_backup_lsn_mismatch": "Cette sauvegarde ne correspond pas à la sauvegarde complète de la chaîne. Lancez une sauvegarde complète pour recommencer."
+        "database_backup_lsn_mismatch": "Une sauvegarde différentielle ne correspond pas à la sauvegarde complète de la chaîne; les différentielles suivantes ne s’appuient donc pas sur elle. Les sauvegardes de journal ne sont pas touchées. Lancez une sauvegarde complète pour commencer une nouvelle chaîne."
       },
+      "fullBackupKept": "La sauvegarde complète de la chaîne est conservée jusqu’à la prochaine sauvegarde complète.",
       "activeMeaning": "« Aucune rupture enregistrée » signifie seulement que Breeze n’a enregistré aucune rupture. La présence de chaque sauvegarde faite depuis la complète n’est pas vérifiée.",
       "inUse": "Active",
       "notInUse": "Non active",

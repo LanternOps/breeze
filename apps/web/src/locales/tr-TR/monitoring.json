@@ -17,6 +17,7 @@
     "description": "Bir koşulu izleyin, cihazda yanıt verin, bildirin ve tekrarlamaya devam ederse yükseltin.",
     "new": "Yeni monitör",
     "empty": "Henüz monitör yok.",
+    "emptyDescription": "Cihazlarınızdaki bir koşulu izlemek ve koşul gerçekleştiğinde uyarı oluşturmak için bir monitör oluşturun.",
     "columns": {
       "name": "Ad",
       "kind": "Tür",
@@ -257,6 +258,7 @@
       "scriptsFailed": "Komut dosyaları yüklenemedi.",
       "softwareFailed": "Yazılım başlıkları yüklenemedi.",
       "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
+      "testDevicesFailed": "Cihazlar yüklenemedi.",
       "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor.",
       "unknownPolicy": "Bilinmeyen yükseltme politikası ({{id}})"
     }
@@ -432,6 +434,7 @@
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
     "errors": {
       "loadGroups": "Cihaz grupları yüklenemedi.",
+      "loadSites": "Konumlar yüklenemedi.",
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
@@ -547,8 +550,11 @@
       "title": "Henüz etkinlik yok",
       "body": "Bu izleyici henüz hiçbir cihazı değerlendirmedi."
     },
+    "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
     "episodes": {
       "title": "Olaylar",
+      "empty": "Bu cihazda henüz olay yok.",
+      "loadFailed": "Bu cihazın olayları yüklenemedi.",
       "endReason": {
         "recovered": "Düzeldi",
         "monitorDetached": "İzleyici ayrıldı"
@@ -583,7 +589,7 @@
       "title": "Eski kuralları olan ilkeler",
       "loading": "İlkeler yükleniyor…",
       "empty": "Hiçbir ilke satır içi uyarı kuralı, izleme veya uyarıyla tetiklenen otomasyon taşımıyor.",
-      "error": "Eski kurallara sahip ilkeler yüklenemedi. Yeniden denemek için yenileyin."
+      "error": "Eski kurallara sahip ilkeler yüklenemedi."
     },
     "title": "Dönüştürme gerekiyor",
     "description": "Bu ilkedeki satır içi uyarı kuralları, hizmet/süreç izlemeleri ve uyarıyla tetiklenen otomasyonlar henüz monitöre dönüştürülmedi. Dönüştürme, kaynak satırı yerinde emekliye ayırır; hiçbir şey silinmez.",
@@ -643,6 +649,7 @@
       "undo": "Geri al",
       "more": "Daha fazla yükle",
       "empty": "Dönüştürme geçmişi yok.",
+      "loadFailed": "Dönüştürme geçmişi yüklenemedi.",
       "system": "Sistem",
       "unknownUser": "Bilinmeyen kullanıcı",
       "reverted": "Geri alındı",

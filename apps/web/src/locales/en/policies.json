@@ -212,7 +212,7 @@
         "unknownTriggerType": "This automation has a trigger type this version does not recognize (\"{{type}}\"). It is kept as stored; add a trigger to replace it.",
         "removeLastConfirm": "Remove trigger",
         "quietPeriod": "Quiet period (minutes)",
-        "quietPeriodHelp": "Minutes to wait after a run on a device before a trigger can start this automation there again. 0 turns it off.",
+        "quietPeriodHelp": "A device runs this automation at most once in this many minutes, counted from the scheduled time or the event. 0: every trigger runs.",
         "errTriggerLimit": "An automation can have up to {{max}} triggers.",
         "errScheduleLimit": "An automation can have up to {{max}} schedule triggers.",
         "errCron": "Enter a five field cron expression, for example 0 */6 * * *.",
@@ -1973,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Install scripts need exactly one target OS.",
       "issueScriptTooLarge": "Each install script must be 64 KiB or smaller.",
       "issueArgsUnsupportedForFileType": "Silent install arguments are not supported for this installer type."
+    },
+    "editPackageDialog": {
+      "title": "Edit package",
+      "editNamed": "Edit {{name}}",
+      "sharedByAll": "All organizations share this package. The change applies to each of them.",
+      "noCategory": "No category",
+      "nameHint": "Flows compare this name with the installed software. While no installed software has the new name, a flow installs the package again on each run.",
+      "website": "Website",
+      "icon": "Icon address",
+      "iconHint": "Kept with the package. The library does not show the icon yet.",
+      "managed": "Managed package",
+      "managedHint": "A mark for your records. It does not install or update anything.",
+      "addressInvalid": "Enter an address that starts with https:// or http://",
+      "addressCannotBeRemoved": "The address can be changed, but not removed.",
+      "saved": "“{{name}}” saved",
+      "failed": "Failed to save the package"
     },
     "builtinPackageDetail": {
       "website": "website",

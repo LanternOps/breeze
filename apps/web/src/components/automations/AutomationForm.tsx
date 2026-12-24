@@ -35,38 +35,13 @@ import ActionsEditor, {
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';
+import { describeCron } from './describeCron';
 import { buildActionPayload } from './automationActionPayload';
 import { useFormChanged } from './useFormChanged';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
 type ScriptsT = TFunction<'scripts'>;
-
-// Cron expression helper
-function describeCron(cron: string, t: ScriptsT): string {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return t('automationForm.cron.invalid');
-
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
-
-  // Common patterns
-  if (cron === '0 * * * *') return t('automationForm.cron.everyHourAtMinuteZero');
-  if (cron === '*/5 * * * *') return t('automationForm.cron.everyFiveMinutes');
-  if (cron === '*/15 * * * *') return t('automationForm.cron.everyFifteenMinutes');
-  if (cron === '*/30 * * * *') return t('automationForm.cron.everyThirtyMinutes');
-  if (cron === '0 0 * * *') return t('automationForm.cron.everyDayAtMidnight');
-  if (cron === '0 9 * * *') return t('automationForm.cron.everyDayAtNine');
-  if (cron === '0 9 * * 1-5') return t('automationForm.cron.weekdaysAtNine');
-  if (cron === '0 0 * * 0') return t('automationForm.cron.everySundayAtMidnight');
-  if (cron === '0 0 1 * *') return t('automationForm.cron.firstDayEveryMonth');
-
-  // Simple descriptions
-  if (minute === '*' && hour === '*') return t('automationForm.cron.everyMinute');
-  if (minute?.startsWith('*/') && hour === '*') return t('automationForm.cron.everyNMinutes', { count: Number(minute.slice(2)) });
-  if (hour === '*' && minute !== '*') return t('automationForm.cron.everyHourAtMinute', { minute });
-
-  return `${minute} ${hour} ${dayOfMonth} ${month} ${dayOfWeek}`;
-}
 
 // Module scope (not inside `createAutomationSchema`) since `ActionsEditor`
 // needs it too (#5289) and none of its fields validate through `t()` — only
@@ -438,7 +413,8 @@ export default function AutomationForm({
 
   const cronDescription = useMemo(() => {
     if (!watchCronExpression) return '';
-    return describeCron(watchCronExpression, t);
+    if (watchCronExpression.trim().split(/\s+/).length !== 5) return t('automationForm.cron.invalid');
+    return describeCron(watchCronExpression, t) ?? watchCronExpression;
   }, [t, watchCronExpression]);
 
   const target = conditionMode === 'advanced' ? automationTargetConfig : null;

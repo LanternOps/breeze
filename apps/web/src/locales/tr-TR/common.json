@@ -2080,6 +2080,7 @@
         },
         "title": "Zaman Çizelgesi",
         "selectTechnician": "Teknisyeni seçin",
+        "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",
         "previousWeek": "Önceki hafta",
         "weekOf": "{{week}} Haftası",
@@ -2220,7 +2221,6 @@
         },
         "errors": {
           "fetchAssets": "İzleme varlıkları getirilemedi",
-          "generic": "Bir hata oluştu",
           "loadDetails": "İzleme ayrıntıları yüklenemedi",
           "update": "Güncellenemedi",
           "disableMonitoring": "İzleme devre dışı bırakılamadı",
@@ -2234,9 +2234,6 @@
         "everyInterval": "her {{interval}}",
         "lastPolled": "Son anket yapılan {{time}}",
         "configureMonitoring": "İzlemeyi Yapılandırma",
-        "pauseSnmpPolling": "SNMP oylamayı duraklatın",
-        "resumeSnmpPolling": "SNMP oylamayı sürdürün",
-        "disableSnmpMonitoring": "SNMP izlemeyi devre dışı bırak",
         "needsOrgSelection": "Ağ izleme varlıkları tek bir kuruluş kapsamına alınmıştır.",
         "loadingAssets": "İzleme varlıkları yükleniyor...",
         "showingAllDiscoveredAssets": "Keşfedilen tüm varlıklar gösteriliyor",
@@ -2311,7 +2308,6 @@
         "yesDisable": "Evet, devre dışı bırak",
         "monitoringNotActive": "Bu varlık için izleme etkin değil.",
         "saving": "Kaydediliyor...",
-        "openSettings": "Ayarlar…",
         "reachability": {
           "responding": "Yanıt veriyor",
           "notResponding": "Yanıt vermiyor",
@@ -3105,6 +3101,9 @@
     "onedrive": {
       "presetLabel": "OneDrive durumu bildiren",
       "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "deviceLoading": "OneDrive durumu yükleniyor…",
+      "deviceLoadFailed": "OneDrive durumu yüklenemedi",
+      "deviceEmpty": "Henüz OneDrive durumu bildirilmedi — aracı, bir politika uygulandıktan sonraki ilk heartbeat'te bildirir.",
       "tiles": {
         "devicesReporting": "Bildiren cihazlar",
         "devicesWithState": "OneDrive durumu olan cihazlar",

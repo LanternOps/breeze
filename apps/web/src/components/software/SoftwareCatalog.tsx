@@ -6,6 +6,7 @@ import {
   Rocket,
   Plus,
   Trash2,
+  Pencil,
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,7 @@ import DeploymentProgress from "./DeploymentProgress";
 import FleetRequestView from "./fleetDeployment/FleetRequestView";
 import SoftwareVersionManager from "./SoftwareVersionManager";
 import AddPackageModal, { type CreatedPackage } from "./AddPackageModal";
+import EditPackageDialog, { isWebAddress } from "./EditPackageDialog";
 import {
   isIntegrationProvider,
   type IntegrationProvider,
@@ -58,7 +60,12 @@ type SoftwareItem = {
   vendor: string;
   category: string;
   description: string;
+  websiteUrl: string;
+  iconUrl: string;
+  isManaged: boolean;
   createdAt: string;
+  /** Belongs to an integration, also one that this page has no name for. */
+  ofIntegration: boolean;
   /** Set for built-in integration packages (e.g. Huntress, SentinelOne). */
   integrationProvider?: IntegrationProvider;
   /** #6958: set for Breeze-pinned built-ins (e.g. 'controld_windows'); immutable outside system scope. */
@@ -184,7 +191,11 @@ function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
     vendor: String(item.vendor ?? ""),
     category: String(item.category ?? ""),
     description: String(item.description ?? ""),
+    websiteUrl: String(item.websiteUrl ?? ""),
+    iconUrl: String(item.iconUrl ?? ""),
+    isManaged: item.isManaged === true,
     createdAt: String(item.createdAt ?? ""),
+    ofIntegration: Boolean(item.integrationProvider),
     integrationProvider:
       item.integrationProvider === "huntress" ||
       item.integrationProvider === "sentinelone"
@@ -203,6 +214,12 @@ function toSoftwareItem(item: Record<string, unknown>): SoftwareItem {
       ? item.methodKinds.map(String)
       : undefined,
   };
+}
+
+/** What an edit can change, taken from the saved row. */
+function editedFields(row: Record<string, unknown>) {
+  const { name, vendor, category, description, websiteUrl, iconUrl, isManaged } = toSoftwareItem(row);
+  return { name, vendor, category, description, websiteUrl, iconUrl, isManaged };
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -417,10 +434,34 @@ export default function SoftwareCatalog() {
   }, [reloadLibrary, reloadFacts]);
   // Gone for the server; not shown until the list is read again.
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(new Set());
+  // Saved edits, shown over the list that was read before them until it is read again.
+  const [edits, setEdits] = useState<{ over: LibraryAnswer | null; byId: Record<string, ReturnType<typeof editedFields>> }>({
+    over: null,
+    byId: {},
+  });
   const items = useMemo(
-    () => library.data?.items.filter((item) => !deletedIds.has(item.id)) ?? null,
-    [library.data, deletedIds],
+    () => library.data?.items
+      .filter((item) => !deletedIds.has(item.id))
+      .map((item) => (edits.over === library.data && edits.byId[item.id] ? { ...item, ...edits.byId[item.id] } : item)) ?? null,
+    [library.data, deletedIds, edits],
   );
+  const [editing, setEditing] = useState<SoftwareItem | null>(null);
+  // For the deploy wizard, which holds a list of its own.
+  const [changedPackage, setChangedPackage] = useState<{ id: string; name: string; vendor: string } | undefined>();
+  const editable = (item: SoftwareItem) =>
+    !item.ofIntegration && !isBuiltinItem(item) && can("devices", "write");
+  // The server refuses it as well; only an explicit `false` blocks here.
+  const partnerWideBlocked = (item: SoftwareItem) => !item.orgId && canManagePartnerWide === false;
+  const handleEdited = (id: string, row: Record<string, unknown>) => {
+    const fields = editedFields(row);
+    const over = library.data;
+    setEdits((prev) => ({ over, byId: { ...(prev.over === over ? prev.byId : {}), [id]: fields } }));
+    setSelectedSoftware((prev) => (prev?.id === id ? { ...prev, ...fields } : prev));
+    setDeployPackage((prev) => (prev?.id === id ? { id, name: fields.name } : prev));
+    setChangedPackage({ id, name: fields.name, vendor: fields.vendor });
+    setEditing(null);
+    rereadLibrary();
+  };
   const librarySettled = library.data !== null || library.error !== null;
   // #6960: consume #versions=<catalogId> once the catalog is loaded — open that
   // package on its Versions tab (an unknown id opens nothing), then clear the
@@ -909,6 +950,22 @@ export default function SoftwareCatalog() {
                 ) : (
                   <span />
                 )}
+                <div className="flex shrink-0 items-center gap-2">
+                {editable(item) && !partnerWideBlocked(item) && (
+                  <button
+                    type="button"
+                    aria-label={i18n.t("policies:software.editPackageDialog.editNamed", { name: item.name })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setEditing(item);
+                    }}
+                    // The card opens the record on Enter and Space.
+                    onKeyDown={(event) => event.stopPropagation()}
+                    className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
+                  >
+                    {i18n.t("common:actions.edit")}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={needsInstallerUpload(item)}
@@ -931,6 +988,7 @@ export default function SoftwareCatalog() {
                 >
                   {i18n.t("policies:software.softwareCatalog.deploy")}
                 </button>
+                </div>
               </div>
             </div>
           ))}
@@ -1089,7 +1147,34 @@ export default function SoftwareCatalog() {
                       {selectedSoftware.description}
                     </div>
                   )}
-                  <div className="mt-5 flex items-center justify-between">
+                  {isWebAddress(selectedSoftware.websiteUrl) && (
+                    <a
+                      href={selectedSoftware.websiteUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      data-testid="package-website"
+                      className="mt-3 inline-block break-all text-sm text-primary hover:underline"
+                    >
+                      {selectedSoftware.websiteUrl}
+                    </a>
+                  )}
+                  {editable(selectedSoftware) && partnerWideBlocked(selectedSoftware) && (
+                    <p className="mt-3 text-xs text-muted-foreground" data-testid="package-edit-blocked">
+                      {i18n.t("policies:software.softwareVersionManager.partnerWideRequiresFullAccess")}
+                    </p>
+                  )}
+                  <div className="mt-5 flex flex-wrap items-center gap-2">
+                    {editable(selectedSoftware) && !partnerWideBlocked(selectedSoftware) && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(selectedSoftware)}
+                        data-testid="package-edit"
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+                      >
+                        <Pencil className="h-4 w-4" />
+                        {i18n.t("common:actions.edit")}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(selectedSoftware)}
@@ -1104,7 +1189,7 @@ export default function SoftwareCatalog() {
                         setSelectedSoftware(null);
                         openDeploy(selectedSoftware);
                       }}
-                      className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                      className="ml-auto inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                     >
                       {i18n.t("policies:software.softwareCatalog.deploy2")}
                     </button>
@@ -1185,6 +1270,14 @@ export default function SoftwareCatalog() {
         onCreated={handleCreated}
       />
 
+      <EditPackageDialog
+        item={editing}
+        categories={categories}
+        onClose={() => setEditing(null)}
+        onSaved={handleEdited}
+        onStale={rereadLibrary}
+      />
+
       {showDeployWizard && (
         <Dialog
           open={showDeployWizard}
@@ -1217,6 +1310,7 @@ export default function SoftwareCatalog() {
               initialCatalogId={deployPackage?.id}
               initialCatalogName={deployPackage?.name}
               initialDeviceIds={deployDeviceIds}
+              changedPackage={changedPackage}
               onViewDeployment={handleViewDeployment}
               onViewFleetRequest={handleViewFleetRequest}
             />

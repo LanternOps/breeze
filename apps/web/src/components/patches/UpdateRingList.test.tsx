@@ -80,7 +80,7 @@ describe('UpdateRingList auto-approve column', () => {
 
     expect(screen.getByRole('columnheader', { name: 'Auto-approve' })).toBeTruthy();
     // Empty state must span every column, including the new one.
-    expect(screen.getByText('No update rings found.').getAttribute('colspan')).toBe('9');
+    expect(screen.getByText('No update rings found.').getAttribute('colspan')).toBe('10');
   });
 });
 
@@ -125,5 +125,28 @@ describe('UpdateRingList feature-updates badge', () => {
   it('shows no badge for a ring that blocks feature updates', () => {
     render(<UpdateRingList rings={[makeRing({ featureUpdates: { mode: 'block' } })]} />);
     expect(screen.queryByTestId('ring-feature-updates-badge')).toBeNull();
+  });
+});
+
+describe('UpdateRingList held indefinitely column (#13079)', () => {
+  it('links a count to the patches it counts, and says what it counts', () => {
+    const ring = makeRing({ heldIndefinitely: { patchCount: 5, deviceCount: 3 } });
+    render(<UpdateRingList rings={[ring]} />);
+
+    const link = screen.getByRole('link', { name: /5 held indefinitely in Ring A \(devices waiting: 3\)/ });
+    expect(link).toHaveTextContent('5');
+    expect(link).toHaveAttribute('href', `#patches&held=${ring.id}`);
+  });
+
+  it('tells nothing held from a count that is not known', () => {
+    const none = makeRing({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', name: 'Ring Zero', heldIndefinitely: { patchCount: 0, deviceCount: 0 } });
+    const unknown = makeRing({ id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', name: 'Ring Unread' });
+    render(<UpdateRingList rings={[none, unknown]} />);
+
+    const column = screen.getAllByRole('columnheader').findIndex((th) => th.textContent === 'Held indefinitely');
+    const cell = (name: string) => within(screen.getByText(name).closest('tr') as HTMLElement).getAllByRole('cell')[column];
+    expect(cell('Ring Zero')).toHaveTextContent(/^0$/);
+    expect(cell('Ring Unread')).toHaveTextContent(/^—$/);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

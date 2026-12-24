@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Cloud, CloudOff, HardDriveDownload, Clock, AlertTriangle } from 'lucide-react';
 
 import { fetchDeviceOneDriveState, type OneDriveDeviceState } from '../../lib/api/onedrive';
 import { formatRelativeTime } from '../../lib/utils';
+import { ReadRegion } from '../shared/states/ReadRegion';
+import { loadErrorFromThrown } from '../shared/states/loadError';
+import { useRead } from '../shared/states/useRead';
 
 type DeviceOneDriveTabProps = {
   deviceId: string;
@@ -70,59 +72,49 @@ function StatusChip({
   );
 }
 
+async function readState(deviceId: string): Promise<{ state: OneDriveDeviceState | null }> {
+  try {
+    return { state: await fetchDeviceOneDriveState(deviceId) };
+  } catch (err) {
+    const failure = loadErrorFromThrown(err);
+    // The API client puts the server's message in a plain Error; a TypeError is
+    // the browser's own text for a request that got no answer.
+    if (failure && !failure.message && err instanceof Error && !(err instanceof TypeError)) {
+      throw { ...failure, message: err.message };
+    }
+    throw failure;
+  }
+}
+
 export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
   const { t } = useTranslation('common');
-  const [state, setState] = useState<OneDriveDeviceState | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const read = useRead(deviceId, readState);
+  return (
+    <ReadRegion
+      read={read}
+      label={t('longTail.onedrive.deviceLoading')}
+      errorTitle={t('longTail.onedrive.deviceLoadFailed')}
+      layout="block"
+      testId="device-onedrive"
+    >
+      {({ state }) =>
+        state === null ? (
+          <div
+            data-testid="device-onedrive-empty"
+            className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
+          >
+            {t('longTail.onedrive.deviceEmpty')}
+          </div>
+        ) : (
+          <OneDriveState state={state} />
+        )
+      }
+    </ReadRegion>
+  );
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchDeviceOneDriveState(deviceId);
-      setState(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load OneDrive state');
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (error) {
-    return (
-      <div
-        data-testid="device-onedrive-error"
-        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-      >
-        {error}
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div data-testid="device-onedrive-loading" className="px-4 py-12 text-center text-sm text-muted-foreground">
-        Loading OneDrive state…
-      </div>
-    );
-  }
-
-  if (state === null) {
-    return (
-      <div
-        data-testid="device-onedrive-empty"
-        className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
-      >
-        No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.
-      </div>
-    );
-  }
-
+function OneDriveState({ state }: { state: OneDriveDeviceState }) {
+  const { t } = useTranslation('common');
   const lastReported = new Date(state.lastReportedAt);
   const lastReportedLabel = Number.isNaN(lastReported.getTime())
     ? state.lastReportedAt
