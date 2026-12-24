@@ -2996,7 +2996,7 @@
           "accepted": "akzeptiert",
           "edited": "bearbeitet",
           "rejected": "abgelehnt",
-          "executed": "hingerichtet",
+          "executed": "ausgeführt",
           "failed": "gescheitert"
         },
         "statusLine": "Status: {{status}}",

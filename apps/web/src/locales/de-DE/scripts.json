@@ -593,7 +593,7 @@
       "duration": "Dauer",
       "exitCode": "Exit-Code"
     },
-    "empty": "Keine Hinrichtungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
     "pageOnly": {
       "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
       "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
@@ -897,7 +897,7 @@
     "breadcrumb": {
       "scripts": "Skripte",
       "script": "Skript",
-      "executions": "Hinrichtungen"
+      "executions": "Ausführungen"
     },
     "title": "Ausführungsgeschichte",
     "fields": {

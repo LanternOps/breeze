@@ -897,7 +897,7 @@
     "breadcrumb": {
       "scripts": "Komut Dosyaları",
       "script": "Komut Dosyası",
-      "executions": "İnfazlar"
+      "executions": "Çalıştırmalar"
     },
     "title": "Yürütme Geçmişi",
     "fields": {

@@ -164,7 +164,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Araca Göre Ortalama Süre (ms)",
     "avgMs": "Ort ms",
-    "executionsOverTime": "Zaman İçinde İnfazlar",
+    "executionsOverTime": "Zaman içinde çalıştırmalar",
     "mostUsedToolsTop10": "En Çok Kullanılan Araçlar (İlk 10)",
     "noDurationDataAvailable": "Süre verisi mevcut değil",
     "noToolExecutionsInThisTimePeriod": "Bu zaman diliminde alet uygulaması yok.",
