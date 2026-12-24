@@ -331,11 +331,15 @@ filterRoutes.post(
     const judge = forRun ? createRunRuleJudge(conditions) : null;
     let refusedOrgs = 0;
     let organizationCount = 0;
-    const answerFields = () => ({
-      ...targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds),
+    const answerFields = () => {
+      const count = targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds);
       // Only when no organization runs it: otherwise the number says it all.
-      ...(judge && refusedOrgs === orgIds.length ? { runRefused: { fields: judge.fields } } : {})
-    });
+      // A group is judged per organization, so a caller who sees only some of
+      // the owner's organizations is not told that the run refuses the rule.
+      const refused = judge && refusedOrgs === orgIds.length
+        && (judge.fields.length > 0 || !(owner === 'partner' && count.partial));
+      return { ...count, ...(refused ? { runRefused: { fields: judge.fields } } : {}) };
+    };
 
     // idsOnly: skip the preview/enrichment path entirely and return the full
     // matching id set. evaluateFilter applies no row limit, so the per-org

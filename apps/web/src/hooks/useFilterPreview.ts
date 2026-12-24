@@ -51,15 +51,12 @@ export function useFilterPreview(
   const abortRef = useRef<AbortController | null>(null);
   const askable = Boolean(enabled && filter && canPreview(filter));
   const key = askable ? JSON.stringify([filter, limit, orgId, excludeDecommissioned, allOrgs, owner, forRun]) : null;
-  const keyRef = useRef(key);
-  keyRef.current = key;
   const [settledKey, setSettledKey] = useState<string | null>(null);
 
-  const fetchPreview = useCallback(async (conditions: FilterConditionGroup) => {
+  const fetchPreview = useCallback(async (conditions: FilterConditionGroup, asked: string | null) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const asked = keyRef.current;
 
     setLoading(true);
     setError(null);
@@ -103,15 +100,16 @@ export function useFilterPreview(
       setPreview(null);
       setError(null);
       setLoading(false);
+      setSettledKey(null);
       return;
     }
 
     const timer = setTimeout(() => {
-      fetchPreview(filter);
+      fetchPreview(filter, key);
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [filter, enabled, debounceMs, fetchPreview]);
+  }, [filter, enabled, debounceMs, key, fetchPreview]);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -119,9 +117,9 @@ export function useFilterPreview(
 
   const refresh = useCallback(() => {
     if (filter && canPreview(filter)) {
-      fetchPreview(filter);
+      fetchPreview(filter, key);
     }
-  }, [filter, fetchPreview]);
+  }, [filter, key, fetchPreview]);
 
   const incomplete = Boolean(enabled && filter && filter.conditions.length > 0 && !canPreview(filter));
 

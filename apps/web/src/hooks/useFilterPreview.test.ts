@@ -96,6 +96,10 @@ describe('useFilterPreview for the owner of a target', () => {
     }
     rerender({ f: { operator: 'AND', conditions: [] }, orgId: 'b' });
     expect(result.current.pending).toBe(false);
+    // The same rule again after an unfinished one: its answer was let go, so it is awaited.
+    rerender({ f: other, orgId: 'b' });
+    expect(result.current.preview).toBeNull();
+    expect(result.current.pending).toBe(true);
   });
 
   it('keeps no number of before when reading it again got no answer', async () => {

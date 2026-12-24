@@ -254,6 +254,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
 
     if (!enabled) {
       activeController.current = null;
+      settledScopeKey.current = null; // the rows go, so nothing is settled: enabling reads them again
       setState({
         options: [],
         page: null,

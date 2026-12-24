@@ -12,6 +12,7 @@ function countableTarget(definition: unknown): DeploymentTargetConfig | null {
   const form = recognizeFlowForm(definition);
   if (!form.formShaped || form.values.target.kind !== 'target' || !form.values.actions.some(isFlowFormDeviceAction)) return null;
   const { target } = form.values.target;
+  if (target.type === 'filter' && !target.filter) return null;
   return JSON.stringify(target).includes('{{') ? null : target;
 }
 

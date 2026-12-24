@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { DeviceTargetCount, FilterConditionGroup } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
-import { inlineFilterHasExecutionRefusedFields, resolveExecutionSafeGroupIds } from './executionTargetGating';
+import { createExecutionTargetScan, inlineFilterHasExecutionRefusedFields, resolveExecutionSafeGroupIds } from './executionTargetGating';
 import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
 import { collectGroupRefs } from './groupFilterRefs';
 
@@ -40,12 +40,13 @@ export function createRunRuleJudge(filter: FilterConditionGroup) {
   const fields = inlineFilterHasExecutionRefusedFields(filter);
   const refusedEverywhere = fields.length > 0 || hasAmbiguousRuleNode(filter);
   const groupIds = refusedEverywhere ? [] : [...collectGroupRefs(filter)];
+  const scan = createExecutionTargetScan(); // one per request: each group is read once for all organizations
   return {
     fields,
     async refusedIn(orgId: string): Promise<boolean> {
       if (refusedEverywhere) return true;
       if (groupIds.length === 0) return false;
-      const { refusedGroups } = await resolveExecutionSafeGroupIds(groupIds, { orgId, members: { scope: 'group' } });
+      const { refusedGroups } = await resolveExecutionSafeGroupIds(groupIds, { orgId, members: { scope: 'group', scan } });
       return refusedGroups.length > 0;
     },
   };

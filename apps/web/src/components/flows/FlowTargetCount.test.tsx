@@ -64,8 +64,11 @@ describe('before enabling a flow', () => {
     expect(asked()).toHaveLength(0);
   });
 
-  it('says nothing about a number it cannot know', () => {
-    enable(flow({ kind: 'trigger_device' }));
+  it.each<[string, FlowFormTarget]>([
+    ['the device of an event', { kind: 'trigger_device' }],
+    ['a filter target without its filter', { kind: 'target', target: { type: 'filter' } }],
+  ])('says nothing about a number it cannot know: %s', (_name, target) => {
+    enable(flow(target));
     expect(screen.queryByTestId('flow-target-count')).toBeNull();
   });
 

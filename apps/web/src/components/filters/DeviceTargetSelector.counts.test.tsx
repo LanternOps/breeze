@@ -112,6 +112,17 @@ describe('the number of all devices', () => {
     expect((await number()).textContent).toBe('40 devices');
   });
 
+  it('leaves the list of devices as it was for who comes back to it', async () => {
+    options = () => json({ data: [{ id: 'd-1', hostname: 'PC-01', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null }],
+      page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '', organizationCount: 1, partial: false } });
+    render(<Harness initial={{ type: 'devices', deviceIds: [] }} />);
+    await screen.findByLabelText(/PC-01/);
+    fireEvent.click(screen.getByRole('button', { name: 'All Devices' }));
+    await number();
+    fireEvent.click(screen.getByRole('button', { name: 'Select Devices' }));
+    expect(await screen.findByLabelText(/PC-01/)).toBeInTheDocument();
+  });
+
   it('is a placeholder while it is read, never 0', async () => {
     let answer!: (r: Response) => void;
     options = () => new Promise((resolve) => { answer = resolve; });

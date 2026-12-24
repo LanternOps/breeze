@@ -154,10 +154,18 @@ describe('a target that is run', () => {
     const { body } = await preview({ owner: 'partner', forRun: true }, '', rule);
     expect(body.data).toMatchObject({ totalCount: 5, organizationCount: 1 });
     expect(body.data.runRefused).toBeUndefined();
-    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP], { orgId: ORG_A, members: { scope: 'group' } });
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith([GROUP], { orgId: ORG_A, members: expect.objectContaining({ scope: 'group' }) });
 
     const one = await preview({ owner: 'organization', forRun: true }, `?orgId=${ORG_C}`, rule);
     expect(one.body.data).toMatchObject({ totalCount: 0, runRefused: { fields: [] } });
+  });
+
+  it('does not say that a run refuses the rule to who sees only some of its organizations: another one may run it', async () => {
+    orgLimited();
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: GROUP } as never] });
+    const { body } = await preview({ owner: 'partner', forRun: true }, '', { field: 'groupId', operator: 'equals', value: GROUP });
+    expect(body.data).toMatchObject({ totalCount: 0, partial: true });
+    expect(body.data.runRefused).toBeUndefined();
   });
 
   it('a preview that is not of a run counts such a rule', async () => {
