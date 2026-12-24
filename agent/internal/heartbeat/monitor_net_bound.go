@@ -31,7 +31,7 @@ var (
 	errTargetIPv6     = errors.New("a guarded check reaches IPv4 addresses only")
 	errTargetLoopback = errors.New("a guarded check cannot reach a loopback address")
 	errNoAddress      = errors.New("no IPv4 address")
-	errNoServer       = errors.New("no DNS server answered, and the system names none for the bound interface, which may not reach the others")
+	errNoServer       = errors.New("no DNS server gave a usable answer, and the system names none for the bound interface, which may not reach the others")
 	errSystemName     = errors.New("the DNS servers of the bound interface do not know this name, which only the system may be able to resolve")
 )
 

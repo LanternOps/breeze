@@ -173,6 +173,11 @@ func runGuardedOnce(cmd Command, c guardedCheck, lease guardLease) (guardedOutco
 	out := guardedOutcome{res: c.run(cmd, newBoundNet(attempt))}
 	attempt.End() // everything is closed before the last proof begins
 	if err := attempt.Failure(); err != nil {
+		if errors.Is(err, errNoServer) || errors.Is(err, errSystemName) || errors.Is(err, netguard.ErrNoNameserver) {
+			if moved, _ := attempt.NameserversMoved(); moved { // the reason may be gone
+				return guardedOutcome{disturbed: true}, nil
+			}
+		}
 		return guardedOutcome{}, err
 	}
 	if out.res.Error == "" {

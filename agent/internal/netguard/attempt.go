@@ -32,8 +32,9 @@ type Attempt struct {
 
 // holdAllowance is how long the guard may hold one attempt back, beside a quarter of
 // the time the attempt itself has run. So a check has an end also on a network that
-// keeps reporting changes. A proof is due every 5 seconds at most, and takes half
-// a second on Windows.
+// keeps reporting changes. A proof is due every 2 seconds at most (SNMP), and takes
+// half a second on Windows. When the gateway takes a second or more for each, a long
+// SNMP poll can use the allowance up, and is a refusal.
 const holdAllowance = 15 * time.Second
 
 var errHeldTooLong = &blindError{text: "the network did not settle while a check ran"}

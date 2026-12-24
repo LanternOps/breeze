@@ -60,9 +60,11 @@ sees, so the ages of W02c apply to the checks as well.
   other unknown name is `offline`, as in the base check.
 - **Silent DNS servers.** When the system names no DNS server for the bound interface, the guard asks those
   that belong to no interface (a plain `resolv.conf`). They can be a VPN's, which the interface does not
-  reach, so a lookup that none of them answered is a refusal. Silent servers of the interface itself are
+  reach, so a lookup without a usable answer from any of them (the
+  addresses, or that there is no such name) is a refusal. Silent servers of the interface itself are
   `offline`, as in the base check. Before any check that asked these servers and did not end well counts,
-  they are read once more: when they are others, the run counts as disturbed, and the next one asks those.
+  they are read once more, also before a refusal because of them: when they are others, the run counts as
+  disturbed, and the next one asks those.
 - **Known effect: when the gateway itself is down, a guarded check says `network_changed` and not
   `offline`**, also a monitor whose target is that gateway. A dead gateway and another network look the
   same from here. W06b decides how the web shows it.

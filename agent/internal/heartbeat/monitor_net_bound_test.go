@@ -93,6 +93,7 @@ func (l boundLease) Release()                            { l.r.releases++ }
 func (l boundLease) Confirm(context.Context, bool) error { return nil }
 func (l boundLease) Attempt() (guardAttempt, error) {
 	l.r.attempts++
+	l.r.failure = nil // each attempt has its own
 	a := &boundAttempt{r: l.r}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	return a, nil
@@ -642,10 +643,10 @@ func TestBoundNames_ServersOfNoInterfaceThatDoNotAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newBoundRun(t)
 			r.binding.Nameservers, r.shared = []netip.AddrPort{silent}, true
-			r.wantCannot(t, r.runByName(name, 1), errNoServer)
+			r.wantCannot(t, r.runByName(name, 2), errNoServer)
 			r = newBoundRun(t)
 			r.binding.Nameservers = []netip.AddrPort{silent}
-			wantDown(t, r.runByName(name, 1))
+			wantDown(t, r.runByName(name, 2))
 		})
 	}
 	// One that answers is reached.
@@ -676,5 +677,47 @@ func TestBoundNames_TheServersMovedMeanwhile(t *testing.T) {
 	r.binding.Nameservers, r.moved = []netip.AddrPort{gone.address}, []netip.AddrPort{now.address}
 	if body := stdoutMap(t, r.run("tcp", "target", "nas.example", "port", port).Stdout); body["status"] != "online" || r.attempts != 2 {
 		t.Fatal(body, r.attempts)
+	}
+	// Also when there was none before, or none that belongs to the interface.
+	for _, before := range [][]netip.AddrPort{nil, {silentServer(t, nil)}} {
+		r := newBoundRun(t)
+		r.binding.Nameservers, r.shared, r.moved = before, true, []netip.AddrPort{now.address}
+		if res := r.run("tcp", "target", "nas.example", "port", port, "timeout", float64(2)); !strings.Contains(res.Stdout, `"online"`) || r.attempts != 2 {
+			t.Fatal(res, r.attempts)
+		}
+	}
+}
+
+// A dial that is under way when the request is over may still find that the guard
+// cannot tell.
+func TestBoundHTTP_TheCloseWaitsForADial(t *testing.T) {
+	r := newBoundRun(t)
+	var over atomic.Bool
+	dialing, release := make(chan struct{}), make(chan struct{})
+	r.binding.Proven = func(context.Context, time.Duration) error {
+		close(dialing)
+		<-release
+		time.Sleep(50 * time.Millisecond)
+		over.Store(true)
+		return netguard.ErrNetworkChanged
+	}
+	attempt, err := boundLease{r}.Attempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, _, stop := newBoundMonitorNet(attempt).httpClient(nil, time.Minute)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-dialing; cancel() }()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:9/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := client.Do(req); err == nil {
+		_ = res.Body.Close()
+		t.Fatal("answered")
+	}
+	close(release)
+	if stop(); !over.Load() {
+		t.Fatal("the dial goes on after the close")
 	}
 }
