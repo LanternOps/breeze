@@ -711,7 +711,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Hold versions that are failing",
-        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it everywhere."
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it for that organization, and for all organizations once a second one reports it."
       },
       "restorePrevious": {
         "label": "Put the previous version back when an update removes the app",
