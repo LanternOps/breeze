@@ -194,6 +194,47 @@ describe('Software Inventory title removal actions', () => {
     });
   });
 
+  async function keepOne(answer: Record<string, unknown>) {
+    const { rerender, byId } = mount(ctx());
+    await act(() => byId('keep-removing').run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }));
+    rerender();
+    fetchMock.mockResolvedValueOnce(json({
+      policyId: 'p1', created: false, titles: [], enforcementTurnedOn: false, autoUninstallAlreadyOn: false, ...answer,
+    }));
+    fireEvent.click(screen.getByTestId('software-keep-removing-confirm-submit'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
+    return showToastMock.mock.calls.map((call) => call[0] as { type: string; message: string; detail?: string });
+  }
+
+  it('on a Default Blocklist that is not active Keep removing warns that nothing is removed', async () => {
+    const toasts = await keepOne({ enforcementTurnedOn: true, autoUninstallAlreadyOn: true, defaultBlocklistInactive: true });
+    expect(toasts).toEqual([{
+      type: 'warning',
+      message: 'Keep removing is on for "Zoom".',
+      detail: 'Enforcement was off on the Default Blocklist and is now on. The Default Blocklist is not active: nothing is removed until it is active again.',
+    }]);
+  });
+
+  it('Keep removing names the policies the list now overrides and says when the list was not linked, as Deny does', async () => {
+    const toasts = await keepOne({
+      overrides: [{ policyId: 'p9', name: 'Kiosk rules', mode: 'blocklist', partnerWide: false, configPolicyId: 'c1', configPolicyName: 'Kiosks', deviceCount: 3 }],
+      defaultConfigPolicyLink: { linked: false, error: 'It carries other settings.' },
+    });
+    expect(toasts).toEqual([
+      { type: 'success', message: 'Keep removing is on for "Zoom".' },
+      { type: 'warning', message: '"Default Blocklist" now takes precedence over "Kiosk rules" on this organization\'s devices.' },
+      { type: 'warning', message: '"Default Blocklist" was saved, but it was not linked to this organization\'s default configuration policy: It carries other settings.' },
+    ]);
+  });
+
+  it('Keep removing says on how many devices automatic uninstall had given up and starts again', async () => {
+    expect(await keepOne({ devicesRestarted: 7 })).toEqual([{
+      type: 'success',
+      message: 'Keep removing is on for "Zoom".',
+      detail: 'Automatic uninstall had given up on 7 devices and starts again there.',
+    }]);
+  });
+
   it('Stop removing posts at once and says how many automatic uninstalls it cancelled', async () => {
     const c = ctx();
     const { byId } = mount(c);

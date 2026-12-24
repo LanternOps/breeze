@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} cancelados"
       },
       "waitingForWindow": "{{formatted}} aguardando uma janela de manutenção",
-      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})"
+      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})",
+      "listInactive": "A lista de bloqueio padrão não está ativa: nada é removido até que ela volte a ficar ativa.",
+      "givenUpRestarted_one": "A desinstalação automática havia desistido em {{count}} dispositivo e recomeça nele.",
+      "givenUpRestarted_other": "A desinstalação automática havia desistido em {{count}} dispositivos e recomeça neles."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",

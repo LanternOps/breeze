@@ -552,6 +552,22 @@ describe('keep removing (#14640 W4b)', () => {
     });
   });
 
+  it('says that keep removing is on, and that a list that is not active removes nothing', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({
+      ...queued,
+      keepRemoving: { policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, defaultBlocklistInactive: true, devicesRestarted: 1 },
+    }));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: 'Keep removing is on for "Zoom".',
+      detail: 'Automatic uninstall had given up on 1 device and starts again there. The Default Blocklist is not active: nothing is removed until it is active again.',
+    }));
+  });
+
   it('unticked posts no keepRemoving key', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     renderDialog();

@@ -70,6 +70,8 @@ type DeploymentResultRow = {
 
 export interface DeploymentProgressProps {
   deploymentId: string;
+  /** The deployment's organization, when the address names it: every read and action is asked in it. */
+  orgId?: string;
   onBack?: () => void;
 }
 
@@ -190,20 +192,25 @@ type ResultsView = { status: string; page: number; pageSize: ListPageSize };
 
 const FIRST_VIEW: ResultsView = { status: ALL, page: 1, pageSize: RESULTS_LIMIT };
 
-function resultsUrl(deploymentId: string, { status, page, pageSize }: ResultsView): string {
+/** `?orgId=` for a deployment whose organization is known, else nothing: the header's organization is used. */
+const inOrg = (orgId: string | undefined) => (orgId ? `?${new URLSearchParams({ orgId })}` : "");
+
+function resultsUrl(deploymentId: string, orgId: string | undefined, { status, page, pageSize }: ResultsView): string {
   const params = new URLSearchParams({ limit: String(pageSize) });
   if (page > 1) params.set("offset", String((page - 1) * pageSize));
   if (status !== ALL) params.set("status", status);
+  if (orgId) params.set("orgId", orgId);
   return `/software/deployments/${deploymentId}/results?${params}`;
 }
 
 /** Another deployment starts anew, at its first page and without a filter. */
 export default function DeploymentProgress(props: DeploymentProgressProps) {
-  return <DeploymentProgressView key={props.deploymentId} {...props} />;
+  return <DeploymentProgressView key={`${props.orgId ?? ""}:${props.deploymentId}`} {...props} />;
 }
 
 function DeploymentProgressView({
   deploymentId,
+  orgId,
   onBack,
 }: DeploymentProgressProps) {
   const { t } = useTranslation(["policies", "common"]);
@@ -230,8 +237,8 @@ function DeploymentProgressView({
     reading.current = true;
     try {
       const [detailResponse, resultsResponse] = await Promise.all([
-        fetchWithAuth(`/software/deployments/${deploymentId}`),
-        fetchWithAuth(resultsUrl(deploymentId, asked)),
+        fetchWithAuth(`/software/deployments/${deploymentId}${inOrg(orgId)}`),
+        fetchWithAuth(resultsUrl(deploymentId, orgId, asked)),
       ]);
       if (!detailResponse.ok || !resultsResponse.ok) {
         throw new Error(
@@ -260,7 +267,7 @@ function DeploymentProgressView({
         setLoading(false);
       }
     }
-  }, [deploymentId]);
+  }, [deploymentId, orgId]);
 
   useEffect(() => {
     setLoading(true);
@@ -292,11 +299,9 @@ function DeploymentProgressView({
   }, [isPolling]);
 
   const mutationUrl = useCallback(
-    (action: "retry" | "cancel") => {
-      const base = `/software/deployments/${deploymentId}/${action}`;
-      return deployment?.orgId ? `${base}?orgId=${deployment.orgId}` : base;
-    },
-    [deploymentId, deployment?.orgId],
+    (action: "retry" | "cancel") =>
+      `/software/deployments/${deploymentId}/${action}${inOrg(orgId ?? deployment?.orgId)}`,
+    [deploymentId, orgId, deployment?.orgId],
   );
 
   const handleRetryFailed = useCallback(async () => {

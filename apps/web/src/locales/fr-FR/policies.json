@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} annulées"
       },
       "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
-      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})",
+      "listInactive": "La liste de blocage par défaut n'est pas active : rien n'est supprimé tant qu'elle n'est pas de nouveau active.",
+      "givenUpRestarted_one": "La désinstallation automatique avait abandonné sur {{count}} appareil et y recommence.",
+      "givenUpRestarted_other": "La désinstallation automatique avait abandonné sur {{count}} appareils et y recommence."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",

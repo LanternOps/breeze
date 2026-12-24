@@ -69,9 +69,19 @@ vi.mock('./DeploymentList', () => ({
     </div>
   ),
 }));
+vi.mock('./fleetDeployment/FleetRequestView', () => ({
+  default: (props: { requestId: string; onSelectDeployment?: (id: string, orgId: string) => void }) => (
+    <div data-testid="fleet-request-probe">
+      request:{props.requestId}
+      <button type="button" data-testid="select-fleet-deployment" onClick={() => props.onSelectDeployment?.('dep-9', 'org-2')}>
+        select
+      </button>
+    </div>
+  ),
+}));
 vi.mock('./DeploymentProgress', () => ({
-  default: (props: { deploymentId: string; onBack?: () => void }) => (
-    <div data-testid="deployment-progress-probe">
+  default: (props: { deploymentId: string; orgId?: string; onBack?: () => void }) => (
+    <div data-testid="deployment-progress-probe" data-org={props.orgId}>
       progress:{props.deploymentId}
       <button type="button" data-testid="progress-back" onClick={() => props.onBack?.()}>
         back
@@ -956,6 +966,27 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     fireEvent.click(screen.getByTestId('progress-back'));
     expect(await screen.findByTestId('deployment-list-probe')).toBeInTheDocument();
     expect(window.location.hash).toBe('#deployments');
+  });
+
+  it('a deployment of a fleet request opens with its organization, again after a reload, and Back returns to the request', async () => {
+    routeDeployments();
+    setHash('fleet-request=req-1');
+    const first = render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('select-fleet-deployment'));
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveTextContent('progress:dep-9');
+    expect(screen.getByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    // The address alone opens the same deployment.
+    const link = window.location.hash;
+    first.unmount();
+    setHash('');
+    setHash(link.slice(1));
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    fireEvent.click(screen.getByTestId('progress-back'));
+    expect(await screen.findByTestId('fleet-request-probe')).toHaveTextContent('request:req-1');
+    expect(window.location.hash).toBe('#fleet-request=req-1');
   });
 
   it('selecting a deployment in the list navigates to its progress view via the hash', async () => {

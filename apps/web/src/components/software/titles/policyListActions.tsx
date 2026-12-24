@@ -19,12 +19,8 @@ import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import { useListSetChange } from '../../shared/list/useListSetChange';
-import {
-  competitorList,
-  SOFTWARE_POLICY_WOULD_NOT_APPLY,
-  wouldNotApplyMessage,
-  type SoftwarePolicyCompetitor,
-} from '../softwarePolicyCompetitors';
+import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
+import { noteDefaultListWrite, type DefaultListWriteNotes } from './defaultListNotes';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
@@ -32,9 +28,7 @@ import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type
 type ListWrite = 'approve' | 'deny' | 'clear';
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 
-interface ListWriteResult {
-  overrides?: SoftwarePolicyCompetitor[];
-  defaultConfigPolicyLink?: { linked: boolean; error?: string };
+interface ListWriteResult extends DefaultListWriteNotes {
   /** Clear and Approve: the queued automatic uninstalls it cancelled (#14794). */
   uninstallsCancelled?: number;
 }
@@ -56,39 +50,13 @@ function failedText(action: ListWrite, t: Translate): string {
   return t('software.softwareInventory.failedToClearStatus');
 }
 
-function listNameOf(action: ListWrite): string {
-  return action === 'approve' ? 'Default Allowlist' : 'Default Blocklist';
+/** Approve and Deny put the title on a list; Clear has nothing to note. */
+function noteListWrite(action: ListWrite, result: ListWriteResult | undefined): void {
+  if (action !== 'clear') noteDefaultListWrite(action === 'approve' ? 'Default Allowlist' : 'Default Blocklist', result);
 }
 
 const friendly = (code: string, _message: string, body?: unknown) =>
   code === SOFTWARE_POLICY_WOULD_NOT_APPLY ? wouldNotApplyMessage(body) : undefined;
-
-/**
- * After an Approve or Deny: the policies the default list now takes precedence
- * over, and whether the organization's default configuration policy could be
- * linked to the list (the API says why not, e.g. it carries Privileged Access
- * settings). The entry is saved either way.
- */
-function noteListWrite(action: ListWrite, result: ListWriteResult | undefined, t: Translate): void {
-  if (action === 'clear') return;
-  const listName = listNameOf(action);
-  if (result?.overrides && result.overrides.length > 0) {
-    showToast({
-      type: 'warning',
-      message: t('software.softwareInventory.nowOverridesPolicies', {
-        policy: listName,
-        names: competitorList(result.overrides),
-      }),
-    });
-  }
-  const link = result?.defaultConfigPolicyLink;
-  if (link && link.linked === false) {
-    showToast({
-      type: 'warning',
-      message: t('software.softwareInventory.defaultListNotLinked', { policy: listName, reason: link.error ?? '' }),
-    });
-  }
-}
 
 /** The rules as the toast names them, each once: `Zoom*, Zoom (Zoom Inc)`. */
 function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
@@ -138,7 +106,7 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: T
         : t('software.softwareInventory.statusCleared', { name: title.name });
   const detail = cancelledDetail(result, t);
   showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
-  noteListWrite(action, result, t);
+  noteListWrite(action, result);
   const covering = result?.stillCoveredBy ?? [];
   for (const [key, rules] of coverMessages(covering)) {
     if (rules.length === 0) continue;
@@ -202,7 +170,7 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
   // The write landed: a fault while describing it must not read as a failed write.
   try {
     showBulkWriteResult(action, result, t);
-    noteListWrite(action, result, t);
+    noteListWrite(action, result);
     const covered = result.stillCovered ?? [];
     for (const [key, rules] of coverMessages(covered.flatMap((title) => title.rules))) {
       if (rules.length === 0) continue;

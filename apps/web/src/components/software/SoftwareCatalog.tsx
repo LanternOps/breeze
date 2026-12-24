@@ -51,6 +51,7 @@ import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
 import { deviceActionFor } from "../devices/list/deviceActions";
 import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
 import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
+import { deploymentHash, fleetRequestHash, parseDeploymentsTarget, type DeploymentTarget } from "./deploymentLinks";
 import { showToast } from "../shared/Toast";
 import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
@@ -102,7 +103,10 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  * Hash grammar for /software (URL state lives in the hash per repo convention):
  *   (empty) | #catalog     → Catalog tab (default)
  *   #deployments           → Deployments tab: summary cards + deployment list
- *   #deployment=<id>       → Deployments tab: a single deployment's progress
+ *   #deployment=<id>[&org=<orgId>][&fleet-request=<id>]
+ *                          → Deployments tab: a single deployment's progress
+ *                            (`deploymentLinks.ts`); Back goes to the fleet
+ *                            request it was opened from
  *   #fleet-request=<id>    → Deployments tab: one fleet request, per organization (#13183)
  *   #deploy=@<nonce>       → consumed on arrival (#13852): the device list's
  *                            selection, stored by `lib/selectionHandoff.ts`.
@@ -122,7 +126,7 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  */
 type CatalogView =
   | { tab: "catalog"; source?: SourceFilter }
-  | { tab: "deployments"; deploymentId?: string; fleetRequestId?: string };
+  | ({ tab: "deployments" } & Partial<DeploymentTarget>);
 
 /**
  * Where a library entry's install comes from (`source` of GET /software/catalog):
@@ -152,19 +156,8 @@ function parseCatalogView(hash: string): CatalogView | undefined {
       : { tab: "catalog" };
   }
   if (hash === "deployments") return { tab: "deployments" };
-  if (hash.startsWith("deployment=")) {
-    const id = hash.slice("deployment=".length);
-    if (id) return { tab: "deployments", deploymentId: id };
-  }
-  if (hash.startsWith("fleet-request=")) {
-    let id = "";
-    try {
-      id = decodeURIComponent(hash.slice("fleet-request=".length));
-    } catch {
-      // A pasted link with a stray "%": fall back to the default view.
-    }
-    if (id) return { tab: "deployments", fleetRequestId: id };
-  }
+  const target = parseDeploymentsTarget(hash);
+  if (target) return { tab: "deployments", ...target };
   return undefined;
 }
 const categoryStyles: Record<string, string> = {
@@ -290,14 +283,13 @@ export default function SoftwareCatalog() {
     if (typeof window !== "undefined") window.location.hash = next;
     setView(next === "catalog" ? { tab: "catalog" } : { tab: "deployments" });
   };
-  const openDeploymentDetail = (id: string) => {
-    if (typeof window !== "undefined")
-      window.location.hash = `deployment=${id}`;
-    setView({ tab: "deployments", deploymentId: id });
+  const openDeploymentDetail = (id: string, orgId?: string, fleetRequestId?: string) => {
+    const target = { deploymentId: id, orgId, fleetRequestId };
+    if (typeof window !== "undefined") window.location.hash = deploymentHash(target);
+    setView({ tab: "deployments", ...target });
   };
   const openFleetRequest = (requestId: string) => {
-    if (typeof window !== "undefined")
-      window.location.hash = `fleet-request=${encodeURIComponent(requestId)}`;
+    if (typeof window !== "undefined") window.location.hash = fleetRequestHash(requestId);
     setView({ tab: "deployments", fleetRequestId: requestId });
   };
   const backToDeployments = () => {
@@ -659,13 +651,14 @@ export default function SoftwareCatalog() {
         (view.deploymentId ? (
           <DeploymentProgress
             deploymentId={view.deploymentId}
-            onBack={backToDeployments}
+            orgId={view.orgId}
+            onBack={() => (view.fleetRequestId ? openFleetRequest(view.fleetRequestId) : backToDeployments())}
           />
         ) : view.fleetRequestId ? (
           <FleetRequestView
             requestId={view.fleetRequestId}
             onBack={backToDeployments}
-            onSelectDeployment={openDeploymentDetail}
+            onSelectDeployment={(id, orgId) => openDeploymentDetail(id, orgId, view.fleetRequestId)}
           />
         ) : (
           <div className="space-y-6">

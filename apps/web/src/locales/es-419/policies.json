@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} canceladas"
       },
       "waitingForWindow": "{{formatted}} esperando una ventana de mantenimiento",
-      "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})"
+      "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})",
+      "listInactive": "La lista de bloqueados predeterminada no está activa: no se elimina nada hasta que vuelva a estar activa.",
+      "givenUpRestarted_one": "La desinstalación automática se había dado por vencida en {{count}} dispositivo y vuelve a empezar allí.",
+      "givenUpRestarted_other": "La desinstalación automática se había dado por vencida en {{count}} dispositivos y vuelve a empezar allí."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",

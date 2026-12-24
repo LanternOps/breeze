@@ -145,7 +145,7 @@ function routeFetch(opts: {
         jsonResponse(opts.results ?? { data: [], total: 0 }),
       );
     }
-    if (url === `/software/deployments/${DEP_ID}`) {
+    if (url.split("?")[0] === `/software/deployments/${DEP_ID}`) {
       opts.counters?.detail?.();
       return Promise.resolve(jsonResponse(opts.detail));
     }
@@ -369,6 +369,26 @@ describe("DeploymentProgress", () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
     await waitFor(() => expect(detailCalls).toBe(2));
+  });
+
+  it("sends the organization it was given with every read and action", async () => {
+    routeFetch({
+      detail: detailPayload("in_progress", { pending: 1, failed: 1, total: 2 }),
+      results: { data: [RESULT_FAILED_NO_HOSTNAME], total: 2 },
+      onMutation: () => detailPayload("cancelled", { cancelled: 1, failed: 1, total: 2 }),
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} orgId="org-2" />);
+    await screen.findByText("Chrome Rollout");
+    fireEvent.click(screen.getByTestId("deployment-retry-failed"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("deployment-cancel"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2));
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/software/deployments/"));
+    const kinds = new Set(urls.map((url) => url.split("?")[0]!.replace(`/software/deployments/${DEP_ID}`, "")));
+    expect([...kinds].sort()).toEqual(["", "/cancel", "/results", "/retry"]);
+    for (const url of urls) expect(new URLSearchParams(url.split("?")[1]).get("orgId"), url).toBe("org-2");
   });
 
   it("disables Retry failed when no devices failed", async () => {

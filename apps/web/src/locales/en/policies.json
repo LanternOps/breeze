@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} cancelled"
       },
       "waitingForWindow": "{{formatted}} waiting for a maintenance window",
-      "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})"
+      "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})",
+      "listInactive": "The Default Blocklist is not active: nothing is removed until it is active again.",
+      "givenUpRestarted_one": "Automatic uninstall had given up on {{count}} device and starts again there.",
+      "givenUpRestarted_other": "Automatic uninstall had given up on {{count}} devices and starts again there."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",

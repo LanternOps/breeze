@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} annullate"
       },
       "waitingForWindow": "{{formatted}} in attesa di una finestra di manutenzione",
-      "waitingForWindowUntil": "{{formatted}} in attesa di una finestra di manutenzione (termina: {{time}})"
+      "waitingForWindowUntil": "{{formatted}} in attesa di una finestra di manutenzione (termina: {{time}})",
+      "listInactive": "La blocklist predefinita non è attiva: non viene rimosso nulla finché non torna attiva.",
+      "givenUpRestarted_one": "La disinstallazione automatica si era arresa su {{count}} dispositivo e lì ricomincia.",
+      "givenUpRestarted_other": "La disinstallazione automatica si era arresa su {{count}} dispositivi e lì ricomincia."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserisci una variabile di distribuzione",

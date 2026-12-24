@@ -73,6 +73,22 @@ export interface KeepRemovingResult {
   cancelled?: number;
   /** A compliance check could not be queued; the next scheduled pass applies the change. */
   warning?: string;
+  /** Keep removing: devices where automatic uninstall had given up on this list and starts again; absent when none. */
+  devicesRestarted?: number;
+  /** Keep removing: the Default Blocklist is not active, so nothing is removed until it is. */
+  defaultBlocklistInactive?: true;
+  /** Keep removing: the software policies the Default Blocklist now takes precedence over, as Approve and Deny answer. */
+  overrides?: {
+    policyId: string | null;
+    name: string | null;
+    mode: string | null;
+    partnerWide: boolean;
+    configPolicyId: string;
+    configPolicyName: string | null;
+    deviceCount: number;
+  }[];
+  /** Keep removing: the list could not be linked to the organization's default configuration policy, as Approve and Deny answer. */
+  defaultConfigPolicyLink?: { linked: boolean; error?: string };
 }
 
 export interface SoftwareRemovalRunSummary {

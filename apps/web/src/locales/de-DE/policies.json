@@ -2724,7 +2724,10 @@
         "cancelled": "{{formatted}} abgebrochen"
       },
       "waitingForWindow": "{{formatted}} warten auf ein Wartungsfenster",
-      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})"
+      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})",
+      "listInactive": "Die Standard-Sperrliste ist nicht aktiv: Es wird nichts entfernt, bis sie wieder aktiv ist.",
+      "givenUpRestarted_one": "Die automatische Deinstallation hatte auf {{count}} Gerät aufgegeben und beginnt dort erneut.",
+      "givenUpRestarted_other": "Die automatische Deinstallation hatte auf {{count}} Geräten aufgegeben und beginnt dort erneut."
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",

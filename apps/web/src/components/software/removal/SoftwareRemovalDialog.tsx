@@ -43,6 +43,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
 import { removalProgressHash } from '../softwareDeviceList';
+import { showKeepRemovingOn } from './keepRemovingResult';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
 
@@ -255,6 +256,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
         ].filter(Boolean);
         showToast({ type: notQueued > 0 ? 'warning' : 'success', message: parts.join(' '), action: showDevices });
       }
+      if (keepPosted && result?.keepRemoving) showKeepRemovingOn([name], result.keepRemoving);
       onQueued?.(result);
       onClose();
     } catch (err) {
