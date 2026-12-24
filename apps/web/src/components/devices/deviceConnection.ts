@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from 'react';
-import { isInMaintenance } from '../../lib/maintenanceResource';
+import { shownDeviceStatus } from '@breeze/shared';
 import type { Device, DeviceStatus } from './deviceTypes';
 
 /** After this long without a sign of life the server calls a device offline (`services/deviceLiveness.ts`). */
@@ -18,9 +18,9 @@ export function connectionStatus(device: Pick<Device, 'status' | 'lastSeen'>, no
   return !Number.isNaN(seen) && now - seen <= OFFLINE_AFTER_MS ? 'online' : 'offline';
 }
 
-/** Whether the record shows maintenance: not for a device that is removed or quarantined, which says more. */
+/** Whether the record shows maintenance, by the rule of the Devices list. */
 export function showsMaintenance(device: Pick<Device, 'status' | 'maintenanceUntil'>): boolean {
-  return device.status !== 'decommissioned' && device.status !== 'quarantined' && isInMaintenance(device);
+  return shownDeviceStatus(device) === 'maintenance';
 }
 
 /** The end of the running maintenance window; `null` when none runs or it carries no end. */

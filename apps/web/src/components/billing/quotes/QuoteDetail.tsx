@@ -705,7 +705,7 @@ function QuoteDeclinedBanner({ quote, canWrite }: { quote: QuoteDetailData['quot
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-destructive">
-            {t('quotes.detail.declinedBanner.title', { date: quote.declinedAt ? new Date(quote.declinedAt).toLocaleDateString() : '' })}
+            {t('quotes.detail.declinedBanner.title', { date: quote.declinedAt ? formatDate(quote.declinedAt) : '' })}
           </p>
           {reason && (
             <p className="mt-1 text-sm text-foreground/90" data-testid="quote-declined-reason">

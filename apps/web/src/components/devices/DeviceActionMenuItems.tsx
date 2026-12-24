@@ -69,7 +69,7 @@ export function DeviceActionMenuItems({ device, onAction, startChat }: Props) {
   return (
     // The card opens the device on click; a click on the menu (React events
     // bubble out of its portal) must not.
-    <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+    <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
       {connect && (
         <button
           type="button"

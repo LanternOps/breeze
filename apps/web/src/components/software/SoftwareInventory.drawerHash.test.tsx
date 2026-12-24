@@ -16,12 +16,14 @@ vi.mock('./DeviceDrawer', () => ({
   ),
 }));
 
+import { useAuthStore } from '../../stores/auth';
 import SoftwareInventory from './SoftwareInventory';
 
 const row = { name: 'Chrome', vendor: 'Google LLC', deviceCount: 3, versions: [], firstSeen: null, lastSeen: null, policyStatus: 'no_policy' };
 
 describe('SoftwareInventory drawer state in the hash', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     fetchMock.mockResolvedValue({
       ok: true,

@@ -253,6 +253,14 @@ describe('interpolateTemplate', () => {
       'DESKTOP-8UG65K6 offline',
     );
   });
+
+  it('writes a measured value with one decimal at most, and a threshold as it was typed', () => {
+    const context = { ruleName: 'Busy', actualValue: 18.383460499999998, operator: '>', threshold: 0.25 };
+    expect(interpolateTemplate('{{ruleName}}: CPU {{actualValue}}% ({{operator}} {{threshold}}%)', context)).toBe('Busy: CPU 18.4% (> 0.25%)');
+    expect(interpolateTemplate('{{actualValue}}', { actualValue: 92 })).toBe('92');
+    // What the alert stores is what was measured.
+    expect(context.actualValue).toBe(18.383460499999998);
+  });
 });
 
 describe('evaluateConditions context for non-threshold kinds (issue #6932)', () => {

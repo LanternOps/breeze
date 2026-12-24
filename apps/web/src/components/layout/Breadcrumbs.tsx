@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -64,7 +65,7 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
                         e.preventDefault();
                         item.onClick?.();
                       }
-                    : undefined
+                    : (e) => claimSamePageHashClick(e)
                 }
                 className="truncate transition-colors hover:text-foreground max-md:min-h-[32px] max-md:leading-8"
               >

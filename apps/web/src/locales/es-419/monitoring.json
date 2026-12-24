@@ -44,14 +44,25 @@
       "codeValidationFailed": "La configuración guardada ya no es válida",
       "deleteConfirm": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
       "deleteConfirm_one": "¿Eliminar {{formatted}} monitor? También se eliminan su regla de alerta y su automatización de respuesta.",
-      "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta."
+      "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
+      "disableTitle_one": "¿Deshabilitar este monitor?",
+      "disableTitle_other": "¿Deshabilitar {{formatted}} monitores?",
+      "disableMessage": "Un monitor deshabilitado no genera alertas hasta que se vuelva a habilitar.",
+      "attached_one": "{{formatted}} de ellos está adjunto a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+      "attached_other": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+      "disableTitle": "¿Deshabilitar {{formatted}} monitores?",
+      "attached": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
     "recommended": {
       "title": "Recomendados",
       "description": "Adjunte los monitores integrados a una política."
-    }
+    },
+    "attachedOne_one": "Está adjunto a {{formatted}} política: sus alertas se detienen en los dispositivos de esa política.",
+    "attachedOne_other": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+    "readOnly": "No tiene permiso para cambiar monitores.",
+    "attachedOne": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas."
   },
   "lifecycle": {
     "autoResolveOn": "Activado",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "No se pudieron cargar los valores predeterminados del ciclo de vida.",
       "save": "No se pudieron guardar los valores predeterminados del ciclo de vida."
-    }
+    },
+    "readOnlyOrg": "No tiene permiso para cambiar estos valores predeterminados."
   },
   "editor": {
     "attachedToPolicy": "Monitor creado y adjuntado a la política",

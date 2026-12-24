@@ -3083,7 +3083,8 @@
     },
     "moreActions": "Más acciones",
     "listOptions": {
-      "collapseLinked": "Contraer perfiles inactivos vinculados"
+      "collapseLinked": "Contraer perfiles inactivos vinculados",
+      "showRemoved": "Mostrar dispositivos quitados"
     }
   },
   "filterAddDropdown": {
@@ -3110,7 +3111,7 @@
       "tags": "Etiquetas",
       "deviceRole": "Función del dispositivo",
       "lastUser": "Último usuario",
-      "isHeadless": "Sin interfaz",
+      "isHeadless": "Sin pantalla",
       "uptimeSeconds": "Tiempo de actividad (segundos)",
       "watchdogStatus": "Estado de vigilancia",
       "quarantinedAt": "En cuarentena en",
@@ -3122,7 +3123,7 @@
       "orgId": "Organización",
       "siteId": "Sitio",
       "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Días desde la última vez que lo vimos",
+      "daysSinceLastSeen": "Días desde el último contacto",
       "daysSinceEnrolled": "Días desde que se inscribió",
       "patches": {
         "pending": "Necesita parches"

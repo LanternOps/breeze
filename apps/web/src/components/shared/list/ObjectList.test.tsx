@@ -1385,6 +1385,29 @@ describe('ObjectList and the shared load error', () => {
   });
 });
 
+describe('ObjectList: a quiet re-read (refreshToken)', () => {
+  it('replaces the rows in place: ticks stay, nothing is busy, and a failure leaves the rows', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { source, calls } = serverSource();
+    const { props, rerender } = renderList({ source, refreshToken: 0 });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+
+    rerender(<ObjectList {...props} refreshToken={1} />);
+    expect(calls).toHaveLength(2);
+    expect(table()).not.toHaveAttribute('aria-busy');
+    await settle(calls[1]!, { rows: [{ ...fruits(1)[0]!, name: 'Renamed' }, fruits(1, 1)[0]!], total: 2 });
+    expect(within(table()).getByText('Renamed')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-table-select-f0')).toBeChecked();
+
+    rerender(<ObjectList {...props} refreshToken={2} />);
+    await act(async () => { calls[2]!.reject(new Error('offline')); });
+    expect(within(table()).getByText('Renamed')).toBeInTheDocument();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('ObjectList after Retry', () => {
   it('shows the loading state at once and keeps focus in the list', async () => {
     const { source, calls } = serverSource();

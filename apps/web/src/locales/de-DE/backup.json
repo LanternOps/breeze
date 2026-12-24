@@ -1212,7 +1212,7 @@
     "duration": "Dauer",
     "initiatedBy": "Initiiert von",
     "started": "Begonnen",
-    "noDrExecutionsHaveBeenLaunchedYet": "Es wurden noch keine DR-Hinrichtungen eingeleitet.",
+    "noDrExecutionsHaveBeenLaunchedYet": "Es wurden noch keine DR-Ausführungen gestartet.",
     "view": "Ansicht",
     "executeRecoveryPlan": "Wiederherstellungsplan ausführen",
     "launchExecution": "Ausführung starten",

@@ -95,6 +95,8 @@ const { cyInstance, cytoscapeFactory, cyHandlers } = vi.hoisted(() => {
 });
 vi.mock('cytoscape', () => ({ default: cytoscapeFactory }));
 vi.mock('cytoscape-fcose', () => ({ default: vi.fn() }));
+// The arrangement needs the real library: topologyArrange.test.ts runs it.
+vi.mock('./topologyArrange', () => ({ arrangeUnplaced: vi.fn() }));
 
 function mockTopologyResponse(body: unknown) {
   fetchWithAuth.mockResolvedValue({

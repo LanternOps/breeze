@@ -125,7 +125,6 @@
     "viewTicket": "Ver chamado {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar este alerta — interrompe as notificações sem resolvê-lo",
     "suppress": "Suprimir",
-    "dismissPermanentlyHidesThisAlertForGood": "Dispensar permanentemente — oculta este alerta de vez (o vencimento da garantia não gerará outro alerta para a mesma data final; outras condições ainda poderão abrir um novo alerta se ocorrerem novamente)",
     "dismiss": "Dispensar",
     "markAsSeenStopsEscalationButKeeps": "Marcar como visto — interrompe o escalonamento, mas mantém o alerta ativo",
     "acknowledge": "Reconhecer",
@@ -150,7 +149,8 @@
       "sent": "Enviado",
       "failed": "Falhou",
       "pending": "Pendente"
-    }
+    },
+    "dismissHint": "Dispensar: tira este alerta da lista. Ele não pode ser reativado; filtre por Status para vê-lo."
   },
   "alertFilters": {
     "category": "Alerta",
@@ -210,7 +210,6 @@
     "ack": "Reconhecer",
     "closeThisAlertMarksTheIssueAs": "Fechar este alerta — marca o problema como corrigido",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar este alerta — interrompe as notificações sem resolvê-lo",
-    "dismissPermanentlyHidesThisAlertForGood": "Dispensar permanentemente — oculta este alerta de vez (o vencimento da garantia não gerará outro alerta para a mesma data final; outras condições ainda poderão abrir um novo alerta se ocorrerem novamente)",
     "dismiss": "Dispensar",
     "selectAlert": "Selecionar {{title}}",
     "openIncidentGroup": "Abrir grupo de incidente {{groupId}}",
@@ -234,7 +233,8 @@
       "resolved": "Resolvido",
       "suppressed": "Suprimido",
       "dismissed": "Dispensado"
-    }
+    },
+    "dismissHint": "Dispensar: tira este alerta da lista. Ele não pode ser reativado; filtre por Status para vê-lo."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Carregando regra de alerta...",
@@ -467,7 +467,6 @@
     "tryAgain": "Tentar novamente",
     "alerts": "Alertas",
     "alert": "alerta",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Os alertas dispensados ficam ocultos permanentemente. O vencimento da garantia não gerará outro alerta para a mesma data final; outros alertas ainda poderão ser disparados se suas condições ocorrerem novamente.",
     "allClear": "Tudo em ordem",
     "noActiveAlertsYourFleetIsHealthy": "Nenhum alerta ativo. Sua frota está saudável.",
     "noDevicesTitle": "Nenhum dispositivo ainda",
@@ -513,10 +512,11 @@
     "bulkNoneLeft": "Nenhum destes alertas continua como estava no momento da pergunta. Não há nada a confirmar.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerta?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
-    "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>."
+    "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>.",
+    "failedToFetchSummary": "Não foi possível ler o número de alertas.",
+    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente."
   },
   "alertsSummary": {
-    "activeAlerts": "Alertas ativos",
     "vsYesterday": "em relação a ontem:",
     "total": "total",
     "alerts": "Alertas",
@@ -531,7 +531,8 @@
       "info": "Informativo"
     },
     "severityAlertCount_one": "{{count}} alerta de {{severity}}",
-    "severityAlertCount_other": "{{count}} alertas de {{severity}}"
+    "severityAlertCount_other": "{{count}} alertas de {{severity}}",
+    "activeAndAcknowledged": "Alertas ativos e reconhecidos"
   },
   "alertsTabStrip": {
     "alertsSections": "Seções de alertas",

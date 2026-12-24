@@ -1,3 +1,4 @@
+import { assignableUsers, type UserOption } from './ticketWorkbenchTypes';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
@@ -20,7 +21,7 @@ interface Props {
   running: boolean;
   /** The rows are not yet those of the page and filters chosen. */
   loading: boolean;
-  assignees: Array<{ id: string; name: string | null; email: string }> | null;
+  assignees: UserOption[] | null;
   config: TicketConfig | null;
   bulkAssignee: string;
   bulkStatus: string;
@@ -74,7 +75,7 @@ export default function TicketBulkBar({ count, offPage, shown, running, loading,
         >
           <option value="">{t('ticketsPage.bulk.assignTo')}</option>
           <option value="unassign">{t('ticketsPage.bulk.unassign')}</option>
-          {(assignees ?? []).map((u) => (
+          {assignableUsers(assignees ?? []).map((u) => (
             <option key={u.id} value={u.id}>{u.name || u.email}</option>
           ))}
         </select>

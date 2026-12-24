@@ -35,7 +35,7 @@ describe('AutomationForm — deploy_software action', () => {
 
     fireEvent.change(catalogSelect, { target: { value: 'cat-1' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     const values = onSubmit.mock.calls[0][0];
@@ -58,7 +58,7 @@ describe('AutomationForm — run_script runAs override (#4888)', () => {
     const runAsSelect = screen.getByTestId('action-0-run-as-select') as HTMLSelectElement;
     expect(runAsSelect.value).toBe('');
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     const values = onSubmit.mock.calls[0][0];
@@ -75,7 +75,7 @@ describe('AutomationForm — run_script runAs override (#4888)', () => {
     const runAsSelect = screen.getByTestId('action-0-run-as-select');
     fireEvent.change(runAsSelect, { target: { value: 'user' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     const values = onSubmit.mock.calls[0][0];
@@ -124,7 +124,7 @@ describe('AutomationForm — whenOffline (#5128 W4)', () => {
       <AutomationForm onSubmit={onSubmit} defaultValues={{ name: 'A' }} scripts={SCRIPTS} />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect('whenOffline' in onSubmit.mock.calls[0][0].actions[0]).toBe(false);
@@ -139,7 +139,7 @@ describe('AutomationForm — whenOffline (#5128 W4)', () => {
     fireEvent.change(screen.getByTestId('action-0-when-offline-select'), {
       target: { value: 'skip' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0].actions[0].whenOffline).toBe('skip');
@@ -156,7 +156,7 @@ describe('AutomationForm — typed alert workflow filters (#6367 W05c2)', () => 
     }} />);
 
     fireEvent.click(screen.getByTestId('workflow-kind-cpu'));
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]![0].eventFilter).toEqual({

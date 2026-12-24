@@ -273,6 +273,12 @@ export interface DeviceSummary {
   hostname: string;
   displayName: string | null;
   status: string;
+  /**
+   * Agent rows only. The end of the maintenance lease (ISO 8601), null without
+   * one. While it runs the device is in maintenance although `status` may say
+   * otherwise: read the two through `shownDeviceStatus` or `isInMaintenance`.
+   */
+  maintenanceUntil?: string | null;
   os: string | null;
   osVersion: string | null;
   osBuild: string | null;

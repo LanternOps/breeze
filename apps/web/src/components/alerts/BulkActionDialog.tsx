@@ -56,7 +56,7 @@ export default function BulkActionDialog({ action, asked, listed, disabled = fal
       title={t('alertsPage.bulkConfirmQuestion', { action: label, count: unchanged.length || asked.length })}
       message={(
         <>
-          {action === 'dismiss' && t('alertsPage.dismissedAlertsAreHiddenForGoodWarranty')}
+          {action === 'dismiss' && t('alertsPage.dismissedAlertsAreHiddenWarranty')}
           {action === 'resolve' && t('alertActions.resolvedStaysResolved')}
           {notice}
         </>

@@ -205,6 +205,21 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     expect(within(account).getByTestId('org-overview-stat-portalUsers').textContent).toContain('6');
   });
 
+  it('shows the renewal and the due date on their own day west of UTC', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      renderTab({
+        ...ACCOUNT_SUMMARY,
+        invoices: { outstanding: '10.00', currencyCode: 'USD', nextDueAt: '2026-10-01', overdueCount: 0 },
+      }, fetchFor({}));
+      expect((await screen.findByTestId('org-overview-stat-contracts')).textContent).toContain('12/1/2026');
+      expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('10/1/2026');
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
   it('links each account stat to its tab (portal users to org settings, which own them)', async () => {
     renderTab(ACCOUNT_SUMMARY, fetchFor({}));
     await screen.findByTestId('org-overview-account');

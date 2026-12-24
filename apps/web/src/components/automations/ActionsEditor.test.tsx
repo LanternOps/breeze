@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { describe, it, expect } from 'vitest';
+import { pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 import ActionsEditor from './ActionsEditor';
 
 function Host({ allowAiTriage = false }: { allowAiTriage?: boolean }) {
@@ -18,7 +19,7 @@ describe('ActionsEditor filter selects accessible name (#7156)', () => {
   it('gives the action type and script selects a real accessible name', () => {
     render(<Host />);
     expect(screen.getByRole('combobox', { name: 'Action type' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Script' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Script Select a script...' })).toBeInTheDocument();
   });
 
   it('gives the notification-channel select a real accessible name', () => {
@@ -151,10 +152,10 @@ describe('ActionsEditor stored values that are not in the list (#14905)', () => 
 
   it('shows the id, keeps the value, and shows the name once the list holds it', () => {
     const { rerender } = render(<StoredHost listed={false} />);
-    expect(shown('Script')).toBe('s-far');
+    expect(pickedEntity(screen.getByTestId('action-0-script'))).toBe('s-far');
     expect(shown('Software')).toBe('c-far');
     rerender(<StoredHost listed />);
-    expect(shown('Script')).toBe('Far script');
+    expect(pickedEntity(screen.getByTestId('action-0-script'))).toBe('Far script');
     expect(shown('Software')).toBe('Far title');
     expect(screen.getByTestId('values')).toHaveTextContent('"scriptId":"s-far"');
     expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');

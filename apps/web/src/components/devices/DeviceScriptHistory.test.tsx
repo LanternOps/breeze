@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceScriptHistory from './DeviceScriptHistory';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 // importOriginal keeps useAuthStore real — DeviceScriptHistory reads it via
@@ -66,6 +66,11 @@ const executionRow = {
   completedAt: '2026-02-08T00:00:03.000Z',
 };
 
+const allow = (...actions: string[]) => useAuthStore.setState({
+  user: { id: 'u1', email: 'tech@example.com', name: 'Tech', mfaEnabled: true, permissions: actions.map((action) => ({ resource: 'scripts', action })) },
+} as never);
+beforeEach(() => allow('read', 'execute'));
+
 const scriptDetail = {
   id: 'script-1',
   name: 'Collect Inventory',
@@ -98,6 +103,12 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     fireEvent.click(await screen.findByText('Collect Inventory'));
     return screen.findByText('Execution Details');
   }
+
+  it('does not offer "Run again" without scripts:execute', async () => {
+    allow('read');
+    await openDetails();
+    expect(screen.queryByTestId('device-script-run-again')).toBeNull();
+  });
 
   it('fetches the script definition and opens the execute modal pre-filled on "Run again"', async () => {
     await openDetails();

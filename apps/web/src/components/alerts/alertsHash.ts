@@ -1,12 +1,13 @@
 // Alerts page hash:
 //
-//   #filters=<filter>[&q=<search>][&site=<id>]    and   #<alert id>[&…] to open an alert
+//   #filters=<filter>[&q=<search>][&site=<id>][&page=<n>][&size=<n>]
+//   and   #<alert id>[&…] to open an alert
 //
 // `filters` and `q` are the shared filter bar's keys. The page had keys of its
 // own before it (`status=`, `severity=`, `hideAiNoise`, spec 2026-10-18 §3.2.1);
 // links with them still open and are rewritten to the one form. `site` is no
 // filter condition: it has its own chip and resolver (`useSiteFromHash`).
-import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { isGroup, withCondition } from '../shared/filter/filterGroup';
 import { translateLegacyFilterKeys, type LegacyFilterKey, type LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
@@ -63,6 +64,22 @@ export function parseAlertsHash(hash: string): AlertsHashState {
   const { filter, search, unreadableFilter } = parseListHash(hash, LIST_HASH);
   return { filter, search, unreadable: unreadableFilter !== undefined, site: readSite(hash) };
 }
+
+/** Which part of the list is on screen: the shared list's keys `page` and `size`. */
+export interface AlertsPlace { page: number; pageSize: ListPageSize }
+export const FIRST_PLACE: AlertsPlace = { page: 1, pageSize: 25 };
+
+export function parseAlertsPlace(hash: string): AlertsPlace {
+  const { page, pageSize } = parseListHash(hash, LIST_HASH);
+  // GET /alerts gives at most 100 rows.
+  return { page, pageSize: pageSize !== null && pageSize <= 100 ? pageSize : FIRST_PLACE.pageSize };
+}
+
+/** The hash with this page and size; the first page and the usual size are not named. */
+export const withPlace = (hash: string, { page, pageSize }: AlertsPlace): string => writeHashKeys(hash, {
+  page: page === FIRST_PLACE.page ? null : [String(page)],
+  size: pageSize === FIRST_PLACE.pageSize ? null : [String(pageSize)],
+}, NO_TABS);
 
 export interface AlertsLink {
   status?: readonly AlertStatus[];

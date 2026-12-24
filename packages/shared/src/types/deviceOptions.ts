@@ -4,6 +4,8 @@ export type DeviceOption = {
   displayName: string | null;
   osType: string;
   status: string;
+  /** The end of the maintenance lease (ISO 8601), null without one; see `shownDeviceStatus`. */
+  maintenanceUntil?: string | null;
   siteId: string | null;
   siteName: string | null;
 };

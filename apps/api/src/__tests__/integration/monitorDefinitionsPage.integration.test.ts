@@ -13,7 +13,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { monitorDefinitions } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
-import { listMonitorDefinitionsPage } from '../../services/monitors/monitorService';
+import { listMonitorDefinitions, listMonitorDefinitionsPage } from '../../services/monitors/monitorService';
 import { createOrganization, createPartner } from './db-utils';
 
 const SYSTEM_CTX: DbAccessContext = {
@@ -143,5 +143,39 @@ describe('listMonitorDefinitionsPage (real Postgres, #6735)', () => {
     );
     expect(page.total).toBe(3);
     expect(page.rows.map((r) => r.name)).toEqual(['d-1', 'd-2', 'd-3']);
+  });
+
+  it('with an organization, keeps its monitors and the partner-wide ones, without those of a second organization', async () => {
+    const a = await seedOrg(2, (i) => `f-${i}`);
+    const second = await createOrganization({ partnerId: a.partnerId });
+    createdOrgIds.push(second.id);
+    createdPartnerIds.push(a.partnerId);
+    const values = { kind: 'cpu' as const, condition: { operator: 'gt', value: 90 }, severity: 'high' as const };
+    await withDbAccessContext(SYSTEM_CTX, () =>
+      db.insert(monitorDefinitions).values([
+        { ...values, orgId: second.id, partnerId: null, name: 'f-second' },
+        { ...values, orgId: null, partnerId: a.partnerId, name: 'f-wide' },
+      ]),
+    );
+    const names = async (orgId?: string) => {
+      const ctx: DbAccessContext = {
+        scope: 'partner', orgId: null, accessibleOrgIds: [a.orgId, second.id],
+        accessiblePartnerIds: [a.partnerId], userId: null, currentPartnerId: a.partnerId,
+      };
+      const auth = {
+        ...orgAuth(a.orgId, a.partnerId), scope: 'partner', orgId: null,
+        orgCondition: (column: Parameters<AuthContext['orgCondition']>[0]) => inArray(column, [a.orgId, second.id]),
+      } as unknown as AuthContext;
+      return (await withDbAccessContext(ctx, () => listMonitorDefinitions(auth, { orgId }))).map((r) => r.name);
+    };
+    expect(await names(a.orgId)).toEqual(['f-0', 'f-1', 'f-wide']);
+    expect(await names(second.id)).toEqual(['f-second', 'f-wide']);
+    expect(await names()).toEqual(['f-0', 'f-1', 'f-second', 'f-wide']);
+
+    // An organization's own caller reads its partner's monitors too.
+    const own = await withDbAccessContext(orgContext(a.orgId, a.partnerId), () =>
+      listMonitorDefinitions(orgAuth(a.orgId, a.partnerId), { orgId: a.orgId }),
+    );
+    expect(own.map((r) => r.name)).toEqual(['f-0', 'f-1', 'f-wide']);
   });
 });

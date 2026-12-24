@@ -47,6 +47,7 @@ import {
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '../../lib/i18n';
 
 function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
@@ -564,6 +565,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         />
                         <a
                           href="/backup#profiles"
+                          onClick={(event) => claimSamePageHashClick(event)}
                           data-testid="backup-destination-attention-link"
                           className="mt-1 inline-block text-xs underline"
                         >

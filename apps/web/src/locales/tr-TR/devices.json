@@ -3083,7 +3083,8 @@
     },
     "moreActions": "Diğer işlemler",
     "listOptions": {
-      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt"
+      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt",
+      "showRemoved": "Çıkarılan cihazları göster"
     }
   },
   "filterAddDropdown": {
@@ -3110,7 +3111,7 @@
       "tags": "Etiketler",
       "deviceRole": "Cihaz Rolü",
       "lastUser": "Son Kullanıcı",
-      "isHeadless": "Başsız",
+      "isHeadless": "Ekransız",
       "uptimeSeconds": "Çalışma süresi (saniye)",
       "watchdogStatus": "Bekçi Durumu",
       "quarantinedAt": "Karantinaya Alındı",
@@ -3122,7 +3123,7 @@
       "orgId": "Organizasyon",
       "siteId": "Sitesi",
       "groupId": "Cihaz Grubu",
-      "daysSinceLastSeen": "Son Görüldüğünden Bu Yana Geçen Gün Sayısı",
+      "daysSinceLastSeen": "Son bağlantıdan bu yana geçen gün",
       "daysSinceEnrolled": "Kayıttan Bu Yana Geçen Gün Sayısı",
       "patches": {
         "pending": "Yamalara İhtiyaç Var"

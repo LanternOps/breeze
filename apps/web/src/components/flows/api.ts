@@ -394,7 +394,8 @@ export function updateFlowDraft(flowId: string, body: UpdateFlowDraftBody): Prom
   return runAction<FlowDraftSaveResult>({
     request: () => fetchWithAuth(`${BASE}/${encodeURIComponent(flowId)}`, draftInit('PUT', body)),
     errorFallback: i18n.t('flows:errors.saveFailed'),
-    successMessage: i18n.t('flows:toast.draftSaved'),
+    // A flow that was enabled before is no draft: "Draft saved" would say that it became one.
+    successMessage: (result) => (result.flow?.status === 'draft' ? i18n.t('flows:toast.draftSaved') : i18n.t('flows:toast.saved')),
     suppressErrorToast: suppressDraftToast,
     friendly: flowFriendly,
   });

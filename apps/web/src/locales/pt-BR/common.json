@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos.",
       "conditionRequired": "Adicione pelo menos uma condição de filtro ou escolha outro destino.",
       "conditionIncompleteNext": "Conclua ou remova a condição \"{{field}}\" antes de continuar.",
-      "conditionGroupEmptyNext": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de continuar."
+      "conditionGroupEmptyNext": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de continuar.",
+      "selectedGroups_one": "{{count}} grupo selecionado",
+      "selectedGroups_other": "{{count}} grupos selecionados",
+      "selectedDevices_one": "{{count}} dispositivo selecionado",
+      "selectedDevices_other": "{{count}} dispositivos selecionados"
     },
     "preview": {
       "title": "Dispositivos correspondentes",
@@ -3414,7 +3418,28 @@
       "failed_other": "Não foi possível alterar {{formatted}}",
       "unchanged": "{{formatted}} já estavam assim",
       "unchanged_one": "{{formatted}} já estava assim",
-      "unchanged_other": "{{formatted}} já estavam assim"
+      "unchanged_other": "{{formatted}} já estavam assim",
+      "done": {
+        "deleted_one": "{{formatted}} excluído",
+        "deleted_other": "{{formatted}} excluídos",
+        "enabled_one": "{{formatted}} ativado",
+        "enabled_other": "{{formatted}} ativados",
+        "disabled_one": "{{formatted}} desativado",
+        "disabled_other": "{{formatted}} desativados",
+        "moved_one": "{{formatted}} movido para a categoria",
+        "moved_other": "{{formatted}} movidos para a categoria",
+        "deleted": "{{formatted}} excluídos",
+        "enabled": "{{formatted}} ativados",
+        "disabled": "{{formatted}} desativados",
+        "moved": "{{formatted}} movidos para a categoria"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} de {{total}} excluídos",
+        "enabled": "{{changed}} de {{total}} ativados",
+        "disabled": "{{changed}} de {{total}} desativados",
+        "moved": "{{changed}} de {{total}} movidos para a categoria"
+      },
+      "namesMore": "{{names}} e mais {{more}}"
     }
   },
   "stateParts": {

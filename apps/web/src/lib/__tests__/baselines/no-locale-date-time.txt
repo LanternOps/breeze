@@ -7,8 +7,6 @@ components/auditBaselines/BaselineList.tsx
 components/automations/AutomationList.tsx
 components/automations/AutomationRunHistory.tsx
 components/billing/InvoiceSendComposer.tsx
-components/billing/quotes/QuoteDetail.tsx
-components/billing/shared/format.ts
 components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/clientAi/TemplatesTab.tsx
@@ -45,7 +43,6 @@ components/topology/TopologyTemplateApply.tsx
 components/vulnerabilities/CveDrawer.tsx
 components/vulnerabilities/FindingStatus.tsx
 components/vulnerabilities/VulnEmptyState.tsx
-lib/dateOnly.ts
 lib/dateTimeFormat.ts
 lib/hydration-safe.ts
 lib/utils.ts

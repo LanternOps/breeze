@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
       "conditionRequired": "Add at least one filter condition, or choose another target.",
       "conditionIncompleteNext": "Finish or remove the \"{{field}}\" condition before continuing.",
-      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing."
+      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing.",
+      "selectedGroups_one": "{{count}} group selected",
+      "selectedGroups_other": "{{count}} groups selected",
+      "selectedDevices_one": "{{count}} device selected",
+      "selectedDevices_other": "{{count}} devices selected"
     },
     "preview": {
       "title": "Matching Devices",
@@ -3414,7 +3418,28 @@
       "failed_other": "{{formatted}} could not be changed",
       "unchanged": "{{formatted}} already set that way",
       "unchanged_one": "{{formatted}} already set that way",
-      "unchanged_other": "{{formatted}} already set that way"
+      "unchanged_other": "{{formatted}} already set that way",
+      "done": {
+        "deleted_one": "{{formatted}} deleted",
+        "deleted_other": "{{formatted}} deleted",
+        "enabled_one": "{{formatted}} enabled",
+        "enabled_other": "{{formatted}} enabled",
+        "disabled_one": "{{formatted}} disabled",
+        "disabled_other": "{{formatted}} disabled",
+        "moved_one": "{{formatted}} moved to the category",
+        "moved_other": "{{formatted}} moved to the category",
+        "deleted": "{{formatted}} deleted",
+        "enabled": "{{formatted}} enabled",
+        "disabled": "{{formatted}} disabled",
+        "moved": "{{formatted}} moved to the category"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} of {{total}} deleted",
+        "enabled": "{{changed}} of {{total}} enabled",
+        "disabled": "{{changed}} of {{total}} disabled",
+        "moved": "{{changed}} of {{total}} moved to the category"
+      },
+      "namesMore": "{{names}} and {{more}} more"
     }
   },
   "stateParts": {
