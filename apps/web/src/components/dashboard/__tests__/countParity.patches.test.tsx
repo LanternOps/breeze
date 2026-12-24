@@ -247,6 +247,7 @@ describe('patches destination: link ⇒ filter ⇒ rows / headline equal the til
 
           // (c) what the destination renders equals the tile's number.
           const n = expectation.tileCount(tile.payload);
+          if (n === null) throw new Error('the tile has no number to compare');
           if (expectation.grain === 'headline') {
             await waitFor(() =>
               expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent(`${n}%`),
