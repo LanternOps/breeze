@@ -889,7 +889,7 @@ describe('mssql routes', () => {
     });
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error });
+    expect(await res.json()).toEqual({ error, code: 'command_failed' });
   });
 
   it('records the destination storage identity on the on-demand job it creates', async () => {

@@ -605,7 +605,7 @@ describe('MssqlDashboard', () => {
 
     it('shows the text of a SQL error as the device sent it', async () => {
       const error = 'Msg 3201, Level 16, State 1: Cannot open backup device. Operating system error 5 (Access is denied.).';
-      backup = async () => makeJsonResponse({ error }, false, 500);
+      backup = async () => makeJsonResponse({ error, code: 'command_failed' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);
       await press();
       const said = await screen.findByTestId('mssql-backup-result');
