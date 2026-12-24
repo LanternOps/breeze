@@ -12,6 +12,10 @@ const SCANNABLE_LINUX = '^(linux )?(debian|ubuntu|raspbian|linuxmint|pop|kali|rh
 /**
  * Whether the device of the outer statement ever sent a patch scan:
  *
+ * - it reported a full scan that covered the updates of its operating system
+ *   (`devices.last_patch_scan_at`), also one that found nothing. Tested first:
+ *   it reads nothing but the device row. The other two are for agents that do
+ *   not send such a report; or
  * - it has a `device_patches` row, installed or outstanding, from any source; or
  * - a scan that someone asked for completed and found nothing. It leaves no
  *   row: an up to date Linux device has none, because its installed packages
@@ -19,7 +23,7 @@ const SCANNABLE_LINUX = '^(linux )?(debian|ubuntu|raspbian|linuxmint|pop|kali|rh
  *   completes a scan whose provider failed, and warns), of a device that was in
  *   this organization, on a system that the agent can scan.
  *
- * A device without either was not measured; it is neither compliant nor missing
+ * A device without any was not measured; it is neither compliant nor missing
  * patches. `device_commands` has no row security, so it is read only for the
  * outer `devices` row. The type is a literal for its partial index
  * (`idx_device_commands_keep_newest`). Command retention keeps a device's newest
@@ -27,7 +31,8 @@ const SCANNABLE_LINUX = '^(linux )?(debian|ubuntu|raspbian|linuxmint|pop|kali|rh
  * and a later scan failed or proves nothing; the device then reads "not scanned".
  */
 export function patchScanEvidenceSql(): SQL {
-  return sql`(EXISTS (SELECT 1 FROM ${devicePatches} evidence WHERE evidence.device_id = ${devices.id} AND evidence.org_id IS NOT DISTINCT FROM ${devices.orgId})
+  return sql`(${devices.lastPatchScanAt} IS NOT NULL
+    OR EXISTS (SELECT 1 FROM ${devicePatches} evidence WHERE evidence.device_id = ${devices.id} AND evidence.org_id IS NOT DISTINCT FROM ${devices.orgId})
     OR EXISTS (SELECT 1 FROM ${deviceCommands} scan
       WHERE scan.device_id = ${devices.id} AND scan.type = 'patch_scan' AND scan.status = 'completed'
         AND scan.submitted_org_id = ${devices.orgId}

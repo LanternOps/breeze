@@ -534,7 +534,6 @@
         "filter": "Filtro avanzado"
       },
       "allManaged": "Se dirige a todos los dispositivos administrados",
-      "totalDevices": "total de dispositivos {{count}}",
       "selectedDevices": "{{count}} dispositivos seleccionados",
       "searchDevices": "Buscar dispositivos…",
       "noDevices": "No se encontraron dispositivos",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} grupo seleccionado",
       "selectedGroups_other": "{{count}} grupos seleccionados",
       "selectedDevices_one": "{{count}} dispositivo seleccionado",
-      "selectedDevices_other": "{{count}} dispositivos seleccionados"
+      "selectedDevices_other": "{{count}} dispositivos seleccionados",
+      "count": {
+        "label": "Número de dispositivos",
+        "loading": "Contando dispositivos…",
+        "devices_one": "{{count}} dispositivo",
+        "devices_other": "{{count}} dispositivos",
+        "inOrganizations_one": "{{devices}} en {{count}} organización",
+        "inOrganizations_other": "{{devices}} en {{count}} organizaciones",
+        "atLeastOrganizations": "Al menos {{devices}}, en las organizaciones que puede ver",
+        "atLeastSites": "Al menos {{devices}}, en los sitios que puede ver",
+        "failed": "No se pudo cargar el número de dispositivos",
+        "chooseOrganization": "Elija una organización para ver a cuántos dispositivos llega.",
+        "refusedFields": "Este filtro no llega a ningún dispositivo cuando se ejecuta: el propio dispositivo informa {{fields}}, por lo que una ejecución no lo usa.",
+        "refusedGroup": "Este filtro no llega a ningún dispositivo cuando se ejecuta: usa un grupo de dispositivos que no puede ser el destino de una ejecución.",
+        "runReaches": "Una ejecución iniciada ahora llega a:"
+      },
+      "groupsLoading": "Cargando grupos de dispositivos…",
+      "groupsFailed": "No se pudieron cargar los grupos de dispositivos",
+      "ownerChange": {
+        "title": "¿Cambiar a quién pertenece?",
+        "message": "Los dispositivos, grupos de dispositivos y sitios elegidos como destino pertenecen al propietario actual. Se quitan y usted los elige de nuevo.",
+        "confirm": "Cambiar y quitar"
+      }
     },
     "preview": {
       "title": "Dispositivos coincidentes",

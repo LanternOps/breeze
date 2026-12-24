@@ -411,6 +411,14 @@ patchesRoutes.get(
       .limit(1);
 
     const lastPatchScan = lastPatchScanRows[0] ?? null;
+    // The newest of the last requested scan and the last full report the agent
+    // sent, on its schedule too. The status goes with the time: a stored report is
+    // a completed scan. The per-user and third-party notes below stay those of the
+    // last requested scan, because a report does not say why a source is missing.
+    const lastRequestedScanAt = lastPatchScan?.completedAt ?? lastPatchScan?.createdAt ?? null;
+    const reportedScanAt = device.lastPatchScanAt ?? null;
+    const reportIsNewest = reportedScanAt !== null
+      && (lastRequestedScanAt === null || reportedScanAt.getTime() > lastRequestedScanAt.getTime());
 
     // #2727 — did the last scan cover per-user installs?
     //
@@ -605,8 +613,8 @@ patchesRoutes.get(
     return c.json({
       data: {
         compliancePercent,
-        lastPatchScanAt: lastPatchScan?.completedAt ?? lastPatchScan?.createdAt ?? null,
-        lastPatchScanStatus: lastPatchScan?.status ?? null,
+        lastPatchScanAt: reportIsNewest ? reportedScanAt : lastRequestedScanAt,
+        lastPatchScanStatus: reportIsNewest ? 'completed' : lastPatchScan?.status ?? null,
         lastPatchScanUserScopeScanned,
         lastPatchScanUserScopeSkipReason,
         lastPatchScanThirdPartyFailure,
