@@ -20,6 +20,7 @@ function deviceInputWithEncryption(encryptionStatus: string | null, encryptionDe
       localAdminSummary: null,
       passwordPolicySummary: null
     },
+    patchScanned: false,
     patchStats: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 },
     activeThreats: 0,
     portStats: { listeningPortCount: 0, riskyPortCount: 0 }
