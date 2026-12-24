@@ -111,11 +111,14 @@ export default function DnsSecurityIntegrationsTab() {
       setLoading(true);
       setError(null);
     }
+    // The session is over: nothing is known, and the login page takes over.
+    let ended = false;
     try {
       const res = await fetchWithAuth('/dns-security/integrations', { signal });
       if (!res.ok) {
         if (res.status === 401) {
           void navigateTo('/login', { replace: true });
+          ended = true;
           return 'unauthorized';
         }
       }
@@ -144,12 +147,16 @@ export default function DnsSecurityIntegrationsTab() {
       if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return 'aborted';
       if (requestId !== latestRequest.current) return 'stale';
       const failure = loadErrorFromThrown(err);
+      if (failure === null) {
+        ended = true;
+        return 'unauthorized';
+      }
       setError(failure);
       // The rows of an earlier answer stay under the notice, but not after a refusal.
-      if (failure?.kind === 'forbidden') setIntegrations([]);
+      if (failure.kind === 'forbidden') setIntegrations([]);
       return 'failed';
     } finally {
-      if (!quiet && !signal?.aborted) setLoading(false);
+      if (!quiet && !signal?.aborted && !ended) setLoading(false);
     }
   }, []);
 

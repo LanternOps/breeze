@@ -1305,6 +1305,7 @@
       "organizationsDenied": "Sie haben keinen Zugriff auf die Liste der Organisationen.",
       "sitesFailed": "Die Standorte konnten nicht geladen werden.",
       "sitesDenied": "Sie haben keinen Zugriff auf die Standorte dieser Organisation.",
+      "sitesDeniedWaits": "Ohne sie würde eine neue Regel für die gesamte Organisation gelten; sie kann hier daher nicht erstellt werden.",
       "signerGroupsFailed": "Die Unterzeichnergruppen konnten nicht geladen werden.",
       "signerGroupsDenied": "Sie haben keinen Zugriff auf die Unterzeichnergruppen.",
       "saveWaits": "Die Regel kann erstellt werden, sobald sie geladen sind.",

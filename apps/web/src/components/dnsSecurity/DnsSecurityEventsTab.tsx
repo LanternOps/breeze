@@ -100,7 +100,7 @@ export default function DnsSecurityEventsTab() {
   // The later pages belong to the first page they were read after: another
   // range, filter or refresh leaves them behind, also one still on its way.
   const [more, setMore] = useState<{ after: EventsPage; events: DnsEvent[]; nextCursor: string | null } | null>(null);
-  const [moreFailed, setMoreFailed] = useState<EventsPage | null>(null);
+  const [moreFailed, setMoreFailed] = useState<{ after: EventsPage; denied: boolean } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const firstRef = useRef(first);
   firstRef.current = first;
@@ -123,7 +123,8 @@ export default function DnsSecurityEventsTab() {
       });
     } catch (err) {
       // Null: the session ended, and the login page takes over.
-      if (firstRef.current === first && loadErrorFromThrown(err) !== null) setMoreFailed(first);
+      const failure = loadErrorFromThrown(err);
+      if (firstRef.current === first && failure) setMoreFailed({ after: first, denied: failure.kind === 'forbidden' });
     } finally {
       setLoadingMore(false);
     }
@@ -258,7 +259,11 @@ export default function DnsSecurityEventsTab() {
           </table>
           {nextCursor && (
             <div className="border-t px-3 py-2 text-center">
-              {moreFailed === first ? (
+              {moreFailed?.after === first && moreFailed.denied ? (
+              <p role="alert" className="text-xs text-destructive" data-testid="dns-events-more-denied">
+                {t('dnsSecurityDnsSecurityEventsTab.messages.loadMoreFailed')} {t('common:shared.accessDenied.message')}
+              </p>
+              ) : moreFailed?.after === first ? (
               <ReadFailed
                 message={t('dnsSecurityDnsSecurityEventsTab.messages.loadMoreFailed')}
                 onRetry={loadMore}

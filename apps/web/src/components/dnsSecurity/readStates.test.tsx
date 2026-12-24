@@ -37,7 +37,26 @@ describeFailedReads(fetchWithAuth, [
   { name: 'Integrations', el: () => <DnsSecurityIntegrationsTab />, url: INTEGRATIONS, id: 'dns-integrations', full: integrations('Main'), shown: 'Main', empty: /No DNS integrations/ },
 ]);
 
+describe('Integrations', () => {
+  it('claims no empty list when the session has ended', async () => {
+    serve(fetchWithAuth, { [INTEGRATIONS]: () => answer({}, 401) });
+    render(<DnsSecurityIntegrationsTab />);
+    await settle();
+    expect(reads(fetchWithAuth, INTEGRATIONS)).toBe(1);
+    expect(screen.queryByText(/No DNS integrations/)).toBeNull();
+  });
+});
+
 describe('Events', () => {
+  it('offers no Retry for more events that were refused', async () => {
+    serve(fetchWithAuth, { [EVENTS]: (url) => (url.includes('cursor=') ? refuse(url) : events('next', 'bad.example')(url)) });
+    render(<DnsSecurityEventsTab />);
+    fireEvent.click(await screen.findByTestId('dns-events-load-more'));
+    expect(await screen.findByTestId('dns-events-more-denied')).toHaveTextContent(/permission/);
+    expect(screen.getByText('bad.example')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
   it('the events of another range do not stay under a failure', async () => {
     const routes: Record<string, Handler> = { [EVENTS]: events(null, 'bad.example') };
     serve(fetchWithAuth, routes);

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromThrown, useRead, type LoadError, type Read } from '../shared/states';
 import { readListBody } from '../security/readListBody';
+import { useListPaging } from '../security/useListPaging';
 import type { ElevationRequest, Pagination } from './types';
 
 export interface LiveRead<T> extends Read<T> {
@@ -26,6 +27,9 @@ export function useLiveRead<T>(
   const kept = useRef<Settled<T> | null>(null);
   // A failure stays on screen while a tick reads again; only the user's Retry takes it away.
   const quiet = useRef<Settled<LoadError> | null>(null);
+  // Another question ends both; coming back to this one starts afresh.
+  if (kept.current?.key !== key) kept.current = null;
+  if (quiet.current?.key !== key) quiet.current = null;
   const read = useRead<T>(key, async (current, signal) => {
     try {
       const data = await load(current, signal);
@@ -64,8 +68,8 @@ export interface RequestsPage {
 }
 
 /** One page of the elevation requests that `filters` (a query string) asks for. */
-export function useElevationRequests(filters: string, page: number, liveTick: number) {
-  const read = useLiveRead<RequestsPage>(
+export function useElevationRequests(filters: string, page: number, goToPage: (page: number) => void, liveTick: number) {
+  const answer = useLiveRead<RequestsPage>(
     `/pam/elevation-requests?${filters}${filters ? '&' : ''}page=${page}&limit=50`,
     async (url, signal) => {
       const body = await readListBody<Partial<RequestsPage>>(await fetchWithAuth(url, { signal }));
@@ -74,11 +78,11 @@ export function useElevationRequests(filters: string, page: number, liveTick: nu
     (data) => data.requests.length > 0,
     liveTick,
   );
-  // The pager of these filters stays when a page cannot be read, so that there is a way back.
-  const pages = useRef({ filters, total: 1 });
-  if (read.data) {
-    const { total, limit } = read.data.pagination;
-    pages.current = { filters, total: Math.max(1, Math.ceil(total / limit)) };
-  }
-  return { read, totalPages: pages.current.filters === filters ? pages.current.total : 1 };
+  return useListPaging(answer, {
+    listKey: filters,
+    page,
+    goToPage,
+    rowsOf: (data: RequestsPage) => data.requests.length,
+    pagesOf: ({ pagination }: RequestsPage) => Math.ceil(pagination.total / pagination.limit),
+  });
 }

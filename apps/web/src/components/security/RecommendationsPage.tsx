@@ -27,6 +27,7 @@ import {
 } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { useListPaging } from "./useListPaging";
 type Recommendation = {
   id: string;
   title: string;
@@ -81,6 +82,7 @@ const impactColor: Record<string, string> = {
   medium: "text-amber-600",
   low: "text-blue-600",
 };
+type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
   const { t } = useTranslation("security");
   const [priorityFilter, setPriorityFilter] = useState("");
@@ -111,7 +113,7 @@ export default function RecommendationsPage() {
   const goToPage = (next: number) => setPageOf({ listKey, page: next });
   // The summary counts the organization's whole list, so it stays while another filter is read.
   const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
-  const read = useRead(`${listKey}|${page}`, async (_key, signal) => {
+  const answer = useRead(`${listKey}|${page}`, async (_key, signal) => {
     const params = new URLSearchParams({ page: String(page), limit: "50" });
     filters.forEach((value, name) => params.set(name, value));
     const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
@@ -122,20 +124,20 @@ export default function RecommendationsPage() {
     if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
     return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
   });
+  const { read, totalPages } = useListPaging(answer, {
+    listKey,
+    page,
+    goToPage,
+    rowsOf: (page: RecommendationsAnswer) => page.recs.length,
+    pagesOf: (page: RecommendationsAnswer) => page.pagination?.totalPages ?? 1,
+  });
   const { data, error, loading, reload } = read;
   const recs = data?.recs ?? [];
-  const pagination = data?.pagination ?? null;
   const summary = data
     ? data.summary
     : loading && lastSummary.current.orgId === currentOrgId
       ? lastSummary.current.summary
       : null;
-  // An action can empty the last page of a filtered list: step back to the one before.
-  const lastPage = Math.max(1, pagination?.totalPages ?? 1);
-  const pageGone = data !== null && recs.length === 0 && page > lastPage;
-  useEffect(() => {
-    if (pageGone) setPageOf({ listKey, page: lastPage });
-  }, [pageGone, listKey, lastPage]);
   const organizations = useOrgStore((s) => s.organizations);
   const orgName = (orgId: string) =>
     organizations.find((o) => o.id === orgId)?.name ?? orgId.slice(0, 8);
@@ -326,7 +328,7 @@ export default function RecommendationsPage() {
             title={t("securityRecommendationsPage.loadFailed")}
             testId="recommendations-error"
           />
-        ) : data === null || pageGone ? (
+        ) : data === null ? (
           <LoadingState layout="cards" testId="recommendations-loading" />
         ) : notMeasured ? (
           <EmptyState
@@ -493,27 +495,27 @@ export default function RecommendationsPage() {
         )}
       </StateRegion>
 
-      {pagination !== null && pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityRecommendationsPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => goToPage(pagination.page - 1)}
+              disabled={page <= 1}
+              onClick={() => goToPage(page - 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.previous")}
             </button>
             <button
               type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => goToPage(pagination.page + 1)}
+              disabled={page >= totalPages}
+              onClick={() => goToPage(page + 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.next")}

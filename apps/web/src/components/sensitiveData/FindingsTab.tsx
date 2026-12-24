@@ -19,6 +19,7 @@ import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatPercent } from '@/lib/i18n/format';
+import { useListPaging } from '../security/useListPaging';
 
 type Finding = {
   id: string;
@@ -43,6 +44,8 @@ type Pagination = {
 
 const PAGE_SIZE = 25;
 const NO_FINDINGS: Finding[] = [];
+
+interface FindingsPage { rows: Finding[]; pagination: Pagination }
 
 export default function FindingsTab() {
   const { t } = useTranslation('security');
@@ -70,13 +73,20 @@ export default function FindingsTab() {
   const page = pageOf.filterKey === filterKey ? pageOf.page : 1;
   const goToPage = (next: number) => setPageOf({ filterKey, page: next });
   const listUrl = `/sensitive-data/report?${new URLSearchParams([['page', String(page)], ['limit', String(PAGE_SIZE)], ...filters])}`;
-  const read = useRead(
+  const answer = useRead<FindingsPage>(
     listUrl,
     async (url, signal) => {
       const json = await readBody<{ data?: Finding[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
       return { rows: json.data ?? [], pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
     },
   );
+  const { read, totalPages } = useListPaging(answer, {
+    listKey: filterKey,
+    page,
+    goToPage,
+    rowsOf: (data: FindingsPage) => data.rows.length,
+    pagesOf: (data: FindingsPage) => data.pagination.totalPages,
+  });
   const findings = read.data?.rows ?? NO_FINDINGS;
   const pagination = read.data?.pagination ?? null;
 
@@ -90,11 +100,6 @@ export default function FindingsTab() {
       return left.length === prev.size ? prev : new Set(left);
     });
   }, [findings]);
-  // An action can empty the last page of a filtered list: step back to the one before.
-  const pageGone = pagination !== null && findings.length === 0 && page > Math.max(1, pagination.totalPages);
-  useEffect(() => {
-    if (pageGone) setPageOf({ filterKey, page: Math.max(1, pagination!.totalPages) });
-  }, [pageGone, filterKey, pagination]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -228,7 +233,7 @@ export default function FindingsTab() {
         layout="rows"
         testId="sensitive-findings"
       >
-        {() => (pageGone ? null : findings.length === 0 ? (
+        {() => (findings.length === 0 ? (
           <FindingsEmpty
             filtered={filterKey !== ''}
             onClearFilters={() => {
@@ -345,10 +350,10 @@ export default function FindingsTab() {
       </ReadRegion>
 
       {/* Pagination */}
-      {pagination && findings.length > 0 && (
+      {(findings.length > 0 || totalPages > 1) && (
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">
-          {search
+          {pagination === null ? null : search
             ? t('sensitiveDataFindingsTab.pagination.showingSearch', {
                 defaultValue:
                   'Showing {{visible}} of {{pageCount}} on this page ({{total}} total)',
@@ -365,8 +370,8 @@ export default function FindingsTab() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={pagination.page <= 1}
-            onClick={() => goToPage(pagination.page - 1)}
+            disabled={page <= 1}
+            onClick={() => goToPage(page - 1)}
             aria-label={t('common:actions.previousPage')}
             title={t('common:actions.previousPage')}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50 hover:bg-muted"
@@ -374,16 +379,16 @@ export default function FindingsTab() {
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span>
-            {t('sensitiveDataFindingsTab.pagination.pageOf', {
+            {t('sensitiveDataFindingsTab.pageOf', {
               defaultValue: 'Page {{page}} of {{totalPages}}',
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </span>
           <button
             type="button"
-            disabled={pagination.page >= pagination.totalPages}
-            onClick={() => goToPage(pagination.page + 1)}
+            disabled={page >= totalPages}
+            onClick={() => goToPage(page + 1)}
             aria-label={t('common:actions.nextPage')}
             title={t('common:actions.nextPage')}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50 hover:bg-muted"

@@ -137,7 +137,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
   const filters = new URLSearchParams();
   if (status) filters.set('status', status);
   if (flowType) filters.set('flowType', flowType);
-  const { read, totalPages } = useElevationRequests(filters.toString(), page, liveTick);
+  const { read, totalPages } = useElevationRequests(filters.toString(), page, setPage, liveTick);
   const total = read.data?.pagination.total ?? null;
   const clearFilters = () => {
     setPage(1);

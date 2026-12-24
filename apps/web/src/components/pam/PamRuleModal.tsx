@@ -218,8 +218,8 @@ export default function PamRuleModal({
   // Sites and signer groups must belong to the rule's org. Explicit
   // `organizationId` wins over the ambient orgId fetchWithAuth may inject (see
   // routes/orgs.ts, #723). A new rule has no org before the organizations were
-  // read; after a refusal the server decides, as it does for a single org.
-  const orgKnown = isEdit || orgsRead.data !== null || orgsRead.error?.kind === 'forbidden';
+  // read, unless the request it starts from names it; after a refusal the server decides, as it does for a single org.
+  const orgKnown = isEdit || chosenOrgId !== '' || orgsRead.data !== null || orgsRead.error?.kind === 'forbidden';
   const optionsOrgId = rule ? rule.orgId : selectedOrgId;
   const orgQuery = (name: string) => (optionsOrgId ? `?${name}=${encodeURIComponent(optionsOrgId)}` : '');
   const sitesRead = useRead(orgKnown ? `/orgs/sites${orgQuery('organizationId')}` : null, (url, signal) =>
@@ -471,7 +471,7 @@ export default function PamRuleModal({
       siteId: siteId || null,
       // Create only: the server resolves the org when omitted; multi-org
       // partner users must send an explicit choice. PATCH never carries orgId.
-      ...(!isEdit && (orgs.length > 1 || orgsRead.error) && selectedOrgId ? { orgId: selectedOrgId } : {}),
+      ...(!isEdit && (orgs.length > 1 || orgsRead.data === null) && selectedOrgId ? { orgId: selectedOrgId } : {}),
       timeWindow,
       approvalDurationMinutes: approvalDuration
         ? Number.parseInt(approvalDuration, 10) || null
@@ -583,7 +583,7 @@ export default function PamRuleModal({
             read={orgsRead}
             failed={t('pamPamRuleModal.errors.organizationsFailed')}
             denied={t('pamPamRuleModal.errors.organizationsDenied')}
-            note={isEdit ? undefined : t('pamPamRuleModal.errors.saveWaits')}
+            note={waitsForOrgs ? t('pamPamRuleModal.errors.saveWaits') : undefined}
             testId="pam-rule-orgs"
           />
           {orgs.length > 1 && (
@@ -651,7 +651,9 @@ export default function PamRuleModal({
             <OptionsFailed
               read={sitesRead}
               failed={t('pamPamRuleModal.errors.sitesFailed')}
-              denied={t('pamPamRuleModal.errors.sitesDenied')}
+              denied={waitsForSites
+                ? `${t('pamPamRuleModal.errors.sitesDenied')} ${t('pamPamRuleModal.errors.sitesDeniedWaits')}`
+                : t('pamPamRuleModal.errors.sitesDenied')}
               note={waitsForSites ? t('pamPamRuleModal.errors.saveWaits') : undefined}
               testId="pam-rule-sites"
             />

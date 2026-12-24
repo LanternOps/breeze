@@ -122,4 +122,16 @@ describe('Scans: the history', () => {
     expect(await screen.findByTestId('security-scan-manager-denied')).toBeInTheDocument();
     expect(screen.queryByText(EMPTY)).toBeNull();
   });
+
+  it('offers no Retry for the devices whose history was refused', async () => {
+    serve(fetchWithAuth, {
+      '/devices/options': options,
+      '/security/status': status('dev-1', 'dev-2'),
+      '/security/scans/dev-1': () => answer({ data: [scan('s1', 'dev-1')] }),
+      '/security/scans/dev-2': refuse,
+    });
+    render(<SecurityScanManager />);
+    expect(await screen.findByTestId('scan-history-partial-denied')).toHaveTextContent(/permission/);
+    expect(screen.queryByTestId('scan-history-partial-retry')).toBeNull();
+  });
 });

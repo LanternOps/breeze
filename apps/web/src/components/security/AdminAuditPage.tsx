@@ -25,6 +25,7 @@ import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { readListBody } from "./readListBody";
 import { NotReported } from "./securityDeviceList";
+import { useListPaging } from "./useListPaging";
 import { useListRead } from "./useListRead";
 import { MissingValue } from "../shared/states/MissingValue";
 type AdminAccount = {
@@ -98,7 +99,7 @@ export default function AdminAuditPage() {
   if (debouncedSearch) params.set("search", debouncedSearch);
   if (issueFilter) params.set("issue", issueFilter);
   if (osFilter) params.set("os", osFilter);
-  const read = useListRead<AuditPage>(`/security/admin-audit?${params}`, async (url, signal) => {
+  const answer = useListRead<AuditPage>(`/security/admin-audit?${params}`, async (url, signal) => {
     const json = await readListBody<{ data?: unknown; summary?: Summary; pagination?: Pagination }>(
       await fetchWithAuth(url, { signal }),
     );
@@ -108,6 +109,13 @@ export default function AdminAuditPage() {
       summary: json.summary ?? null,
       pagination: json.pagination ?? { page: 1, limit: 50, total: json.data.length, totalPages: 1 },
     };
+  });
+  const { read, totalPages } = useListPaging(answer, {
+    listKey: JSON.stringify([debouncedSearch, issueFilter, osFilter]),
+    page,
+    goToPage: setPage,
+    rowsOf: (data: AuditPage) => data.devices.length,
+    pagesOf: (data: AuditPage) => data.pagination.totalPages,
   });
   const filtered = Boolean(debouncedSearch || issueFilter || osFilter);
   const clearFilters = () => {
@@ -254,7 +262,7 @@ export default function AdminAuditPage() {
         layout="rows"
         testId="security-admin-audit"
       >
-        {({ devices, pagination }) => devices.length === 0 ? (
+        {({ devices }) => devices.length === 0 ? (
           filtered ? (
             <NoMatchState onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
           ) : (
@@ -431,28 +439,31 @@ export default function AdminAuditPage() {
           </tbody>
         </table>
       </div>
+      </div>
+        )}
+      </ReadRegion>
 
-      {pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityAdminAuditPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => setPage(pagination.page - 1)}
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityAdminAuditPage.previous")}
             </button>
             <button
               type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => setPage(pagination.page + 1)}
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityAdminAuditPage.next")}
@@ -460,9 +471,6 @@ export default function AdminAuditPage() {
           </div>
         </div>
       )}
-      </div>
-        )}
-      </ReadRegion>
     </div>
   );
 }

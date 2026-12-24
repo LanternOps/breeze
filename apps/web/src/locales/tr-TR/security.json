@@ -1305,6 +1305,7 @@
       "organizationsDenied": "Kuruluş listesine erişiminiz yok.",
       "sitesFailed": "Siteler yüklenemedi.",
       "sitesDenied": "Bu kuruluşun sitelerine erişiminiz yok.",
+      "sitesDeniedWaits": "Bunlar olmadan yeni kural tüm kuruluşu kapsar; bu nedenle burada oluşturulamaz.",
       "signerGroupsFailed": "İmzalayan grupları yüklenemedi.",
       "signerGroupsDenied": "İmzalayan gruplarına erişiminiz yok.",
       "saveWaits": "Yüklendiklerinde kural oluşturulabilir.",

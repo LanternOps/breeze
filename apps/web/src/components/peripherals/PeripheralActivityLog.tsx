@@ -6,6 +6,7 @@ import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
 import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { useListPaging } from "../security/useListPaging";
 
 type PeripheralEvent = {
   id: string;
@@ -41,6 +42,11 @@ function formatDateTime(value?: string) {
   return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d);
 }
 
+interface ActivityPage {
+  events: PeripheralEvent[];
+  total: number;
+}
+
 export default function PeripheralActivityLog({
   deviceId,
   limit: propLimit,
@@ -57,7 +63,7 @@ export default function PeripheralActivityLog({
   const [filterTo, setFilterTo] = useState("");
 
   const filters = [filterEventType, filterPeripheralType, filterVendor, filterFrom, filterTo];
-  const read = useRead(JSON.stringify([deviceId, limit, offset, ...filters]), async (_key, signal) => {
+  const answer = useRead<ActivityPage>(JSON.stringify([deviceId, limit, offset, ...filters]), async (_key, signal) => {
     const params = new URLSearchParams();
     if (deviceId) params.set("deviceId", deviceId);
     if (filterEventType) params.set("eventType", filterEventType);
@@ -76,6 +82,14 @@ export default function PeripheralActivityLog({
     const events = body.data ?? [];
     return { events, total: body.pagination?.total ?? body.total ?? events.length };
   });
+  const { read, totalPages, known } = useListPaging(answer, {
+    listKey: JSON.stringify([deviceId, limit, ...filters]),
+    page: offset / limit + 1,
+    goToPage: (page) => setOffset((page - 1) * limit),
+    rowsOf: (data: ActivityPage) => data.events.length,
+    pagesOf: (data: ActivityPage) => Math.ceil(data.total / limit),
+  });
+  const total = known?.total ?? 0;
   const clearFilters = () => {
     setFilterEventType("");
     setFilterPeripheralType("");
@@ -171,7 +185,7 @@ export default function PeripheralActivityLog({
         layout="rows"
         testId="peripheral-activity"
       >
-        {({ events, total }) => (
+        {({ events }) => (
           <div className="space-y-4">
         {events.length === 0 ? (
           filters.some(Boolean) ? (
@@ -280,9 +294,12 @@ export default function PeripheralActivityLog({
           </div>
       </div>
         )}
+          </div>
+        )}
+      </ReadRegion>
 
       {/* Pagination */}
-      {total > limit && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {t("peripheralActivityLog.pagination", {
@@ -312,9 +329,6 @@ export default function PeripheralActivityLog({
           </div>
         </div>
       )}
-          </div>
-        )}
-      </ReadRegion>
     </div>
   );
 }

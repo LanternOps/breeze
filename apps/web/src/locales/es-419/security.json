@@ -1305,6 +1305,7 @@
       "organizationsDenied": "No tiene acceso a la lista de organizaciones.",
       "sitesFailed": "No se pudieron cargar los sitios.",
       "sitesDenied": "No tiene acceso a los sitios de esta organización.",
+      "sitesDeniedWaits": "Sin ellos, una regla nueva abarcaría toda la organización, por lo que no se puede crear aquí.",
       "signerGroupsFailed": "No se pudieron cargar los grupos de firmantes.",
       "signerGroupsDenied": "No tiene acceso a los grupos de firmantes.",
       "saveWaits": "La regla se podrá crear cuando se hayan cargado.",

@@ -144,6 +144,7 @@ export default function VulnerabilitiesPage() {
   const [sent, setSent] = useState<Record<string, ThreatAction>>({});
   const abortRef = useRef<AbortController | null>(null);
   const requestedPageRef = useRef(1);
+  const failedRef = useRef<string | null>(null);
   useEffect(() => {
     if (search === debouncedSearch) return;
     const timer = setTimeout(() => {
@@ -159,6 +160,9 @@ export default function VulnerabilitiesPage() {
       const controller = new AbortController();
       abortRef.current = controller;
       requestedPageRef.current = page;
+      // What failed before was another list or page.
+      const asked = `${listKey}|${page}`;
+      if (failedRef.current !== asked) setError(null);
       try {
         const params = new URLSearchParams({ page: String(page), limit: "50" });
         if (debouncedSearch) params.set("search", debouncedSearch);
@@ -174,6 +178,9 @@ export default function VulnerabilitiesPage() {
         if (!Array.isArray(json.data))
           throw new Error("[VulnerabilitiesPage] the answer holds no list");
         const rows = json.data as Threat[];
+        // A page past the last one is not an empty list: read the last one.
+        const lastPage = Math.max(1, json.pagination?.totalPages ?? 1);
+        if (rows.length === 0 && page > lastPage) return void fetchDataRef.current(lastPage);
         setError(null);
         setShownListKey(listKey);
         shownRef.current = { listKey, page };
@@ -200,6 +207,9 @@ export default function VulnerabilitiesPage() {
         // Null: the session ended, and the auth redirect takes over.
         if (failure === null) return;
         setError(failure);
+        failedRef.current = asked;
+        // The pager still leads back from a page that could not be read.
+        if (shownRef.current.listKey === listKey) setPagination((known) => ({ ...known, page }));
         // Rows may stay after a failed refresh, but only of this list and page.
         if (shownRef.current.listKey !== listKey || shownRef.current.page !== page) setThreats([]);
       }
@@ -705,8 +715,11 @@ export default function VulnerabilitiesPage() {
             ))
         }
       />
+        </>
+      )}
+      </StateRegion>
 
-      {pagination.totalPages > 1 && (
+      {pagination.totalPages > 1 && (threats.length > 0 || (error && shownListKey === listKey)) && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityVulnerabilitiesPage.pageOfTotal", {
@@ -735,9 +748,6 @@ export default function VulnerabilitiesPage() {
           </div>
         </div>
       )}
-        </>
-      )}
-      </StateRegion>
 
       {question && (
         <ThreatActionDialog

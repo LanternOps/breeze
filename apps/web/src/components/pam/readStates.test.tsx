@@ -14,7 +14,7 @@ import PamRequestsTab from './PamRequestsTab';
 import PamRuleModal from './PamRuleModal';
 import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
-import type { PamRule } from './types';
+import type { PamRule, PamRuleDraft } from './types';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, deferred, FAULTS, reads, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
 
@@ -131,6 +131,43 @@ describe('Requests and Audit: filters and pages', () => {
   });
 });
 
+describe('Filters of requests', () => {
+  it('the audit survives a date that no calendar has', async () => {
+    serve(fetchWithAuth, { [REQUESTS]: requests(['jdoe']) });
+    render(<PamAuditTab liveTick={0} />);
+    await screen.findByText('jdoe');
+    // Not through the field: jsdom refuses what a browser lets one type.
+    const from = screen.getByTestId('pam-audit-filter-from');
+    from.setAttribute('type', 'text');
+    fireEvent.change(from, { target: { value: '275761-01-01' } });
+    await settle();
+    expect(await screen.findByText('jdoe')).toBeInTheDocument();
+  });
+
+  it('an old failure is not said again when its filter comes back', async () => {
+    const again = deferred<Response>();
+    let failing = false;
+    const routes: Record<string, Handler> = {
+      [REQUESTS]: (url) => {
+        if (url.includes('status=denied')) return answer({}, 500);
+        return failing ? again.promise : requests(['jdoe'])(url);
+      },
+    };
+    serve(fetchWithAuth, routes);
+    render(<PamRequestsTab liveTick={0} />);
+    await screen.findByText('jdoe');
+    fireEvent.change(screen.getByTestId('pam-filter-status'), { target: { value: 'denied' } });
+    await screen.findByTestId('pam-requests-error');
+    failing = true;
+    fireEvent.change(screen.getByTestId('pam-filter-status'), { target: { value: 'pending' } });
+    await settle();
+    expect(screen.queryByTestId('pam-requests-stale')).toBeNull();
+    expect(screen.queryByTestId('pam-requests-error')).toBeNull();
+    again.resolve(await requests(['jdoe'])(''));
+    expect(await screen.findByText('jdoe')).toBeInTheDocument();
+  });
+});
+
 describe('The rule form', () => {
   const options = (over: Record<string, Handler> = {}): Record<string, Handler> =>
     ({ [ORGS]: named('o'), [SITES]: named('site-1'), [GROUPS]: groups, ...over });
@@ -221,5 +258,23 @@ describe('The rule form', () => {
     second.resolve(await named('site-2')(''));
     expect(await screen.findByRole('option', { name: 'Name site-2' })).toBeInTheDocument();
     await waitFor(() => expect(submit()).toBeEnabled());
+  });
+
+  it('says why a rule cannot be created without access to the sites', async () => {
+    serve(fetchWithAuth, options({ [SITES]: refuse }));
+    create();
+    expect(await screen.findByTestId('pam-rule-sites-denied')).toHaveTextContent(/would cover the whole organization/);
+    expect(submit()).toBeDisabled();
+  });
+
+  it('made from a request, needs no list of organizations: it keeps the one of the request', async () => {
+    serve(fetchWithAuth, options({ [ORGS]: FAULTS[0]![1], '/pam/rules': () => answer({ rule: savedRule }) }));
+    render(<PamRuleModal rule={null} initial={{ shape: 'executable', name: 'New', orgId: 'o', siteId: 'site-1', matchPathGlob: 'C:\\\\a.exe' } as PamRuleDraft} onClose={() => {}} onSaved={() => {}} />);
+    await screen.findByTestId('pam-rule-orgs-failed');
+    expect(await screen.findByRole('option', { name: 'Name site-1' })).toBeInTheDocument();
+    expect(screen.getByTestId('pam-rule-orgs-failed')).not.toHaveTextContent(/once they are loaded/);
+    fireEvent.click(submit());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0]![1].body)).toMatchObject({ orgId: 'o', siteId: 'site-1' });
   });
 });

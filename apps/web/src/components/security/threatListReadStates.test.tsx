@@ -120,3 +120,17 @@ describe('Threats page', () => {
     expect(screen.getAllByText('Newer').length).toBeGreaterThan(0);
   });
 });
+
+describe('Threats page: another filter after a failure', () => {
+  it('is loading, not failed', async () => {
+    const slow = deferred<Response>();
+    serve(fetchWithAuth, { [URL_]: (url) => (url.includes('severity=low') ? slow.promise : answer({}, 500)) });
+    render(<VulnerabilitiesPage />);
+    await screen.findByTestId('security-vulnerabilities-error');
+    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'low' } });
+    await settle();
+    expect(screen.queryByTestId('security-vulnerabilities-error')).toBeNull();
+    slow.resolve(await rows(['Emotet'])(''));
+    expect((await screen.findAllByText('Emotet')).length).toBeGreaterThan(0);
+  });
+});

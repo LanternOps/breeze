@@ -119,7 +119,7 @@ describe('Findings: why there are none', () => {
 describe('Create scan: the choice of policies', () => {
   const options = () => answer({ data: [{ id: 'd1', hostname: 'host-1', displayName: null }], page: { hasMore: false, total: 1, nextCursor: null } });
 
-  it.each(FAULTS)('says that the policies could not be read (%s), with Retry, and a scan without one still works', async (_name, fault) => {
+  it.each(FAULTS)('says that the policies could not be read (%s), with Retry', async (_name, fault) => {
     const onCreated = vi.fn();
     const routes: Record<string, Handler> = {
       '/sensitive-data/policies': fault,
@@ -134,6 +134,20 @@ describe('Create scan: the choice of policies', () => {
     expect(await screen.findByRole('option', { name: 'Cards' })).toBeInTheDocument();
     expect(screen.queryByTestId('sensitive-scan-policies-failed')).toBeNull();
     expect(reads(fetchWithAuth, '/sensitive-data/policies')).toBe(2);
+  });
+
+  it('starts a scan without a policy although the policies could not be read', async () => {
+    const onCreated = vi.fn();
+    serve(fetchWithAuth, {
+      '/sensitive-data/policies': FAULTS[0]![1],
+      '/devices/options': options,
+      '/sensitive-data/scan': () => answer({ data: { scans: [{ id: 's1' }] } }),
+    });
+    render(<CreateScanModal onClose={() => {}} onCreated={onCreated} />);
+    await screen.findByTestId('sensitive-scan-policies-failed');
+    fireEvent.click(await screen.findByLabelText(/host-1/));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Scan' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith([{ id: 's1' }]));
   });
 
   it('says that access to the policies is missing, without a Retry', async () => {

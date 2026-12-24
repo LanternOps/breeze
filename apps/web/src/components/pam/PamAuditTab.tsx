@@ -143,11 +143,13 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
   if (flowType) filters.set('flowType', flowType);
   // Whole days where the user is. A bare `new Date('YYYY-MM-DD')` is midnight
   // UTC, which left the chosen "To" day out.
-  if (from) filters.set('from', new Date(`${from}T00:00:00`).toISOString());
+  // A date still being typed can be one that no calendar has.
+  const fromStart = from ? new Date(`${from}T00:00:00`) : null;
+  if (fromStart && !Number.isNaN(fromStart.getTime())) filters.set('from', fromStart.toISOString());
   const toEnd = to ? endOfLocalDayIso(to) : null;
   if (toEnd) filters.set('to', toEnd);
   const query = filters.toString();
-  const { read, totalPages } = useElevationRequests(query, page, liveTick);
+  const { read, totalPages } = useElevationRequests(query, page, setPage, liveTick);
   const matching = read.data?.pagination.total ?? 0;
   const clearFilters = () => {
     setPage(1);

@@ -12,6 +12,7 @@ import '../../lib/i18n';
 import { EmptyState } from '../shared/EmptyState';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { readListBody } from '../security/readListBody';
+import { useListPaging } from '../security/useListPaging';
 import { useListRead } from '../security/useListRead';
 import { MissingValue } from '../shared/states/MissingValue';
 import { IncidentDeviceLink } from './IncidentDeviceLink';
@@ -90,6 +91,8 @@ const fallbackStatusBadge = 'bg-gray-100 text-gray-800 dark:bg-gray-700/40 dark:
 
 const NO_ROWS: IncidentFeedRow[] = [];
 
+interface IncidentsAnswer { rows: IncidentFeedRow[]; pagination: Pagination }
+
 export default function IncidentsPage() {
   const { t } = useTranslation('common');
   // Known built-in, else the EDR framework's provider label, else a translated generic.
@@ -106,9 +109,16 @@ export default function IncidentsPage() {
 
   const params = new URLSearchParams({ page: String(page), limit: '25' });
   if (kindFilter) params.set('kind', kindFilter);
-  const read = useListRead(`/incidents/feed?${params.toString()}`, async (url, signal) => {
+  const answer = useListRead(`/incidents/feed?${params.toString()}`, async (url, signal) => {
     const body = await readListBody<{ data?: IncidentFeedRow[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
     return { rows: body.data ?? NO_ROWS, pagination: body.pagination ?? { page: 1, limit: 25, total: 0 } };
+  });
+  const { read, totalPages, known } = useListPaging(answer, {
+    listKey: kindFilter,
+    page,
+    goToPage: setPage,
+    rowsOf: (data: IncidentsAnswer) => data.rows.length,
+    pagesOf: ({ pagination }: IncidentsAnswer) => Math.ceil(pagination.total / pagination.limit),
   });
   const rows = read.data?.rows ?? NO_ROWS;
 
@@ -159,8 +169,7 @@ export default function IncidentsPage() {
         layout="rows"
         testId="incidents"
       >
-        {({ pagination }) => {
-          const totalPages = Math.ceil(pagination.total / pagination.limit);
+        {() => {
           if (rows.length === 0) {
             return kindFilter ? (
               <NoMatchState onClearFilters={() => chooseKind('')} testId="incidents-no-match" />
@@ -274,41 +283,41 @@ export default function IncidentsPage() {
               </tbody>
             </table>
           </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {t('longTail.incidents.IncidentsPage.pagination', {
-                  page: pagination.page,
-                  totalPages,
-                  total: pagination.total,
-                })}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage(pagination.page - 1)}
-                  disabled={pagination.page <= 1}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
-                >
-                  {t('longTail.incidents.IncidentsPage.previous')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPage(pagination.page + 1)}
-                  disabled={pagination.page >= totalPages}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
-                >
-                  {t('common:actions.next')}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
           );
         }}
       </ReadRegion>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            {t('longTail.incidents.IncidentsPage.pagination', {
+              page,
+              totalPages,
+              total: known?.pagination.total ?? 0,
+            })}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
+            >
+              {t('longTail.incidents.IncidentsPage.previous')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage(page + 1)}
+              disabled={page >= totalPages}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
+            >
+              {t('common:actions.next')}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1305,6 +1305,7 @@
       "organizationsDenied": "You do not have access to the list of organizations.",
       "sitesFailed": "The sites could not be loaded.",
       "sitesDenied": "You do not have access to the sites of this organization.",
+      "sitesDeniedWaits": "Without them a new rule would cover the whole organization, so it cannot be created here.",
       "signerGroupsFailed": "The signer groups could not be loaded.",
       "signerGroupsDenied": "You do not have access to the signer groups.",
       "saveWaits": "The rule can be created once they are loaded.",

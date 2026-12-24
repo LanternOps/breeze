@@ -425,7 +425,13 @@ export default function SecurityScanManager() {
         <>
       {/* The tables below hold only the devices we COULD read, which looks
           complete and silently isn't: said whatever the number of rows (#2472). */}
-      {history.failed > 0 && (
+      {history.failed > 0 && history.refused && (
+        <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="scan-history-partial-denied">
+          {t("securitySecurityScanManager.scanHistoryPartiallyUnavailable", { failed: history.failed, total: history.total })}{" "}
+          {t('common:shared.accessDenied.message')}
+        </p>
+      )}
+      {history.failed > 0 && !history.refused && (
         <ReadFailed
           variant="warning"
           message={t("securitySecurityScanManager.scanHistoryPartiallyUnavailable", {
