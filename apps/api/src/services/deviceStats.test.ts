@@ -219,10 +219,11 @@ describe('queryFleetDeviceStats', () => {
     expect(out.groups).toEqual({ by: 'deviceRole', rows: [], otherCount: 0 });
   });
 
-  it.each(FLEET_FILTER_GROUP_BY)('groupBy %s groups on its own device column, empty and NULL as unknown, with no bind parameter', async (by) => {
+  // `status` groups on the status the list shows: "a device in maintenance" below.
+  it.each(FLEET_FILTER_GROUP_BY.filter((by) => by !== 'status'))('groupBy %s groups on its own device column, empty and NULL as unknown, with no bind parameter', async (by) => {
     await queryFleetDeviceStats(m.tx, { scope: undefined, groupBy: by });
     const column = {
-      status: devices.status, osType: devices.osType, osVersion: devices.osVersion, siteId: devices.siteId,
+      osType: devices.osType, osVersion: devices.osVersion, siteId: devices.siteId,
       agentVersion: devices.agentVersion, deviceRole: devices.deviceRole, architecture: devices.architecture,
     }[by];
     // A parameter would be numbered differently in SELECT and GROUP BY, which Postgres reads as two expressions.
@@ -257,5 +258,25 @@ describe('pageFleetDevices', () => {
     expect(q.sql).toContain('"is_ephemeral"');
     expect(q.params).toEqual(expect.arrayContaining([ORG, 'linux']));
     expect(Object.keys(m.txSelect.mock.calls[0]![0] as object)).toEqual(['id', 'hostname', 'displayName', 'status', 'osType', 'siteId', 'lastSeenAt']);
+  });
+});
+
+describe('a device in maintenance', () => {
+  it('counts under the status the list shows, in the status count and the breakdown by status', async () => {
+    await queryDeviceStats(undefined);
+    const fields = m.select.mock.calls.at(-1)![0] as { status: unknown };
+    expect(render(fields.status).sql).toContain('"devices"."maintenance_until" > now()');
+    expect(render(m.groupBy.mock.calls.at(-1)![0]).sql).toBe(render(fields.status).sql);
+    // No bind parameter: SELECT and GROUP BY must be one expression to Postgres.
+    expect(render(fields.status).params).toEqual([]);
+
+    await queryFleetDeviceStats(m.tx, { scope: undefined, groupBy: 'status' });
+    const grouped = render(m.groupBy.mock.calls.at(-1)![0]);
+    expect(grouped.sql).toContain('"devices"."maintenance_until" > now()');
+    expect(grouped.params).toEqual([]);
+  });
+
+  it('the typed fleet filter keeps the stored rule, which flows freeze their device sets from', () => {
+    expect(render(fleetFilterWhere({ status: ['online'] } as never)).sql).not.toContain('maintenance_until');
   });
 });

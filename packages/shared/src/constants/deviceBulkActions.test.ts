@@ -46,8 +46,9 @@ describe('DEVICE_BULK_ACTIONS', () => {
   });
   it('wake skips online devices and disable maintenance takes only devices in maintenance (#14307)', () => {
     expect(DEVICE_BULK_ACTIONS.wake.excludeStatuses).toContain('online');
-    const kept = DEVICE_STATUSES.filter((s) => !DEVICE_BULK_ACTIONS['maintenance-off'].excludeStatuses.includes(s));
-    expect(kept).toEqual(['maintenance']);
+    // By the maintenance rule, not a status list: a device whose lease runs may read online.
+    expect(DEVICE_BULK_ACTIONS['maintenance-off']).toMatchObject({ inMaintenance: true, excludeStatuses: ['decommissioned'] });
+    expect(Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.inMaintenance).map(([id]) => id)).toEqual(['maintenance-off']);
   });
   it('patch install takes at most 100 devices; patch scan keeps 500', () => {
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
