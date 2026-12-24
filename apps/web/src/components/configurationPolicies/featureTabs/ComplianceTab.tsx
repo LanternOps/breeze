@@ -583,12 +583,12 @@ export default function ComplianceTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "compliance");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "compliance");
   };
   const meta = FEATURE_META.compliance;
@@ -683,15 +683,10 @@ export default function ComplianceTab({
                   </span>
                   {enforcementPill(item.enforcementLevel)}
                   <span className="text-xs text-muted-foreground">
-                    {ruleCount}
                     {i18n.t(
-                      "policies:configurationPolicies.featureTabs.complianceTab.rule",
+                      "policies:configurationPolicies.featureTabs.complianceTab.ruleCount",
+                      { count: ruleCount },
                     )}
-                    {ruleCount !== 1
-                      ? i18n.t(
-                          "policies:configurationPolicies.featureTabs.complianceTab.s",
-                        )
-                      : ""}
                   </span>
                   {showRuleProblems && item.rules.some(isIncomplete) && (
                     <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
@@ -1257,7 +1252,7 @@ export default function ComplianceTab({
                                   </label>
                                   <div className="flex flex-wrap gap-2">
                                     <label
-                                      className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                                      className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                                         !rule.remediation ||
                                         rule.remediation.type === "none"
                                           ? "border-primary/40 bg-primary/10 text-primary"
@@ -1276,12 +1271,12 @@ export default function ComplianceTab({
                                             type: "none",
                                           })
                                         }
-                                        className="hidden"
+                                        className="sr-only"
                                       />
                                       {i18n.t("common:labels.none")}
                                     </label>
                                     <label
-                                      className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                                      className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                                         rule.remediation?.type === "script"
                                           ? "border-primary/40 bg-primary/10 text-primary"
                                           : "border-muted text-muted-foreground hover:text-foreground"
@@ -1299,7 +1294,7 @@ export default function ComplianceTab({
                                             scriptId: "",
                                           })
                                         }
-                                        className="hidden"
+                                        className="sr-only"
                                       />
                                       <FileCode className="h-3.5 w-3.5" />
                                       {i18n.t(
@@ -1310,13 +1305,13 @@ export default function ComplianceTab({
                                         is shown only while a stored rule has it. */}
                                     {rule.remediation?.type ===
                                       "software_deploy" && (
-                                      <label className="flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
+                                      <label className="relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
                                         <input
                                           type="radio"
                                           name={`remediation-${index}-${ri}`}
                                           checked
                                           readOnly
-                                          className="hidden"
+                                          className="sr-only"
                                         />
                                         <Package className="h-3.5 w-3.5" />
                                         {i18n.t(
@@ -1430,7 +1425,7 @@ export default function ComplianceTab({
                       {enforcementOptions.map((opt) => (
                         <label
                           key={opt.value}
-                          className={`flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
+                          className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
                             item.enforcementLevel === opt.value
                               ? "border-primary/40 bg-primary/10 text-primary"
                               : "border-muted text-muted-foreground hover:text-foreground"
@@ -1444,7 +1439,7 @@ export default function ComplianceTab({
                             onChange={() =>
                               updateItem(index, { enforcementLevel: opt.value })
                             }
-                            className="hidden"
+                            className="sr-only"
                           />
                           <span className="font-medium text-foreground">
                             {opt.label}

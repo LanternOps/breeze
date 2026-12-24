@@ -183,6 +183,28 @@ describe('AutomationTriggerList', () => {
     unmount();
   });
 
+  it.each(['config_policy', 'flow'] as const)('%s: says when the quiet period skips runs of the schedule, and sets it to 0', (host) => {
+    const onChange = vi.fn();
+    render(<Harness host={host} initial={[schedule(ID_A, '*/5 * * * *')]} quiet={60} onChange={onChange} />);
+    expect(screen.getByTestId('t-quiet-skips')).toHaveTextContent('only 5 minutes apart');
+    fireEvent.click(screen.getByTestId('t-quiet-skips-fix'));
+    expect(onChange).toHaveBeenLastCalledWith([schedule(ID_A, '*/5 * * * *')], 0);
+    expect(screen.queryByTestId('t-quiet-skips')).toBeNull();
+  });
+
+  it('says nothing about skipped runs when none is skipped', () => {
+    render(<Harness initial={[schedule(ID_A, '0 * * * *')]} quiet={60} />);
+    expect(screen.queryByTestId('t-quiet-skips')).toBeNull();
+    fireEvent.change(screen.getByTestId('t-quiet-period'), { target: { value: '61' } });
+    expect(screen.getByTestId('t-quiet-skips')).toHaveTextContent('60 minutes');
+  });
+
+  it('a reader is told, but not offered the change', () => {
+    render(<Harness disabled initial={[schedule(ID_A, '*/5 * * * *')]} quiet={60} />);
+    expect(screen.getByTestId('t-quiet-skips')).toBeInTheDocument();
+    expect(screen.queryByTestId('t-quiet-skips-fix')).toBeNull();
+  });
+
   it('edits the quiet period and reports an out-of-range value in plain words', () => {
     const onChange = vi.fn();
     render(<Harness initial={[]} onChange={onChange} />);

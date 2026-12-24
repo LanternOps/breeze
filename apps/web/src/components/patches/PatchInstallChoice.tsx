@@ -6,7 +6,7 @@ import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopove
 type Props = {
   /** The approved patches Deploy was pressed on. Never empty. */
   patches: Patch[];
-  /** Loads the devices that still need a patch. Absent while a ring is selected: its list has no counts. */
+  /** Loads the devices that still need a patch. */
   loadDevices?: LoadPatchDevices;
   onDismiss: () => void;
 };

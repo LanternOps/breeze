@@ -225,7 +225,9 @@
         "continueHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda yine de çalışır.",
         "stopAndNotify": "Durdur ve bildir",
         "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez.",
-        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
+        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez.",
+        "quietPeriodSkipsRuns": "Zamanlamanın iki çalıştırması arasında yalnızca {{distance}} olabilir. Cihaz, bekleme süresi bitmeden gelen her çalıştırmayı atlar.",
+        "quietPeriodSetZero": "Bekleme süresini 0 yap"
       },
       "backupTab": {
         "daily": "Günlük",
@@ -576,7 +578,6 @@
         "addComplianceRule": "Uyumluluk Kuralı Ekle",
         "noComplianceRuleSetsConfiguredYet": "Henüz yapılandırılmış uyumluluk kuralı kümesi yok.",
         "addComplianceRule2": "Uyumluluk Kuralı Ekle",
-        "rule": "kuralı",
         "ruleSetName": "Kural Kümesi Adı",
         "eGRequiredSecuritySoftware": "ör. Gerekli Güvenlik Yazılımı",
         "complianceRules": "Uyumluluk Kuralları",
@@ -613,7 +614,6 @@
         "checkIntervalMinutes": "Kontrol Aralığı (dakika)",
         "untitledRuleSet": "Başlıksız Kural Seti",
         "duplicateRuleSetName": "Birden fazla kural seti \"{{name}}\" olarak adlandırılmış. Her kural setine ayrı bir ad verin.",
-        "s": "s",
         "script": "komut dosyası",
         "scriptId": "komut dosyası kimliği",
         "requiredSoftware2": "required_software",
@@ -629,7 +629,9 @@
         "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
         "ruleNumberRequired": "Bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
         "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun.",
-        "ruleSetIncomplete": "Eksik"
+        "ruleSetIncomplete": "Eksik",
+        "ruleCount_one": "{{count}} kural",
+        "ruleCount_other": "{{count}} kural"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Kaldırılan cihazları kalıcı olarak sil",
@@ -968,7 +970,8 @@
         "rebootPreviewPostponeUntil": "{{time}} saatine ertele",
         "rebootPreviewDeadline": "Erteleme, yeniden başlatmayı hiçbir zaman {{time}} saatinden sonraya taşımaz.",
         "rebootPreviewOk": "Tamam",
-        "linkedRingKept": "Bu politikaya bağlı halka korunur."
+        "linkedRingKept": "Bu politikaya bağlı halka korunur.",
+        "updateRingsDenied": "Güncelleme halkalarına erişiminiz yok. Bunları hizmet sağlayıcınız yönetir."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Bağlantı Çevre Birimi Politikası",
@@ -997,10 +1000,11 @@
         "chooseAScriptToRunWhenThis": "Bu kural uyumlulukta başarısız olduğunda çalıştırılacak bir komut dosyası seçin",
         "searchScripts": "Arama komut dosyaları...",
         "allCategories": "Tüm Kategoriler",
-        "scriptSAvailable": "komut dosyaları mevcut",
         "noScriptsAvailable": "Kullanılabilir komut dosyası yok",
         "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok",
-        "partial": "İlk {{shown}} komut dosyası gösteriliyor. Diğerleri burada seçilemez."
+        "partial": "İlk {{shown}} komut dosyası gösteriliyor. Diğerleri burada seçilemez.",
+        "scriptsAvailable_one": "{{count}} komut dosyası mevcut",
+        "scriptsAvailable_other": "{{count}} komut dosyası mevcut"
       },
       "remoteAccessTab": {
         "desktopAccess": "Masaüstü Erişimi",
@@ -1466,65 +1470,86 @@
         "notInFirst": "Kayıtlı seçim {{id}}, ilk {{shown}} öğe arasında yok",
         "nameNotRead": "Kayıtlı seçim, adı okunamadı"
       },
+      "removedDone": "Bu politikadan kaldırıldı",
+      "resetToParentDone": "Sıfırlandı: üst politikanın ayarları yeniden geçerli",
       "linkedPolicyFailed": "Bağlı ilke yüklenemedi."
     },
     "featureNames": {
       "patch": {
-        "label": "Yamalar"
+        "label": "Yamalar",
+        "description": "Yama yönetimi ayarları"
       },
       "monitors": {
-        "label": "İzleyiciler"
+        "label": "İzleyiciler",
+        "description": "Bu ilkeye bağlı izleyiciler: koşul, yanıt, iletim ve yükseltme tek nesnede"
       },
       "backup": {
-        "label": "Yedekleme"
+        "label": "Yedekleme",
+        "description": "Yedekleme zamanlaması ve saklama"
       },
       "security": {
-        "label": "Güvenlik"
+        "label": "Güvenlik",
+        "description": "Güvenlik ayarları"
       },
       "maintenance": {
-        "label": "Bakım"
+        "label": "Bakım",
+        "description": "Bakım penceresi ayarları"
       },
       "compliance": {
-        "label": "Uyumluluk"
+        "label": "Uyumluluk",
+        "description": "Uyumluluk kuralları ve uygulanması"
       },
       "automation": {
-        "label": "Otomasyonlar"
+        "label": "Otomasyonlar",
+        "description": "Otomatik görevler ve yanıtlar"
       },
       "event_log": {
-        "label": "Olay Günlükleri"
+        "label": "Olay Günlükleri",
+        "description": "Olay günlüğü toplama ve saklama"
       },
       "software_policy": {
-        "label": "Yazılım Politikası"
+        "label": "Yazılım Politikası",
+        "description": "İzin verilen ve engellenen yazılım kuralları"
       },
       "sensitive_data": {
-        "label": "Veri Keşfi"
+        "label": "Veri Keşfi",
+        "description": "Hassas veri taraması"
       },
       "peripheral_control": {
-        "label": "Çevre Birimi Denetimi"
+        "label": "Çevre Birimi Denetimi",
+        "description": "USB, Bluetooth ve Thunderbolt aygıt ilkeleri"
       },
       "warranty": {
-        "label": "Garanti"
+        "label": "Garanti",
+        "description": "Garanti bitişi uyarı eşikleri"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Son kullanıcı için Breeze Assist tepsi uygulaması"
       },
       "remote_access": {
-        "label": "Uzaktan Erişim"
+        "label": "Uzaktan Erişim",
+        "description": "Uzak masaüstü, vekil tünelleri ve oturum sınırları"
       },
       "pam": {
-        "label": "Ayrıcalıklı Erişim"
+        "label": "Ayrıcalıklı Erişim",
+        "description": "Windows UAC yükseltme istemlerini yakalama (PAM)"
       },
       "vulnerability": {
-        "label": "Güvenlik Açığı Taraması"
+        "label": "Güvenlik Açığı Taraması",
+        "description": "Cihaz başına CVE eşleştirme (güvenlik açığı algılama)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "OneDrive’da sessizce oturum aç, İsteğe Bağlı Dosyalar’ı ve Bilinen Klasör Taşıma’yı zorunlu kıl, SharePoint kitaplıklarını kullanıcı başına bağla."
       },
       "device_lifecycle": {
-        "label": "Cihaz Yaşam Döngüsü"
+        "label": "Cihaz Yaşam Döngüsü",
+        "description": "Kaldırılan cihazları saklama süresinden sonra kalıcı olarak sil"
       },
       "hardware_monitoring": {
-        "label": "Donanım İzleme"
+        "label": "Donanım İzleme",
+        "description": "RAID ve disk durumu toplama aralıkları"
       }
     },
     "levelNames": {

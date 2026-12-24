@@ -197,6 +197,22 @@ describe('create mode on the page shell (C1)', () => {
     expect(screen.getByTestId('patch-tab-editor')).toHaveAttribute('data-policy-id', '');
   });
 
+  it('asks before a typed name is lost, and no longer once the policy exists', async () => {
+    const asksToStay = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    await renderCreate();
+    expect(asksToStay()).toBe(false);
+    fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Workstations' } });
+    expect(asksToStay()).toBe(true);
+    fireEvent.click(screen.getByTestId('config-policy-rail-tab-patch'));
+    fireEvent.click(await screen.findByTestId('patch-save'));
+    await waitFor(() => expect(screen.queryByTestId('config-policy-create-header')).toBeNull());
+    await waitFor(() => expect(asksToStay()).toBe(false));
+  });
+
   it('the first save creates the policy inactive, then saves the feature', async () => {
     await renderCreate();
     fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Workstations' } });

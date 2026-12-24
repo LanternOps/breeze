@@ -226,7 +226,7 @@ export default function OneDriveHelperTab({ policyId, existingLink, onLinkChange
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, 'onedrive_helper');
   };
 

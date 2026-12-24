@@ -34270,6 +34270,13 @@
   select {
     padding-right: 1.75rem !important;
   }
+
+  /* The forms plugin gives every select 0.5rem above and below the text. A
+     select of a fixed small height has no room for that and cuts its text at
+     the lower edge; it is centred without it. A `py-*` class still wins. */
+  select:where(.h-7, .h-8, .h-9) {
+    padding-block: 0;
+  }
 }
 
 @layer base {

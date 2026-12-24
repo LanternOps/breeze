@@ -84,10 +84,10 @@ A patch with no severity at all is shown as **Unrated** rather than being filed 
 
 | Status | Description |
 |---|---|
-| `pending` | Patch has not been reviewed for this ring |
+| `pending` | Patch has not been reviewed for this ring. The Patches page shows **Approved by the ring** when the ring's own rules approve it on every device that waits for it |
 | `approved` | Patch is approved for deployment in this ring |
 | `rejected` | Patch is explicitly blocked from deployment in this ring |
-| `deferred` | Patch is deferred to a later date with a `deferUntil` timestamp |
+| `deferred` | Patch waits until its `deferUntil` date. Until then the ring does not approve it by itself; after it, the ring's rules count again. Without a date it waits until somebody decides |
 
 ---
 
@@ -364,7 +364,7 @@ Each patch in the response includes an `approvalStatus` field showing its status
 | `GET` | `/api/v1/update-rings/:id` | Get ring detail with approval summary and recent jobs |
 | `PATCH` | `/api/v1/update-rings/:id` | Update ring configuration |
 | `DELETE` | `/api/v1/update-rings/:id` | Soft-delete a ring (sets `enabled: false`) |
-| `GET` | `/api/v1/update-rings/:id/patches` | List patches with ring-scoped approval status |
+| `GET` | `/api/v1/update-rings/:id/patches` | List patches with ring-scoped approval status, the end of a deferral (`deferUntil`), whether the ring approves an undecided patch by itself (`approvedByRing`), and the number of devices that still need it. Takes `orgId` to list one organization's devices only |
 | `GET` | `/api/v1/update-rings/:id/compliance` | Get compliance summary for a ring |
 
 ---

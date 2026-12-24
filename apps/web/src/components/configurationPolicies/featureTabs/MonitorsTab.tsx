@@ -197,9 +197,12 @@ export default function MonitorsTab({
   const catalogById = new Map(catalog.map((c) => [c.id, c]));
   const attachedIds = new Set(items.map((it) => it.monitorId));
   // A partner-owned policy can only attach partner-wide monitors (the API
-  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372). The full
+  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372), and an
+  // organization's policy only its own and the partner-wide ones. The full
   // catalog stays available for resolving names of already-attached items.
-  const attachable = isPartnerPolicy ? catalog.filter((c) => c.orgId === null) : catalog;
+  const attachable = isPartnerPolicy
+    ? catalog.filter((c) => c.orgId === null)
+    : catalog.filter((c) => !orgId || typeof c.orgId !== "string" || c.orgId === orgId);
   const availableToAttach = attachable.filter((c) => !attachedIds.has(c.id));
 
   const builtIns = attachable.filter((c) => Boolean(c.builtinKey));
@@ -297,7 +300,7 @@ export default function MonitorsTab({
       // Remove = stop overriding: an empty `replace` link would block every
       // monitor the parent attaches, so the kept link goes back to cumulative.
       inlineSettings: { items: [], inheritance: "cumulative", ...intervalPayload() },
-    });
+    }, { successMessage: i18n.t("policies:configurationPolicies.featureTabs.removedDone") });
     if (result) {
       onLinkChanged(result, "monitors");
       setCheckIntervalEdited(false);
@@ -309,7 +312,7 @@ export default function MonitorsTab({
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id, { successMessage: i18n.t("common:states.saved") });
+    const ok = await remove(existingLink.id, { toParent: true });
     // D11 retains an empty link when it owns collection settings.
     // Read back the server state so that interval remains visible after revert.
     if (ok) await refreshLinks();
