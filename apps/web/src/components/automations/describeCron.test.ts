@@ -15,12 +15,21 @@ describe('describeCron', () => {
     ['  0 9 * * 1-5 ', 'Weekdays at 9:00 AM'],
     ['0 0 1 * *', 'First day of every month at midnight'],
     ['15 6 * * *', 'daily 06:15'],
+    ['0,30 * * * *', 'Every hour at minute 0,30'],
+    ['10-20 * * * *', 'Every hour at minute 10-20'],
+    ['0,10-20 * * * *', 'Every hour at minute 0,10-20'],
+    ['*/1 * * * *', 'Every minute'],
+    ['*/60 * * * *', 'Every hour at minute 0'],
+    ['0 9 * * 2', 'Weekly on Tuesday at 09:00'],
+    ['30 22 * * SUN', 'Weekly on Sunday at 22:30'],
+    ['0 2 1 * *', 'Monthly on 1 at 02:00'],
   ])('%s: %s', (cron, words) => {
     expect(describeCron(cron, t)).toBe(words);
   });
 
   // Words that leave a part out would be wrong, so there are none.
-  it.each(['*/5 * * * 1-5', '15 * 1 * *', '* * * 6 *', '*/45 * * * *', '0,30 * * * *', '0 9 * * 2', '99 9 * * *', 'nonsense', ''])(
+  it.each(['*/5 * * * 1-5', '15 * 1 * *', '* * * 6 *', '*/45 * * * *', '*/0 * * * *', '0,60 * * * *', '20-10 * * * *', '0-30/10 * * * *', '0, * * * *',
+    '0,30 * * * 1', '0 9 * * 1,3', '0 9 1 * 2', '0 9 1 6 *', '0 2 31 * *', '0 9,17 * * *', '99 9 * * *', 'nonsense', ''])(
     'has no words for "%s"', (cron) => {
       expect(describeCron(cron, t)).toBeNull();
     },

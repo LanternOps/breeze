@@ -27,7 +27,8 @@ const TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 export const createdAtKey = sql<string>`to_char(${flowRuns.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 function isExactTime(value: unknown): value is string {
-  if (typeof value !== 'string' || !TIME_RE.test(value)) return false;
+  // Postgres has no year 0.
+  if (typeof value !== 'string' || !TIME_RE.test(value) || value.startsWith('0000')) return false;
   const ms = Date.parse(value);
   // A day that does not exist rolls over in JS and is an error in Postgres.
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19);

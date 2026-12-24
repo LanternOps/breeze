@@ -73,7 +73,6 @@
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
     "createdInChat": "Breeze AI'da oluşturuldu",
-    "chatUnavailable": "Bu sohbet artık açılamıyor.",
     "movedFromJob": "İşten taşındı",
     "movedFromJobReverted": "(geri taşındı)",
     "shadowingNotice": "Bu akış {{name}} işinin gölgesinde çalışıyor. İşten geçiş yaptığınızda canlıya alınır.",
@@ -117,7 +116,8 @@
       "create_alert": "Uyarı oluştur"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "openDelivery": "Teslimat ayarlarını aç"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -292,9 +292,11 @@
     },
     "scope": {
       "limited": "Yalnızca {{org}} çalıştırmaları gösteriliyor.",
-      "all": "Tüm kuruluşların çalıştırmaları gösteriliyor.",
+      "limitedUnnamed": "Yalnızca seçili kuruluşun çalıştırmaları gösteriliyor.",
+      "all": "Tüm kuruluşlarınızın çalıştırmaları gösteriliyor.",
       "showAll": "Tüm kuruluşları göster",
-      "showOne": "Yalnızca {{org}} göster"
+      "showOne": "Yalnızca {{org}} göster",
+      "showOneUnnamed": "Yalnızca seçili kuruluşu göster"
     },
     "loadFailed": "Çalıştırmalar yüklenemedi.",
     "refreshFailed": "Liste güncellenemedi. Son okunan çalıştırmaları gösteriyor."

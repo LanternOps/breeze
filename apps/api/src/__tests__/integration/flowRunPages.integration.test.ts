@@ -29,10 +29,10 @@ async function seed() {
   const user = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `delegator-${randomUUID()}@flowpages.test` });
   const flow = await seedEnabledFlow({ partnerId: partner.id, owner: 'partner', delegatorUserId: user.id, definition: DOC, pins: [] });
   /** One run at an exact time, microseconds included. */
-  const run = async (createdAt: string, over: { orgId?: string; status?: 'completed' | 'failed' } = {}): Promise<string> =>
+  const run = async (createdAt: string, over: { orgId?: string; status?: 'completed' | 'failed'; flow?: { flowId: string; publicationId: string } } = {}): Promise<string> =>
     withSystemDbAccessContext(async () => {
       const [row] = await db.insert(flowRuns).values({
-        orgId: over.orgId ?? orgA.id, flowId: flow.flowId, flowVersionId: flow.publicationId, definitionVersion: 1,
+        orgId: over.orgId ?? orgA.id, flowId: (over.flow ?? flow).flowId, flowVersionId: (over.flow ?? flow).publicationId, definitionVersion: 1,
         triggerKind: 'schedule', triggeredVia: 'scheduler', triggerPayload: {}, inputs: {}, preApprovalsHonored: false,
         status: over.status ?? 'completed', startedAt: new Date(createdAt), finishedAt: new Date(createdAt),
         createdAt: sql`${createdAt}::timestamptz` as never, dedupeKey: `schedule:${randomUUID()}`,
@@ -43,7 +43,7 @@ async function seed() {
     withDbAccessContext(orgId ? orgContext(orgId, partner.id) : partnerContext(partner.id, [orgA.id, orgB.id]), () =>
       // Without an orgCondition the row policies alone decide.
       listFlowRuns(auth, { flowId: flow.flowId, ...f }));
-  return { orgA: orgA.id, orgB: orgB.id, run, list };
+  return { orgA: orgA.id, orgB: orgB.id, partnerId: partner.id, userId: user.id, run, list };
 }
 
 const ids = (page: { runs: Array<{ id: string }> }) => page.runs.map((r) => r.id);
@@ -112,6 +112,35 @@ describe('listFlowRuns pages (real Postgres)', () => {
     const reached = await s.list({ cursor: { ...at(all.nextCursor) } }, undefined, reach);
     expect(reached).toMatchObject({ total: 2, newer: 0 });
     expect(ids(reached)).not.toContain(other);
+  });
+
+  runDb('with a cursor, the flow and the organization that were asked for still hold', async () => {
+    const s = await seed();
+    const second = await seedEnabledFlow({
+      partnerId: s.partnerId, owner: 'partner', delegatorUserId: s.userId, definition: { ...DOC, name: 'Second' }, pins: [],
+    });
+    const old = await s.run('2026-10-20T02:01:00.000000Z');
+    const elsewhere = await s.run('2026-10-20T02:02:00.000000Z', { orgId: s.orgB });
+    const foreign = await s.run('2026-10-20T02:03:00.000000Z', { flow: second });
+    const top = await s.run('2026-10-20T02:04:00.000000Z');
+
+    const cursor = at((await s.list({ limit: 1 })).nextCursor);
+    const rest = await s.list({ cursor });
+    expect(ids(rest)).toEqual([elsewhere, old]);
+    expect(ids(rest)).not.toContain(foreign);
+    expect(rest).toMatchObject({ total: 3, newer: 1 });
+
+    const own = await s.list({ cursor, orgId: s.orgA });
+    expect(ids(own)).toEqual([old]);
+    expect(own).toMatchObject({ total: 2, newer: 1 });
+
+    // Without a count: the same runs, and no number that could be taken for one.
+    const uncounted = await s.list({ cursor, limit: 1, skipCount: true });
+    expect(ids(uncounted)).toEqual([elsewhere]);
+    expect(uncounted).toMatchObject({ total: null, newer: null });
+    expect(at(uncounted.nextCursor).id).toBe(elsewhere);
+    expect(ids(await s.list({ cursor: at(uncounted.startCursor) }))).toEqual([elsewhere, old]);
+    expect(top).not.toBe(old);
   });
 
   runDb('limit and offset work as before', async () => {

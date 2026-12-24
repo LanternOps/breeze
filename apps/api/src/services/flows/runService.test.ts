@@ -1170,6 +1170,18 @@ describe('run reads', () => {
     expect(r.total).toBe(3);
     expect(decodeFlowRunsCursor(r.nextCursor)).toMatchObject({ id: id(2), from: false });
   });
+
+  it('listFlowRuns with skipCount makes no count query, says so, and still knows the next page', async () => {
+    const id = (n: number) => `88888888-8888-4888-8888-00000000000${n}`;
+    const row = (n: number) => runRow({ id: id(n), createdAtKey: `2026-10-25T10:00:0${n}.000000Z` });
+    const cursor = { v: 1 as const, t: '2026-10-25T10:00:09.000000Z', id: id(9), from: false };
+    queues.select.push([row(3), row(2), row(1)], [{ id: PUB_ID, name: 'Disk Cleanup' }]);
+    const r = await listFlowRuns(auth(), { flowId: FLOW_ID, limit: 2, cursor, skipCount: true });
+    expect(callsOf('select')).toHaveLength(2); // the rows and their names
+    expect(r).toMatchObject({ total: null, newer: null });
+    expect(r.runs.map((x) => [x.id, x.flowName])).toEqual([[id(3), 'Disk Cleanup'], [id(2), 'Disk Cleanup']]);
+    expect(decodeFlowRunsCursor(r.nextCursor)).toMatchObject({ id: id(2) });
+  });
 });
 
 describe('document v2 (#13824)', () => {

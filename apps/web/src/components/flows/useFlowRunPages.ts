@@ -31,10 +31,12 @@ interface View {
   moreError: boolean;
   /** Reading again failed; what is loaded stays and may be old. */
   refreshError: LoadError | null;
+  /** The person pressed Retry on `refreshError` and it has not answered yet. */
+  retrying: boolean;
 }
 
 const LOADING: View = {
-  runs: [], total: null, newer: 0, hasMore: false, loadingMore: false, error: null, moreError: false, refreshError: null,
+  runs: [], total: null, newer: 0, hasMore: false, loadingMore: false, error: null, moreError: false, refreshError: null, retrying: false,
 };
 
 interface Page {
@@ -83,18 +85,30 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
     let error: LoadError | null = null;
     let moreError = false;
     let refreshError: LoadError | null = null;
+    let retrying = false;
+    let countDue = true; // the next page read is to bring the total
     let target = Math.min(latest.current.page, MAX_RESTORED_PAGES);
     loaded.current = latest.current.page;
 
-    const read = (cursor: string | null) =>
-      listFlowRuns(flowId, { limit: PAGE_SIZE, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}), ...(allOrgs ? { allOrgs } : {}) });
+    /** The server counts every run of the flow for a total, so one read of a series asks for it. */
+    const read = (cursor: string | null, withCount: boolean) =>
+      listFlowRuns(flowId, {
+        limit: PAGE_SIZE,
+        ...(status ? { status } : {}),
+        ...(cursor ? { cursor } : {}),
+        ...(allOrgs ? { allOrgs } : {}),
+        ...(withCount ? {} : { skipCount: true }),
+      });
+    const rowCount = () => pages.reduce((n, p) => n + p.runs.length, 0);
+    /** Runs can have come in since the count: it is never less than what is on screen. */
+    const atLeastShown = (n: number | null) => Math.max(n ?? 0, newer + rowCount() + (next() === null ? 0 : 1));
     const next = () => pages[pages.length - 1]?.next ?? null;
     const show = () => {
       const hasMore = next() !== null;
       setSettled({
         key,
         view: {
-          runs: pages.flatMap((p) => p.runs), total, newer, hasMore, error, moreError, refreshError,
+          runs: pages.flatMap((p) => p.runs), total, newer, hasMore, error, moreError, refreshError, retrying,
           loadingMore: hasMore && !moreError && target > pages.length,
         },
       });
@@ -108,7 +122,7 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       let cursor = many ? start : null;
       let head: Awaited<ReturnType<typeof read>> | null = null;
       for (let i = 0; i < pages.length; i += 1) {
-        const res = await read(cursor);
+        const res = await read(cursor, i === 0);
         if (stopped) return;
         head ??= res;
         cursor = res.nextCursor ?? null;
@@ -121,16 +135,15 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       }
       if (!head) return;
       // Down to one page: it follows the newest run again.
-      const toTop = many && fresh.length === 1 && head.newer > 0;
-      if (toTop) {
-        head = await read(null);
-        if (stopped) return;
-        fresh[0] = { runs: head.runs, next: head.nextCursor ?? null };
-      }
+      const above = many ? head.newer ?? 0 : 0;
+      const toTop = fresh.length === 1 && above > 0;
+      const top = toTop ? await read(null, false) : head;
+      if (stopped) return;
+      if (toTop) fresh[0] = { runs: top.runs, next: top.nextCursor ?? null };
       pages = fresh;
-      total = head.total;
-      newer = many && !toTop ? head.newer : 0;
-      if (!many || toTop) start = head.startCursor;
+      newer = toTop ? 0 : above;
+      total = atLeastShown(head.total);
+      if (!many || toTop) start = top.startCursor;
     };
 
     const work = async () => {
@@ -150,14 +163,16 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       }
       refreshDue = false;
       while (!stopped && !moreError && pages.length < target && (pages.length === 0 || next() !== null)) {
-        const before = pages.reduce((n, p) => n + p.runs.length, 0);
+        const before = rowCount();
+        const withCount = countDue;
         try {
-          const res = await read(next());
+          const res = await read(next(), withCount);
           if (stopped) return;
+          countDue = false;
           if (pages.length === 0) start = res.startCursor;
-          else newer = Math.max(0, res.newer - before);
+          else if (withCount) newer = Math.max(0, (res.newer ?? 0) - before);
           pages.push({ runs: res.runs, next: res.nextCursor ?? null });
-          total = res.total;
+          total = atLeastShown(withCount ? res.total : total);
           error = null;
           show();
         } catch (err) {
@@ -173,6 +188,7 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       }
       if (stopped) return;
       busy = false;
+      retrying = false;
       if (pages.length > 0 && !moreError) {
         target = pages.length;
         loaded.current = pages.length;
@@ -199,11 +215,13 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
         // After a failure, the pages that were asked for then.
         target = Math.max(target, pages.length + 1);
         moreError = false;
+        countDue = true;
         show();
         void work();
       },
       retry: () => {
         error = null;
+        retrying = refreshError !== null;
         refreshDue = true;
         show();
         void work();

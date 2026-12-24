@@ -73,7 +73,6 @@
     "version": "Revisión {{version}}",
     "quietPeriod": "Período de espera: {{duration}}",
     "createdInChat": "Creado en Breeze AI",
-    "chatUnavailable": "Este chat ya no se puede abrir.",
     "movedFromJob": "Movido desde un trabajo",
     "movedFromJobReverted": "(devuelto)",
     "shadowingNotice": "Este flujo está en modo sombra del trabajo {{name}}. Se activa cuando cambia desde el trabajo.",
@@ -117,7 +116,8 @@
       "create_alert": "Generar una alerta"
     },
     "notify": {
-      "channel": "Canal: {{channel}}"
+      "channel": "Canal: {{channel}}",
+      "openDelivery": "Abrir la configuración de entrega"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -292,9 +292,11 @@
     },
     "scope": {
       "limited": "Solo se muestran las ejecuciones de {{org}}.",
-      "all": "Se muestran las ejecuciones de todas las organizaciones.",
+      "limitedUnnamed": "Solo se muestran las ejecuciones de la organización seleccionada.",
+      "all": "Se muestran las ejecuciones de todas tus organizaciones.",
       "showAll": "Mostrar todas las organizaciones",
-      "showOne": "Mostrar solo {{org}}"
+      "showOne": "Mostrar solo {{org}}",
+      "showOneUnnamed": "Mostrar solo la organización seleccionada"
     },
     "loadFailed": "No se pudieron cargar las ejecuciones.",
     "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones de la última lectura."

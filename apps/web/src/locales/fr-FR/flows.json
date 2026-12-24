@@ -73,7 +73,6 @@
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
     "createdInChat": "Créé dans Breeze AI",
-    "chatUnavailable": "Cette conversation ne peut plus être ouverte.",
     "movedFromJob": "Déplacé depuis une tâche",
     "movedFromJobReverted": "(remis en tâche)",
     "shadowingNotice": "Ce flux est en mode miroir de la tâche {{name}}. Il passe en production quand vous basculez depuis la tâche.",
@@ -117,7 +116,8 @@
       "create_alert": "Déclencher une alerte"
     },
     "notify": {
-      "channel": "Canal : {{channel}}"
+      "channel": "Canal : {{channel}}",
+      "openDelivery": "Ouvrir les paramètres de livraison"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -292,9 +292,11 @@
     },
     "scope": {
       "limited": "Seules les exécutions de {{org}} sont affichées.",
-      "all": "Les exécutions de toutes les organisations sont affichées.",
+      "limitedUnnamed": "Seules les exécutions de l'organisation sélectionnée sont affichées.",
+      "all": "Les exécutions de toutes vos organisations sont affichées.",
       "showAll": "Afficher toutes les organisations",
-      "showOne": "Afficher uniquement {{org}}"
+      "showOne": "Afficher uniquement {{org}}",
+      "showOneUnnamed": "Afficher uniquement l'organisation sélectionnée"
     },
     "loadFailed": "Impossible de charger les exécutions.",
     "refreshFailed": "La liste n'a pas pu être actualisée. Elle montre les exécutions de la dernière lecture."

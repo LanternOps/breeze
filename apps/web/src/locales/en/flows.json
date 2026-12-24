@@ -73,7 +73,6 @@
     "version": "Revision {{version}}",
     "quietPeriod": "Quiet period: {{duration}}",
     "createdInChat": "Created in Breeze AI",
-    "chatUnavailable": "This chat can no longer be opened.",
     "movedFromJob": "Moved from Job",
     "movedFromJobReverted": "(moved back)",
     "shadowingNotice": "This flow is shadowing the job {{name}}. It goes live when you switch from the job.",
@@ -117,7 +116,8 @@
       "create_alert": "Raise an alert"
     },
     "notify": {
-      "channel": "Channel: {{channel}}"
+      "channel": "Channel: {{channel}}",
+      "openDelivery": "Open delivery settings"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -292,9 +292,11 @@
     },
     "scope": {
       "limited": "Only the runs of {{org}} are shown.",
-      "all": "The runs of all organizations are shown.",
+      "limitedUnnamed": "Only the runs of the selected organization are shown.",
+      "all": "The runs of all your organizations are shown.",
       "showAll": "Show all organizations",
-      "showOne": "Show only {{org}}"
+      "showOne": "Show only {{org}}",
+      "showOneUnnamed": "Show only the selected organization"
     },
     "loadFailed": "Could not load runs.",
     "refreshFailed": "The list could not be updated. It shows the runs as last read."

@@ -199,6 +199,8 @@ const runsQuerySchema = z.object({
     ctx.addIssue({ code: 'custom', message: 'Invalid cursor' });
     return z.NEVER;
   }).optional(),
+  /** `true` leaves the count out: `total` and `newer` are then null. */
+  skipCount: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 }).refine((q) => q.cursor === undefined || q.offset === undefined, { message: 'Use cursor or offset, not both', path: ['offset'] });
 
 type Status = 403 | 404 | 409 | 422 | 429;
@@ -272,7 +274,7 @@ flowsRoutes.post('/runs/:runId/cancel', ...requireAutomationWrite, zValidator('p
 flowsRoutes.get('/:id/runs', zValidator('param', idParamSchema), zValidator('query', runsQuerySchema), async (c) => {
   const { id } = c.req.valid('param');
   const q = c.req.valid('query');
-  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset, cursor: q.cursor }));
+  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset, cursor: q.cursor, ...(q.skipCount ? { skipCount: true } : {}) }));
 });
 
 flowsRoutes.post(

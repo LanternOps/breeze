@@ -19,6 +19,7 @@ describe('flow runs cursor', () => {
     ['another version', token({ v: 2, t: KEY, id: ID })],
     ['a time without microseconds', token({ v: 1, t: '2026-10-20T02:00:00.123Z', id: ID })],
     ['a day that does not exist', token({ v: 1, t: '2026-02-31T02:00:00.123456Z', id: ID })],
+    ['the year 0000', token({ v: 1, t: '0000-06-01T02:00:00.123456Z', id: ID })],
     ['an id that is no uuid', token({ v: 1, t: KEY, id: "x' or 1=1" })],
     ['a flag that is no boolean', token({ v: 1, t: KEY, id: ID, from: 'yes' })],
   ])('refuses %s', (_name, value) => {

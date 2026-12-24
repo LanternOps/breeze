@@ -310,6 +310,19 @@ describe('flows routes', () => {
       expect((await flowsRoutes.request(`/${FLOW_ID}/runs?status=bogus`)).status).toBe(400);
     });
 
+    it('GET /:id/runs leaves the count out only on skipCount=true', async () => {
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: null, newer: null, startCursor: null, nextCursor: null });
+      const asked = async (query: string) => {
+        vi.mocked(listFlowRuns).mockClear();
+        const res = await flowsRoutes.request(`/${FLOW_ID}/runs${query}`);
+        return { status: res.status, body: await res.json(), skipCount: vi.mocked(listFlowRuns).mock.calls[0]?.[1].skipCount };
+      };
+      expect(await asked('?skipCount=true')).toMatchObject({ status: 200, skipCount: true, body: { total: null, newer: null } });
+      expect((await asked('')).skipCount).toBeFalsy();
+      expect((await asked('?skipCount=false')).skipCount).toBeFalsy();
+      expect(await asked('?skipCount=1')).toMatchObject({ status: 400, skipCount: undefined });
+    });
+
     it('GET /:id/runs takes a cursor, and refuses one it cannot read or one beside an offset', async () => {
       const page = { runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null };
       vi.mocked(listFlowRuns).mockResolvedValue(page);

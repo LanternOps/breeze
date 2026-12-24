@@ -1,12 +1,14 @@
 /** Tool Catalog W4 (#5219) B3 — runs tab on the flow detail page. */
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listFlowRuns: vi.fn() }));
 vi.mock('./api', () => api);
 const org = vi.hoisted(() => ({
-  state: { organizations: [{ id: 'org-1', name: 'Acme Corp' }], currentOrgId: null as string | null },
+  state: { organizations: [{ id: 'org-1', name: 'Acme Corp' }], currentOrgId: null as string | null } as {
+    organizations: Array<{ id: string; name: string }>; currentOrgId: string | null; organizationsLoaded?: boolean; error?: string | null;
+  },
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(org.state) : org.state),
@@ -117,7 +119,7 @@ describe('FlowRunsTab', () => {
 });
 
 type Run = typeof base & { id: string; status: string };
-type Params = { status?: string; limit: number; cursor?: string; allOrgs?: boolean };
+type Params = { status?: string; limit: number; cursor?: string; allOrgs?: boolean; skipCount?: boolean };
 
 /** Newest first, `n` runs named r<n>…r1; the number is the key. */
 const ledger = (n: number, status = 'completed'): Run[] =>
@@ -126,13 +128,13 @@ const key = (id: string) => Number(id.slice(1));
 
 /** The route: pages by key, a cursor `from:r5` includes the run and `after:r5` does not. */
 function serve(store: { runs: Run[] }) {
-  const answer = (_flow: string, { status, limit, cursor }: Params) => {
+  const answer = (_flow: string, { status, limit, cursor, skipCount }: Params) => {
     const all = store.runs.filter((r) => !status || r.status === status).sort((a, b) => key(b.id) - key(a.id));
     const [kind, id] = cursor ? cursor.split(':') : [];
     const rest = all.filter((r) => !id || (kind === 'from' ? key(r.id) <= key(id) : key(r.id) < key(id)));
     const page = rest.slice(0, limit).map((r) => ({ ...r }));
     return {
-      runs: page, total: all.length, newer: all.length - rest.length,
+      runs: page, total: skipCount ? null : all.length, newer: skipCount ? null : all.length - rest.length,
       startCursor: page.length ? `from:${page[0]!.id}` : null,
       nextCursor: rest.length > page.length ? `after:${page[page.length - 1]!.id}` : null,
     };
@@ -144,6 +146,8 @@ function serve(store: { runs: Run[] }) {
 const shown = () => screen.queryAllByTestId(/^flow-run-row-/).map((el) => el.getAttribute('data-testid')!.slice('flow-run-row-'.length));
 const names = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `r${from - i}`);
 const count = () => screen.getByTestId('flow-runs-shown').textContent;
+/** How many of the requests asked the server to count. */
+const counted = () => api.listFlowRuns.mock.calls.filter(([, params]) => !(params as Params).skipCount).length;
 const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const press = async (testId: string) => { act(() => screen.getByTestId(testId).click()); await settle(); };
 const choose = (value: string) => act(() => {
@@ -296,6 +300,100 @@ describe('FlowRunsTab pages', () => {
     expect(screen.getByTestId('flow-runs-refresh-error')).toBeTruthy();
     await press('flow-runs-refresh-error-retry');
     expect(screen.queryByTestId('flow-runs-refresh-error')).toBeNull();
+  });
+
+  it('Retry after a failed re-read shows that it runs, and takes no second press', async () => {
+    const store = { runs: ledger(3) };
+    store.runs[0]!.status = 'running';
+    serve(store);
+    await show();
+    api.listFlowRuns.mockRejectedValueOnce(new ActionError('boom', 500));
+    await settle(10_000);
+    const wait = deferred();
+    api.listFlowRuns.mockClear();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    const retry = () => screen.getByTestId('flow-runs-refresh-error-retry');
+    expect(retry()).not.toHaveAttribute('aria-disabled');
+    await press('flow-runs-refresh-error-retry');
+    expect(retry()).toHaveAttribute('aria-disabled', 'true');
+    await press('flow-runs-refresh-error-retry');
+    expect(api.listFlowRuns).toHaveBeenCalledTimes(1);
+    await act(async () => { wait.reject(new ActionError('boom', 500)); });
+    expect(retry()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a re-read of five pages asks for one total, and the number stays right when runs start', async () => {
+    const store = { runs: ledger(300) };
+    store.runs[240]!.status = 'running'; // on the fifth page
+    serve(store);
+    window.history.replaceState(null, '', '/flows/f1#runs&page=5');
+    await show();
+    expect(count()).toBe('Showing 250 of 300');
+    api.listFlowRuns.mockClear();
+    store.runs = [...ledger(303).slice(0, 3), ...store.runs];
+    await settle(10_000);
+    expect(api.listFlowRuns).toHaveBeenCalledTimes(5);
+    expect(counted()).toBe(1);
+    expect(api.listFlowRuns.mock.calls[0]![1].skipCount).toBeFalsy();
+    expect(count()).toBe('Showing 250 of 303');
+    expect(screen.getByTestId('flow-runs-newer').textContent).toContain('3 newer runs');
+  });
+
+  it('a restore of five pages asks for one total; Load more asks again', async () => {
+    const store = { runs: ledger(300) };
+    const answer = serve(store);
+    window.history.replaceState(null, '', '/flows/f1#runs&page=5');
+    api.listFlowRuns.mockImplementationOnce(async (f: string, p: Params) => {
+      const first = answer(f, p);
+      store.runs = [...ledger(302).slice(0, 2), ...store.runs]; // while the pages are read
+      return first;
+    });
+    await show();
+    expect(api.listFlowRuns).toHaveBeenCalledTimes(5);
+    expect(counted()).toBe(1);
+    expect(shown()).toEqual(names(300, 51));
+    expect(count()).toBe('Showing 250 of 300');
+    await press('flow-runs-load-more');
+    expect(counted()).toBe(2);
+    expect(count()).toBe('Showing 300 of 302');
+    expect(screen.getByTestId('flow-runs-newer').textContent).toContain('2 newer runs');
+  });
+
+  it('the total is never less than the runs on screen', async () => {
+    const store = { runs: ledger(80, 'running') };
+    const answer = serve(store);
+    window.history.replaceState(null, '', '/flows/f1#runs&status=running&page=2');
+    await show();
+    for (const r of store.runs) r.status = 'completed';
+    store.runs = [...ledger(83, 'running').slice(0, 3), ...store.runs];
+    api.listFlowRuns.mockClear();
+    api.listFlowRuns.mockImplementationOnce(async (f: string, p: Params) => {
+      const first = answer(f, p);
+      store.runs = [ledger(84, 'running')[0]!, ...store.runs];
+      return first;
+    });
+    await settle(10_000);
+    expect(counted()).toBe(1);
+    expect(shown()).toEqual(names(84, 81));
+    expect(count()).toBe('Showing 4 of 4');
+  });
+
+  it('a late answer of a re-read is dropped after a change of the filter', async () => {
+    const store = { runs: ledger(3) };
+    store.runs[0]!.status = 'running';
+    store.runs[1]!.status = 'failed';
+    const answer = serve(store);
+    await show();
+    const late = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => late.promise);
+    await settle(10_000);
+    choose('failed');
+    await settle();
+    expect(shown()).toEqual(['r2']);
+    await act(async () => { late.resolve(answer('f1', { limit: 50 })); });
+    await settle();
+    expect(shown()).toEqual(['r2']);
+    expect(window.location.hash).toBe('#runs&status=failed');
   });
 
   it('a change of the filter takes the old rows away at once, then shows an error with Retry', async () => {
@@ -468,6 +566,29 @@ describe('FlowRunsTab pages', () => {
     expect(shown()).toEqual(names(120, 21));
   });
 
+  it('Back and Forward change the filter and the page', async () => {
+    const store = { runs: ledger(120) };
+    store.runs[0]!.status = 'failed';
+    serve(store);
+    await show();
+    // jsdom walks the history on its own timers.
+    vi.useRealTimers();
+    const go = async (move: () => void) => {
+      const moved = new Promise((r) => { window.addEventListener('hashchange', r, { once: true }); });
+      await act(async () => { move(); await moved; });
+    };
+    await go(() => { window.location.hash = '#runs&page=2'; });
+    await waitFor(() => expect(shown()).toEqual(names(120, 21)));
+    await go(() => { window.location.hash = '#runs&status=failed'; });
+    await waitFor(() => expect(shown()).toEqual(['r120']));
+    await go(() => window.history.back());
+    await waitFor(() => expect(shown()).toEqual(names(120, 21)));
+    expect((screen.getByTestId('flow-runs-status-filter') as HTMLSelectElement).value).toBe('');
+    await go(() => window.history.forward());
+    await waitFor(() => expect(shown()).toEqual(['r120']));
+    expect((screen.getByTestId('flow-runs-status-filter') as HTMLSelectElement).value).toBe('failed');
+  });
+
   it('an address with an unknown status reads nothing and offers to clear it', async () => {
     serve({ runs: ledger(3) });
     window.history.replaceState(null, '', '/flows/f1#runs&status=bogus');
@@ -489,7 +610,7 @@ describe('FlowRunsTab pages', () => {
     await press('flow-runs-scope-toggle');
     expect(api.listFlowRuns.mock.lastCall![1]).toMatchObject({ allOrgs: true });
     expect(window.location.hash).toBe('#runs&orgs=all');
-    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('The runs of all organizations are shown.');
+    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('The runs of all your organizations are shown.');
     await press('flow-runs-scope-toggle');
     expect(api.listFlowRuns.mock.lastCall![1].allOrgs).toBeFalsy();
     // Another organization in the header: its runs, not those on screen.
@@ -507,9 +628,29 @@ describe('FlowRunsTab pages', () => {
     window.history.replaceState(null, '', '/flows/f1#runs&orgs=all');
     await show('partner');
     expect(api.listFlowRuns.mock.lastCall![1]).toMatchObject({ allOrgs: true });
-    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('The runs of all organizations are shown.');
+    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('The runs of all your organizations are shown.');
+    expect(screen.getByTestId('flow-runs-scope').textContent).not.toContain('org-1');
     await press('flow-runs-scope-toggle');
+    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('Only the runs of the selected organization are shown.');
     expect(window.location.hash).toBe('#runs');
+  });
+
+  it('a person of one organization gets neither the line about all organizations nor the switch', async () => {
+    serve({ runs: ledger(3) });
+    viewer.scope = 'organization';
+    org.state = { ...org.state, currentOrgId: 'org-1' };
+    window.history.replaceState(null, '', '/flows/f1#runs&orgs=all');
+    await show('partner');
+    expect(screen.getByTestId('flow-runs-scope').textContent).toBe('Only the runs of Acme Corp are shown.');
+    expect(screen.queryByTestId('flow-runs-scope-toggle')).toBeNull();
+  });
+
+  it('shows no raw id while the list of organizations is loading', async () => {
+    serve({ runs: ledger(1) });
+    org.state = { organizations: [], currentOrgId: 'org-1', organizationsLoaded: false, error: null };
+    const view = await show('partner');
+    expect(screen.getByTestId('flow-runs-scope').textContent).toBe('Only the runs of the selected organization are shown.');
+    expect(view.container.textContent).not.toContain('org-1');
   });
 
   it('offers no way to all organizations to a viewer who has only one', async () => {

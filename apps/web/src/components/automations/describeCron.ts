@@ -1,15 +1,21 @@
 import type { TFunction } from 'i18next';
+import { parseSimpleCron } from '@/lib/simpleCron';
 
-const DAILY = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
 const EVERY_HOUR = /^(\S+) \* \* \* \*$/;
 
 /** "06:15" for a plain `M H * * *` cron; null for any other. */
 export function dailyCronTime(cron: string): string | null {
-  const match = DAILY.exec(cron.trim());
-  if (!match) return null;
-  const minute = Number(match[1]);
-  const hour = Number(match[2]);
-  return minute < 60 && hour < 24 ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : null;
+  const parsed = parseSimpleCron(cron);
+  return parsed?.cadence === 'daily' ? parsed.time : null;
+}
+
+/** "15", "0,30", "10-20" and mixes of them: minutes that can be read as they stand. */
+function isMinuteList(field: string): boolean {
+  return field.split(',').every((item) => {
+    if (!/^\d{1,2}(-\d{1,2})?$/.test(item)) return false;
+    const [from, to = from] = item.split('-').map(Number) as [number, number?];
+    return from <= to && to < 60;
+  });
 }
 
 /**
@@ -35,10 +41,20 @@ export function describeCron(expression: string, t: TFunction<'scripts'>): strin
   if (minute === '*') return t('scripts:automationForm.cron.everyMinute');
   if (minute && /^\*\/\d{1,2}$/.test(minute)) {
     const step = Number(minute.slice(2));
+    if (step === 1) return t('scripts:automationForm.cron.everyMinute');
+    // A step past the end of the hour leaves its first minute.
+    if (step >= 60) return t('scripts:automationForm.cron.everyHourAtMinuteZero');
     // `*/45` runs at :00 and :45, which is not every 45 minutes.
     return step > 1 && step < 60 && 60 % step === 0 ? t('scripts:automationForm.cron.everyNMinutes', { count: step }) : null;
   }
-  if (minute && /^\d{1,2}$/.test(minute) && Number(minute) < 60) return t('scripts:automationForm.cron.everyHourAtMinute', { minute });
-  const time = dailyCronTime(cron);
-  return time ? t('scripts:automationRunHistory.trigger.daily', { time }) : null;
+  if (minute && isMinuteList(minute)) return t('scripts:automationForm.cron.everyHourAtMinute', { minute });
+  const parsed = parseSimpleCron(cron);
+  switch (parsed?.cadence) {
+    case 'daily': return t('scripts:automationRunHistory.trigger.daily', { time: parsed.time });
+    case 'weekly': return t('discovery:discoveryPage.schedule.weekly', {
+      day: t(/* i18n-dynamic */ `discovery:discoveryPage.days.${parsed.dayOfWeek.toLowerCase()}`), time: parsed.time,
+    });
+    case 'monthly': return t('discovery:discoveryPage.schedule.monthly', { day: parsed.dayOfMonth, time: parsed.time });
+    default: return null;
+  }
 }

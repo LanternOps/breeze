@@ -189,14 +189,16 @@ export interface ListFlowRunsFilter {
   offset?: number;
   /** Where the page starts, in place of `offset`. */
   cursor?: FlowRunsCursor;
+  /** Leaves `total` and `newer` out (null): the count reads every run that matches. */
+  skipCount?: boolean;
 }
 
 export interface FlowRunsPage {
   runs: FlowRunSummaryDto[];
-  /** Every run the filter matches, on whichever page. */
-  total: number;
-  /** How many of them stand before this page. */
-  newer: number;
+  /** Every run the filter matches, on whichever page; null when `skipCount` left it out. */
+  total: number | null;
+  /** How many of them stand before this page; null like `total`. */
+  newer: number | null;
   /** Reads this page again from its own first run; null when it is empty. */
   startCursor: string | null;
   /** Reads the page after this one; null on the last page. */
@@ -975,18 +977,22 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
     .limit(limit + 1) // the one after the page says that there is a next page
     .offset(offset);
   const rows = read.slice(0, limit);
-  const [count] = await db
-    .select({
-      n: sql<number>`count(*)::int`,
-      ...(onward ? { newer: sql<number>`(count(*) filter (where not (${onward})))::int` } : {}),
-    })
-    .from(flowRuns)
-    .where(where);
+  let total: number | null = null;
+  let newer: number | null = null;
+  if (!f.skipCount) {
+    const [count] = await db
+      .select({
+        n: sql<number>`count(*)::int`,
+        ...(onward ? { newer: sql<number>`(count(*) filter (where not (${onward})))::int` } : {}),
+      })
+      .from(flowRuns)
+      .where(where);
+    const counted = Number(count?.n ?? 0);
+    newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, counted);
+    // The count is a second read: never less than what the first one found.
+    total = Math.max(counted, newer + read.length);
+  }
   const pubs = await loadPublications(rows, false);
-  const counted = Number(count?.n ?? 0);
-  const newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, counted);
-  // The count is a second read: never less than what the first one found.
-  const total = Math.max(counted, newer + read.length);
   const first = rows[0];
   const last = rows[rows.length - 1];
   return {

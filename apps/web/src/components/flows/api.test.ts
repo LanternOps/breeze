@@ -70,6 +70,9 @@ describe('flow run reads', () => {
     mocks.fetchWithAuth.mockImplementation(async () => json(200, page));
     expect(await listFlowRuns('f1', { limit: 50, cursor: 'c' })).toEqual(page);
     expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs?limit=50&cursor=c');
+    mocks.fetchWithAuth.mockImplementation(async () => json(200, { runs: [], total: null, newer: null, startCursor: null, nextCursor: null }));
+    expect(await listFlowRuns('f1', { cursor: 'c', skipCount: true })).toMatchObject({ total: null, newer: null });
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs?cursor=c&skipCount=true');
     await listFlowRuns('f1', { allOrgs: true });
     expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs', { orgIdOverride: null });
   });

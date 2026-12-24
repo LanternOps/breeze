@@ -97,7 +97,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/TriggerSummary.tsx:25-26`, verified in code.
 - Cost: C. Size: M.
 - Belongs to: C2b.
-- Fix: a schedule in words. The helper of the job form knows only a few patterns (`components/automations/AutomationForm.tsx:41-64`). Filed: . Fixed: #15210.
+- Fix: a schedule in words. The helper of the job form knows only a few patterns (`components/automations/AutomationForm.tsx:41-64`). Minutes of an hour and one time a day, week or month have words; any other schedule stays an expression. Filed: . Fixed: #15210.
 
 ### F9. The tabs and the row of buttons are written by hand.
 - Rule: 13. Mark: Partial.
@@ -111,4 +111,4 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/FlowDetailPage.tsx:202`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: C2b.
-- Fix: a link for the person who started the chat; others cannot open it. Filed: . Fixed: #15210.
+- Fix: a link for the person who started the chat; others cannot open it. The flow's answer has to say whose chat it is first: the creator of the flow can be another person. Filed: . Fixed: .

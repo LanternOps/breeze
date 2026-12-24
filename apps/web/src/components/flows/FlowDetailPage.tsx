@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { LayoutDashboard, ListChecks, Webhook } from 'lucide-react';
 import { useFeaturesStore, useFlowsGate } from '../../stores/featuresStore';
-import { useAiStore } from '../../stores/aiStore';
 import { useAuthStore } from '../../stores/auth';
 import { ActionError } from '@/lib/runAction';
 import { useJwtClaims } from '@/lib/authScope';
@@ -95,7 +94,6 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
   }, []);
   const jwt = useJwtClaims();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
-  const viewerId = useAuthStore((s) => s.user?.id);
 
   // Read here, not by the shell: the dialogs below need the flow too.
   const source = useRecordSource(flowId, loadFlow);
@@ -109,13 +107,6 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
   const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const ownerAllowsChange = ({ ownerScope }: FlowRecord): boolean =>
     ownerScope !== 'partner' || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWide !== false);
-
-  // A chat opens through the store: it has no address of its own.
-  const openChat = async (sessionId: string) => {
-    await useAiStore.getState().switchSession(sessionId);
-    if (useAiStore.getState().sessionId === sessionId) useAiStore.getState().open();
-    else showToast({ type: 'error', message: t('detail.chatUnavailable') });
-  };
 
   const confirmDelete = async () => {
     if (deleting || deleteVersion === null) return;
@@ -212,11 +203,6 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
             onDelete: () => setDeleteVersion(f.definitionVersion),
             secretInvalidated,
             onOpenWebhook: () => ctx.openTab('webhook'),
-            // Only the person who had the chat can read it.
-            onOpenChat:
-              f.aiSessionId && viewerId !== undefined && f.createdByUserId === viewerId && ctx.can('ai_sessions', 'use')
-                ? () => void openChat(f.aiSessionId!)
-                : null,
             deleteHistory,
           })
         }

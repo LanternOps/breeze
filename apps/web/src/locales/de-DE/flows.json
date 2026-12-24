@@ -73,7 +73,6 @@
     "version": "Revision {{version}}",
     "quietPeriod": "Ruhezeit: {{duration}}",
     "createdInChat": "In Breeze AI erstellt",
-    "chatUnavailable": "Dieser Chat kann nicht mehr geöffnet werden.",
     "movedFromJob": "Aus Auftrag verschoben",
     "movedFromJobReverted": "(zurückverschoben)",
     "shadowingNotice": "Dieser Ablauf spiegelt den Auftrag {{name}}. Er geht live, sobald Sie am Auftrag umschalten.",
@@ -117,7 +116,8 @@
       "create_alert": "Warnung auslösen"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "openDelivery": "Zustellungseinstellungen öffnen"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -292,9 +292,11 @@
     },
     "scope": {
       "limited": "Nur die Ausführungen von {{org}} werden angezeigt.",
-      "all": "Die Ausführungen aller Organisationen werden angezeigt.",
+      "limitedUnnamed": "Nur die Ausführungen der ausgewählten Organisation werden angezeigt.",
+      "all": "Die Ausführungen aller Ihrer Organisationen werden angezeigt.",
       "showAll": "Alle Organisationen anzeigen",
-      "showOne": "Nur {{org}} anzeigen"
+      "showOne": "Nur {{org}} anzeigen",
+      "showOneUnnamed": "Nur die ausgewählte Organisation anzeigen"
     },
     "loadFailed": "Ausführungen konnten nicht geladen werden.",
     "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt den zuletzt gelesenen Stand."

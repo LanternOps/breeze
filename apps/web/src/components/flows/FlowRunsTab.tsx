@@ -48,6 +48,8 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
   const { t } = useTranslation('flows');
   const organizations = useOrgStore((s) => s.organizations) ?? [];
   const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  // Not read yet, as opposed to a list that failed or that lacks the organization.
+  const orgsPending = useOrgStore((s) => s.organizationsLoaded === false && !s.error);
   const jwt = useJwtClaims();
   const [address, update] = useFlowRunsHash();
   const { status, page, allOrgs } = address ?? { status: null, page: 1, allOrgs: false };
@@ -63,7 +65,9 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
   const ownOrgOnly = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   const showingAll = allOrgs && !ownOrgOnly;
   const canSwitch = showingAll || (jwt.status === 'resolved' && !ownOrgOnly && organizations.length > 1);
-  const orgName = (id: string) => organizations.find((o) => o.id === id)?.name ?? id;
+  const knownOrg = (id: string | null) => organizations.find((o) => o.id === id)?.name;
+  const orgName = (id: string) => knownOrg(id) ?? (orgsPending ? '' : id);
+  const headerOrg = knownOrg(headerOrgId);
   const chip = (r: FlowRunSummaryDto, testId = true) => (
     <span className={statusChipClass(r.status)} data-testid={testId ? `flow-run-status-${r.id}` : undefined}>
       {t(/* i18n-dynamic */ `runs.status.${r.status}`)}
@@ -90,7 +94,7 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
     return (
       <>
         {list.refreshError && (
-          <ErrorState size="sm" title={t('runs.refreshFailed')} onRetry={list.refreshError.retryable ? list.retry : undefined} testId="flow-runs-refresh-error" />
+          <ErrorState size="sm" title={t('runs.refreshFailed')} onRetry={list.refreshError.retryable ? list.retry : undefined} busy={list.retrying} testId="flow-runs-refresh-error" />
         )}
         {list.newer > 0 && <NewerRuns count={list.newer} onShow={list.showNewest} />}
         {rows.length === 0 ? (
@@ -168,10 +172,14 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
 
       {showOrg && headerOrgId && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="flow-runs-scope">
-          {showingAll ? t('runs.scope.all') : t('runs.scope.limited', { org: orgName(headerOrgId) })}
+          {showingAll
+            ? t('runs.scope.all')
+            : headerOrg ? t('runs.scope.limited', { org: headerOrg }) : t('runs.scope.limitedUnnamed')}
           {canSwitch && (
             <button type="button" className={LINK_BUTTON} onClick={() => update({ allOrgs: !allOrgs })} data-testid="flow-runs-scope-toggle">
-              {showingAll ? t('runs.scope.showOne', { org: orgName(headerOrgId) }) : t('runs.scope.showAll')}
+              {!showingAll
+                ? t('runs.scope.showAll')
+                : headerOrg ? t('runs.scope.showOne', { org: headerOrg }) : t('runs.scope.showOneUnnamed')}
             </button>
           )}
         </p>
