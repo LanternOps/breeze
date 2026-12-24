@@ -51,6 +51,8 @@ export interface StoredBackup {
    * is not known which storage it is in. It releases nothing.
    */
   unsure: boolean;
+  /** It has a legal hold or immutability of its own, by which it is counted. */
+  protectedItself?: boolean;
 }
 
 const timeOf = ({ time }: StoredBackup) => (time.finishedAt ?? time.snapshotAt)?.getTime() ?? 0;
@@ -130,20 +132,33 @@ function restorableWithout(id: string, ordered: StoredBackup[], fulls: StoredBac
   return restorable;
 }
 
-/** Whether a live one of `backups`, all of one database in one storage, cannot be restored without `id`. */
-export function isNeededForRestore(id: string, backups: StoredBackup[]): boolean {
-  const fulls = backups.filter((b) => b.type === 'full' && !b.copyOnly);
+/** The backups of one database in one storage, in the orders they are read in. */
+type DatabaseBackups = { orders: StoredBackup[][]; fulls: StoredBackup[] };
+
+function inOrder(backups: StoredBackup[]): DatabaseBackups {
   // After a database was put back to an earlier state its positions repeat, and
   // only the time tells the two runs of the log apart. A time can be wrong too:
   // it is the end of the upload when SQL Server's own is not known. So a backup
   // goes only when neither order needs it.
-  return [inLogOrder(backups), [...backups].sort(byTime)].some((ordered) => {
+  const byLog = inLogOrder(backups);
+  const byClock = [...backups].sort(byTime);
+  return {
+    orders: byLog.every((backup, i) => backup === byClock[i]) ? [byLog] : [byLog, byClock],
+    fulls: backups.filter((b) => b.type === 'full' && !b.copyOnly),
+  };
+}
+
+function isNeededIn(id: string, { orders, fulls }: DatabaseBackups): boolean {
+  return orders.some((ordered) => {
     const through = restoredThrough(id, ordered, fulls).filter((b) => b.live);
     if (through.length === 0) return false;
     const otherwise = restorableWithout(id, ordered, fulls);
     return through.some((b) => !otherwise.has(b.id));
   });
 }
+
+/** Whether a live one of `backups`, all of one database in one storage, cannot be restored without `id`. */
+export const isNeededForRestore = (id: string, backups: StoredBackup[]): boolean => isNeededIn(id, inOrder(backups));
 
 const TYPES: Record<string, StoredBackup['type'] | undefined> = { full: 'full', differential: 'differential', log: 'log' };
 
@@ -167,6 +182,8 @@ export function storedBackupsQuery(row: Candidate, target: { instance: string; d
       integrityStatus: backupSnapshots.integrityStatus,
       expiresAt: backupSnapshots.expiresAt,
       snapshotAt: backupSnapshots.timestamp,
+      legalHold: backupSnapshots.legalHold,
+      isImmutable: backupSnapshots.isImmutable,
       metadata: backupSnapshots.metadata,
       jobCreatedAt: backupJobs.createdAt,
       attestation: attestationJoinColumns(),
@@ -213,7 +230,36 @@ function toStoredBackup(
     time: { finishedAt: plausibleFinish(metadata.backupFinishDate, row), snapshotAt: row.snapshotAt },
     live: row.expiresAt === null || row.expiresAt >= cutoff || row.id === keeperId,
     unsure: row.storageIdentity === null || restoreGateRefusesSnapshot(integrity),
+    protectedItself: row.legalHold === true || row.isImmutable === true,
   }];
+}
+
+/**
+ * What one cleanup run has read, for the device it is at. A database can have
+ * hundreds of expired log backups that are all still needed, and reading it for
+ * each of them would read it hundreds of times.
+ */
+export class ReadMssqlBackups {
+  private deviceId: string | null = null;
+  private byBackup = new Map<string, { backup: StoredBackup; keeperId: string | null; database: DatabaseBackups }>();
+
+  add(deviceId: string, keeperId: string | null, backups: StoredBackup[], database: DatabaseBackups): void {
+    if (this.deviceId !== deviceId) this.byBackup = new Map();
+    this.deviceId = deviceId;
+    for (const backup of backups) this.byBackup.set(backup.id, { backup, keeperId, database });
+  }
+
+  /**
+   * True when what was read says that this differential or log backup is still
+   * needed. That can be out of date: then it stays until the next run. False
+   * decides nothing. Full backups and backups with a protection of their own
+   * are few, and always get the whole check that counts them by its reason.
+   */
+  keeps(id: string, keeperId: string | null): boolean {
+    const known = this.byBackup.get(id);
+    return known !== undefined && known.keeperId === keeperId && known.backup.type !== 'full'
+      && !known.backup.protectedItself && isNeededIn(id, known.database);
+  }
 }
 
 /**
@@ -226,8 +272,12 @@ function toStoredBackup(
  * this snapshot gone. The lock is only tried: a result that is applied again
  * holds the chain's lock and wants the row this caller has. While a result is
  * being applied the snapshot stays, and the next run decides.
+ *
+ * That a snapshot may go is always decided on what is read here, under the lock.
  */
-export async function mssqlBackupIsNeeded(row: Candidate, cutoff: Date, keeperId: string | null): Promise<boolean> {
+export async function mssqlBackupIsNeeded(
+  row: Candidate, cutoff: Date, keeperId: string | null, read: ReadMssqlBackups,
+): Promise<boolean> {
   const metadata: Metadata = asMetadata(row.metadata);
   const target = isMssql(metadata) ? mssqlBackupTarget(metadata) : null;
   if (!target) return false;
@@ -238,5 +288,8 @@ export async function mssqlBackupIsNeeded(row: Candidate, cutoff: Date, keeperId
     if (!lock?.locked) return true;
   }
   const rows = await storedBackupsQuery(row, target);
-  return isNeededForRestore(row.id, rows.flatMap((stored) => toStoredBackup(stored, cutoff, keeperId)));
+  const backups = rows.flatMap((stored) => toStoredBackup(stored, cutoff, keeperId));
+  const database = inOrder(backups);
+  read.add(row.deviceId, keeperId, backups, database);
+  return isNeededIn(row.id, database);
 }

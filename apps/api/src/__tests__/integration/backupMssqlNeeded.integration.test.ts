@@ -3,12 +3,13 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { withSystemDbAccessContext } from '../../db';
+import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { backupJobs, backupSnapshotRetirements, backupSnapshots } from '../../db/schema';
 import { backupChains } from '../../db/schema/applicationBackup';
 import { backupSnapshotAttestations } from '../../db/schema/backupSnapshotAttestations';
 import { cleanupExpiredSnapshots } from '../../jobs/backupRetention';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
+import { ReadMssqlBackups } from '../../services/mssqlNeededBackups';
 import {
   addBackupPolicy, addDestination, addSnapshot, DAY, daysLater, namesLeft, seedRetentionTenant, sqlDatabase, SQL_SERVER, type RetentionTenant,
 } from './backupRetentionFixtures';
@@ -123,6 +124,17 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     await log('L3', 120, 130, { age: 29 });
     await full('F2', 200, { age: 28 });
     expect(await cleanup()).toMatchObject({ deleted: 2, skippedNeededBackup: 0 });
+  });
+
+  it('reads a database once for all the log backups it keeps', async () => {
+    await full('F1', 100, { age: 36 });
+    for (let i = 0; i < 12; i++) await log(`L${i}`, i === 0 ? 95 : 100 + 10 * i, 110 + 10 * i, { age: 35 - i / 10 });
+    await log('LAST', 220, 230, { age: 29 });
+    await full('F2', 300, { age: 28 });
+    const read = vi.spyOn(ReadMssqlBackups.prototype, 'add');
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 13 });
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockRestore();
   });
 
   it('decides for each database by itself', async () => {
@@ -248,16 +260,10 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
 });
 
 describe.runIf(!!process.env.DATABASE_URL)('a differential that arrives while cleanup decides about its full backup', () => {
-  /** A full backup that no chain holds any more, and a chain that still points at it. */
-  async function seed() {
-    const f1 = await full('F1', 100, { age: 35 });
-    await full('KEEPER', 500, { age: 1, database: 'other' });
-    await getTestDb().insert(backupChains).values({
-      orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, chainType: 'mssql', targetName: 'payroll', targetId: 'MSSQLSERVER',
-      isActive: false, fullSnapshotId: f1.id, chainMetadata: {},
-    });
-    return f1;
-  }
+  const addChain = (fullSnapshotId: string, isActive: boolean) => getTestDb().insert(backupChains).values({
+    orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, chainType: 'mssql', targetName: 'payroll', targetId: 'MSSQLSERVER',
+    isActive, fullSnapshotId, chainMetadata: {},
+  });
 
   async function arrive(beforeCommit?: () => Promise<void>) {
     const key = `D1--${randomUUID()}`;
@@ -282,22 +288,23 @@ describe.runIf(!!process.env.DATABASE_URL)('a differential that arrives while cl
   const chain = async () => (await getTestDb().select().from(backupChains))[0]!;
 
   it('keeps the full backup when the differential comes first', async () => {
-    const f1 = await seed();
+    // The chain goes on from F2 and has released F1; the differential on F1 is late.
+    await full('F1', 100, { age: 35 });
+    const f2 = await full('F2', 200, { age: 1 });
+    await addChain(f2.id, true);
     // On another connection, the result is applied and not yet committed.
     await arrive(async () => {
-      const result = await new Promise<Awaited<ReturnType<typeof cleanup>>>((resolve, reject) => {
-        // Out of the result's own transaction.
-        void import('../../db').then(({ runOutsideDbContext }) => runOutsideDbContext(cleanup)).then(resolve, reject);
-      });
-      expect(result).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
+      expect(await runOutsideDbContext(cleanup)).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
     });
     expect(await cleanup()).toMatchObject({ deleted: 0 });
-    expect(await left()).toContain('F1');
-    expect((await chain()).fullSnapshotId).toBe(f1.id);
+    expect(await left()).toEqual(['D1', 'F2', 'F1']);
   });
 
   it('shows the differential that its full backup is gone when cleanup comes first', async () => {
-    const f1 = await seed();
+    // A chain that holds nothing, and still points at F1.
+    const f1 = await full('F1', 100, { age: 35 });
+    await full('KEEPER', 500, { age: 1, database: 'other' });
+    await addChain(f1.id, false);
     let release!: () => void;
     const released = new Promise<void>((resolve) => { release = resolve; });
     let ready!: () => void;

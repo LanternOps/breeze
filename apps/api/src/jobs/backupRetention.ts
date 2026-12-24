@@ -37,7 +37,7 @@ import {
 } from '../services/backupGcKnobs';
 import { checkpointRetentionReason, type SeedRetentionReason } from '../services/backupSeedRetention';
 import { chainHoldsSnapshot } from '../services/mssqlBackupChain';
-import { mssqlBackupIsNeeded } from '../services/mssqlNeededBackups';
+import { mssqlBackupIsNeeded, ReadMssqlBackups } from '../services/mssqlNeededBackups';
 import {
   keptAsNewestCompleteSql, markedAsNewestCompleteSql, selectionKey, snapshotSelection, snapshotSelectionColumns,
   type SnapshotSelection, type SnapshotSelectionRow,
@@ -478,6 +478,8 @@ async function deleteSnapshotRow(params: {
   keeperId: string | null;
   /** The newest complete backup of the row's selection (`newestCompleteBySelection`), as enumerated. */
   newestCompleteId: string | null;
+  /** What this run has read of the device's SQL Server backups. */
+  mssqlBackups: ReadMssqlBackups;
 }): Promise<DeleteSnapshotOutcome> {
   const now = new Date();
   const restoreLingerMs = resolveBackupRestorePinLingerMs();
@@ -655,7 +657,7 @@ async function deleteSnapshotRow(params: {
   // The next full backup releases the one before it from the chain, but the
   // differentials and logs stored on that one still need it, and each other.
   // Bounded: a hold ends with the expiry of the last backup that needs it.
-  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId)) return 'neededBackup';
+  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId, params.mssqlBackups)) return 'neededBackup';
 
   // Last, so that this answers only for a row the ordinary rule retires now:
   // from here on that rule decides everything else as if the row were gone.
@@ -719,6 +721,8 @@ async function tryDeleteSnapshotRow(snap: {
   keyRoot: SnapshotKeyRoot;
   keeperId: string | null;
   newestCompleteId: string | null;
+  /** What this run has read of the device's SQL Server backups. */
+  mssqlBackups: ReadMssqlBackups;
 }): Promise<DeleteSnapshotOutcome | 'failed'> {
   try {
     return await withSystemDbAccessContext(() => deleteSnapshotRow(snap));
@@ -1179,6 +1183,7 @@ export async function cleanupExpiredSnapshots(
   // One cutoff for the whole run: the expiry read and the keeper choice must
   // agree on which rows have expired.
   const cutoff = new Date();
+  const mssqlBackups = new ReadMssqlBackups();
 
   // D18 section 3.7: this read runs with no ambient context
   // (cleanupExpiredSnapshots is no longer called from inside one) -- a
@@ -1214,9 +1219,12 @@ export async function cleanupExpiredSnapshots(
           )
         )
       )
-      // Oldest first: a SQL Server log backup goes before the differential that
-      // takes over from it, which is then kept in the place of all those logs.
-      .orderBy(backupSnapshots.seedSeriesId, backupSnapshots.seedOrdinal, backupSnapshots.timestamp, backupSnapshots.id)
+      // Per device (ReadMssqlBackups), oldest first: a SQL Server log backup
+      // goes before the differential that takes over from it, which is then
+      // kept in the place of all those logs.
+      .orderBy(
+        backupSnapshots.seedSeriesId, backupSnapshots.seedOrdinal, backupSnapshots.deviceId, backupSnapshots.timestamp, backupSnapshots.id,
+      )
   );
 
   // Read only when something has expired: each group's keeper.
@@ -1240,6 +1248,10 @@ export async function cleanupExpiredSnapshots(
       keptAsLastRestorable.add(snap.id);
       continue;
     }
+    if (mssqlBackups.keeps(snap.id, keeperId)) {
+      result.skippedNeededBackup++;
+      continue;
+    }
     const outcome = await tryDeleteSnapshotRow({
       id: snap.id,
       snapshotId: snap.snapshotId,
@@ -1253,6 +1265,7 @@ export async function cleanupExpiredSnapshots(
       keyRoot,
       keeperId,
       newestCompleteId: group?.newestCompleteIds.get(snap.id) ?? null,
+      mssqlBackups,
     });
     if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
     if (outcome === 'newestComplete') keptComplete.add(snap.id);
@@ -1269,6 +1282,10 @@ export async function cleanupExpiredSnapshots(
       result.skippedUnsupportedLayout++;
       return;
     }
+    if (mssqlBackups.keeps(snap.id, keeperId)) {
+      result.skippedNeededBackup++;
+      return;
+    }
     const outcome = await tryDeleteSnapshotRow({
       id: snap.id,
       snapshotId: snap.snapshotId,
@@ -1282,6 +1299,7 @@ export async function cleanupExpiredSnapshots(
       keyRoot,
       keeperId,
       newestCompleteId: group.newestCompleteIds.get(snap.id) ?? null,
+      mssqlBackups,
     });
     if (outcome === 'deleted' && reason === 'max_versions') result.prunedByMaxVersions++;
     applyDeleteOutcome(result, outcome);
