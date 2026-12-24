@@ -5,7 +5,7 @@ import { memoryBlockSubjectText, type MemoryBlockDto } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useAiStore } from '../../stores/aiStore';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -44,7 +44,8 @@ export default function WispMemoryPage() {
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
   const organizations = useOrgStore((s) => s.organizations);
   // UX only; the API re-checks. Undecodable token ⇒ treat as partner (server decides).
-  const scope = getJwtClaims().scope;
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const showPartnerTab = scope === null || scope === 'partner';
 
   const tabs = useMemo(() => {

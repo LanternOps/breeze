@@ -21,7 +21,7 @@ const repo = vi.hoisted(() => ({
 const { runAfterCommit, enqueue } = vi.hoisted(() => ({ runAfterCommit: vi.fn(), enqueue: vi.fn() }));
 
 vi.mock('./repository', () => repo);
-vi.mock('../../db', () => ({ runAfterDbContextCommit: runAfterCommit }));
+vi.mock('../../db', () => ({ runAfterDbContextCommit: runAfterCommit, withDbTransaction: (fn: () => unknown) => fn() }));
 vi.mock('../../jobs/businessCalendarRecomputeWorker', () => ({ enqueueBusinessCalendarRecompute: enqueue }));
 
 import {

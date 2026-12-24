@@ -16,6 +16,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/authScope')>()),
   getJwtClaims: vi.fn(() => ({ scope: 'partner', partnerId: 'p-1', orgId: null })),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', partnerId: 'p-1', orgId: null } }),
 }));
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));

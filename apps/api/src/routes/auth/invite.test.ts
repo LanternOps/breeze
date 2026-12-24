@@ -365,6 +365,15 @@ describe('POST /accept-invite guarded issuance', () => {
     );
   });
 
+  it('records the sign-in that comes with accepting', async () => {
+    Object.assign(routeState.user, { lastLoginAt: null });
+
+    const response = await accept({ 'x-breeze-auth-transition': 'v1' });
+
+    expect(response.status).toBe(200);
+    expect(routeState.user).toMatchObject({ lastLoginAt: expect.any(Date) });
+  });
+
   it('installs a replacement binding and returns the exact 428 mapping', async () => {
     transitionState.finishError = new transitionState.AuthBindingRotationRequiredError({
       kind: 'browser', value: 'b'.repeat(64),

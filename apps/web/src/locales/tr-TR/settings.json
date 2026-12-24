@@ -13,7 +13,8 @@
         "duration": "Süre"
       },
       "showCost": "Maliyeti göster",
-      "hideCost": "Maliyeti gizle"
+      "hideCost": "Maliyeti gizle",
+      "notStarted": "Başlamadı"
     },
     "detail": {
       "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
@@ -183,7 +184,6 @@
     "saveFailed": "Hizmet sorumlusu kaydedilemedi",
     "loading": "Hizmet sorumluları yükleniyor…",
     "loadFailed": "Hizmet sorumluları yüklenemedi.",
-    "retry": "Tekrar deneyin",
     "empty": "Henüz hizmet sorumlusu yok. Başlamak için bir tane oluşturun.",
     "name": "Ad",
     "principalDescription": "Açıklama",
@@ -316,7 +316,8 @@
       "twelveHour": "12 saat",
       "twentyFourHour": "24 saat",
       "language": "Dil",
-      "languageDescription": "İş ortağı ayarları için varsayılan dil."
+      "languageDescription": "İş ortağı ayarları için varsayılan dil.",
+      "notSet": "Ayarlanmadı"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Varsayılan uzak araç sağlayıcısı"
       }
+    },
+    "orgChoice": {
+      "notSet": "Ayarlanmadı, her kuruluş kendisi karar verir",
+      "yes": "Evet, her kuruluş için",
+      "no": "Hayır, her kuruluş için"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Görünen ad (isteğe bağlı)",
     "namePlaceholder": "Destek",
-    "connect": "Bağlan"
+    "connect": "Bağlan",
+    "loadFailed": "Posta kutuları yüklenemedi."
   },
   "imapMailbox": {
     "title": "IMAP posta kutuları",
@@ -2695,7 +2702,6 @@
     "dueToday": "Bugün teslim edilecek",
     "pleaseReviewAllItemsBeforeCompleting": "Lütfen tamamlamadan önce tüm öğeleri inceleyin",
     "loadingAccessReviews": "Erişim incelemeleri yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "accessReviews": "İncelemelere Erişim",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Uyumluluğu sağlamak için kullanıcı erişimi ve izinlerine ilişkin periyodik incelemeler gerçekleştirin.",
     "reviewHistory": "İnceleme Geçmişi",
@@ -5556,7 +5562,8 @@
     "selectOrganization": "Bir kuruluş seçin…",
     "organizationRequired": "Bu anahtarın ait olduğu kuruluşu seçin",
     "readCustomFieldValues": "Cihazların özel alan değerlerini okuma",
-    "writeCustomFieldValues": "Cihazların özel alan değerlerini değiştirme"
+    "writeCustomFieldValues": "Cihazların özel alan değerlerini değiştirme",
+    "closeWithoutCopying": "Anahtar kopyalanmadan kapatılsın mı?"
   },
   "apiKeyList": {
     "aPIKeys": "API Anahtarlar",
@@ -6948,7 +6955,8 @@
         "autoReissueDescription": "Temsilci, mevcut sertifikanın süresi dolduğunda otomatik olarak yeni bir sertifika alır. Bu kesintisiz bağlantı sağlar.",
         "quarantineDescription": "Sertifikanın süresi dolduğunda cihaz karantinaya alınır. Yeniden bağlanabilmesi için yöneticinin cihazı manuel olarak onaylaması gerekir."
       }
-    }
+    },
+    "notSet": "Ayarlanmadı"
   },
   "orgAiBudgetSettings": {
     "title": "Yapay Zeka bütçesi ve sınırları",
@@ -8152,7 +8160,8 @@
     },
     "edit": {
       "title": "Kullanıcıyı Düzenle",
-      "description": "{{name}} için rolü ve izinleri güncelleyin."
+      "description": "{{name}} için rolü ve izinleri güncelleyin.",
+      "roleHint": "Rol değiştirildiğinde kullanıcının tüm oturumları kapatılır."
     },
     "fields": {
       "email": "E-posta",
@@ -8172,7 +8181,7 @@
       "copied": "Kopyalandı!",
       "copyLink": "Bağlantıyı kopyala",
       "mfaReset": "{{email}} için MFA sıfırlandı",
-      "roleUpdated": "Rol güncellendi",
+      "roleUpdated": "Rol güncellendi. Kullanıcının tüm oturumları kapatıldı.",
       "orgAccessUpdated": "Kuruluş erişimi güncellendi",
       "userRemoved": "{{name}} kaldırıldı"
     },
@@ -8925,6 +8934,15 @@
       "description": "Bir platform yöneticisi bu özellikleri tamamlanmadan önce hesabınız için açtı.",
       "unsupported": "Desteklenmeyen önizleme: çalışmayabilir ve değişebilir.",
       "since": "{{date}} tarihinden beri"
+    },
+    "limits": {
+      "maxWakesPerRun": "Çalıştırma başına denetim",
+      "maxRepairsPerStep": "Adım başına onarım denemesi",
+      "perRunCostCents": "Çalıştırma başına en yüksek maliyet",
+      "maxVerifiedPackages": "Doğrulanmış paketler",
+      "maxGrants": "Wisp sayısı",
+      "budgetCentsPerDayCeiling": "En yüksek günlük bütçe",
+      "minFloorTickMinutes": "En kısa denetim aralığı (dakika)"
     }
   },
   "ticketRouting": {
@@ -9596,5 +9614,21 @@
     "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
     "link": "Uyarı teslimatını aç",
     "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
+  },
+  "discardChanges": {
+    "title": "Kaydedilmemiş değişiklikler atılsın mı?",
+    "message": "Girdikleriniz kaydedilmedi. Pencereyi kapatmak bunları atar.",
+    "confirm": "At"
+  },
+  "remoteToolSettings": {
+    "title": "Tercih edilen uzak araç",
+    "description": "“Bağlan” komutunun sizin için kullandığı uzaktan erişim aracı. Yalnızca kendi oturumlarınızı etkiler.",
+    "loadFailed": "Kullanılabilir uzak araçlar yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
+    "noneConfigured": "Kuruluşunuz için henüz uzak araç yapılandırılmadı.",
+    "useDefault": "Kuruluş varsayılanını kullan",
+    "useDefaultNamed": "Kuruluş varsayılanını kullan ({{name}})",
+    "savedToolGone": "Kaydettiğiniz araç artık kullanılamıyor; bu nedenle oturumlar kuruluş varsayılanını kullanıyor.",
+    "saved": "Tercih edilen uzak araç kaydedildi.",
+    "saveFailed": "Tercih ettiğiniz uzak araç kaydedilemedi"
   }
 }

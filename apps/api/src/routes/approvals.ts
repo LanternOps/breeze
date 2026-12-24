@@ -1102,7 +1102,15 @@ approvalRoutes.post('/:id/assertion-challenge', async (c) => {
         eq(approvalRequests.status, 'pending'),
       ),
     );
-  if (!existing) return c.json({ error: 'Not found' }, 404);
+  if (!existing) {
+    // The caller's own row that is closed (a colleague decided it, or it
+    // expired) answers what the decide route answers for it, so the web can
+    // say so. A row that is not the caller's stays a 404.
+    if (!isInteractiveUserSession(c.get('auth'))) return c.json({ error: 'Not found' }, 404);
+    const decidable = await loadDecidableApprovalRow(c.get('auth'), id);
+    if ('refusal' in decidable) return respond(c, decidable.refusal);
+    return c.json({ error: 'Not found' }, 404);
+  }
 
   // #13572: the caller's own pending row whose target was removed. The
   // live-authorization rule below refuses such a row for everyone (there is no

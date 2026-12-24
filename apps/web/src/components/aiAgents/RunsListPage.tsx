@@ -58,14 +58,13 @@ function readShowCost(): boolean {
   }
 }
 
-/** `queuedAt`→`finishedAt` span — the list DTO carries no `startedAt` (that's
- *  detail-only), so this includes queue wait time; a duration purely for
- *  in-flight execution isn't available at list granularity. `null` while the
- *  run hasn't finished. Deliberately not i18n'd: "5m 12s" is a measurement
- *  unit string, not translated prose, matching RunDetailPage's formatDuration. */
-function formatRunDuration(queuedAt: string, finishedAt: string | null): string {
-  if (!finishedAt) return '—';
-  const ms = new Date(finishedAt).getTime() - new Date(queuedAt).getTime();
+/** `startedAt`→`finishedAt` span, without the wait in the queue: the same span
+ *  the run's own page shows. A dash while the run hasn't finished or never
+ *  started. Deliberately not i18n'd: "5m 12s" is a measurement unit string,
+ *  not translated prose, matching RunDetailPage's formatDuration. */
+function formatRunDuration(startedAt: string | null, finishedAt: string | null): string {
+  if (!startedAt || !finishedAt) return '—';
+  const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
   if (!Number.isFinite(ms) || ms < 0) return '—';
   const totalSeconds = Math.round(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
@@ -86,11 +85,13 @@ function formatRunDuration(queuedAt: string, finishedAt: string | null): string 
  * the element, so it's read as part of the element's own content rather than
  * relying on a naming attribute the accessibility tree throws away.
  */
-function StartedCell({ queuedAt }: { queuedAt: string }) {
-  const absolute = formatDateTime(queuedAt);
+function StartedCell({ startedAt }: { startedAt: string | null }) {
+  const { t } = useTranslation('settings');
+  if (!startedAt) return <span>{t('aiAgentsRuns.list.notStarted')}</span>;
+  const absolute = formatDateTime(startedAt);
   return (
-    <time dateTime={queuedAt} title={absolute}>
-      {formatTimeAgo(queuedAt)}
+    <time dateTime={startedAt} title={absolute}>
+      {formatTimeAgo(startedAt)}
       <span className="sr-only"> ({absolute})</span>
     </time>
   );
@@ -470,9 +471,9 @@ function RunCard({
 
       {/* Muted meta line: started / duration (/ cost when toggled on). */}
       <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-        <StartedCell queuedAt={run.queuedAt} />
+        <StartedCell startedAt={run.startedAt} />
         <span aria-hidden="true">·</span>
-        <span>{formatRunDuration(run.queuedAt, run.finishedAt)}</span>
+        <span>{formatRunDuration(run.startedAt, run.finishedAt)}</span>
         {showCost && (
           <>
             <span aria-hidden="true">·</span>
@@ -1080,10 +1081,10 @@ export default function RunsListPage() {
                           <VerdictSecondary run={run} t={t} idPrefix="runs-list" />
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                          <StartedCell queuedAt={run.queuedAt} />
+                          <StartedCell startedAt={run.startedAt} />
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                          {formatRunDuration(run.queuedAt, run.finishedAt)}
+                          {formatRunDuration(run.startedAt, run.finishedAt)}
                         </td>
                         {showCost && (
                           <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">

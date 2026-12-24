@@ -215,3 +215,23 @@ describe('OrgEventLogSettings: settings that were not read', () => {
     expect(screen.queryByTestId('org-log-forwarding-load-error')).toBeNull();
   });
 });
+
+describe('OrgEventLogSettings: tells the page what is unsaved', () => {
+  it('a value that is put back is not unsaved; a typed key is, until it is saved', async () => {
+    fetchMock.mockReset();
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', elasticsearchApiKey: '********' });
+    const onDirty = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} onDirty={onDirty} />);
+    const url = await screen.findByDisplayValue('https://es.test:9200');
+    expect(onDirty).not.toHaveBeenCalled();
+    fireEvent.change(url, { target: { value: 'https://other.test' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(url, { target: { value: 'https://es.test:9200' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+
+    fireEvent.change(screen.getByPlaceholderText(SAVED_PLACEHOLDER()), { target: { value: 'typed-key' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+  });
+});

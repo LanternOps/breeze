@@ -30,6 +30,7 @@ import { listField, numberField } from './aiAgents/agentFields';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
 import McpProposalCeilingCard from './McpProposalCeilingCard';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
  * Classes the unattended lane only executes on Windows (a restore checkpoint
@@ -178,6 +179,16 @@ function draftValues(draft: OrgDraft | PartnerDraft): ScriptLaneEnableSaveBody {
       deviceTags: fromLines(draft.protectedResources.deviceTags),
     },
   };
+}
+
+/** What a save of this draft would store, so that the order of the classes and blank lines do not count as edits. */
+function savedForm(draft: OrgDraft | PartnerDraft): string {
+  const { unattendedAllowedClasses: _classes, ...values } = draftValues(draft);
+  return JSON.stringify([
+    values,
+    [...draft.unattendedAllowedClasses].sort(),
+    'unattendedEnabled' in draft ? draft.unattendedEnabled : draft.unattendedAllowed,
+  ]);
 }
 
 /** The strongest available step-up factor (lib/reauthTier.ts, the same read
@@ -582,6 +593,12 @@ export default function ScriptAuthoringPage() {
     }
   }, [orgId, mintLaneGrant, ensureReauthTier, resetCode, t]);
 
+  const { register } = useUnsavedForms({
+    dirty:
+      (!!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective)))
+      || (partnerCanManage && !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy))),
+  });
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -717,6 +734,7 @@ export default function ScriptAuthoringPage() {
       </div>
 
       {partnerDraft && (
+        <UnsavedFormsContext.Provider value={register}>
         <McpProposalCeilingCard
           value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
           canManage={partnerCanManage}
@@ -726,6 +744,7 @@ export default function ScriptAuthoringPage() {
           revealStepUp={revealStepUp}
           onSaved={() => newestLoad.current()}
         />
+        </UnsavedFormsContext.Provider>
       )}
 
       <div className="rounded-lg border bg-card p-6 space-y-4" data-testid="script-authoring-org-card">

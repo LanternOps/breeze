@@ -9,6 +9,7 @@ import {
   type ResolvedAiApprovalTimeout,
 } from '@breeze/shared';
 import type { SettingsPatch } from './useSettingsDraft';
+import { useReportDirty } from './useReportDirty';
 
 const CANONICAL_MINUTES = [5, 10, 15, 20, 30, 45, 60];
 
@@ -24,9 +25,10 @@ type Props = {
   effective: ResolvedAiApprovalTimeout | null;
   /** #6475: saves through the page's shared section save; `null` removes the override. */
   onSave: (changes: SettingsPatch<AiApprovalSettings>) => void;
+  onDirty?: (dirty?: boolean) => void;
 };
 
-export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSave }: Props) {
+export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSave, onDirty }: Props) {
   const { t } = useTranslation('settings');
   // '' means inherit. Follows the org's own saved value (e.g. after a save
   // refreshed orgDetails) unless another choice was made since.
@@ -58,7 +60,8 @@ export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSav
     onSave({ interactiveTimeoutMinutes: minutes });
   };
 
-  const isDirty = draft !== (currentMinutes != null ? String(currentMinutes) : '');
+  const isDirty = draft !== stored;
+  useReportDirty(isDirty, onDirty);
 
   return (
     <section

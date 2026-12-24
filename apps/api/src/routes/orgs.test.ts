@@ -3286,6 +3286,33 @@ describe('org routes', () => {
       expect(getCaptured().settings.security.sessionTimeout).toBe(720);
     });
 
+    it('removes a stored requireMfa and ipAllowlist on an explicit null, so organizations decide again', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ security: { requireMfa: false, ipAllowlist: ['203.0.113.0/24'], sessionTimeout: 720 } });
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { security: { requireMfa: null, ipAllowlist: null } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.security).toEqual({ sessionTimeout: 720 });
+    });
+
+    it('removes the date format, time format and language on an explicit null and keeps every setting not sent', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({
+        timezone: 'Europe/Berlin', dateFormat: 'DD/MM/YYYY', timeFormat: '24h', language: 'de-DE',
+        defaults: { maintenanceWindow: '02:00-04:00' },
+      });
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { dateFormat: null, timeFormat: null, language: null } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings).toEqual({
+        timezone: 'Europe/Berlin', defaults: { maintenanceWindow: '02:00-04:00' },
+      });
+    });
+
     // #10081: the bounds come from @breeze/shared (securityLimits.ts), which the
     // partner settings form validates with; the web maps these field paths back
     // onto the form, so the path is part of the contract.

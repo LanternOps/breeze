@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Tier 1 — Reads"
+        "label": "Tier 1 — Reads",
+        "description": "Read-only operations that execute automatically without any approval or logging overhead."
       },
       "tier2": {
-        "label": "Tier 2 — Acts and logs"
+        "label": "Tier 2 — Acts and logs",
+        "description": "Low-risk mutations and audited reads, always logged to the audit trail. Read-only entries auto-execute in every approval mode; mutations auto-execute except under per-step approval, which asks a quick confirmation."
       },
       "tier3": {
-        "label": "Tier 3 — Asks first"
+        "label": "Tier 3 — Asks first",
+        "description": "Destructive or mutating operations that require explicit user approval before execution."
       },
       "tier4": {
-        "label": "Tier 4 — Blocked"
+        "label": "Tier 4 — Blocked",
+        "description": "Operations that are never allowed, such as cross-organization data access or unknown tools."
       }
+    },
+    "categories": {
+      "devices": "Devices & Hardware",
+      "network": "Network & DNS",
+      "security": "Security & Compliance",
+      "alerts": "Alerts & Notifications",
+      "files": "Files, Disk & Registry",
+      "logs": "Logs & Audit",
+      "services": "Services & Processes",
+      "scripts": "Scripts & Automation",
+      "policies": "Configuration Policies",
+      "fleet": "Fleet Operations",
+      "backup": "Backup & Recovery",
+      "monitoring": "Monitoring & Analytics",
+      "remote": "Remote Access & Control",
+      "integrations": "Integrations",
+      "ticketing": "Ticketing",
+      "billing": "Billing",
+      "aiGovernance": "AI Governance",
+      "other": "Other"
+    },
+    "errors": {
+      "device_offline": "The device is offline.",
+      "agent_update_required": "The agent on the device must be updated first.",
+      "approval_required": "This action needs an approval.",
+      "rate_limited": "The rate limit was reached.",
+      "invalid_input": "The input was not valid.",
+      "not_found": "Not found.",
+      "tool_returned_error": "The tool reported an error.",
+      "rbac_denied": "A permission is missing.",
+      "agent_policy_denied": "The policy of the AI agent does not allow this.",
+      "kill_switch_engaged": "AI actions are switched off.",
+      "external_tool_disabled": "The external tool is switched off."
     }
   },
   "aiRiskAiRiskDashboard": {

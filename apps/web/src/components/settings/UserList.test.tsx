@@ -154,3 +154,27 @@ describe('UserList — site access column', () => {
     expect(screen.getByTestId('user-sites-user-1')).toHaveTextContent(text);
   });
 });
+
+describe('UserList — order', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => cleanup());
+
+  const people: User[] = [
+    { ...base, id: 'u-4', name: 'Zoe', email: 'zoe@example.com' },
+    { ...base, id: 'u-3', name: 'Ada', email: 'b@example.com' },
+    { ...base, id: 'u-2', name: 'Ada', email: 'a@example.com' },
+    { ...base, id: 'u-1', name: 'Ada', email: 'a@example.com' },
+  ];
+  const rows = () => screen.getAllByTestId(/^user-row-/).map(row => row.getAttribute('data-testid'));
+  const sorted = ['user-row-u-1', 'user-row-u-2', 'user-row-u-3', 'user-row-u-4'];
+
+  it('is by name, then email, then id, whatever order the answer has', () => {
+    const { unmount } = render(<UserList users={people} />);
+    expect(rows()).toEqual(sorted);
+    unmount();
+    render(<UserList users={[...people].reverse()} />);
+    expect(rows()).toEqual(sorted);
+  });
+});

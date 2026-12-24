@@ -2,6 +2,7 @@ import { showToast } from '../components/shared/Toast';
 import { extractApiError, isApiFailure } from './apiError';
 import { dispatchTrustDenied, isTrustDenial } from './trustProbation';
 import { i18n } from './i18n';
+import { isUserFacingSentence } from './userFacingSentence';
 
 export class ActionError extends Error {
   code?: string;
@@ -183,8 +184,15 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
     // and we have an `errors:<CODE>` translation loaded, use it as the default
     // message. Falls through to server prose when the key is absent. Placed
     // BEFORE the `friendly` hook so a per-call friendly() still overrides it.
+    // CONFLICT is one code for many unrelated refusals: its translation cannot
+    // say which one, so a server text written for people is shown instead.
+    const conflictExplained =
+      code === 'CONFLICT'
+      && response.status === 409
+      && message !== opts.errorFallback
+      && isUserFacingSentence(message);
     // i18n-dynamic: code is a runtime value, keyUsage can't scan it statically.
-    if (code && i18n.exists(`errors:${code}`)) {
+    if (code && !conflictExplained && i18n.exists(`errors:${code}`)) {
       message = i18n.t(/* i18n-dynamic */ `errors:${code}`);
     }
     let friendlyApplied = false;

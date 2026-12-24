@@ -6,7 +6,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useCallerVerificationEnabled } from '../../lib/useCallerVerificationEnabled';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { PartnerCallerVerificationPolicy } from '../callerVerification/CallerVerificationPolicyForm';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerSecurityTab from './PartnerSecurityTab';
 import PartnerNotificationsTab from './PartnerNotificationsTab';
@@ -105,6 +105,9 @@ export default function PartnerSettingsPage() {
   // the form mid-edit (#9949). Only a partner change reloads; Retry calls
   // `load` directly.
   const loadedPartnerRef = useRef<string | null>(null);
+  const jwt = useJwtClaims();
+  const tokenKnown = jwt.status === 'resolved';
+  const tokenPartnerId = jwt.status === 'resolved' && jwt.claims.scope === 'partner' ? jwt.claims.partnerId : null;
   useEffect(() => {
     if (currentPartnerId) {
       if (loadedPartnerRef.current === currentPartnerId) return;
@@ -119,15 +122,15 @@ export default function PartnerSettingsPage() {
     // adoptPartnerId, NOT setPartner: setPartner resets the org selection and
     // the subsequent auto-select snapped scope to the first org — visiting
     // this page silently hijacked the user's chosen context.
-    // getJwtClaims returns all-null on a missing/undecodable token, so the
-    // access-denied fall-through below covers those cases too.
-    const { scope, partnerId } = getJwtClaims();
-    if (scope === 'partner' && partnerId) {
-      adoptPartnerId(partnerId);
+    // An undecodable token has all-null claims, so the access-denied
+    // fall-through below covers it too; without a token yet, nothing is known.
+    if (!tokenKnown) return;
+    if (tokenPartnerId) {
+      adoptPartnerId(tokenPartnerId);
       return; // Re-render will follow with currentPartnerId set
     }
     markNoPartner(); // JWT confirms non-partner scope; show access denied
-  }, [currentPartnerId, contextLoading, load, markNoPartner, adoptPartnerId]);
+  }, [currentPartnerId, contextLoading, load, markNoPartner, adoptPartnerId, tokenKnown, tokenPartnerId]);
 
   // Deep-link support: open the tab named in the URL hash on mount (e.g.
   // `/settings/partner#security`). Seeded SSR-safe via the 'company' default above; the hash is

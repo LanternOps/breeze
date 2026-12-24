@@ -8,6 +8,7 @@ vi.mock("../../stores/auth", async (original) => ({
 }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope: "partner", orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../../lib/permissions", () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));

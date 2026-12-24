@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject, 
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { STATUS_CHIP, userStatusChip } from './statusChip';
 
 export type UserStatus = 'active' | 'invited' | 'suspended' | 'pending';
 
@@ -85,12 +86,6 @@ type UserListProps = {
   scrolledToUserIdRef?: MutableRefObject<string | null>;
 };
 
-const statusStyles: Record<string, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  invited: 'bg-amber-500/10 text-amber-700',
-  suspended: 'bg-destructive/10 text-destructive',
-  pending: 'bg-muted text-muted-foreground'
-};
 const statusLabelKeys: Record<UserStatus, string> = {
   active: 'userList.status.active',
   invited: 'userList.status.invited',
@@ -99,10 +94,10 @@ const statusLabelKeys: Record<UserStatus, string> = {
 };
 
 const mfaStatusStyles: Record<MfaStatus, string> = {
-  enrolled: 'bg-emerald-500/10 text-emerald-700',
-  pending: 'bg-amber-500/10 text-amber-700',
-  overdue: 'bg-destructive/10 text-destructive',
-  not_required: 'bg-muted text-muted-foreground',
+  enrolled: STATUS_CHIP.success,
+  pending: STATUS_CHIP.warning,
+  overdue: STATUS_CHIP.destructive,
+  not_required: STATUS_CHIP.neutral,
 };
 const mfaStatusLabelKeys: Record<MfaStatus, string> = {
   enrolled: 'userList.mfaStatus.enrolled',
@@ -110,6 +105,10 @@ const mfaStatusLabelKeys: Record<MfaStatus, string> = {
   overdue: 'userList.mfaStatus.overdue',
   not_required: 'userList.mfaStatus.notRequired',
 };
+
+/** The API answers in no fixed order. The id settles two people with one name and address. */
+const byName = (a: User, b: User) =>
+  a.name.localeCompare(b.name) || a.email.localeCompare(b.email) || a.id.localeCompare(b.id);
 
 export default function UserList({
   users,
@@ -149,10 +148,11 @@ export default function UserList({
   }, [highlightedUserId, highlightedVisible, scrolledRef]);
 
   const filteredUsers = useMemo(() => {
+    const sorted = [...users].sort(byName);
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return users;
+    if (!normalized) return sorted;
 
-    return users.filter(user => {
+    return sorted.filter(user => {
       return (
         user.name.toLowerCase().includes(normalized) ||
         user.email.toLowerCase().includes(normalized) ||
@@ -292,7 +292,7 @@ export default function UserList({
                   <span
                     className={cn(
                       'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize',
-                      statusStyles[user.status] ?? 'bg-muted text-muted-foreground'
+                      userStatusChip(user.status)
                     )}
                   >
                     {statusLabelKeys[user.status as UserStatus] ? t(/* i18n-dynamic */ statusLabelKeys[user.status as UserStatus]) : user.status}

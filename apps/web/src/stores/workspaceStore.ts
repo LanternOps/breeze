@@ -959,6 +959,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               updateTab(tabId, {
                 error: err instanceof Error ? err.message : 'Failed to create session',
                 isLoading: false,
+                composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? ''),
               });
               return;
             }
@@ -1067,7 +1068,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               if (refusal === 'continuation' || refusal === 'choose_model') {
                 // The workspace has no model picker or continuation prompt:
                 // the banner offers the side panel, which has both.
-                dropBubble({ isStreaming: false, error: CHOOSE_MODEL_IN_PANEL, errorAction: 'continue_in_panel' });
+                // The text goes back in the composer, and with it to the panel.
+                dropBubble({
+                  isStreaming: false,
+                  error: CHOOSE_MODEL_IN_PANEL,
+                  errorAction: 'continue_in_panel',
+                  composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? ''),
+                });
                 return;
               }
               // Any other refusal (e.g. 503 ai_not_configured) came before the

@@ -46,6 +46,31 @@ function guardrailBlock(): SecurityEvent {
 
 const EXECUTIONS = [execution({ id: 'e-denied' }), execution({ id: 'e-failed', status: 'failed' })];
 
+describe('RejectionDenialLog error codes', () => {
+  it('shows a known code as a text, an unknown one in words, and leaves a sentence alone', () => {
+    render(
+      <RejectionDenialLog
+        executions={[
+          execution({ id: 'e1', status: 'failed', errorMessage: 'device_offline' }),
+          execution({ id: 'e2', status: 'failed', errorMessage: 'no_sweep_schedule' }),
+          execution({ id: 'e3', status: 'failed', errorMessage: 'Denied by approver' }),
+        ]}
+        securityEvents={[]}
+        loading={false}
+      />,
+    );
+    expect(screen.getByText('The device is offline.')).toBeTruthy();
+    expect(screen.getByText('No sweep schedule')).toBeTruthy();
+    expect(screen.getByText('Denied by approver')).toBeTruthy();
+    expect(screen.queryByText(/device_offline|no_sweep_schedule/)).toBeNull();
+
+    // The search finds what the row shows.
+    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'is offline' } });
+    expect(screen.getByText('The device is offline.')).toBeTruthy();
+    expect(screen.queryByText('Denied by approver')).toBeNull();
+  });
+});
+
 // #10198: a person's decision on an AI action is "Denied" (#10157); a
 // guardrail stopping it is "Blocked" (the Tier 4 name). The log used to show
 // "Rejected" for the first and the raw enum value in every row badge.

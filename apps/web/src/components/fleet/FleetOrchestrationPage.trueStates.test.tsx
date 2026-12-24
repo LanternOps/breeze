@@ -71,6 +71,14 @@ describe('fleet figures', () => {
     for (const key of ['policyCount', 'activeDeployments', 'pendingPatches', 'groupCount']) expect(data).not.toHaveProperty(key);
   });
 
+  it('names the parts that failed by their titles on the page, not by the names of the reads', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => (
+      /compliance|status=active/.test(String(url)) ? json({ error: 'x' }, 500) : serve(String(url))
+    ));
+    await show();
+    expect(screen.getByText('Some data may be incomplete. Failed to load: Policies, Policy Compliance, Patch Posture')).toBeInTheDocument();
+  });
+
   it('counts whole lists, not the first page', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async (url) => serve(String(url)));
     await show();

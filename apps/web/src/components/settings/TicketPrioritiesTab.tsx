@@ -9,6 +9,7 @@ import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import BusinessHoursCard from './BusinessHoursCard';
 import { parseSlaMinutes } from './slaMinutes';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
+import { useUnsavedForm } from './unsavedForms';
 
 // Authoritative built-in SLA defaults (mirrors PRIORITY_SLA_DEFAULTS in apps/api).
 const PRIORITY_SLA_PLACEHOLDER: Record<TicketPriority, { response: string; resolution: string }> = {
@@ -94,8 +95,10 @@ export default function TicketPrioritiesTab() {
       if (res.ok) {
         const body = (await res.json()) as { data: { priorities: PrioritiesState } };
         const loaded = body.data?.priorities ?? EMPTY_PRIORITIES;
+        // Built first: an answer without a priority fails the read here, not the drawing.
+        const loadedDraft = buildDraft(loaded);
         setPriorities(loaded);
-        setDraft(buildDraft(loaded));
+        setDraft(loadedDraft);
       } else {
         setError(true);
       }
@@ -106,6 +109,8 @@ export default function TicketPrioritiesTab() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useUnsavedForm(JSON.stringify(draft) !== JSON.stringify(buildDraft(priorities)));
 
   const updateRow = useCallback((p: TicketPriority, field: keyof RowDraft, value: string) => {
     setDraft((prev) => ({ ...prev, [p]: { ...prev[p], [field]: value } }));

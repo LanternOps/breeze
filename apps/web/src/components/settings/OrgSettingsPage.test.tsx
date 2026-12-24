@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makePolicyView } from './portalAccess/viewFixture';
@@ -1277,7 +1277,9 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     const release = holdPatch();
     await user.click(screen.getByTestId('security'));
     await waitFor(() => expect(patches()).toHaveLength(1));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await openTab('ai');
+    confirm.mockRestore();
     await user.click(await screen.findByTestId('ai-approval-timeout'));
     await settle();
     expect(patches()).toHaveLength(1);
@@ -1357,5 +1359,78 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     expect(stored).toBe(true);
     expect(patches()).toEqual([]);
     expect(unsaved()).toBe(false);
+  });
+
+  describe('leaving with unsaved edits', () => {
+    const confirm = vi.fn(() => false);
+    beforeEach(() => {
+      confirm.mockReset().mockReturnValue(false);
+      vi.spyOn(window, 'confirm').mockImplementation(confirm);
+    });
+    afterEach(() => { vi.mocked(window.confirm).mockRestore(); });
+    const leave = () => {
+      const nav = new Event('astro:before-preparation', { cancelable: true });
+      act(() => { document.dispatchEvent(nav); });
+      return nav;
+    };
+    const security = () => securityProps.at(-1) as unknown as { onDirty: (dirty?: boolean) => void; onSave: (changes: object) => Promise<boolean> };
+    const openSecurity = async () => {
+      window.location.hash = '#security';
+      render(<OrgSettingsPage orgId="org-1" />);
+      await screen.findByTestId('security');
+    };
+
+    it('asks before another page while a card is unsaved, and stays when refused', async () => {
+      await openSecurity();
+      leave();
+      expect(confirm).not.toHaveBeenCalled();
+      act(() => security().onDirty());
+      expect(leave().defaultPrevented).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask once the card reports that its values are the stored ones again', async () => {
+      await openSecurity();
+      act(() => { security().onDirty(); security().onDirty(true); });
+      expect(unsaved()).toBe(true);
+      act(() => { security().onDirty(); security().onDirty(false); });
+      expect(unsaved()).toBe(false);
+      expect(leave().defaultPrevented).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('a save does not clear a card that still reports unsaved values', async () => {
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await act(async () => { await security().onSave({ minLength: 16 }); });
+      expect(unsaved()).toBe(true);
+      act(() => security().onDirty(false));
+      expect(unsaved()).toBe(false);
+    });
+
+    it('asks for a typed name, not for one that was put back', async () => {
+      render(<OrgSettingsPage orgId="org-1" />);
+      const name = await screen.findByDisplayValue('Acme');
+      fireEvent.change(name, { target: { value: 'Acme Two' } });
+      expect(leave().defaultPrevented).toBe(true);
+      fireEvent.change(name, { target: { value: 'Acme' } });
+      expect(leave().defaultPrevented).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks when the hash changes the tab, and puts the hash back when refused', async () => {
+      await openSecurity();
+      act(() => security().onDirty(true));
+      await openTab('ai');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe('#security');
+      expect(screen.getByTestId('security')).toBeInTheDocument();
+      confirm.mockReturnValue(true);
+      await openTab('ai');
+      expect(await screen.findByTestId('ai-approval-timeout')).toBeInTheDocument();
+      await settle();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(unsaved()).toBe(false);
+    });
   });
 });
