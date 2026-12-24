@@ -72,3 +72,43 @@ describe('useFilterPreview asks for a finished rule and says why it was refused'
     await waitFor(() => expect(result.current.error).toBeNull());
   });
 });
+
+describe('useFilterPreview for the owner of a target', () => {
+  const other: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'macos' }] };
+  const answer = (totalCount: number) => new Response(JSON.stringify({ data: { totalCount, devices: [], evaluatedAt: '' } }));
+
+  it('asks for all organizations without the one of the header', async () => {
+    renderHook(() => useFilterPreview(FILTER, { debounceMs: 0, allOrgs: true, orgId: 'org-1', owner: 'partner', forRun: true }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(mockFetch.mock.lastCall).toEqual(['/filters/preview', expect.objectContaining({ skipOrgIdInjection: true })]);
+    expect(lastBody()).toMatchObject({ owner: 'partner', forRun: true });
+  });
+
+  it('says that its answer is of another question, until the new one is answered', async () => {
+    mockFetch.mockImplementation(async () => answer(3));
+    const { result, rerender } = renderHook(({ f, orgId }) => useFilterPreview(f, { debounceMs: 5, orgId }), { initialProps: { f: FILTER, orgId: 'a' } });
+    expect(result.current.pending).toBe(true);
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    for (const next of [{ f: other, orgId: 'a' }, { f: other, orgId: 'b' }]) {
+      rerender(next);
+      expect(result.current.pending).toBe(true);
+      await waitFor(() => expect(result.current.pending).toBe(false));
+    }
+    rerender({ f: { operator: 'AND', conditions: [] }, orgId: 'b' });
+    expect(result.current.pending).toBe(false);
+    // The same rule again after an unfinished one: its answer was let go, so it is awaited.
+    rerender({ f: other, orgId: 'b' });
+    expect(result.current.preview).toBeNull();
+    expect(result.current.pending).toBe(true);
+  });
+
+  it('keeps no number of before when reading it again got no answer', async () => {
+    mockFetch.mockImplementation(async () => answer(3));
+    const { result } = renderHook(() => useFilterPreview(FILTER, { debounceMs: 0 }));
+    await waitFor(() => expect(result.current.preview?.totalCount).toBe(3));
+    mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    result.current.refresh();
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.preview).toBeNull();
+  });
+});

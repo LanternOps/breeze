@@ -10,6 +10,14 @@ export type DeviceOption = {
   siteName: string | null;
 };
 
+/** What an answer adds to a number of devices when it is asked for the owner of a target (`owner`). */
+export type DeviceTargetCount = {
+  /** Organizations that hold at least one of the counted devices. */
+  organizationCount: number;
+  /** The caller sees only part of what the target covers: the number is a lower bound. */
+  partial: boolean;
+};
+
 export type DeviceOptionPage = {
   data: DeviceOption[];
   page: {
@@ -18,5 +26,5 @@ export type DeviceOptionPage = {
     total: number;
     hasMore: boolean;
     observedAt: string;
-  };
+  } & Partial<DeviceTargetCount>;
 };

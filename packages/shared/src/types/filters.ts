@@ -160,6 +160,11 @@ export interface FilterPreviewResult {
   totalCount: number;
   devices: FilterPreviewDevice[];
   evaluatedAt: Date;
+  /** Present when the preview was asked for the owner of a target; see `DeviceTargetCount`. */
+  organizationCount?: number;
+  partial?: boolean;
+  /** Previewed as a run: the run refuses this rule and reaches no device. The fields it refuses, if that is why. */
+  runRefused?: { fields: string[] };
 }
 
 export interface FilterPreviewDevice {

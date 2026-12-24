@@ -134,6 +134,11 @@ describe('a new flow opened for one organization, and the header goes to another
     fireEvent.click(await screen.findByLabelText(/PC-01/));
     await header(B);
     fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue(A);
+    expect(screen.getByLabelText(/PC-01/)).toBeChecked();
+    fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(screen.queryByTestId('new-record-org-elsewhere')).toBeNull();
     expect(await screen.findByTestId('flow-form-target-unset')).toBeInTheDocument();
     await waitFor(() => expect(pickedEntity(script())).toBe('Select a script...'));
@@ -207,6 +212,8 @@ describe('a new flow opened with all organizations in view', () => {
     doc.steps[0].input.target = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'x' }, { operator: 'OR', conditions: [{ field, operator: 'equals', value: 'v' }] }] } };
     fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
     fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: B } });
+    expect(screen.queryByTestId('target-owner-change') !== null).toBe(unset);
+    if (unset) fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(document_().steps[0].input.target === undefined).toBe(unset);
     fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
     expect((await screen.findByTestId('flow-form-target')).querySelector('[data-testid="flow-form-target-unset"]') !== null).toBe(unset);

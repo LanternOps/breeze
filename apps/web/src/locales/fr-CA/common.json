@@ -534,7 +534,6 @@
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
-      "totalDevices": "{{count}} appareils au total",
       "selectedDevices": "{{count}} appareils sélectionnés",
       "searchDevices": "Rechercher des appareils...",
       "noDevices": "Aucun appareil trouvé",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} groupe sélectionné",
       "selectedGroups_other": "{{count}} groupes sélectionnés",
       "selectedDevices_one": "{{count}} appareil sélectionné",
-      "selectedDevices_other": "{{count}} appareils sélectionnés"
+      "selectedDevices_other": "{{count}} appareils sélectionnés",
+      "count": {
+        "label": "Nombre d’appareils",
+        "loading": "Comptage des appareils…",
+        "devices_one": "{{count}} appareil",
+        "devices_other": "{{count}} appareils",
+        "inOrganizations_one": "{{devices}} dans {{count}} organisation",
+        "inOrganizations_other": "{{devices}} dans {{count}} organisations",
+        "atLeastOrganizations": "Au moins {{devices}}, dans les organisations que vous pouvez voir",
+        "atLeastSites": "Au moins {{devices}}, dans les sites que vous pouvez voir",
+        "failed": "Impossible de charger le nombre d’appareils",
+        "chooseOrganization": "Choisissez une organisation pour voir combien d’appareils sont atteints.",
+        "refusedFields": "Ce filtre n’atteint aucun appareil lors de l’exécution : {{fields}} est signalé par l’appareil lui-même, une exécution ne l’utilise donc pas.",
+        "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
+        "runReaches": "Une exécution lancée maintenant atteint :"
+      },
+      "groupsLoading": "Chargement des groupes d’appareils…",
+      "groupsFailed": "Impossible de charger les groupes d’appareils",
+      "ownerChange": {
+        "title": "Changer le propriétaire ?",
+        "message": "Les appareils, groupes d’appareils et sites choisis comme cible appartiennent au propriétaire actuel. Ils sont retirés et vous les choisissez à nouveau.",
+        "confirm": "Changer et retirer"
+      }
     },
     "preview": {
       "title": "Dispositifs de correspondance",
