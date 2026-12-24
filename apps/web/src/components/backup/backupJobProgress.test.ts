@@ -104,10 +104,22 @@ describe('estimateRemainingMs', () => {
 });
 
 describe('deriveActivePhase', () => {
-  const base = { lastKeepaliveAt: null, resumedAt: null, transferredSize: null, totalSize: null };
+  const base = { lastKeepaliveAt: null, lastProgressAt: null, resumedAt: null, transferredSize: null, totalSize: null };
 
-  it('waiting_for_device: pending with no keepalive', () => {
-    expect(deriveActivePhase({ ...base, status: 'pending' })).toBe('waiting_for_device');
+  it('waiting_for_device: pending, and the API says the device is not connected', () => {
+    expect(deriveActivePhase({ ...base, status: 'pending', waitingForDevice: true })).toBe('waiting_for_device');
+  });
+
+  it('waiting_for_turn: pending and not sent yet', () => {
+    expect(deriveActivePhase({ ...base, status: 'pending', waitingForDevice: false })).toBe('waiting_for_turn');
+    // An older API sends no waitingForDevice.
+    expect(deriveActivePhase({ ...base, status: 'pending' })).toBe('waiting_for_turn');
+  });
+
+  it('sent: running, and the device has not answered yet', () => {
+    expect(deriveActivePhase({ ...base, status: 'running' })).toBe('sent');
+    expect(deriveActivePhase({ ...base, status: 'running', lastKeepaliveAt: iso(1000) })).toBe('scanning');
+    expect(deriveActivePhase({ ...base, status: 'running', lastProgressAt: iso(1000) })).toBe('scanning');
   });
 
   it('queued_on_device: pending with a keepalive', () => {
@@ -154,11 +166,11 @@ describe('deriveActivePhase', () => {
 });
 
 describe('writer wait (#12693)', () => {
-  const base = { lastKeepaliveAt: iso(1000), resumedAt: null, transferredSize: 0, totalSize: null };
+  const base = { lastKeepaliveAt: iso(1000), lastProgressAt: null, resumedAt: null, transferredSize: 0, totalSize: null };
   const until = (msAhead: number) => new Date(NOW + msAhead).toISOString();
 
   it('deriveActivePhase: a pending job keeps its queue phase even with a wait time', () => {
-    expect(deriveActivePhase({ ...base, status: 'pending', lastKeepaliveAt: null, writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_device');
+    expect(deriveActivePhase({ ...base, status: 'pending', lastKeepaliveAt: null, writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_turn');
   });
 
   it('writerWaitRemainingMs: milliseconds left while a running job waits', () => {

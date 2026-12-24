@@ -157,7 +157,6 @@
     "failedToCancelJob": "Falha ao cancelar o trabalho",
     "notStoppable": "Somente trabalhos na fila e em execução podem ser interrompidos",
     "viewDetails": "Ver detalhes",
-    "stopManyTitle": "Interromper {{count}} trabalhos de backup?",
     "stopManyMessage": "{{count}} trabalhos de backup na fila ou em execução serão interrompidos. Os trabalhos já concluídos permanecem como estão.",
     "jobDetailsTitle": "Trabalho de backup em {{device}}",
     "bulkCode": {
@@ -190,6 +189,25 @@
     "failedFilesTooltip": "Arquivos que falharam durante este backup",
     "filesNotBackedUp_one": "{{count}} arquivo não copiado",
     "filesNotBackedUp_other": "{{count}} arquivos não copiados",
+    "kind": {
+      "file": "Arquivos",
+      "system_image": "Imagem do sistema",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Estado do sistema"
+    },
+    "trigger": {
+      "scheduled": "Agendado",
+      "manual": "Iniciado manualmente",
+      "incremental": "Incremental"
+    },
+    "stopTitle_one": "Interromper {{count}} trabalho de backup?",
+    "stopTitle_other": "Interromper {{count}} trabalhos de backup?",
+    "stopOneMessage": "O backup de {{device}}, na fila ou em execução, será interrompido.",
+    "stopped_one": "{{formatted}} interrompido",
+    "stopped_other": "{{formatted}} interrompidos",
+    "stoppedOf": "{{stopped}} de {{total}} interrompidos",
+    "alreadyStopped": "Já interrompidos",
     "linkedJobNotFound": "O trabalho de backup deste link não foi encontrado. Ele pode ter sido excluído ou pertencer a outra organização."
   },
   "backupOverviewContent": {
@@ -301,7 +319,12 @@
         "seed_not_due": "A próxima parte do primeiro backup ainda não está prevista"
       },
       "leftOutHeading": "Ficam de fora:"
-    }
+    },
+    "showRecent": "Mostrar recentes",
+    "viewAll": "Ver todos",
+    "nothingBackedUpYet": "Ainda não há nada em backup.",
+    "setUpBackup": "Configurar backup",
+    "success": "Sucesso"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
@@ -440,13 +463,15 @@
     "filesScanned": "Arquivos examinados: {{files}}",
     "filesChecked": "Arquivos verificados: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Enviado ao dispositivo, aguardando o início",
+      "waiting_for_device": "Aguardando o dispositivo se conectar",
       "queued_on_device": "Aguardando outro backup neste dispositivo terminar",
       "waiting_for_previous_run": "Aguardando a liberação de uma execução interrompida",
       "checking": "Verificando dados já enviados",
       "resuming": "Retomando um backup interrompido",
       "scanning": "Verificando arquivos",
-      "backing_up": "Fazendo backup"
+      "backing_up": "Fazendo backup",
+      "waiting_for_turn": "Aguardando a vez",
+      "sent": "Enviado ao dispositivo, aguardando o início"
     },
     "activeJobs": {
       "title": "Backup em andamento",
@@ -490,7 +515,9 @@
     "cancelJobFailed": "Não foi possível cancelar o trabalho",
     "noJobsYet": "Ainda não há trabalhos. O primeiro backup será executado no próximo horário agendado.",
     "noJobs": "Nenhum trabalho registrado.",
-    "writer": "Gravador"
+    "writer": "Gravador",
+    "lastBackupCancelled": "O último backup foi cancelado",
+    "lastBackupSkipped": "O último backup agendado foi ignorado"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Carregando status do vault...",
@@ -522,7 +549,8 @@
     "unavailableNotice": "As chaves de criptografia do lado do cliente ainda não estão disponíveis. As chaves listadas aqui não são usadas para criptografar nenhum backup.",
     "providerEncryptionNote": "Hoje, os backups são criptografados em repouso pelo provedor de armazenamento, quando o destino oferece suporte (criptografia no lado do servidor do Amazon S3).",
     "statusActive": "Ativa",
-    "statusInactive": "Inativa"
+    "statusInactive": "Inativa",
+    "loadFailed": "Não foi possível carregar as chaves de criptografia"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Carregando VMs Hyper-V...",
@@ -571,7 +599,8 @@
     "stateNotRefreshed": "Após uma ação, não foi possível ler o novo estado no host. A tabela ainda mostra o estado do horário indicado ao lado. Execute uma descoberta para atualizá-lo.",
     "discoveryUnreadable": "O host respondeu, mas não foi possível ler a lista de máquinas virtuais. A tabela não foi atualizada.",
     "discoveryFailed": "A descoberta falhou. Tente novamente.",
-    "discoveryNoAnswer": "O host não respondeu a tempo. A tabela não foi atualizada."
+    "discoveryNoAnswer": "O host não respondeu a tempo. A tabela não foi atualizada.",
+    "earlyAccess": "O backup e a restauração de VMs Hyper-V estão em acesso antecipado. A exportação, a importação e o gerenciamento de pontos de verificação funcionam, mas podem não cobrir todas as configurações de VM."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energia",
@@ -699,7 +728,8 @@
     "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
     "discoveryNoAnswer": "O dispositivo não respondeu a tempo. A lista não foi atualizada.",
     "discoveryUnknown": "Não houve resposta, portanto o resultado não é conhecido. A lista foi lida novamente.",
-    "discoveryUnknownUnread": "Não houve resposta, portanto o resultado não é conhecido. Não foi possível ler a lista novamente."
+    "discoveryUnknownUnread": "Não houve resposta, portanto o resultado não é conhecido. Não foi possível ler a lista novamente.",
+    "earlyAccess": "O backup do SQL Server está em acesso antecipado. A descoberta e as cadeias de backup funcionam, mas a recuperação ainda exige o uso direto da API ou a intervenção de um operador."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",
@@ -927,7 +957,22 @@
     "cancelRestoreMessage": "A restauração é interrompida. Os arquivos já gravados permanecem no dispositivo, portanto o que foi restaurado pode estar incompleto.",
     "keepRestoreRunning": "Deixar continuar",
     "historyLoadFailed": "Não foi possível ler o histórico de restaurações, então o Breeze não sabe dizer quais foram executadas.",
-    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta.",
+    "noSnapshotSelected": "Nenhum snapshot selecionado",
+    "earlyAccess": "A restauração de arquivos com pasta intermediária e caminhos selecionados está em acesso antecipado. É possível retomar restaurações interrompidas, mas isso ainda não foi testado a fundo.",
+    "steps": {
+      "snapshot": "Selecionar instantâneo",
+      "files": "Selecionar arquivos",
+      "review": "Revisar"
+    },
+    "up": "Subir um nível",
+    "loadMore": "Carregar mais",
+    "loadingContents": "Carregando o conteúdo do instantâneo...",
+    "noFiles": "Nenhum arquivo disponível para este instantâneo.",
+    "alternatePathReview": "Caminho alternativo: {{path}}",
+    "noPathEntered": "(não informado)",
+    "startRestore": "Iniciar restauração",
+    "startFailed": "Não foi possível iniciar a restauração"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",
@@ -988,7 +1033,8 @@
     "figuresFailed": "Não foi possível carregar os números do SLA.",
     "configsFailed": "Não foi possível carregar as configurações de SLA.",
     "eventsFailed": "Não foi possível carregar os eventos de violação.",
-    "updateFailed": "Não foi possível alterar a configuração de SLA. Tente novamente."
+    "updateFailed": "Não foi possível alterar a configuração de SLA. Tente novamente.",
+    "earlyAccess": "O monitoramento de SLA de backup está em acesso antecipado. O acompanhamento da conformidade de RPO/RTO e os alertas de violação funcionam, mas os limites e os tempos de detecção podem precisar de ajustes."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Carregando snapshots...",
@@ -1075,7 +1121,9 @@
     "rebuildEngine": "Mecanismo de reconstrução",
     "manualAttachNote": "Anexe o VHDX a uma VM do Hyper-V manualmente. O Breeze cria a VM para você somente quando um snapshot do Windows é reconstruído em um host Windows com um nome de VM informado.",
     "hypervVmNote": "O Breeze cria a VM do Hyper-V \"{{vmName}}\" no host de reconstrução assim que a imagem for validada.",
-    "newIdentityNote": "A imagem reconstruída sempre recebe uma nova identidade de máquina e nunca retoma a identidade do dispositivo original."
+    "newIdentityNote": "A imagem reconstruída sempre recebe uma nova identidade de máquina e nunca retoma a identidade do dispositivo original.",
+    "noneSelected": "Nada selecionado",
+    "noOutputPath": "Não informado"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Especificações da VM",
@@ -1144,7 +1192,21 @@
     "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
     "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots.",
     "snapshotsLoadFailed": "Não foi possível carregar os snapshots.",
-    "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido."
+    "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido.",
+    "snapshotNotVmRestorable": "Este backup não pode se tornar uma máquina virtual. Escolha um backup de arquivos ou de imagem do sistema.",
+    "noSuitableBackup": "Nenhum destes backups pode ser restaurado como máquina virtual.",
+    "unsuitableBackups_one": "{{formatted}} backup não está listado porque não pode se tornar uma máquina virtual aqui. Backups do SQL Server e do Hyper-V são restaurados em suas próprias guias.",
+    "unsuitableBackups_other": "{{formatted}} backups não estão listados porque não podem se tornar uma máquina virtual aqui. Backups do SQL Server e do Hyper-V são restaurados em suas próprias guias.",
+    "chooseASnapshotToContinue": "Escolha um snapshot para continuar.",
+    "chooseATargetHostToContinue": "Escolha um host de destino para continuar.",
+    "chooseARebuildHostToContinue": "Escolha um host de reconstrução para continuar.",
+    "enterAnOutputPathToContinue": "Informe o caminho de saída para continuar.",
+    "allDevices": "Todos os dispositivos",
+    "earlyAccess": "A restauração de backups como VMs Hyper-V e o Instant Boot estão em acesso antecipado. Esses recursos criam novas VMs a partir de backups em nível de arquivo e podem exigir a instalação manual de drivers em algumas configurações de hardware.",
+    "startFullRestore": "Iniciar restauração completa",
+    "startInstantBoot": "Iniciar Instant Boot",
+    "fullRestoreStarted": "A restauração da VM foi iniciada.",
+    "instantBootStarted": "Instant Boot iniciado. A VM estará disponível em breve."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1791,5 +1853,25 @@
     "stable": "Estável",
     "waiting": "Aguardando",
     "unknown": "Desconhecido"
+  },
+  "stats": {
+    "total_backups": "Total de trabalhos",
+    "snapshots": "Instantâneos",
+    "success_rate": "Taxa de sucesso (24 h)",
+    "devices_covered": "Dispositivos com ponto de restauração",
+    "storage_used": "Armazenamento usado"
+  },
+  "snapshotCards": {
+    "shown": "Mostrando {{shown}} de {{total}}",
+    "showMore": "Mostrar mais"
+  },
+  "backupTabs": {
+    "overview": "Visão geral",
+    "verification": "Verificação",
+    "profiles": "Perfis",
+    "restore": "Restaurar",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Criptografia"
   }
 }

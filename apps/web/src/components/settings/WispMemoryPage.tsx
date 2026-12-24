@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { memoryBlockSubjectText, type MemoryBlockDto } from '@breeze/shared';
@@ -36,6 +37,7 @@ const parseHashTab = (hash: string): TabId | undefined => {
  * never interpreted, linked, or rendered as markup.
  */
 export default function WispMemoryPage() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { t: tCommon } = useTranslation('common');
   // Wisp routes answer 404 where Wisp is off: say so instead of "Failed to load".

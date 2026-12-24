@@ -1,4 +1,5 @@
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useOrgStore } from '../../stores/orgStore';
 import ConversionLedger from './conversion/ConversionLedger';
 import ConversionPendingBanner from './conversion/ConversionPendingBanner';
@@ -39,6 +40,7 @@ const rowName = (row: MonitorRow) => row.name;
 type ListView = 'all' | 'needs-conversion';
 
 export default function MonitorsListPage() {
+  usePageHistory();
   const { t, i18n } = useTranslation(['monitoring', 'common']);
   const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`

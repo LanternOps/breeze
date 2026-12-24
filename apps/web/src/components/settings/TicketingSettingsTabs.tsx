@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import TicketCategoriesPage from './TicketCategoriesPage';
@@ -66,6 +67,7 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
  * "not known yet", never "denied" — see the pending placeholder below.
  */
 export default function TicketingSettingsTabs() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canReadMailbox = can('ticket_mailbox', 'read');

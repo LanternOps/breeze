@@ -555,7 +555,17 @@
         "lockDestinationsDenied": "No tiene permiso para leer los destinos de respaldo, así que no se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
         "providerLockOnceRead": "Se sabrá si se puede elegir el WORM aplicado por el proveedor cuando se hayan leído los destinos de respaldo.",
         "destinationsNotReadNotSaved": "Los destinos de respaldo no se habían leído cuando pulsó Guardar, por lo que no se pudieron comprobar el destino ni el bloqueo elegidos. Guarde de nuevo cuando se hayan leído.",
-        "lockPerOrganization": "El destino predeterminado de cada organización determina si su proveedor admite el bloqueo elegido. Aquí no se comprueba."
+        "lockPerOrganization": "El destino predeterminado de cada organización determina si su proveedor admite el bloqueo elegido. Aquí no se comprueba.",
+        "lastTestFailed": "Última prueba fallida",
+        "testReason": {
+          "host_not_found": "No se encontró el nombre del servidor del punto de conexión. Compruebe si hay un error de escritura.",
+          "refused": "El servidor de almacenamiento rechazó la conexión. Compruebe el punto de conexión y su puerto.",
+          "unreachable": "No se pudo acceder al servidor de almacenamiento.",
+          "timeout": "El servidor de almacenamiento no respondió a tiempo.",
+          "certificate": "No se pudo verificar el certificado del servidor de almacenamiento.",
+          "access_denied": "El almacenamiento rechazó la clave de acceso. Compruebe la clave, su secreto y sus permisos sobre el bucket.",
+          "bucket_not_found": "No se encontró el bucket. Compruebe su nombre y su región."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Software requerido",

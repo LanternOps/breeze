@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatSeedFiles } from './backupDashboardHelpers';
 import SnapshotIntegrityBadge, { isUnverifiedSnapshotStatus } from './SnapshotIntegrityBadge';
+import { ShowMoreSnapshots, snapshotTitle, useShownSnapshots } from './snapshotCards';
 import '../../lib/i18n';
 
 type SeriesPoint = {
@@ -150,7 +151,7 @@ export type RestoreSnapshot = {
   seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
-  label: string;
+  label: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
   size?: string;
@@ -230,6 +231,7 @@ export default function RestoreSnapshotStep({
   const { t } = useTranslation('backup');
   const deviceLabel = (group: SnapshotDeviceGroup) => group.deviceName || t('restoreWizard.unknownDevice');
   const activeGroup = deviceKey === null ? undefined : groups.find((group) => group.key === deviceKey);
+  const { shown, total, showMore } = useShownSnapshots(activeGroup?.snapshots ?? [], snapshotId, activeGroup?.key ?? '');
 
   return (
     <div className="space-y-4">
@@ -283,11 +285,13 @@ export default function RestoreSnapshotStep({
               {t('restoreWizard.chooseTheDeviceToRestore')}
             </div>
           ) : (
+            <>
             <div className="grid gap-4 md:grid-cols-3">
-              {activeGroup.snapshots.map((snapshot) => (
+              {shown.map((snapshot) => (
                 <button
                   type="button"
                   key={snapshot.id}
+                  data-testid="restore-snapshot"
                   aria-pressed={snapshotId === snapshot.id}
                   onClick={() => onSnapshotChange(snapshot.id)}
                   className={cn(
@@ -303,10 +307,10 @@ export default function RestoreSnapshotStep({
                         ? formatBytes(snapshot.sizeBytes)
                         : snapshot.size ?? '--'}
                     </span>
-                    {snapshot.createdAt ? <span>{formatDateTime(snapshot.createdAt)}</span> : null}
+                    {snapshot.label && snapshot.createdAt ? <span>{formatDateTime(snapshot.createdAt)}</span> : null}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                    {snapshot.label}
+                    {snapshotTitle(snapshot)}
                     {snapshot.coverageKind === 'seed_checkpoint' && (
                       <span data-testid="seed-restore-label" className="text-xs text-warning-ink">{t('seedRestore.partial')}</span>
                     )}
@@ -324,6 +328,8 @@ export default function RestoreSnapshotStep({
                 </button>
               ))}
             </div>
+            <ShowMoreSnapshots shown={shown.length} total={total} onMore={showMore} />
+            </>
           )}
         </>
       )}

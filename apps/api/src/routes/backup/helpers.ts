@@ -45,6 +45,14 @@ export function backupJobColumns() {
   return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
 }
 
+/**
+ * A pending job that was never sent because its device is not connected: it
+ * runs on the next connect (#11013). `catchUpUntil` is set only while it waits.
+ */
+export function isWaitingForDevice(job: { status: string; catchUpUntil?: Date | null }): boolean {
+  return job.status === 'pending' && job.catchUpUntil != null;
+}
+
 // Return only the redacted diagnostic, never the job's internal dispatch fields.
 export function backupJobWarning(job: { status: string; warning?: string | null; seedResult?: unknown }): string | undefined {
   if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;

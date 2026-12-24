@@ -565,7 +565,8 @@
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
       "failed": "Başarısız",
-      "reconnecting": "Yeniden bağlanılıyor"
+      "reconnecting": "Yeniden bağlanılıyor",
+      "waiting": "Cihaz bekleniyor..."
     },
     "welcome": "Hoş geldiniz",
     "copy": {
@@ -850,6 +851,7 @@
     "tabHint": "Araç yeni bir sekmede açılır. Sekme açılmadıysa tarayıcınız engellemiştir: bağlanma düğmesine yeniden basın."
   },
   "sessionHistoryPage": {
+    "unknownUser": "Bilinmeyen kullanıcı",
     "detailsTitle": "Oturum ayrıntıları",
     "errors": {
       "exportFetch": "Dışa aktarma için oturumlar alınamadı"

@@ -9,9 +9,7 @@ export function OverdueDeviceRow({ device }: { device: OverdueDevice }) {
     <div className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-4 py-3">
       <div>
         <p className="text-sm font-semibold text-foreground">{device.name}</p>
-        <p className="text-xs text-muted-foreground">
-          {device.owner ?? 'Unassigned'} {device.schedule ? `- ${device.schedule}` : ''}
-        </p>
+        {device.siteName && <p className="text-xs text-muted-foreground">{device.siteName}</p>}
         {(device.online === false || device.running) && (
           <p className="text-xs text-muted-foreground">
             {device.online === false ? t('backupOverviewContent.run.reason.offline') : t('backupOverviewContent.run.reason.already_running')}

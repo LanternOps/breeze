@@ -157,7 +157,6 @@
     "failedToCancelJob": "The job could not be cancelled",
     "notStoppable": "Only queued and running jobs can be stopped",
     "viewDetails": "View details",
-    "stopManyTitle": "Stop {{count}} backup jobs?",
     "stopManyMessage": "{{count}} queued or running backup jobs will be stopped. Jobs that already finished are left as they are.",
     "jobDetailsTitle": "Backup job on {{device}}",
     "bulkCode": {
@@ -190,6 +189,25 @@
     "failedFilesTooltip": "Files that failed during this backup",
     "filesNotBackedUp_one": "{{count}} file not backed up",
     "filesNotBackedUp_other": "{{count}} files not backed up",
+    "kind": {
+      "file": "Files",
+      "system_image": "System image",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "System state"
+    },
+    "trigger": {
+      "scheduled": "Scheduled",
+      "manual": "Started by hand",
+      "incremental": "Incremental"
+    },
+    "stopTitle_one": "Stop {{count}} backup job?",
+    "stopTitle_other": "Stop {{count}} backup jobs?",
+    "stopOneMessage": "The queued or running backup of {{device}} will be stopped.",
+    "stopped_one": "{{formatted}} stopped",
+    "stopped_other": "{{formatted}} stopped",
+    "stoppedOf": "{{stopped}} of {{total}} stopped",
+    "alreadyStopped": "Already stopped",
     "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
   },
   "backupOverviewContent": {
@@ -301,7 +319,12 @@
         "seed_not_due": "The next part of the first backup is not due yet"
       },
       "leftOutHeading": "Left out:"
-    }
+    },
+    "showRecent": "Show recent",
+    "viewAll": "View all",
+    "nothingBackedUpYet": "Nothing is backed up yet.",
+    "setUpBackup": "Set up backup",
+    "success": "Success"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
@@ -440,13 +463,15 @@
     "filesScanned": "Files scanned: {{files}}",
     "filesChecked": "Files checked: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Sent to the device, waiting for it to start",
+      "waiting_for_device": "Waiting for the device to connect",
       "queued_on_device": "Waiting for another backup on this device to finish",
       "waiting_for_previous_run": "Waiting for an interrupted run to be released",
       "checking": "Checking data already uploaded",
       "resuming": "Resuming an interrupted backup",
       "scanning": "Scanning files",
-      "backing_up": "Backing up"
+      "backing_up": "Backing up",
+      "waiting_for_turn": "Waiting for its turn",
+      "sent": "Sent to the device, waiting for it to start"
     },
     "activeJobs": {
       "title": "Backup in progress",
@@ -490,7 +515,9 @@
     "cancelJobFailed": "Failed to cancel job",
     "noJobsYet": "No jobs yet. The first backup will run at the next scheduled time.",
     "noJobs": "No jobs recorded.",
-    "writer": "Writer"
+    "writer": "Writer",
+    "lastBackupCancelled": "Last backup was cancelled",
+    "lastBackupSkipped": "The last scheduled backup was skipped"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Loading vault status...",
@@ -522,7 +549,8 @@
     "unavailableNotice": "Client-side encryption keys are not available yet. Keys listed here are not used to encrypt any backup.",
     "providerEncryptionNote": "Backups are encrypted at rest by the storage provider today, where the storage destination supports it (Amazon S3 server-side encryption).",
     "statusActive": "Active",
-    "statusInactive": "Inactive"
+    "statusInactive": "Inactive",
+    "loadFailed": "The encryption keys could not be loaded"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Loading Hyper-V VMs...",
@@ -571,7 +599,8 @@
     "stateNotRefreshed": "After an action, the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
     "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
     "discoveryFailed": "The discovery failed. Please try again.",
-    "discoveryNoAnswer": "The host did not answer in time. The table was not updated."
+    "discoveryNoAnswer": "The host did not answer in time. The table was not updated.",
+    "earlyAccess": "Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations."
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -699,7 +728,8 @@
     "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryNoAnswer": "The device did not answer in time. The list was not updated.",
     "discoveryUnknown": "No answer came, so the result is not known. The list was read again.",
-    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again."
+    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again.",
+    "earlyAccess": "SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -927,7 +957,22 @@
     "cancelRestoreMessage": "The restore stops. Files that were already written stay on the device, so what was restored can be incomplete.",
     "keepRestoreRunning": "Keep it running",
     "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
-    "filesLoadFailed": "The files in this folder could not be read."
+    "filesLoadFailed": "The files in this folder could not be read.",
+    "noSnapshotSelected": "No snapshot selected",
+    "earlyAccess": "File restore with staging and selective paths is in early access. Resume support for interrupted restores is available but has not been extensively tested.",
+    "steps": {
+      "snapshot": "Select snapshot",
+      "files": "Select files",
+      "review": "Review"
+    },
+    "up": "Up",
+    "loadMore": "Load more",
+    "loadingContents": "Loading snapshot contents...",
+    "noFiles": "No files available for this snapshot.",
+    "alternatePathReview": "Alternate path: {{path}}",
+    "noPathEntered": "(none entered)",
+    "startRestore": "Start restore",
+    "startFailed": "Failed to start restore"
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -988,7 +1033,8 @@
     "figuresFailed": "The SLA figures could not be loaded.",
     "configsFailed": "The SLA configurations could not be loaded.",
     "eventsFailed": "The breach events could not be loaded.",
-    "updateFailed": "Could not change the SLA configuration. Please try again."
+    "updateFailed": "Could not change the SLA configuration. Please try again.",
+    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -1075,7 +1121,9 @@
     "rebuildEngine": "Rebuild engine",
     "manualAttachNote": "Attach the VHDX to a Hyper-V VM manually. Breeze creates the VM for you only when a Windows snapshot is rebuilt on a Windows host with a VM name set.",
     "hypervVmNote": "Breeze creates the Hyper-V VM \"{{vmName}}\" on the rebuild host once the image validates.",
-    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity."
+    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity.",
+    "noneSelected": "None selected",
+    "noOutputPath": "None"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "VM specifications",
@@ -1144,7 +1192,21 @@
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
     "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
     "snapshotsLoadFailed": "The snapshots could not be loaded.",
-    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read.",
+    "snapshotNotVmRestorable": "This backup cannot become a virtual machine. Choose a file or system image backup.",
+    "noSuitableBackup": "No backup here can be restored as a virtual machine.",
+    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "chooseASnapshotToContinue": "Choose a snapshot to continue.",
+    "chooseATargetHostToContinue": "Choose a target host to continue.",
+    "chooseARebuildHostToContinue": "Choose a rebuild host to continue.",
+    "enterAnOutputPathToContinue": "Enter the output path to continue.",
+    "allDevices": "All devices",
+    "earlyAccess": "Restoring backups as Hyper-V VMs and Instant Boot are in early access. These features create new VMs from file-level backups and may require manual driver installation for some hardware configurations.",
+    "startFullRestore": "Start Full Restore",
+    "startInstantBoot": "Start Instant Boot",
+    "fullRestoreStarted": "VM restore started successfully.",
+    "instantBootStarted": "Instant boot initiated. The VM will be available shortly."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1791,5 +1853,25 @@
     "stable": "Stable",
     "waiting": "Waiting",
     "unknown": "Unknown"
+  },
+  "stats": {
+    "total_backups": "Total jobs",
+    "snapshots": "Snapshots",
+    "success_rate": "Success rate (24h)",
+    "devices_covered": "Devices with a restore point",
+    "storage_used": "Storage used"
+  },
+  "snapshotCards": {
+    "shown": "Showing {{shown}} of {{total}}",
+    "showMore": "Show more"
+  },
+  "backupTabs": {
+    "overview": "Overview",
+    "verification": "Verification",
+    "profiles": "Profiles",
+    "restore": "Restore",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Encryption"
   }
 }

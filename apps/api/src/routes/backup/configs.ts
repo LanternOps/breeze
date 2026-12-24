@@ -1,3 +1,9 @@
+import {
+  destinationTestReason,
+  readLastDestinationTest,
+  type DestinationTestOutcome,
+  type DestinationTestReason,
+} from '../../services/backupDestinationTest';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
@@ -717,6 +723,7 @@ configsRoutes.post(
   let status: 'success' | 'failed' | 'unsupported' = 'success';
   let errorMessage: string | null = null;
   let capability: ProviderCapabilityStatus | null = null;
+  let reason: DestinationTestReason | null = null;
 
   try {
     if (row.provider === 'local') {
@@ -746,6 +753,7 @@ configsRoutes.post(
     }
   } catch (error) {
     status = 'failed';
+    reason = destinationTestReason(error);
     errorMessage = error instanceof Error ? error.message : 'Connection test failed';
     capability = {
       objectLock: {
@@ -758,7 +766,7 @@ configsRoutes.post(
   const [updated] = await db
     .update(backupConfigs)
     .set({
-      providerCapabilities: capability,
+      providerCapabilities: { ...capability, connection: { status, reason } satisfies DestinationTestOutcome },
       providerCapabilitiesCheckedAt: checkedAtDate,
       updatedAt: new Date(),
     })
@@ -771,6 +779,7 @@ configsRoutes.post(
     status,
     checkedAt,
     error: errorMessage,
+    reason,
     providerCapabilities: buildCapabilityState(checkedAt, capability),
     config: updated ? toConfigResponse(updated) : undefined,
   };
@@ -801,6 +810,7 @@ function toConfigResponse(row: typeof backupConfigs.$inferSelect) {
       checkedAt,
       (row.providerCapabilities as ProviderCapabilityStatus | null | undefined) ?? null,
     ),
+    lastTest: readLastDestinationTest(row.providerCapabilities, checkedAt),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

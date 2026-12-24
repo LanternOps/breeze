@@ -71,7 +71,7 @@ describe('ProcessDrilldownPanel', () => {
 
     // The on-demand listing is mounted under /system-tools (not /devices) — asserting
     // the full path guards against the 404 the loose '/devices/...' match previously masked.
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenLastCalledWith(expect.stringContaining('/system-tools/devices/dev-1/processes')));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenLastCalledWith(expect.stringContaining('/system-tools/devices/dev-1/processes'), expect.anything()));
     // and the live row actually renders from `data` (regression guard for the array-under-data shape)
     await waitFor(() => expect(screen.getByTestId('process-drilldown-row-0')).toHaveTextContent('live'));
   });

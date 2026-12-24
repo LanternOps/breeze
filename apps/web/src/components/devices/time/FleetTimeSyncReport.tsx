@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import {
   TIME_SYNC_HEALTH,
@@ -28,6 +29,7 @@ type Loaded =
   | { view: 'list'; result: FleetTimeResult }
   | { view: 'domain'; result: FleetTimeDomainsResult };
 export default function FleetTimeSyncReport() {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const currentOrgId = useOrgStore((s) => s.currentOrgId),
     allOrgs = useOrgStore((s) => s.allOrgs),

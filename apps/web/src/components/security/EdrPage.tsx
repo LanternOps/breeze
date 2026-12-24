@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
@@ -27,6 +28,7 @@ const LEGACY_TABS: {
   },
 ];
 export default function EdrPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [hashTab, setActiveTab] = useHashState<EdrTab>("sentinelone", (h) =>

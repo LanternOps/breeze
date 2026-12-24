@@ -855,6 +855,24 @@ describe('backup jobs routes', () => {
     });
   });
 
+  it('says whether a pending job waits for its device, and which kind of backup it is', async () => {
+    permissionsState = undefined;
+    const row = (overrides: Record<string, unknown>) => ({
+      job: makeJob({ status: 'pending', ...overrides }), deviceName: 'D', deviceHostname: 'd', configName: 'C',
+    });
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      row({ id: 'waits', catchUpUntil: new Date('2026-04-02T00:00:00Z'), backupMode: 'mssql', backupType: 'database' }),
+      row({ id: 'turn', catchUpUntil: null, backupMode: null, backupType: 'file' }),
+      row({ id: 'running', status: 'running', catchUpUntil: new Date('2026-04-02T00:00:00Z') }),
+    ]));
+
+    const { data } = await (await app.request('/jobs')).json();
+
+    expect(data.map((j: { waitingForDevice?: boolean }) => j.waitingForDevice)).toEqual([true, false, false]);
+    expect(data[0].kind).toBe('mssql');
+    expect(data[1].kind).toBe('file');
+  });
+
   it('returns null live-progress fields for a legacy job that never reported progress', async () => {
     permissionsState = undefined;
     const jobsChain = makeSelectChain([

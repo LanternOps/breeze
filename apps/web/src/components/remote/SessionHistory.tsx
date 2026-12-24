@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Search,
   Eye,
@@ -29,6 +29,10 @@ import type { ListPageSize } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
+import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { hasPermission, usePermissions } from '@/lib/permissions';
 import { navigateTo } from '@/lib/navigation';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
@@ -189,8 +193,46 @@ type SessionStats = {
 
 type SessionFilters = { type: string; userId: string; date: string; search: string };
 
+/** The longest search the route takes. */
+const SEARCH_MAX = 200;
 const NO_FILTERS: SessionFilters = { type: 'all', userId: 'all', date: 'all', search: '' };
 const SEARCH_DELAY_MS = 300;
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+type HistoryView = { filters: SessionFilters; page: number; pageSize: ListPageSize };
+const DEFAULT_VIEW: HistoryView = { filters: NO_FILTERS, page: 1, pageSize: 25 };
+const DATE_RANGES = ['today', 'yesterday', 'week', 'month'];
+const USER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** `#q=…&page=…&type=…&user=…&date=…`; what no filter has is left out. */
+function parseHistoryHash(hash: string): HistoryView {
+  const list = parseListHash(hash);
+  const { params } = parseHashGrammar(hash, []);
+  const chosen = (key: string, valid: (value: string) => boolean) => {
+    const value = params[key]?.[0];
+    return value !== undefined && valid(value) ? value : 'all';
+  };
+  return {
+    filters: {
+      type: chosen('type', (value) => Object.hasOwn(sessionTypeConfig, value)),
+      userId: chosen('user', (value) => USER_ID.test(value)),
+      date: chosen('date', (value) => DATE_RANGES.includes(value)),
+      search: list.search.slice(0, SEARCH_MAX).trim(),
+    },
+    page: list.page,
+    pageSize: list.pageSize ?? DEFAULT_VIEW.pageSize,
+  };
+}
+
+function writeHistoryHash({ filters: { type, userId, date, search }, page, pageSize }: HistoryView): void {
+  const current = window.location.hash;
+  const list = writeListHash(current, {
+    ...parseListHash(current), search, page, pageSize: pageSize === DEFAULT_VIEW.pageSize ? null : pageSize,
+  });
+  const own = (value: string) => (value === 'all' ? null : [value]);
+  const next = writeHashKeys(list, { type: own(type), user: own(userId), date: own(date) }, []);
+  if (next !== current) replaceUrl(window.location.pathname + window.location.search + next);
+}
 
 /** The filters as the server takes them: every filter covers all sessions, not the rows on the page. */
 function filterQuery({ type, userId, date, search }: SessionFilters): URLSearchParams {
@@ -246,10 +288,22 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
   // The server lists a caller's own sessions; only a platform account gets those of everyone.
   const ofAllUsers = jwt.status === 'resolved' && jwt.claims.scope === 'system';
 
-  const [filters, setFilters] = useState<SessionFilters>(NO_FILTERS);
+  // Filters and page live in the address, so that a reload or a link shows the same list.
+  const shown = useRef(DEFAULT_VIEW);
+  const [{ filters, page, pageSize }, setView] = useHashState<HistoryView>(DEFAULT_VIEW, (hash) => {
+    // The same view stays the same object, so that it is not asked for again.
+    const next = parseHistoryHash(hash);
+    return JSON.stringify(next) === JSON.stringify(shown.current) ? shown.current : next;
+  });
+  shown.current = { filters, page, pageSize };
   const [searchText, setSearchText] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<ListPageSize>(25);
+  // The first request waits until the address was read.
+  const [ready, setReady] = useState(false);
+  useIsomorphicLayoutEffect(() => setReady(true), []);
+  // A link, Back or Forward puts its search into the box.
+  useIsomorphicLayoutEffect(() => {
+    setSearchText((text) => (text.trim() === filters.search ? text : filters.search));
+  }, [filters.search]);
   const [reload, setReload] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -264,26 +318,33 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
   const [listOrgId, setListOrgId] = useState(currentOrgId);
   if (listOrgId !== currentOrgId) {
     setListOrgId(currentOrgId);
-    setPage(1);
     setSessions([]);
     setTotals(null);
     setUsers(new Map());
-    setFilters((current) => ({ ...current, userId: 'all' }));
+    // The first organization of a visit is the one the address was opened for: its page and user stay.
+    if (listOrgId) setView({ filters: { ...filters, userId: 'all' }, page: 1, pageSize });
   }
+  useIsomorphicLayoutEffect(() => {
+    if (ready) writeHistoryHash(shown.current);
+  }, [listOrgId]);
 
-  const changeFilters = (change: Partial<SessionFilters>) => {
-    setFilters((current) => ({ ...current, ...change }));
-    setPage(1);
+  const changeView = (change: Partial<HistoryView>) => {
+    const next = { filters, page: 1, pageSize, ...change };
+    writeHistoryHash(next);
+    setView(next);
   };
+  const changeFilters = (change: Partial<SessionFilters>) => changeView({ filters: { ...filters, ...change } });
 
   useEffect(() => {
     const search = searchText.trim();
     if (search === filters.search) return;
     const timer = setTimeout(() => changeFilters({ search }), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [searchText, filters.search]);
+  // `filters` holds everything `changeFilters` reads that can change meanwhile
+  }, [searchText, filters, pageSize]);
 
   useEffect(() => {
+    if (!ready) return;
     const request = ++requestRef.current;
     const isCurrent = () => request === requestRef.current;
     setIsLoading(true);
@@ -320,7 +381,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     return () => {
       requestRef.current += 1;
     };
-  }, [filters, page, pageSize, reload, listOrgId]);
+  }, [ready, filters, page, pageSize, reload, listOrgId]);
 
   const stats = totals?.for === filters ? totals.stats : null;
   const total = totals?.for === filters ? totals.total : null;
@@ -370,14 +431,14 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.totalDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.totalDurationSeconds)}</p>
+            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? '-' : formatDuration(stats.totalDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.averageDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.avgDurationSeconds)}</p>
+            <p className="mt-1 text-2xl font-bold">{stats.totalSessions === 0 ? '-' : formatDuration(stats.avgDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -399,7 +460,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
               type="search"
               placeholder={t('sessionHistory.searchPlaceholder')}
               aria-label={t('sessionHistory.searchPlaceholder')}
-              maxLength={200}
+              maxLength={SEARCH_MAX}
               value={searchText}
               onChange={event => setSearchText(event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -418,7 +479,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
             <option value="file_transfer">{t('sessionHistory.types.fileTransfer')}</option>
           </FilterSelect>
 
-          {ofAllUsers && users.size > 1 && (
+          {ofAllUsers && (users.size > 1 || filters.userId !== 'all') && (
           <FilterSelect
             label={t('sessionHistory.filters.userFilterLabel')}
             value={filters.userId}
@@ -429,6 +490,10 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
             {Array.from(users, ([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
+            {/* A link can name someone without a session in the list. */}
+            {filters.userId !== 'all' && !users.has(filters.userId) && (
+              <option value={filters.userId}>{t('sessionHistoryPage.unknownUser')}</option>
+            )}
           </FilterSelect>
           )}
 
@@ -601,11 +666,8 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
           pageSize={pageSize}
           total={total}
           pageRowCount={sessions.length}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
+          onPageChange={(next) => changeView({ page: next })}
+          onPageSizeChange={(size) => changeView({ pageSize: size })}
           testId="session-history-pager"
         />
       )}

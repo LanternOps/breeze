@@ -555,7 +555,17 @@
         "lockDestinationsDenied": "Non hai l’autorizzazione a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
         "providerLockOnceRead": "Si saprà se il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
         "destinationsNotReadNotSaved": "Le destinazioni di backup non erano ancora lette al momento del salvataggio, quindi la destinazione e il blocco scelti non sono stati verificati. Salva di nuovo quando sono state lette.",
-        "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato."
+        "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato.",
+        "lastTestFailed": "Ultimo test non riuscito",
+        "testReason": {
+          "host_not_found": "Il nome del server dell'endpoint di archiviazione non è stato trovato. Controlla che sia scritto correttamente.",
+          "refused": "Il server di archiviazione ha rifiutato la connessione. Controlla l'endpoint e la porta.",
+          "unreachable": "Impossibile raggiungere il server di archiviazione.",
+          "timeout": "Il server di archiviazione non ha risposto in tempo.",
+          "certificate": "Impossibile verificare il certificato del server di archiviazione.",
+          "access_denied": "L'archiviazione ha rifiutato la chiave di accesso. Controlla la chiave, il segreto e i diritti sul bucket.",
+          "bucket_not_found": "Bucket non trovato. Controlla il nome e la regione."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Software obbligatorio",

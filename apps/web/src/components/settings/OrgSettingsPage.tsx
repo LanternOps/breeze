@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import {
@@ -253,6 +254,7 @@ export async function runOrgNameSave(
 }
 
 export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPageProps) {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Seeded SSR-safe with the default tab; the hash is applied client-side in

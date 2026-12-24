@@ -503,7 +503,7 @@ On Windows, terminal sessions use the modern **ConPTY** pseudo-console API, so c
 
 2. Click **Connect** and select **Terminal**.
 
-3. A browser terminal window opens. Wait for the **connected** indicator in the toolbar before typing — the terminal is ready only after the WebRTC P2P connection is fully established and the agent confirms the PTY is open.
+3. A browser terminal window opens. Wait for the **connected** indicator in the toolbar before typing — the terminal is ready only after the WebRTC P2P connection is fully established and the agent confirms the PTY is open. Until the device's shell answers, the toolbar says **Waiting for the device...**.
 
 4. Resizing the browser window (or the terminal pane) automatically adjusts the PTY dimensions on the device.
 
@@ -538,6 +538,8 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 5. **End session** revokes the client's credentials, tells it to remove itself, and drops its connection.
 
 </Steps>
+
+The search, the filters and the page of the session history are part of the address, so you can bookmark or share a filtered list.
 
 Clicking a row in the session history re-opens a live detail panel for that session — you can connect to (or end) a still-active session from history.
 

@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { backupConfigs, backupJobs, backupSnapshots, devices } from '../../db/schema';
+import {
+  backupConfigs, backupJobs, backupProviderConnections, backupProviderCustomers, backupProviderDevices, backupSnapshots, devices,
+} from '../../db/schema';
 import {
   configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
 } from '../../db/schema/configurationPolicies';
@@ -176,5 +178,35 @@ describe('GET /backup/overdue-devices', () => {
     const asked = await whole(`/backup/overdue-devices?orgId=${b.orgId}`);
     expect(asked.status).toBeGreaterThanOrEqual(400);
     expect(asked.body?.data).toBeUndefined();
+  });
+});
+
+describe('GET /backup/dashboard for an organization without a backup policy', () => {
+  it('counts the device that a connected provider covers, and says that nothing is backed up only without one', async () => {
+    const db = getTestDb();
+    const { id: partnerId } = await createPartner();
+    const seed = async () => {
+      const { id: orgId } = await createOrganization({ partnerId });
+      const { id: siteId } = await createSite({ orgId });
+      const [device] = await db.insert(devices).values({
+        orgId, siteId, agentId: randomUUID(), hostname: 'srv', osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+      }).returning();
+      const read = await reader(partnerId, orgId, null);
+      return { orgId, deviceId: device!.id, coverage: async () => (await read('/backup/dashboard')).body.data.coverage };
+    };
+    const atVendor = await seed();
+    const nowhere = await seed();
+    const [connection] = await db.insert(backupProviderConnections)
+      .values({ partnerId, provider: 'cove', name: 'Cove', credentialsEncrypted: 'enc:test', vendorRootId: '1', vendorRootName: 'Root' }).returning();
+    const [customer] = await db.insert(backupProviderCustomers).values({
+      connectionId: connection!.id, partnerId, vendorCustomerId: '2', vendorCustomerName: 'Acme', orgId: atVendor.orgId, mappingSource: 'manual',
+    }).returning();
+    await db.insert(backupProviderDevices).values({
+      connectionId: connection!.id, partnerId, orgId: atVendor.orgId, customerId: customer!.id, provider: 'cove',
+      vendorDeviceId: '3', vendorDeviceName: 'SRV', breezeDeviceId: atVendor.deviceId, status: 'completed', lastSuccessAt: new Date(), lastSessionAt: new Date(),
+    });
+
+    expect(await atVendor.coverage()).toEqual({ protectedDevices: 1, nothingBackedUp: false });
+    expect(await nowhere.coverage()).toEqual({ protectedDevices: 0, nothingBackedUp: true });
   });
 });

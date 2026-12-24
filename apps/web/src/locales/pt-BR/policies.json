@@ -555,7 +555,17 @@
         "lockDestinationsDenied": "Você não tem permissão para ler os destinos de backup, portanto não se sabe se o provedor oferece suporte ao bloqueio escolhido. O bloqueio permanece como está salvo.",
         "providerLockOnceRead": "Só se saberá se o WORM imposto pelo provedor pode ser escolhido depois que os destinos de backup forem lidos.",
         "destinationsNotReadNotSaved": "Os destinos de backup não tinham sido lidos quando você clicou em Salvar, portanto o destino e o bloqueio escolhidos não puderam ser verificados. Salve novamente quando eles forem lidos.",
-        "lockPerOrganization": "O destino padrão de cada organização determina se o provedor dela oferece suporte ao bloqueio escolhido. Isso não é verificado aqui."
+        "lockPerOrganization": "O destino padrão de cada organização determina se o provedor dela oferece suporte ao bloqueio escolhido. Isso não é verificado aqui.",
+        "lastTestFailed": "Último teste falhou",
+        "testReason": {
+          "host_not_found": "O nome do servidor do endpoint de armazenamento não foi encontrado. Verifique se há erro de digitação.",
+          "refused": "O servidor de armazenamento recusou a conexão. Verifique o endpoint e a porta.",
+          "unreachable": "Não foi possível acessar o servidor de armazenamento.",
+          "timeout": "O servidor de armazenamento não respondeu a tempo.",
+          "certificate": "Não foi possível verificar o certificado do servidor de armazenamento.",
+          "access_denied": "O armazenamento recusou a chave de acesso. Verifique a chave, o segredo e as permissões no bucket.",
+          "bucket_not_found": "O bucket não foi encontrado. Verifique o nome e a região."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",

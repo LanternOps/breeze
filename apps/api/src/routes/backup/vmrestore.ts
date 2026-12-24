@@ -17,6 +17,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { queueCommandForExecution, CommandTypes } from '../../services/commandQueue';
 import { PERMISSIONS } from '../../services/permissions';
 import { startRebuildEngineVmRestore } from '../../services/vmRestoreRebuildEngine';
+import { snapshotVmRestoreRefusal } from '../../services/vmRestoreEligibility';
 import { getUserEpochs } from '../../services/authEpochs';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
@@ -269,6 +270,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db
@@ -447,6 +450,8 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
     const [targetDevice] = await db

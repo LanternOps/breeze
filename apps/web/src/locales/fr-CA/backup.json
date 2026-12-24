@@ -157,7 +157,6 @@
     "failedToCancelJob": "Échec de l'annulation de la tâche",
     "notStoppable": "Seules les tâches en attente et en cours peuvent être arrêtées",
     "viewDetails": "Afficher les détails",
-    "stopManyTitle": "Arrêter {{count}} tâches de sauvegarde?",
     "stopManyMessage": "{{count}} tâches de sauvegarde en attente ou en cours seront arrêtées. Les tâches déjà terminées restent telles quelles.",
     "jobDetailsTitle": "Tâche de sauvegarde sur {{device}}",
     "bulkCode": {
@@ -190,6 +189,25 @@
     "failedFilesTooltip": "Fichiers en échec lors de cette sauvegarde",
     "filesNotBackedUp_one": "{{count}} fichier non sauvegardé",
     "filesNotBackedUp_other": "{{count}} fichiers non sauvegardés",
+    "kind": {
+      "file": "Fichiers",
+      "system_image": "Image système",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "État du système"
+    },
+    "trigger": {
+      "scheduled": "Planifiée",
+      "manual": "Lancée manuellement",
+      "incremental": "Incrémentielle"
+    },
+    "stopTitle_one": "Arrêter {{count}} tâche de sauvegarde?",
+    "stopTitle_other": "Arrêter {{count}} tâches de sauvegarde?",
+    "stopOneMessage": "La sauvegarde de {{device}}, en attente ou en cours, sera arrêtée.",
+    "stopped_one": "{{formatted}} arrêtée",
+    "stopped_other": "{{formatted}} arrêtées",
+    "stoppedOf": "{{stopped}} sur {{total}} arrêtées",
+    "alreadyStopped": "Déjà arrêtées",
     "linkedJobNotFound": "La tâche de sauvegarde de ce lien est introuvable. Elle a peut-être été supprimée ou appartient à une autre organisation."
   },
   "backupOverviewContent": {
@@ -301,7 +319,12 @@
         "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
       },
       "leftOutHeading": "Non inclus :"
-    }
+    },
+    "showRecent": "Afficher les récentes",
+    "viewAll": "Tout afficher",
+    "nothingBackedUpYet": "Rien n'est encore sauvegardé.",
+    "setUpBackup": "Configurer la sauvegarde",
+    "success": "Réussi"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",
@@ -440,13 +463,15 @@
     "filesScanned": "Fichiers analysés: {{files}}",
     "filesChecked": "Fichiers vérifiés: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
+      "waiting_for_device": "En attente de la connexion de l'appareil",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
       "waiting_for_previous_run": "En attente de la libération d’une exécution interrompue",
       "checking": "Vérification des données déjà téléversées",
       "resuming": "Reprise d’une sauvegarde interrompue",
       "scanning": "Analyse des fichiers",
-      "backing_up": "Sauvegarde en cours"
+      "backing_up": "Sauvegarde en cours",
+      "waiting_for_turn": "En attente de son tour",
+      "sent": "Envoyée à l'appareil, en attente de démarrage"
     },
     "activeJobs": {
       "title": "Sauvegarde en cours d’exécution",
@@ -490,7 +515,9 @@
     "cancelJobFailed": "Impossible d’annuler la tâche",
     "noJobsYet": "Aucune tâche pour le moment. La première sauvegarde s’exécutera à la prochaine heure planifiée.",
     "noJobs": "Aucune tâche enregistrée.",
-    "writer": "Écrivain"
+    "writer": "Écrivain",
+    "lastBackupCancelled": "La dernière sauvegarde a été annulée",
+    "lastBackupSkipped": "La dernière sauvegarde planifiée a été ignorée"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Chargement de l’état du coffre...",
@@ -522,7 +549,8 @@
     "unavailableNotice": "Les clés de chiffrement côté client ne sont pas encore offertes. Les clés listées ici ne servent à chiffrer aucune sauvegarde.",
     "providerEncryptionNote": "Aujourd'hui, les sauvegardes sont chiffrées au repos par le fournisseur de stockage, lorsque la destination le prend en charge (chiffrement côté serveur d'Amazon S3).",
     "statusActive": "Active",
-    "statusInactive": "Inactive"
+    "statusInactive": "Inactive",
+    "loadFailed": "Les clés de chiffrement n'ont pas pu être chargées"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Chargement des Hyper-V VMs...",
@@ -571,7 +599,8 @@
     "stateNotRefreshed": "Après une action, le nouvel état n’a pas pu être lu sur l’hôte. Le tableau affiche toujours l’état à l’heure indiquée à côté. Lancez une détection pour l’actualiser.",
     "discoveryUnreadable": "L’hôte a répondu, mais sa liste de machines virtuelles n’a pas pu être lue. Le tableau n’a pas été actualisé.",
     "discoveryFailed": "La détection a échoué. Veuillez réessayer.",
-    "discoveryNoAnswer": "L’hôte n’a pas répondu à temps. Le tableau n’a pas été mis à jour."
+    "discoveryNoAnswer": "L’hôte n’a pas répondu à temps. Le tableau n’a pas été mis à jour.",
+    "earlyAccess": "La sauvegarde et la restauration des VM Hyper-V sont en accès anticipé. L'exportation, l'importation et la gestion des points de contrôle fonctionnent, mais peuvent ne pas couvrir toutes les configurations de VM."
   },
   "hypervVMActions": {
     "powerControls": "Contrôles de puissance",
@@ -699,7 +728,8 @@
     "discoveryFound_other": "Détection terminée : {{count}} instances SQL Server trouvées.",
     "discoveryNoAnswer": "L’appareil n’a pas répondu à temps. La liste n’a pas été mise à jour.",
     "discoveryUnknown": "Aucune réponse n’est arrivée; le résultat est donc inconnu. La liste a été relue.",
-    "discoveryUnknownUnread": "Aucune réponse n’est arrivée; le résultat est donc inconnu. La liste n’a pas pu être relue."
+    "discoveryUnknownUnread": "Aucune réponse n’est arrivée; le résultat est donc inconnu. La liste n’a pas pu être relue.",
+    "earlyAccess": "La sauvegarde SQL Server est en accès anticipé. La découverte et les chaînes de sauvegarde fonctionnent, mais la récupération exige encore l'utilisation directe de l'API ou l'intervention d'un opérateur."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Chargement des outils de récupération pour le bootstrap...",
@@ -927,7 +957,22 @@
     "cancelRestoreMessage": "La restauration s’arrête. Les fichiers déjà écrits restent sur l’appareil ; le résultat peut donc être incomplet.",
     "keepRestoreRunning": "Laisser continuer",
     "historyLoadFailed": "Impossible de lire l’historique des restaurations. Breeze ne peut donc pas dire lesquelles ont été exécutées.",
-    "filesLoadFailed": "Impossible de lire les fichiers de ce dossier."
+    "filesLoadFailed": "Impossible de lire les fichiers de ce dossier.",
+    "noSnapshotSelected": "Aucun instantané sélectionné",
+    "earlyAccess": "La restauration de fichiers avec dossier intermédiaire et chemins sélectionnés est en accès anticipé. La reprise des restaurations interrompues est possible, mais n'a pas été testée de manière approfondie.",
+    "steps": {
+      "snapshot": "Choisir l'instantané",
+      "files": "Choisir les fichiers",
+      "review": "Vérifier"
+    },
+    "up": "Remonter",
+    "loadMore": "Charger plus",
+    "loadingContents": "Chargement du contenu de l'instantané...",
+    "noFiles": "Aucun fichier disponible pour cet instantané.",
+    "alternatePathReview": "Chemin alternatif : {{path}}",
+    "noPathEntered": "(non indiqué)",
+    "startRestore": "Lancer la restauration",
+    "startFailed": "Impossible de lancer la restauration"
   },
   "sLAConfigDialog": {
     "seedGrace": "Délai de grâce pour la sauvegarde initiale (jours)",
@@ -988,7 +1033,8 @@
     "figuresFailed": "Impossible de charger les chiffres du SLA.",
     "configsFailed": "Impossible de charger les configurations SLA.",
     "eventsFailed": "Impossible de charger les événements de violation.",
-    "updateFailed": "Impossible de modifier la configuration SLA. Veuillez réessayer."
+    "updateFailed": "Impossible de modifier la configuration SLA. Veuillez réessayer.",
+    "earlyAccess": "La surveillance des SLA de sauvegarde est en accès anticipé. Le suivi de la conformité RPO/RTO et les alertes de manquement fonctionnent, mais les seuils et les délais de détection peuvent devoir être ajustés."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",
@@ -1075,7 +1121,9 @@
     "rebuildEngine": "Moteur de reconstruction",
     "manualAttachNote": "Attachez le VHDX à une VM Hyper-V manuellement. Breeze crée la VM pour vous seulement quand un instantané Windows est reconstruit sur un hôte Windows avec un nom de VM indiqué.",
     "hypervVmNote": "Breeze crée la VM Hyper-V « {{vmName}} » sur l'hôte de reconstruction dès que l'image est validée.",
-    "newIdentityNote": "L'image reconstruite reçoit toujours une nouvelle identité de machine et ne reprend jamais celle de l'appareil d'origine."
+    "newIdentityNote": "L'image reconstruite reçoit toujours une nouvelle identité de machine et ne reprend jamais celle de l'appareil d'origine.",
+    "noneSelected": "Aucune sélection",
+    "noOutputPath": "Non indiqué"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Spécifications VM",
@@ -1144,7 +1192,21 @@
     "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
     "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané.",
     "snapshotsLoadFailed": "Impossible de charger les instantanés.",
-    "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue."
+    "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue.",
+    "snapshotNotVmRestorable": "Cette sauvegarde ne peut pas devenir une machine virtuelle. Choisissez une sauvegarde de fichiers ou d'image système.",
+    "noSuitableBackup": "Aucune de ces sauvegardes ne peut être restaurée comme machine virtuelle.",
+    "unsuitableBackups_one": "{{formatted}} sauvegarde n'est pas affichée, car elle ne peut pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
+    "unsuitableBackups_other": "{{formatted}} sauvegardes ne sont pas affichées, car elles ne peuvent pas devenir une machine virtuelle ici. Les sauvegardes SQL Server et Hyper-V se restaurent dans leurs propres onglets.",
+    "chooseASnapshotToContinue": "Choisissez un instantané pour continuer.",
+    "chooseATargetHostToContinue": "Choisissez un hôte cible pour continuer.",
+    "chooseARebuildHostToContinue": "Choisissez un hôte de reconstruction pour continuer.",
+    "enterAnOutputPathToContinue": "Saisissez le chemin de sortie pour continuer.",
+    "allDevices": "Tous les appareils",
+    "earlyAccess": "La restauration de sauvegardes en VM Hyper-V et le boot instantané sont en accès anticipé. Ces fonctions créent de nouvelles VM à partir de sauvegardes de fichiers et peuvent nécessiter l'installation manuelle de pilotes pour certaines configurations matérielles.",
+    "startFullRestore": "Lancer la restauration complète",
+    "startInstantBoot": "Lancer le boot instantané",
+    "fullRestoreStarted": "La restauration de la VM a été lancée.",
+    "instantBootStarted": "Boot instantané lancé. La VM sera disponible sous peu."
   },
   "vaultConfigDialog": {
     "device": "Appareil",
@@ -1791,5 +1853,25 @@
     "stable": "État stable",
     "waiting": "En attente",
     "unknown": "Inconnu"
+  },
+  "stats": {
+    "total_backups": "Total des tâches",
+    "snapshots": "Instantanés",
+    "success_rate": "Taux de réussite (24 h)",
+    "devices_covered": "Appareils avec un point de restauration",
+    "storage_used": "Stockage utilisé"
+  },
+  "snapshotCards": {
+    "shown": "{{shown}} sur {{total}} affichés",
+    "showMore": "Afficher plus"
+  },
+  "backupTabs": {
+    "overview": "Aperçu",
+    "verification": "Vérification",
+    "profiles": "Profils",
+    "restore": "Restaurer",
+    "vault": "Caveau",
+    "sla": "SLA",
+    "encryption": "Chiffrement"
   }
 }
