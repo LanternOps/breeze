@@ -72,12 +72,12 @@ type DeviceSummary = {
 };
 
 const vmStateConfig: Record<VmState, { label: string; className: string }> = {
-  Running: { label: 'Running', className: 'text-success bg-success/10' },
+  Running: { label: 'Running', className: 'text-success-ink bg-success/10' },
   Off: { label: 'Off', className: 'text-muted-foreground bg-muted' },
-  Saved: { label: 'Saved', className: 'text-warning bg-warning/10' },
-  Paused: { label: 'Paused', className: 'text-warning bg-warning/10' },
-  Starting: { label: 'Starting', className: 'text-primary bg-primary/10' },
-  Stopping: { label: 'Stopping', className: 'text-destructive bg-destructive/10' },
+  Saved: { label: 'Saved', className: 'text-warning-ink bg-warning/10' },
+  Paused: { label: 'Paused', className: 'text-warning-ink bg-warning/10' },
+  Starting: { label: 'Starting', className: 'text-primary-ink bg-primary/10' },
+  Stopping: { label: 'Stopping', className: 'text-destructive-ink bg-destructive/10' },
   Unknown: { label: 'Unknown', className: 'text-muted-foreground bg-muted' },
 };
 
@@ -392,12 +392,12 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
       {message && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {message}
         </div>
       )}
@@ -592,7 +592,7 @@ function VmRow({
         <td className="px-4 py-3 text-muted-foreground">{vhdCount ?? '--'}</td>
         <td className="px-4 py-3">
           {vm.rctEnabled ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
               <ShieldCheck className="h-3 w-3" />
               {t('hypervDashboard.on')} </span>
           ) : (
@@ -601,7 +601,7 @@ function VmRow({
         </td>
         <td className="px-4 py-3">
           {hasPassthroughDisk ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
               <AlertTriangle className="h-3 w-3" />
               {t('hypervDashboard.passThrough')} </span>
           ) : (

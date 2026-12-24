@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Aucun outil de gestion détecté sur cet appareil.",
     "scanWarnings": "Avertissements de balayage",
     "lastScanned": "Dernier scan :",
-    "scanDuration": "Durée de l’échographie :"
+    "scanDuration": "Durée de l’échographie :",
+    "toolStatus": {
+      "active": "Actif",
+      "installed": "Installé",
+      "unknown": "Inconnu"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Impossible de charger les métriques",
@@ -2504,6 +2509,12 @@
       "target": "Cible",
       "type": "Type",
       "vendor": "Fournisseur"
+    },
+    "targets": {
+      "organization": "Organisation",
+      "site": "Site",
+      "group": "Groupe",
+      "device": "Appareil"
     }
   },
   "devicePlaybookHistory": {

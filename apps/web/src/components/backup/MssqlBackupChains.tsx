@@ -33,7 +33,7 @@ const timeOf = (value: unknown): string | null => {
 const HEALTH: Record<string, { key: string; className: string }> = {
   // Not green: it says that no break was recorded, not that the chain can be restored.
   active: { key: 'mssqlDashboard.chains.health.active', className: 'bg-muted text-foreground' },
-  broken: { key: 'mssqlDashboard.chains.health.broken', className: 'bg-destructive/10 text-destructive' },
+  broken: { key: 'mssqlDashboard.chains.health.broken', className: 'bg-destructive/10 text-destructive-ink' },
 };
 
 const CONTINUITY: Record<string, string> = {

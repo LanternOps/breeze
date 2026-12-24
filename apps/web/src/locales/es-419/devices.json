@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "No se detectaron herramientas de administración en este dispositivo.",
     "scanWarnings": "Advertencias de escaneo",
     "lastScanned": "Último escaneado:",
-    "scanDuration": "Duración del escaneo:"
+    "scanDuration": "Duración del escaneo:",
+    "toolStatus": {
+      "active": "Activa",
+      "installed": "Instalada",
+      "unknown": "Desconocido"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "No se pudieron cargar las métricas",
@@ -2504,6 +2509,12 @@
       "target": "Objetivo",
       "type": "Tipo",
       "vendor": "Proveedor"
+    },
+    "targets": {
+      "organization": "Organización",
+      "site": "Sitio",
+      "group": "Grupo",
+      "device": "Dispositivo"
     }
   },
   "devicePlaybookHistory": {

@@ -61,8 +61,10 @@ const ROLE_ICONS: Record<DeviceRole | 'website' | 'service', ComponentType<{ cla
   service: Cloud,
 };
 
+/** The role in the language of the person; call it while rendering, not when a module loads. */
 export function getDeviceRoleLabel(role: string): string {
-  return deviceRoleLabel(role);
+  const label = deviceRoleLabel(role);
+  return i18n.t(/* i18n-dynamic */ `devices:deviceList.roles.${role}`, { defaultValue: label });
 }
 
 export function getDeviceRoleIcon(role: string): ComponentType<{ className?: string }> {

@@ -185,6 +185,31 @@ describe('QuoteLineRows — money-formatted price/cost inputs', () => {
     expect(priceEl.value).toBe('.');
   });
 
+  it.each([['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a cost of 0 or more.']])('refuses the cost %s and keeps it in the field', async (value, message) => {
+    render(<QuoteEditor detail={detailWith([{ ...baseLine, unitCost: '100.00' }])} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-editor-toggle-internal'));
+    fireEvent.click(screen.getByTestId('quote-line-internal-toggle-line-1'));
+    const cost = screen.getByTestId('quote-line-cost-line-1') as HTMLInputElement;
+    fireEvent.focus(cost);
+    fireEvent.change(cost, { target: { value } });
+    fireEvent.blur(cost);
+    expect(screen.getByTestId('quote-line-cost-error-line-1')).toHaveTextContent(message);
+    expect(cost.value).toBe(value);
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
+
+  it.each([['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']])('refuses the price %s in the new-line row', async (value, message) => {
+    render(<QuoteEditor detail={detailWith([baseLine])} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId('quote-ghost-name-blk-1'), { target: { value: 'Backup agent' } });
+    const price = screen.getByTestId('quote-ghost-price-blk-1') as HTMLInputElement;
+    fireEvent.focus(price);
+    fireEvent.change(price, { target: { value } });
+    fireEvent.click(screen.getByTestId('quote-ghost-add-blk-1'));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    fireEvent.blur(price);
+    expect(price.value).toBe(value);
+  });
+
   it('grows the input width for a long (7-digit) price instead of clipping it', async () => {
     render(<QuoteEditor detail={detailWith([{ ...baseLine, unitPrice: '1234567.89', lineTotal: '1234567.89' }])} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());

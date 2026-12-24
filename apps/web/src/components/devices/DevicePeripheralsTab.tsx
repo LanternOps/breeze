@@ -247,8 +247,8 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                   <tr key={p.id} className="text-sm">
                     <td className="px-4 py-3 font-medium">{p.name}</td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium capitalize">
-                        {p.deviceClass.replace('_', ' ')}
+                      <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                        {t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${p.deviceClass}`, { defaultValue: p.deviceClass.replace('_', ' ') })}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -256,7 +256,7 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                         {t(/* i18n-dynamic */ `devicePeripheralsTab.actions.${p.action}`, { defaultValue: p.action.replace('_', ' ') })}
                       </span>
                     </td>
-                    <td className="px-4 py-3 capitalize text-muted-foreground">{p.targetType}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{t(/* i18n-dynamic */ `devicePeripheralsTab.targets.${p.targetType}`, { defaultValue: p.targetType })}</td>
                   </tr>
                 ))}
               </tbody>

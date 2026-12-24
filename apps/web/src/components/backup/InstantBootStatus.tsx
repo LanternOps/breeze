@@ -19,10 +19,10 @@ type InstantBootStatusRow = {
 };
 
 const statusConfig: Record<InstantBootStatusRow['status'], { label: string; className: string; icon: typeof Loader2 }> = {
-  booting: { label: 'Booting', className: 'text-primary bg-primary/10', icon: Loader2 },
-  running: { label: 'Running', className: 'text-success bg-success/10', icon: Zap },
-  completed: { label: 'Completed', className: 'text-success bg-success/10', icon: Zap },
-  failed: { label: 'Failed', className: 'text-destructive bg-destructive/10', icon: AlertCircle },
+  booting: { label: 'Booting', className: 'text-primary-ink bg-primary/10', icon: Loader2 },
+  running: { label: 'Running', className: 'text-success-ink bg-success/10', icon: Zap },
+  completed: { label: 'Completed', className: 'text-success-ink bg-success/10', icon: Zap },
+  failed: { label: 'Failed', className: 'text-destructive-ink bg-destructive/10', icon: AlertCircle },
 };
 
 // Instant boot is a hidden feature in the feature maturity registry: the status
@@ -80,7 +80,7 @@ function InstantBootStatusBody() {
 
   if (error) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
         {error}
       </div>
     );

@@ -535,7 +535,12 @@
     "snapshot": "instantâneo",
     "stored": "armazenado",
     "snapshotCount_one": "{{count}} instantâneo armazenado",
-    "snapshotCount_other": "{{count}} instantâneos armazenados"
+    "snapshotCount_other": "{{count}} instantâneos armazenados",
+    "types": {
+      "local": "Disco local",
+      "usb": "USB",
+      "smb": "Compartilhamento de rede (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Carregando chaves de criptografia...",
@@ -1874,5 +1879,9 @@
     "vault": "Vault",
     "sla": "SLA",
     "encryption": "Criptografia"
+  },
+  "verificationTypes": {
+    "integrity": "Verificação de integridade",
+    "test_restore": "Restauração de teste"
   }
 }

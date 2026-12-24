@@ -76,11 +76,11 @@ type Props = {
 };
 
 const statusConfig: Record<string, { labelKey: string; color: string; icon: typeof Clock }> = {
-  pending: { labelKey: 'pending', color: 'bg-yellow-500/15 text-yellow-700 border-yellow-500/30', icon: Clock },
-  approved: { labelKey: 'approved', color: 'bg-green-500/15 text-green-700 border-green-500/30', icon: CheckCircle2 },
-  rejected: { labelKey: 'rejected', color: 'bg-red-500/15 text-red-700 border-red-500/30', icon: XCircle },
-  expired: { labelKey: 'expired', color: 'bg-gray-500/15 text-gray-600 border-gray-500/30', icon: Clock },
-  consumed: { labelKey: 'consumed', color: 'bg-blue-500/15 text-blue-700 border-blue-500/30', icon: CheckCircle2 },
+  pending: { labelKey: 'pending', color: 'bg-warning/15 text-warning-ink border-warning/30', icon: Clock },
+  approved: { labelKey: 'approved', color: 'bg-success/15 text-success-ink border-success/30', icon: CheckCircle2 },
+  rejected: { labelKey: 'rejected', color: 'bg-destructive/15 text-destructive-ink border-destructive/30', icon: XCircle },
+  expired: { labelKey: 'expired', color: 'bg-muted text-foreground/70 dark:text-muted-foreground border-border', icon: Clock },
+  consumed: { labelKey: 'consumed', color: 'bg-primary/15 text-primary-ink border-primary/30', icon: CheckCircle2 },
 };
 
 export default function BaselineApplyTab({ baseline, mode }: Props) {
@@ -270,7 +270,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     return (
       <div className="space-y-4">
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -283,7 +283,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -291,7 +291,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       {applyUnsupported && (
         <div
           id="baseline-apply-windows-only"
-          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+          className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p>{t('auditBaselinesBaselineApplyTab.windowsOnlyNotice')}</p>
@@ -400,8 +400,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
             )}
 
             <div className="mt-4 rounded-md border border-yellow-500/30 bg-yellow-500/10 p-3 text-sm">
-              <p className="font-medium text-yellow-700">{t('auditBaselinesBaselineApplyTab.approvalRequired.title')}</p>
-              <p className="mt-1 text-xs text-yellow-600">
+              <p className="font-medium text-warning-ink">{t('auditBaselinesBaselineApplyTab.approvalRequired.title')}</p>
+              <p className="mt-1 text-xs text-warning-ink">
                 {t('auditBaselinesBaselineApplyTab.approvalRequired.description')}
               </p>
             </div>
@@ -555,7 +555,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     {baselineMismatch && (
                       <p
                         data-testid={`apply-request-baseline-changed-${approval.id}`}
-                        className="mt-1 flex max-w-xs items-start gap-1 text-xs text-yellow-700"
+                        className="mt-1 flex max-w-xs items-start gap-1 text-xs text-warning-ink"
                       >
                         <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                         <span>
@@ -605,7 +605,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {isExpired && approval.status === 'pending' ? (
-                      <span className="text-red-600">{t('auditBaselinesBaselineApplyTab.status.expired')}</span>
+                      <span className="text-destructive-ink">{t('auditBaselinesBaselineApplyTab.status.expired')}</span>
                     ) : (
                       formatDateTime(approval.expiresAt)
                     )}
@@ -619,7 +619,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                             type="button"
                             onClick={() => handleDecision(approval.id, 'approved')}
                             disabled={decisionSubmitting === approval.id}
-                            className="inline-flex items-center gap-1 rounded-md bg-green-500/15 px-2.5 py-1 text-xs font-medium text-green-700 transition hover:bg-green-500/25 disabled:opacity-60"
+                            className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2.5 py-1 text-xs font-medium text-success-ink transition hover:bg-success/25 disabled:opacity-60"
                           >
                             {decisionSubmitting === approval.id ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -633,7 +633,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                             type="button"
                             onClick={() => handleDecision(approval.id, 'rejected')}
                             disabled={decisionSubmitting === approval.id}
-                            className="inline-flex items-center gap-1 rounded-md bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-700 transition hover:bg-red-500/25 disabled:opacity-60"
+                            className="inline-flex items-center gap-1 rounded-md bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink transition hover:bg-destructive/25 disabled:opacity-60"
                           >
                             <XCircle className="h-3 w-3" />
                             {t('auditBaselinesBaselineApplyTab.actions.reject')}

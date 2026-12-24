@@ -102,7 +102,7 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} olağanüstü",
+      "outstanding": "{{count}} bekleyen",
       "imagesBehind_one": "{{count}} güncel olmayan imaj",
       "imagesBehind_other": "{{count}} güncel olmayan imaj",
       "notScanned": "Taranmadı"

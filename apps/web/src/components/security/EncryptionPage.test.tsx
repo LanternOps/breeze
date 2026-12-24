@@ -328,7 +328,7 @@ describe('EncryptionPage on the shared device list', () => {
     const t = await table();
     const pill = within(t).getByTestId(`encryption-status-${uuid(9)}`);
     expect(pill).toHaveTextContent(/^Unknown$/);
-    expect(pill.className).toContain('slate');
+    expect(pill.className).toContain('bg-muted');
     expect(within(t).getByTestId(`encryption-method-${uuid(9)}`)).toHaveTextContent(/^Unknown$/);
   });
 

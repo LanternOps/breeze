@@ -535,7 +535,12 @@
     "snapshot": "snapshot",
     "stored": "stored",
     "snapshotCount_one": "{{count}} snapshot stored",
-    "snapshotCount_other": "{{count}} snapshots stored"
+    "snapshotCount_other": "{{count}} snapshots stored",
+    "types": {
+      "local": "Local disk",
+      "usb": "USB",
+      "smb": "Network share (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Loading encryption keys...",
@@ -1874,5 +1879,9 @@
     "vault": "Vault",
     "sla": "SLA",
     "encryption": "Encryption"
+  },
+  "verificationTypes": {
+    "integrity": "Integrity check",
+    "test_restore": "Test restore"
   }
 }

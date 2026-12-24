@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { acquireScrollLock } from './scrollLock';
+import { modalAbove, useOverlayFocusRecovery } from './overlayFocus';
 import { useToastDrawerOffset } from './toastDrawerOffset';
 
 // Reference counter for stacked dialogs — only restore scroll when all dialogs close
@@ -298,6 +299,15 @@ export function Dialog({
     const release = acquireScrollLock();
     return release;
   }, [open]);
+
+  // A pressed button that is disabled while its request runs drops focus to the
+  // page, where the key handler below hears nothing: Escape did nothing after a
+  // refused request. Focus comes back to the panel, and Escape still closes.
+  useOverlayFocusRecovery(panelRef, {
+    active: open,
+    isTopLayer: () => !!panelRef.current && !modalAbove(panelRef.current, false),
+    onEscape: onClose,
+  });
 
   // #3705: arm the guard as the portal is torn out — but ONLY when a completed
   // click inside the dialog could plausibly have caused the teardown (Confirm,

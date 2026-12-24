@@ -620,12 +620,12 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
       {unattestedStepUp.prompt}
       {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {restoreError}
         </div>
       )}
       {restoreSuccess && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {restoreSuccess}
         </div>
       )}

@@ -122,8 +122,8 @@ export function antivirusColumns(t: T): ListColumn<DeviceRow>[] {
         const on = securityStatusOf(row)?.realTimeProtection;
         const testId = `antivirus-realtime-${row.id}`;
         // A reading the device did not give stays blank, never "Inactive" (#8252).
-        if (on === true) return <span className="text-sm text-emerald-600" data-testid={testId}>{t('security:securityAntivirusPage.active')}</span>;
-        if (on === false) return <span className="text-sm text-red-600" data-testid={testId}>{t('security:securityAntivirusPage.inactive')}</span>;
+        if (on === true) return <span className="text-sm text-success-ink" data-testid={testId}>{t('security:securityAntivirusPage.active')}</span>;
+        if (on === false) return <span className="text-sm text-destructive-ink" data-testid={testId}>{t('security:securityAntivirusPage.inactive')}</span>;
         return <Blank testId={testId} />;
       },
     },

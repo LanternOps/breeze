@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "No management tools detected on this device.",
     "scanWarnings": "Scan Warnings",
     "lastScanned": "Last scanned:",
-    "scanDuration": "Scan duration:"
+    "scanDuration": "Scan duration:",
+    "toolStatus": {
+      "active": "Active",
+      "installed": "Installed",
+      "unknown": "Unknown"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Failed to load metrics",
@@ -2504,6 +2509,12 @@
       "target": "Target",
       "type": "Type",
       "vendor": "Vendor"
+    },
+    "targets": {
+      "organization": "Organization",
+      "site": "Site",
+      "group": "Group",
+      "device": "Device"
     }
   },
   "devicePlaybookHistory": {

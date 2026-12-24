@@ -535,7 +535,12 @@
     "snapshot": "snapshot",
     "stored": "archiviato",
     "snapshotCount_one": "{{count}} snapshot archiviato",
-    "snapshotCount_other": "{{count}} snapshot archiviati"
+    "snapshotCount_other": "{{count}} snapshot archiviati",
+    "types": {
+      "local": "Disco locale",
+      "usb": "USB",
+      "smb": "Condivisione di rete (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Caricamento chiavi di crittografia...",
@@ -1874,5 +1879,9 @@
     "vault": "Vault",
     "sla": "SLA",
     "encryption": "Crittografia"
+  },
+  "verificationTypes": {
+    "integrity": "Controllo integrità",
+    "test_restore": "Ripristino di prova"
   }
 }

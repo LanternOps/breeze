@@ -216,6 +216,33 @@ describe('CleanupRunHistory', () => {
     expect(banner).toHaveTextContent('Failed to load cleanup history');
   });
 
+  it('offers Retry after a failed read, and Retry reads again', async () => {
+    fetchMock.mockResolvedValueOnce(json({ success: false, error: 'boom' }, 500));
+    render(<CleanupRunHistory deviceId="dev-1" refreshToken={0} />);
+    const retry = await screen.findByTestId('cleanup-run-history-error-retry');
+
+    fetchMock.mockResolvedValue(json({ success: true, data: { runs: [run('r1')], nextCursor: null } }));
+    fireEvent.click(retry);
+
+    expect(await screen.findByTestId('cleanup-run-r1')).toBeInTheDocument();
+    expect(screen.queryByTestId('cleanup-run-history-error')).not.toBeInTheDocument();
+  });
+
+  it('Retry after a failed "Load more" keeps the runs and reads that page again', async () => {
+    fetchMock.mockResolvedValueOnce(json({ success: true, data: { runs: [run('r1')], nextCursor: 'c1' } }));
+    render(<CleanupRunHistory deviceId="dev-1" refreshToken={0} />);
+    fetchMock.mockResolvedValueOnce(json({}, 500));
+    fireEvent.click(await screen.findByTestId('cleanup-run-history-more'));
+    const retry = await screen.findByTestId('cleanup-run-history-error-retry');
+
+    fetchMock.mockResolvedValue(json({ success: true, data: { runs: [run('r2')], nextCursor: null } }));
+    fireEvent.click(retry);
+
+    expect(await screen.findByTestId('cleanup-run-r2')).toBeInTheDocument();
+    expect(screen.getByTestId('cleanup-run-r1')).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('cursor=c1');
+  });
+
   it('aborts the in-flight page request on unmount', async () => {
     const signals: AbortSignal[] = [];
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => {

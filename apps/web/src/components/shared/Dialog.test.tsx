@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
@@ -21,6 +21,40 @@ describe('Dialog', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  // The pressed button is disabled while the request runs, and the browser drops its focus to the page.
+  it('takes focus back when the focused control is disabled, and Escape still closes', async () => {
+    const onClose = vi.fn();
+    const view = (busy: boolean) => (
+      <Dialog open onClose={onClose} title="Example">
+        <button type="button" disabled={busy}>Send</button>
+      </Dialog>
+    );
+    const { rerender } = render(view(false));
+    screen.getByRole('button').focus();
+    screen.getByRole('button').blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    screen.getByRole('button').focus();
+    screen.getByRole('button').blur();
+    rerender(view(true));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+  });
+
+  it('leaves Escape on the page to the dialog on top', () => {
+    const below = vi.fn();
+    const above = vi.fn();
+    render(
+      <>
+        <Dialog open onClose={below} title="Below"><p>Below</p></Dialog>
+        <Dialog open onClose={above} title="Above"><p>Above</p></Dialog>
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(above).toHaveBeenCalledTimes(1);
+    expect(below).not.toHaveBeenCalled();
   });
 
   it('does not close on a click inside the panel', () => {

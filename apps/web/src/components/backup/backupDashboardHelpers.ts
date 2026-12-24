@@ -122,17 +122,17 @@ export const statusConfig = {
   success: {
     icon: CheckCircle2,
     labelKey: 'backupOverviewContent.success',
-    className: 'text-success bg-success/10'
+    className: 'text-success-ink bg-success/10'
   },
   running: {
     icon: Activity,
     labelKey: 'backupJobList.running',
-    className: 'text-primary bg-primary/10'
+    className: 'text-primary-ink bg-primary/10'
   },
   failed: {
     icon: XCircle,
     labelKey: 'backupJobList.failed',
-    className: 'text-destructive bg-destructive/10'
+    className: 'text-destructive-ink bg-destructive/10'
   },
   // A partial run is a warning-severity outcome in its own right: restorable,
   // but a large share of the data is missing. Kept distinct from the generic
@@ -140,7 +140,7 @@ export const statusConfig = {
   partial: {
     icon: AlertTriangle,
     labelKey: 'backupJobList.partial',
-    className: 'text-warning bg-warning/10'
+    className: 'text-warning-ink bg-warning/10'
   },
   // completed_with_errors (#5396) is a milder, distinct degraded outcome from
   // `partial`: a restorable snapshot with some (under-threshold) file
@@ -149,7 +149,7 @@ export const statusConfig = {
   completed_with_errors: {
     icon: AlertTriangle,
     labelKey: 'backupJobList.completedWithErrors',
-    className: 'text-warning bg-warning/10'
+    className: 'text-warning-ink bg-warning/10'
   },
   // Neutral outcomes: a queued run (pending, e.g. a catch-up waiting for its
   // device) and a cancelled run are neither healthy nor a problem.
@@ -166,7 +166,7 @@ export const statusConfig = {
   warning: {
     icon: AlertTriangle,
     labelKey: 'backupJobList.warningLabel',
-    className: 'text-warning bg-warning/10'
+    className: 'text-warning-ink bg-warning/10'
   }
 } as const;
 

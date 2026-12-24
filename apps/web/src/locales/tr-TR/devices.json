@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Bu cihazda hiçbir yönetim aracı algılanmadı.",
     "scanWarnings": "Tarama Uyarıları",
     "lastScanned": "Son taranan tarih:",
-    "scanDuration": "Tarama süresi:"
+    "scanDuration": "Tarama süresi:",
+    "toolStatus": {
+      "active": "Etkin",
+      "installed": "Yüklü",
+      "unknown": "Bilinmiyor"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Metrikler yüklenemedi",
@@ -2504,6 +2509,12 @@
       "target": "Hedef",
       "type": "Tür",
       "vendor": "Satıcı"
+    },
+    "targets": {
+      "organization": "Organizasyon",
+      "site": "Konum",
+      "group": "Grup",
+      "device": "Cihaz"
     }
   },
   "devicePlaybookHistory": {

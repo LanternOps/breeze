@@ -217,7 +217,7 @@
     "mlAnomalySummary": "ML-Anomalie: {{metric}} · {{type}} · {{confidence}}",
     "metricFallback": "metrisch",
     "acknowledgeAlert": "Quittieren: {{title}}",
-    "resolveAlert": "Entschlossenheit: {{title}}",
+    "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {

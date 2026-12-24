@@ -131,7 +131,7 @@ function EncryptionKeyListBody() {
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
-                          key.isActive ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+                          key.isActive ? 'bg-success/10 text-success-ink' : 'bg-muted text-muted-foreground',
                         )}
                       >
                         {key.isActive ? t('encryptionKeyList.statusActive') : t('encryptionKeyList.statusInactive')}

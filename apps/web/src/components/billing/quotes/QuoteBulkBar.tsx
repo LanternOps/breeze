@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
-import { filterMoneyChars, filterPercentChars } from './QuoteLineRows';
+import { filterMoneyChars, filterPercentChars, moneyError } from './QuoteLineRows';
 
 export function QuoteBulkBar({ count, busy, onSetMarkup, onSetCost, onSetTaxable, onClear }: {
   count: number;
@@ -45,8 +45,12 @@ export function QuoteBulkBar({ count, busy, onSetMarkup, onSetCost, onSetTaxable
   const apply = () => {
     if (!input) return;
     const n = Number(draft);
-    if (draft.trim() === '' || !Number.isFinite(n) || (input === 'cost' && n < 0)) {
-      setError(input === 'cost' ? t('quotes.editor.errors.costZeroOrMore') : t('quotes.editor.bulk.invalidMarkup'));
+    const costRule = t('quotes.editor.errors.costZeroOrMore');
+    const problem = input === 'cost'
+      ? (draft.trim() === '' ? costRule : moneyError(draft, costRule, t('quotes.editor.errors.atMostTwoDecimals')))
+      : (draft.trim() === '' || !Number.isFinite(n) ? t('quotes.editor.bulk.invalidMarkup') : null);
+    if (problem) {
+      setError(problem);
       return;
     }
     (input === 'markup' ? onSetMarkup : onSetCost)(n);

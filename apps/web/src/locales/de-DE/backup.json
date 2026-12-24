@@ -365,7 +365,7 @@
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Gerät ist offline. Für die Verifizierung ist ein verbundener Agent erforderlich.",
     "verificationStartsOnlyWhenOnline": "Die Verifizierung startet nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
     "integrityCheck": "Integritätsprüfung",
-    "testRestore": "Testen Sie die Wiederherstellung",
+    "testRestore": "Testwiederherstellung",
     "refresh": "Aktualisieren",
     "verificationHistory": "Verifizierungsverlauf",
     "type": "Typ",
@@ -402,7 +402,7 @@
     "backupsStartOnlyWhenOnline": "Backups starten nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
     "fullLog": "Vollständiges Protokoll",
     "refresh": "Aktualisieren",
-    "jobHistory": "Berufsverlauf",
+    "jobHistory": "Auftragsverlauf",
     "jobsLoadFailed": "Der Auftragsverlauf konnte nicht gelesen werden.",
     "type": "Typ",
     "status": "Status",
@@ -535,7 +535,12 @@
     "snapshot": "Snapshot",
     "stored": "gespeichert",
     "snapshotCount_one": "{{count}} Snapshot gespeichert",
-    "snapshotCount_other": "{{count}} Snapshots gespeichert"
+    "snapshotCount_other": "{{count}} Snapshots gespeichert",
+    "types": {
+      "local": "Lokaler Datenträger",
+      "usb": "USB",
+      "smb": "Netzwerkfreigabe (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Verschlüsselungsschlüssel werden geladen...",
@@ -1874,5 +1879,9 @@
     "vault": "Tresor",
     "sla": "SLA",
     "encryption": "Verschlüsselung"
+  },
+  "verificationTypes": {
+    "integrity": "Integritätsprüfung",
+    "test_restore": "Testwiederherstellung"
   }
 }

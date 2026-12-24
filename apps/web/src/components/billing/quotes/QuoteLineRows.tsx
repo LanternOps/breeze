@@ -13,6 +13,7 @@ import { runAction, handleActionError } from '../../../lib/runAction';
 import { formatPercent } from '@/lib/i18n/format';
 import { uploadQuoteImage, addQuoteImageFromUrl, quoteImageUrl } from '../../../lib/api/quotes';
 import { catalogItemImagePath } from '../../../lib/api/catalog';
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { computeLineTotal, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, fromCents, type QuoteLineForMath } from '@breeze/shared';
 import PolishButton from '../../catalog/PolishButton';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -52,26 +53,11 @@ function describedByIds(...ids: (string | null | undefined | false)[]): string |
 // committing off the RAW decimal string (unchanged commit* functions below);
 // only the rendered `value` and the onChange filter live here.
 
-// Keystroke filter: keep digits and at most one decimal point. These fields are
-// all min=0 (price/cost never go negative), so stripping everything else means
-// a garbage/non-numeric commit is structurally impossible from typing — no "."-
-// only edge case aside, which the existing commit-time Number.isFinite guard
-// already rejects without losing the user's entry.
+// Keystroke filter: keep digits, at most one decimal point and a leading '-'.
+// Letters can never be committed. The sign stays although price/cost never go
+// negative: dropping it turned a typed "-4" into a saved 4, so the commit has to
+// see it and refuse it (`moneyError`).
 export function filterMoneyChars(raw: string): string {
-  let out = '';
-  let seenDot = false;
-  for (const ch of raw) {
-    if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
-  }
-  return out;
-}
-
-// Percent-only sibling of filterMoneyChars: markup is derived from price/cost
-// and CAN legitimately go negative (a line priced below cost is a real loss,
-// not a typo), so — unlike the money fields above — a single leading '-' is
-// let through before the digits/decimal point.
-export function filterPercentChars(raw: string): string {
   let out = '';
   let seenDot = false;
   for (const ch of raw) {
@@ -81,6 +67,17 @@ export function filterPercentChars(raw: string): string {
   }
   return out;
 }
+
+/** What is wrong with a typed amount, as the server judges it, or null. */
+export function moneyError(raw: string, belowZero: string, tooManyDecimals: string): string | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return belowZero;
+  return hasAtMostTwoDecimals(n) ? null : tooManyDecimals;
+}
+
+// The same characters for markup, which is derived from price/cost and CAN
+// legitimately be negative (a line priced below cost is a real loss, not a typo).
+export const filterPercentChars = filterMoneyChars;
 
 // Horizontal chrome (padding + border, both sides) of the two input shapes the
 // money/percent fields use. `box-sizing: border-box` (Tailwind preflight) makes
@@ -432,9 +429,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
       setError(t('quotes.editor.errors.quantityWholeGreaterThanZero'));
       return;
     }
-    const priceNum = price.trim() === '' ? 0 : Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      setError(t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (priceProblem) {
+      setError(priceProblem);
       return;
     }
     setError(null);
@@ -470,7 +467,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   // Width is sized off whichever string is actually on screen — the formatted
   // display ("$1,234.56") is longer than the raw decimal, so basing width on
   // the raw value alone would clip the currency symbol/separators once unfocused.
-  const ghostPriceDisplay = priceFocused || price.trim() === '' ? price : formatMoney(price, currency);
+  // A price that cannot be saved stays as typed: formatted, 10.005 would read $10.01.
+  const ghostPriceValid = moneyError(price, 'invalid', 'invalid') === null;
+  const ghostPriceDisplay = priceFocused || price.trim() === '' || !ghostPriceValid ? price : formatMoney(price, currency);
 
   return (
     <>
@@ -956,13 +955,12 @@ export function EditableLineRow({
   const priceDirty = Number(price) !== Number(line.unitPrice);
 
   // Effective qty/price for the optimistic Total/Tax and the rail draft. A blank
-  // or non-positive qty / negative price isn't an optimism input — it would flash
-  // the line to $0 while the user is mid-retype (and `commitQty` rejects qty ≤ 0
-  // anyway), so fall back to the persisted value until the field holds a real one.
+  // qty/price or one that cannot be saved (the commit functions refuse it) isn't an
+  // optimism input: the total stays the persisted one until the field holds a real one.
   const qtyNum = Number(qty);
-  const priceNum = Number(price);
-  const qtyValid = qty.trim() !== '' && Number.isFinite(qtyNum) && qtyNum > 0;
-  const priceValid = price.trim() !== '' && Number.isFinite(priceNum) && priceNum >= 0;
+  const qtyValid = qty.trim() !== '' && Number.isInteger(qtyNum) && qtyNum > 0;
+  const priceValid = price.trim() !== '' && moneyError(price, 'invalid', 'invalid') === null;
+  const costValid = moneyError(cost, 'invalid', 'invalid') === null;
   const effQty = qtyValid ? qty : line.quantity;
   const effPrice = priceValid ? price : line.unitPrice;
   const totalDiverged = Number(effQty) !== Number(line.quantity) || Number(effPrice) !== Number(line.unitPrice);
@@ -1002,8 +1000,8 @@ export function EditableLineRow({
   // correct). Width is sized off these — the formatted form ("$1,234.56") is
   // longer than the raw decimal, so basing width on the raw value alone would
   // clip the currency symbol/separators once unfocused.
-  const priceDisplay = priceFocused || fieldErrors.price ? price : formatMoney(price, currency);
-  const costDisplay = costFocused || fieldErrors.cost ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
+  const priceDisplay = priceFocused || !priceValid ? price : formatMoney(price, currency);
+  const costDisplay = costFocused || !costValid ? cost : (cost.trim() === '' ? '' : formatMoney(cost, currency));
   const skuDirty = sku.trim() !== (line.sku ?? '');
   const partDirty = partNumber.trim() !== (line.partNumber ?? '');
   // #8232: product-like lines need a SKU or part number to reach the parts
@@ -1104,8 +1102,9 @@ export function EditableLineRow({
     const n = Number(price);
     priceEdited.current = false;
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); setFieldError('price', null); return; } // unchanged — silent
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('price', t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('price', problem);
       return;
     }
     setFieldError('price', null);
@@ -1115,8 +1114,9 @@ export function EditableLineRow({
     costEdited.current = false;
     if (cost.trim() === '') { setFieldError('cost', null); if (line.unitCost !== null) void edit({ unitCost: null }, 'cost'); return; }
     const n = Number(cost);
-    if (!Number.isFinite(n) || n < 0) {
-      setFieldError('cost', t('quotes.editor.errors.costZeroOrMore'));
+    const problem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    if (problem) {
+      setFieldError('cost', problem);
       return;
     }
     setFieldError('cost', null);
@@ -1270,12 +1270,13 @@ export function EditableLineRow({
         </select>
       </td>
       <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
-        <span data-testid={`quote-line-total-${line.id}`}>{formatMoney(displayTotal, currency)}</span>
+        <span data-testid={`quote-line-total-${line.id}`} className={totalDiverged ? 'italic' : undefined}>{formatMoney(displayTotal, currency)}</span>
         {/* Cadence suffix only when the quote actually mixes cadences — on a
             uniform quote it's repetition (the recurrence select still shows it). */}
         {mixedCadence && rec !== 'one_time' && (
           <span className="text-xs text-muted-foreground">{rec === 'monthly' ? t('quotes.editor.units.perMonth') : t('quotes.editor.units.perYear')}</span>
         )}
+        {totalDiverged && <div className="text-xs font-normal text-warning-ink" data-testid={`quote-line-total-unsaved-${line.id}`}>{t('billingUi.unsaved')}</div>}
         <div className="text-xs font-normal text-muted-foreground" data-testid={`quote-line-tax-${line.id}`}>
           {displayTax !== null
             ? t('quotes.editor.table.taxSuffix', { amount: formatMoney(displayTax, currency) })

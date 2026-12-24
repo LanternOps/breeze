@@ -535,7 +535,12 @@
     "snapshot": "anlık görüntü",
     "stored": "saklandı",
     "snapshotCount_one": "{{count}} anlık görüntü saklandı",
-    "snapshotCount_other": "{{count}} anlık görüntüler saklandı"
+    "snapshotCount_other": "{{count}} anlık görüntüler saklandı",
+    "types": {
+      "local": "Yerel disk",
+      "usb": "USB",
+      "smb": "Ağ paylaşımı (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Şifreleme anahtarları yükleniyor...",
@@ -1874,5 +1879,9 @@
     "vault": "Kasa",
     "sla": "SLA",
     "encryption": "Şifreleme"
+  },
+  "verificationTypes": {
+    "integrity": "Bütünlük kontrolü",
+    "test_restore": "Deneme geri yüklemesi"
   }
 }

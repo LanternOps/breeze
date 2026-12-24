@@ -46,17 +46,17 @@ type Vault = {
 };
 
 const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
-  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10', label: 'Syncing' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', label: 'Completed' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', label: 'Failed' },
+  syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10', label: 'Syncing' },
+  completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10', label: 'Completed' },
+  failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10', label: 'Failed' },
   never: { icon: Clock, className: 'text-muted-foreground bg-muted', label: 'Never synced' },
 };
 
 const typeConfig: Record<VaultType, { icon: typeof HardDrive; label: string; className: string }> = {
-  local: { icon: HardDrive, label: 'Local', className: 'bg-primary/10 text-primary' },
+  local: { icon: HardDrive, label: 'Local', className: 'bg-primary/10 text-primary-ink' },
   // A vault saved with the SMB share type before it was refused; the device
   // does not use it.
-  smb: { icon: Server, label: 'SMB (unsupported)', className: 'bg-warning/10 text-warning' },
+  smb: { icon: Server, label: 'SMB (unsupported)', className: 'bg-warning/10 text-warning-ink' },
   usb: { icon: Usb, label: 'USB', className: 'bg-muted text-muted-foreground' },
 };
 
@@ -231,7 +231,7 @@ export default function VaultDashboard() {
     <div className="space-y-6">
       <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={"Local vault (local disk/USB) caching is in early access. Vault sync, retention, and fallback restore are functional but have not been tested across all storage configurations. Network shares are not supported as vaults."} />
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}

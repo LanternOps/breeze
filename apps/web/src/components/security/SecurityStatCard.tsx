@@ -3,9 +3,9 @@ import { cn } from "@/lib/utils";
 type Variant = "default" | "success" | "warning" | "danger";
 const variantStyles: Record<Variant, string> = {
   default: "text-foreground",
-  success: "text-emerald-600",
-  warning: "text-amber-600",
-  danger: "text-red-600",
+  success: "text-success-ink",
+  warning: "text-warning-ink",
+  danger: "text-destructive-ink",
 };
 interface SecurityStatCardProps {
   icon: LucideIcon;

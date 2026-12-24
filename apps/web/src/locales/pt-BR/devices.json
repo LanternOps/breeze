@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Nenhuma ferramenta de gerenciamento detectada neste dispositivo.",
     "scanWarnings": "Avisos da varredura",
     "lastScanned": "Última varredura:",
-    "scanDuration": "Duração da varredura:"
+    "scanDuration": "Duração da varredura:",
+    "toolStatus": {
+      "active": "Ativo",
+      "installed": "Instalado",
+      "unknown": "Desconhecido"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Falha ao carregar as métricas",
@@ -2504,6 +2509,12 @@
       "target": "Destino",
       "type": "Tipo",
       "vendor": "Fornecedor"
+    },
+    "targets": {
+      "organization": "Organização",
+      "site": "Local",
+      "group": "Grupo",
+      "device": "Dispositivo"
     }
   },
   "devicePlaybookHistory": {

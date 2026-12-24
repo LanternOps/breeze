@@ -402,7 +402,7 @@
     "backupsStartOnlyWhenOnline": "Les sauvegardes ne démarrent que lorsque l'état de l'appareil est En ligne. Réessayez à ce moment-là.",
     "fullLog": "Journal complet",
     "refresh": "Actualiser",
-    "jobHistory": "Historique professionnel",
+    "jobHistory": "Historique des tâches",
     "jobsLoadFailed": "Impossible de lire l’historique des tâches.",
     "type": "Type",
     "status": "Statut",
@@ -535,7 +535,12 @@
     "snapshot": "Instantané",
     "stored": "Stocké",
     "snapshotCount_one": "{{count}} instantané stocké",
-    "snapshotCount_other": "{{count}} instantanés stockés"
+    "snapshotCount_other": "{{count}} instantanés stockés",
+    "types": {
+      "local": "Disque local",
+      "usb": "USB",
+      "smb": "Partage réseau (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Chargement des clés de chiffrement...",
@@ -1874,5 +1879,9 @@
     "vault": "Caveau",
     "sla": "SLA",
     "encryption": "Chiffrement"
+  },
+  "verificationTypes": {
+    "integrity": "Contrôle d’intégrité",
+    "test_restore": "Restauration de test"
   }
 }

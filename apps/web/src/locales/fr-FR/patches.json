@@ -102,7 +102,7 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} exceptionnel",
+      "outstanding": "{{count}} en attente",
       "imagesBehind_one": "{{count}} image en retard",
       "imagesBehind_other": "{{count}} images en retard",
       "notScanned": "Non analysé"

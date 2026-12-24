@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Nessuno strumento di gestione rilevato su questo dispositivo.",
     "scanWarnings": "Avvisi di scansione",
     "lastScanned": "Ultima scansione:",
-    "scanDuration": "Durata della scansione:"
+    "scanDuration": "Durata della scansione:",
+    "toolStatus": {
+      "active": "Attivo",
+      "installed": "Installato",
+      "unknown": "Sconosciuto"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Impossibile caricare le metriche",
@@ -2504,6 +2509,12 @@
       "target": "Destinazione",
       "type": "Tipo",
       "vendor": "Fornitore"
+    },
+    "targets": {
+      "organization": "Organizzazione",
+      "site": "Sede",
+      "group": "Gruppo",
+      "device": "Dispositivo"
     }
   },
   "devicePlaybookHistory": {

@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Auf diesem Gerät wurden keine Verwaltungstools erkannt.",
     "scanWarnings": "Scan-Warnungen",
     "lastScanned": "Zuletzt gescannt:",
-    "scanDuration": "Scandauer:"
+    "scanDuration": "Scandauer:",
+    "toolStatus": {
+      "active": "Aktiv",
+      "installed": "Installiert",
+      "unknown": "Unbekannt"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Die Messwerte konnten nicht geladen werden",
@@ -2504,6 +2509,12 @@
       "target": "Ziel",
       "type": "Typ",
       "vendor": "Anbieter"
+    },
+    "targets": {
+      "organization": "Organisation",
+      "site": "Standort",
+      "group": "Gruppe",
+      "device": "Gerät"
     }
   },
   "devicePlaybookHistory": {

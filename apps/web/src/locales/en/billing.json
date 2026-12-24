@@ -1217,7 +1217,8 @@
         "sectionAddedListStale": "Section added, but the list could not refresh. Reload the page to see it.",
         "lineAddedListStale": "Line added, but the list could not refresh. Reload the page to see it.",
         "saveExpiry": "Could not save the expiry date.",
-        "saveIntroNotes": "Could not save the intro notes."
+        "saveIntroNotes": "Could not save the intro notes.",
+        "atMostTwoDecimals": "Use at most 2 decimals."
       },
       "image": {
         "alt": "Quote image",

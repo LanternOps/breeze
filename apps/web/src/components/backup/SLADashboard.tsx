@@ -85,8 +85,8 @@ const FAILED: LoadError = { kind: 'error', retryable: true };
 export default function SLADashboard() {
   const { t } = useTranslation('backup');
   const eventTypeBadge = {
-    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive' },
-    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning' },
+    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive-ink' },
+    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning-ink' },
     missed: { label: t('sLADashboard.missedBackup'), className: 'bg-muted text-muted-foreground' },
   };
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
@@ -223,7 +223,7 @@ export default function SLADashboard() {
           ) : (
             <p data-testid="sla-compliance-value" className={cn(
               'mt-1 text-2xl font-bold',
-              compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
+              compliance >= 95 ? 'text-success-ink' : compliance >= 80 ? 'text-warning-ink' : 'text-destructive'
             )}>
               {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             </p>
@@ -268,7 +268,7 @@ export default function SLADashboard() {
         <div
           role="alert"
           data-testid="sla-unscoped-warning"
-          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{t('sLADashboard.unscopedConfigsWarning', { count: unscopedConfigs })}</span>
@@ -314,7 +314,7 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">
                       {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
-                        ? <span className="text-warning">{t('sLADashboard.noTargets')}</span>
+                        ? <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>
                         : (cfg.targetDevices?.length ?? 0) > 0
                           ? cfg.targetDevices!.length
                           : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}

@@ -157,10 +157,10 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       data-tone={tone}
       className={cn(
         'rounded-md border px-3 py-2 text-sm',
-        tone === 'success' && 'border-success/40 bg-success/10 text-success',
+        tone === 'success' && 'border-success/40 bg-success/10 text-success-ink',
         tone === 'neutral' && 'bg-muted/40 text-muted-foreground',
-        tone === 'warning' && 'border-warning/40 bg-warning/10 text-warning',
-        tone === 'destructive' && 'border-destructive/40 bg-destructive/10 text-destructive',
+        tone === 'warning' && 'border-warning/40 bg-warning/10 text-warning-ink',
+        tone === 'destructive' && 'border-destructive/40 bg-destructive/10 text-destructive-ink',
       )}
     >
       <p className="font-medium">

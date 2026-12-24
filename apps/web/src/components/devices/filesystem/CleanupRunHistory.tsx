@@ -13,12 +13,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, History, Loader2 } from 'lucide-react';
+import { History, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import '@/lib/i18n';
 import { formatBytes, formatDateTime } from './filesystemTabUtils';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { ErrorState } from '../../shared/states/ErrorState';
 
 const PAGE_LIMIT = 20;
 // #6485 F-6: a run started elsewhere (the AI lane, another tech's tab) never
@@ -61,6 +62,8 @@ export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The page that failed: Retry reads that one, so the runs already shown stay.
+  const failedRef = useRef<{ cursor: string | null; append: boolean }>({ cursor: null, append: false });
   const controllerRef = useRef<AbortController | null>(null);
   // Set once an operator pages past the first screen (#6485 F-6 review
   // finding). The background auto-refresh re-walks from the top, and doing
@@ -97,6 +100,7 @@ export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
         setNextCursor((body?.data?.nextCursor ?? null) as string | null);
       } catch (err) {
         if (isAbort(err) || controller.signal.aborted) return;
+        failedRef.current = { cursor, append };
         setError(stableT('deviceFilesystemTab.historyFailed'));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -135,15 +139,12 @@ export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
       </h4>
 
       {error && (
-        <div
-          role="alert"
-          data-testid="cleanup-run-history-error"
-          className="mt-3 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4" />
-            <span>{error}</span>
-          </div>
+        <div className="mt-3">
+          <ErrorState
+            title={error}
+            onRetry={() => { void loadPage(failedRef.current.cursor, failedRef.current.append); }}
+            testId="cleanup-run-history-error"
+          />
         </div>
       )}
 

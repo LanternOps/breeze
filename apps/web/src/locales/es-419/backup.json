@@ -402,7 +402,7 @@
     "backupsStartOnlyWhenOnline": "Las copias de seguridad solo comienzan cuando el estado del dispositivo es En línea. Vuelve a intentarlo entonces.",
     "fullLog": "Registro completo",
     "refresh": "Actualizar",
-    "jobHistory": "Historial de Trabajo",
+    "jobHistory": "Historial de trabajos",
     "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
     "type": "Tipo",
     "status": "Estado",
@@ -535,7 +535,12 @@
     "snapshot": "instantánea",
     "stored": "almacenado",
     "snapshotCount_one": "instantánea {{count}} almacenada",
-    "snapshotCount_other": "instantáneas {{count}} almacenadas"
+    "snapshotCount_other": "instantáneas {{count}} almacenadas",
+    "types": {
+      "local": "Disco local",
+      "usb": "USB",
+      "smb": "Recurso compartido de red (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Cargando claves de cifrado...",
@@ -1874,5 +1879,9 @@
     "vault": "Bóveda",
     "sla": "SLA",
     "encryption": "Cifrado"
+  },
+  "verificationTypes": {
+    "integrity": "Verificación de integridad",
+    "test_restore": "Restauración de prueba"
   }
 }

@@ -276,7 +276,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -308,7 +308,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   <span
                     className={cn(
                       'text-xs font-medium',
-                      changeType === 'positive' && 'text-success',
+                      changeType === 'positive' && 'text-success-ink',
                       changeType === 'negative' && 'text-destructive',
                       changeType === 'neutral' && 'text-muted-foreground'
                     )}
@@ -409,8 +409,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         job.status === 'cancelled'
                           ? 'text-muted-foreground'
                           : job.warning || job.status === 'completed'
-                          ? 'border-warning/20 bg-warning/5 text-warning'
-                          : 'border-destructive/20 bg-destructive/5 text-destructive'
+                          ? 'border-warning/20 bg-warning/5 text-warning-ink'
+                          : 'border-destructive/20 bg-destructive/5 text-destructive-ink'
                       )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={skipped} />
@@ -469,7 +469,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               })
             )}
             {usageHistoryError ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-ink">
                 {usageHistoryError}
               </div>
             ) : usageHistory.length === 0 ? (
@@ -579,9 +579,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         className={cn(
                           'h-4 w-4',
                           severity === 'critical' && 'text-destructive',
-                          severity === 'warning' && 'text-warning',
+                          severity === 'warning' && 'text-warning-ink',
                           severity === 'info' && 'text-muted-foreground',
-                          severity === 'success' && 'text-success'
+                          severity === 'success' && 'text-success-ink'
                         )}
                       />
                       {item.kind === 'destination_failing'

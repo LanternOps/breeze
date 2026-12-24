@@ -305,7 +305,7 @@ describe('QuoteEditor — inline line editing', () => {
   });
 
   it('re-adopts a server-normalized value after commit (no stuck-dirty row)', async () => {
-    // Enter a sub-cent price the server will round (9.999 → 10.00). Once the user
+    // Enter a price the server changes (9.99 → 10.00). Once the user
     // stops editing, the refreshed prop must re-adopt the canonical server value
     // rather than leaving the field/total pinned to the raw entry.
     const { rerender } = render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
@@ -314,9 +314,9 @@ describe('QuoteEditor — inline line editing', () => {
     fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
 
     const priceEl = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
-    fireEvent.change(priceEl, { target: { value: '9.999' } });
+    fireEvent.change(priceEl, { target: { value: '9.99' } });
     fireEvent.blur(priceEl);
-    await waitFor(() => expect(updateLineMock).toHaveBeenCalledWith('q-1', 'line-1', { unitPrice: 9.999 }));
+    await waitFor(() => expect(updateLineMock).toHaveBeenCalledWith('q-1', 'line-1', { unitPrice: 9.99 }));
 
     // The parent re-pulls; the server normalized the price to 10.00.
     const normalized: QuoteDetailData = {
@@ -330,7 +330,7 @@ describe('QuoteEditor — inline line editing', () => {
     await waitFor(() =>
       expect((screen.getByTestId('quote-line-price-line-1') as HTMLInputElement).value).toBe('$10.00'),
     );
-    // Row total reflects the authoritative server value, not the raw 9.999 entry.
+    // Row total reflects the authoritative server value, not the raw 9.99 entry.
     expect(screen.getByTestId('quote-line-tax-line-1')).toBeInTheDocument();
   });
 
@@ -350,21 +350,55 @@ describe('QuoteEditor — inline line editing', () => {
     expect(updateLineMock).not.toHaveBeenCalled();
   });
 
-  it('row Total uses the shared cents math and agrees with the rail (sub-cent price)', async () => {
-    // 3 × 0.335 = 1.005 — naive float formatting can drift a cent from the
-    // server's round-half-up-at-the-cent-boundary. The row Total and the rail
-    // (both via the shared computeLineTotal) must land on the same $1.01.
+  it('row Total and rail stay at the stored amount for a price the server refuses', async () => {
     render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());
-    // The full add-line picker collapses behind a disclosure (ghost row is the fast lane).
-    fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
+    const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
+    for (const value of ['10.005', '0.335', '-4']) {
+      fireEvent.focus(price);
+      fireEvent.change(price, { target: { value } });
+      expect(screen.getByTestId('quote-line-total-line-1')).toHaveTextContent('$50.00');
+      expect(screen.getByTestId('quote-total-monthly')).toHaveTextContent('$50.00');
+      fireEvent.blur(price);
+      expect(screen.getByTestId('quote-line-total-line-1')).toHaveTextContent('$50.00');
+      // The field keeps what was typed, not a rounded amount.
+      expect(price.value).toBe(value);
+      expect(price).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
 
-    fireEvent.change(screen.getByTestId('quote-line-qty-line-1'), { target: { value: '3' } });
-    fireEvent.change(screen.getByTestId('quote-line-price-line-1'), { target: { value: '0.335' } });
+  it('says what a price must look like: at most 2 decimals, not below 0', async () => {
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    const price = await screen.findByTestId('quote-line-price-line-1');
+    fireEvent.change(price, { target: { value: '10.005' } });
+    fireEvent.blur(price);
+    expect(screen.getByTestId('quote-line-price-error-line-1')).toHaveTextContent('Use at most 2 decimals.');
+    fireEvent.change(price, { target: { value: '-4' } });
+    fireEvent.blur(price);
+    expect(screen.getByTestId('quote-line-price-error-line-1')).toHaveTextContent('Enter a unit price of 0 or more.');
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() => expect(screen.getByTestId('quote-line-total-line-1')).toHaveTextContent('$1.01'));
-    // The fixture line is monthly, so the rail's monthly figure mirrors it exactly.
-    expect(screen.getByTestId('quote-total-monthly')).toHaveTextContent('$1.01');
+  it('refuses -4 as a quantity and keeps the stored total', async () => {
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    const qty = await screen.findByTestId('quote-line-qty-line-1');
+    for (const value of ['-4', '1.5']) {
+      fireEvent.change(qty, { target: { value } });
+      fireEvent.blur(qty);
+      expect(screen.getByTestId('quote-line-qty-error-line-1')).toHaveTextContent('Enter a whole-number quantity greater than 0.');
+      expect(screen.getByTestId('quote-line-total-line-1')).toHaveTextContent('$50.00');
+    }
+    expect(updateLineMock).not.toHaveBeenCalled();
+  });
+
+  it('marks a total that is not saved yet', async () => {
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    const qty = await screen.findByTestId('quote-line-qty-line-1');
+    expect(screen.queryByTestId('quote-line-total-unsaved-line-1')).not.toBeInTheDocument();
+    fireEvent.change(qty, { target: { value: '3' } });
+    expect(screen.getByTestId('quote-line-total-line-1')).toHaveTextContent('$150.00');
+    expect(screen.getByTestId('quote-line-total-unsaved-line-1')).toHaveTextContent('Unsaved');
   });
 
   it('renders the tax rate read-only (resolved from org/partner settings, not editable per-quote)', async () => {
