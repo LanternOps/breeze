@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import {
   Activity,
@@ -371,6 +372,7 @@ export default function RemoteToolsPage({
   onClose,
   showClose = false
 }: RemoteToolsPageProps) {
+  usePageHistory();
   const { t } = useTranslation('remote');
   // Tab selection is persisted in the URL hash (#4512) rather than plain
   // component state, so a browser refresh (or a deep link) lands back on the

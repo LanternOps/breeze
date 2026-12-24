@@ -1116,7 +1116,15 @@
     "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
     "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin.",
     "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi.",
-    "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir."
+    "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir.",
+    "snapshotNotVmRestorable": "Bu yedek sanal makineye dönüştürülemez. Bir dosya veya sistem görüntüsü yedeği seçin.",
+    "noSuitableBackup": "Buradaki hiçbir yedek sanal makine olarak geri yüklenemez.",
+    "unsuitableBackups_one": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
+    "unsuitableBackups_other": "{{formatted}} yedek listelenmiyor çünkü burada sanal makineye dönüştürülemez. SQL Server ve Hyper-V yedekleri kendi sekmelerinde geri yüklenir.",
+    "chooseASnapshotToContinue": "Devam etmek için bir anlık görüntü seçin.",
+    "chooseATargetHostToContinue": "Devam etmek için bir hedef ana bilgisayar seçin.",
+    "chooseARebuildHostToContinue": "Devam etmek için bir yeniden oluşturma ana bilgisayarı seçin.",
+    "enterAnOutputPathToContinue": "Devam etmek için çıktı yolunu girin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",

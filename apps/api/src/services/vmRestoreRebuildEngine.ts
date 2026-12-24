@@ -28,6 +28,7 @@ import {
 } from './bareMetalRecoveryService';
 import { queueBareMetalRebuild } from './bareMetalRebuildCommand';
 import { rebuildPathMatchesHostOs, resolveSnapshotPlatform, type HypervOptions } from './bareMetalRebuildSchemas';
+import { snapshotVmRestoreRefusal } from './vmRestoreEligibility';
 import { resolveServerUrl } from './recoveryBootstrap';
 import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 
@@ -107,12 +108,18 @@ export async function startRebuildEngineVmRestore(input: RebuildEngineVmRestoreI
       layoutManifest: backupSnapshots.layoutManifest,
       coverageKind: backupSnapshots.coverageKind,
       bareMetalRestorable: backupSnapshots.bareMetalRestorable,
+      backupType: backupSnapshots.backupType,
+      metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .where(and(eq(backupSnapshots.id, input.snapshotId), eq(backupSnapshots.orgId, orgId)))
     .limit(1);
   if (!snapshot) {
     return { ok: false, status: 404, error: 'snapshot_not_found' };
+  }
+  const unsuitable = snapshotVmRestoreRefusal(snapshot, 'rebuild');
+  if (unsuitable) {
+    return { ok: false, status: 400, error: unsuitable.code, body: unsuitable };
   }
   if (snapshot.coverageKind === 'seed_checkpoint') {
     const refusal = checkpointRestoreRefusal(snapshot, 'full');

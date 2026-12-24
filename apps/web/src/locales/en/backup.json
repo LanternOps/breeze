@@ -1116,7 +1116,15 @@
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
     "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
     "snapshotsLoadFailed": "The snapshots could not be loaded.",
-    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read.",
+    "snapshotNotVmRestorable": "This backup cannot become a virtual machine. Choose a file or system image backup.",
+    "noSuitableBackup": "No backup here can be restored as a virtual machine.",
+    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "chooseASnapshotToContinue": "Choose a snapshot to continue.",
+    "chooseATargetHostToContinue": "Choose a target host to continue.",
+    "chooseARebuildHostToContinue": "Choose a rebuild host to continue.",
+    "enterAnOutputPathToContinue": "Enter the output path to continue."
   },
   "vaultConfigDialog": {
     "device": "Device",

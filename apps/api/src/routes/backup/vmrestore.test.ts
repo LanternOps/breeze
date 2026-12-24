@@ -366,6 +366,30 @@ describe('vm restore routes', () => {
     expect(res.status).toBe(400);
   });
 
+  describe.each([
+    ['/backup/restore/as-vm', { hypervisor: 'hyperv' }],
+    ['/backup/restore/instant-boot', {}],
+  ])('POST %s for a backup that cannot become a machine', (path, extra) => {
+    it.each([
+      ['a SQL Server backup', { backupType: 'database', metadata: { backupKind: 'mssql_database' } }, 'database'],
+      ['a SQL Server log backup typed as files', { backupType: 'file', metadata: { backupKind: 'mssql_backup' } }, 'database'],
+      ['a Hyper-V export', { backupType: 'application', metadata: { backupKind: 'hyperv_export' } }, 'virtual_machine'],
+      ['a Linux system', { backupType: 'system_image', layoutManifest: { platform: 'linux' } }, 'platform'],
+    ])('answers 400 for %s and queues nothing', async (_name, row, reason) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001', ...row }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason, error: expect.any(String) });
+      expect(integrityGate.gate).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('creates a VM restore job and persists the queued command id', async () => {
     selectMock
       .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001' }]))
@@ -765,6 +789,22 @@ describe('vm restore routes — rebuild engine', () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it('answers 400 for a SQL Server backup and creates nothing', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, deviceId: DEVICE_ID, backupType: 'database', layoutManifest: null, metadata: { backupKind: 'mssql_backup' },
+    }]));
+    const res = await app.request('/backup/restore/as-vm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(rebuildBody),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'database' });
+    expect(createBareMetalRecoveryMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(queueBareMetalRebuildMock).not.toHaveBeenCalled();
   });
 
   it('refuses a seed checkpoint even with a layout and a positive bare-metal verdict', async () => {

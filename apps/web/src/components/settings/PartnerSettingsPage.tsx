@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { Building2, Loader2, Save } from 'lucide-react';
 import EmailTemplatesTab from './EmailTemplatesTab';
 import SettingsSectionNav from './SettingsSectionNav';
@@ -56,6 +57,7 @@ import { usePartnerInheritanceUi } from './partnerSettings/usePartnerInheritance
 export { runPartnerSave } from './partnerSettings/usePartnersMeUnit';
 
 export default function PartnerSettingsPage() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { currentPartnerId, isLoading: contextLoading, adoptPartnerId } = useOrgStore();
   const me = usePartnersMeUnit();

@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHashTab } from '@/lib/useHashState';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
@@ -33,6 +34,7 @@ const DISCONNECTED_REFRESH_MS = 10_000;
 const CONNECTED_REFRESH_MS = 30_000;
 
 export default function PamPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashTab<Tab>(VALID_TABS, 'overview');

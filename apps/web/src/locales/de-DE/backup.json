@@ -1116,7 +1116,15 @@
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
     "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
     "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden.",
-    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde."
+    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde.",
+    "snapshotNotVmRestorable": "Aus dieser Sicherung kann keine virtuelle Maschine werden. Wählen Sie eine Datei- oder Systemabbildsicherung.",
+    "noSuitableBackup": "Keine dieser Sicherungen kann als virtuelle Maschine wiederhergestellt werden.",
+    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "chooseASnapshotToContinue": "Wählen Sie einen Snapshot, um fortzufahren.",
+    "chooseATargetHostToContinue": "Wählen Sie einen Zielhost, um fortzufahren.",
+    "chooseARebuildHostToContinue": "Wählen Sie einen Rebuild-Host, um fortzufahren.",
+    "enterAnOutputPathToContinue": "Geben Sie den Ausgabepfad ein, um fortzufahren."
   },
   "vaultConfigDialog": {
     "device": "Gerät",

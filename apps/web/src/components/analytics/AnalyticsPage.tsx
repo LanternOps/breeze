@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import {
   Activity,
@@ -470,6 +471,7 @@ const isCompleteCustomRange = (start: string, end: string) => {
 };
 
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
+  usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [selectedDashboard, setSelectedDashboard] = useState('operations');

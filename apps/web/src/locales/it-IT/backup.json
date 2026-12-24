@@ -1116,7 +1116,15 @@
     "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
     "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot.",
     "snapshotsLoadFailed": "Impossibile caricare gli snapshot.",
-    "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup."
+    "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup.",
+    "snapshotNotVmRestorable": "Questo backup non può diventare una macchina virtuale. Scegli un backup di file o di immagine del sistema.",
+    "noSuitableBackup": "Nessuno di questi backup può essere ripristinato come macchina virtuale.",
+    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "chooseASnapshotToContinue": "Scegli uno snapshot per continuare.",
+    "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
+    "chooseARebuildHostToContinue": "Scegli un host di ricostruzione per continuare.",
+    "enterAnOutputPathToContinue": "Inserisci il percorso di output per continuare."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

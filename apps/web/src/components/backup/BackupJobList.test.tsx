@@ -286,6 +286,11 @@ describe('BackupJobList', () => {
     expect(screen.getByText('policy-1')).toBeTruthy();
     expect(screen.getByText(/Full restore dispatch failed: queue unavailable/i)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith('/backup/jobs/job-1');
+    // The body scrolls inside the drawer, with the padding every details drawer has.
+    const body = screen.getByText('snapshot-1').closest('.overflow-y-auto') as HTMLElement;
+    expect(body).toHaveClass('flex-1', 'overflow-y-auto', 'px-5', 'py-4');
+    expect(screen.getByRole('dialog')).toContainElement(body);
+    expect(within(body).getByText(/Full restore dispatch failed: queue unavailable/i)).toBeTruthy();
   });
 
   it('shows an error when job details cannot be loaded', async () => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
@@ -160,6 +161,7 @@ const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
 
 export default function AutomationsPage() {
+  usePageHistory();
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { permissions, can } = usePermissions();

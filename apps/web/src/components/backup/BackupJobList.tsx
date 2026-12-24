@@ -771,116 +771,118 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         width="max-w-2xl"
         dataTestId="backup-job-details"
       >
-        {openJob && loadingDetailsId === openJob.id && !details && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {t('backupJobList.loadingBackupJobs')}
-          </div>
-        )}
-        {openJob && details && (() => {
-          const job = openJob;
-          const { isRunning, phase, waitLabel } = liveOf(job);
-          const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details.errorLog ?? details.warning), t, details.autoRefusal));
-          const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
-          const detailText = detailSkipped && detailNotes.diagnostic
-            ? formatSkipReason(detailNotes.diagnostic, formatTime)
-            : detailNotes.diagnostic;
-          return (
-            <div className="text-sm">
-              <div className="grid gap-3 md:grid-cols-2">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.created')}</p>
-                  <p className="mt-1 text-foreground">{formatTime(details.createdAt)}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.updated')}</p>
-                  <p className="mt-1 text-foreground">{formatTime(details.updatedAt)}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.files')}</p>
-                  <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
-                  <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
-                  <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
-                  <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
-                </div>
-              </div>
-              {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
-              {waitLabel && (
-                <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{waitLabel}.</span>{' '}
-                  {t('backupJobList.writerWaitExplain')}
-                </p>
-              )}
-              {details.dataAccounting && (
-                <BackupJobDataSummary
-                  accounting={details.dataAccounting}
-                  variant="detail"
-                  resumedAt={details.resumedAt}
-                  inFlight={isRunning || job.status === 'queued' || job.status === 'checkpointed'}
-                />
-              )}
-              {detailNotes.reparseSkipped && (
-                <ReparseSkipNotice summary={detailNotes.reparseSkipped} className="mt-4" />
-              )}
-              {(job.status === 'partial' || job.status === 'completed_with_errors') &&
-              (job.errorCount > 0 || detailNotes.diagnostic) ? (
-                // #5396: the failed-file information used to be
-                // indistinguishable from a generic "Error Log" label,
-                // which buried the one piece of data that actually
-                // matters for a restorable-but-degraded run.
-                <div
-                  data-testid="backup-job-files-not-backed-up"
-                  className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3"
-                >
-                  <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning">
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t('backupJobList.filesNotBackedUp', { count: job.errorCount })}
-                  </p>
-                  {job.failureCategory && (
-                    <div className="mt-2">
-                      <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} showHint />
-                    </div>
-                  )}
-                  <pre className="mt-2 whitespace-pre-wrap text-xs text-foreground">
-                    {detailNotes.diagnostic ?? 'No error log recorded.'}
-                  </pre>
-                </div>
-              ) : (
-                <div className="mt-4">
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {detailSkipped
-                      ? t('failureCategory.skipped.label')
-                      : job.errorSeverity === 'warning' && detailText
-                        ? t('backupJobList.warningLabel')
-                        : t('backupJobList.errorLog')}
-                  </p>
-                  {job.failureCategory && (
-                    <div className="mt-1">
-                      <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={detailSkipped} showHint />
-                    </div>
-                  )}
-                  <pre
-                    className={cn(
-                      'mt-1 whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-xs',
-                      job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
-                    )}
-                  >
-                    {detailText ?? 'No error log recorded.'}
-                  </pre>
-                </div>
-              )}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {openJob && loadingDetailsId === openJob.id && !details && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              {t('backupJobList.loadingBackupJobs')}
             </div>
-          );
-        })()}
+          )}
+          {openJob && details && (() => {
+            const job = openJob;
+            const { isRunning, phase, waitLabel } = liveOf(job);
+            const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details.errorLog ?? details.warning), t, details.autoRefusal));
+            const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
+            const detailText = detailSkipped && detailNotes.diagnostic
+              ? formatSkipReason(detailNotes.diagnostic, formatTime)
+              : detailNotes.diagnostic;
+            return (
+              <div className="text-sm">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.created')}</p>
+                    <p className="mt-1 text-foreground">{formatTime(details.createdAt)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.updated')}</p>
+                    <p className="mt-1 text-foreground">{formatTime(details.updatedAt)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.files')}</p>
+                    <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
+                    <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
+                    <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
+                    <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
+                  </div>
+                </div>
+                {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
+                {waitLabel && (
+                  <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">{waitLabel}.</span>{' '}
+                    {t('backupJobList.writerWaitExplain')}
+                  </p>
+                )}
+                {details.dataAccounting && (
+                  <BackupJobDataSummary
+                    accounting={details.dataAccounting}
+                    variant="detail"
+                    resumedAt={details.resumedAt}
+                    inFlight={isRunning || job.status === 'queued' || job.status === 'checkpointed'}
+                  />
+                )}
+                {detailNotes.reparseSkipped && (
+                  <ReparseSkipNotice summary={detailNotes.reparseSkipped} className="mt-4" />
+                )}
+                {(job.status === 'partial' || job.status === 'completed_with_errors') &&
+                (job.errorCount > 0 || detailNotes.diagnostic) ? (
+                  // #5396: the failed-file information used to be
+                  // indistinguishable from a generic "Error Log" label,
+                  // which buried the one piece of data that actually
+                  // matters for a restorable-but-degraded run.
+                  <div
+                    data-testid="backup-job-files-not-backed-up"
+                    className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3"
+                  >
+                    <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('backupJobList.filesNotBackedUp', { count: job.errorCount })}
+                    </p>
+                    {job.failureCategory && (
+                      <div className="mt-2">
+                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} showHint />
+                      </div>
+                    )}
+                    <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-foreground">
+                      {detailNotes.diagnostic ?? 'No error log recorded.'}
+                    </pre>
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      {detailSkipped
+                        ? t('failureCategory.skipped.label')
+                        : job.errorSeverity === 'warning' && detailText
+                          ? t('backupJobList.warningLabel')
+                          : t('backupJobList.errorLog')}
+                    </p>
+                    {job.failureCategory && (
+                      <div className="mt-1">
+                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={detailSkipped} showHint />
+                      </div>
+                    )}
+                    <pre
+                      className={cn(
+                        'mt-1 whitespace-pre-wrap break-words rounded-md border bg-background px-3 py-2 text-xs',
+                        job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
+                      )}
+                    >
+                      {detailText ?? 'No error log recorded.'}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
       </Drawer>
     </div>
   );

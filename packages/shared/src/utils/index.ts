@@ -69,6 +69,7 @@ export * from './backupJobAccounting';
 export * from './backupFileIndexNote';
 export * from './backupSkippedOccurrence';
 export * from './restoreTargetRoot';
+export * from './vmRestoreEligibility';
 export * from './identityAccess';
 export * from './threatDetection';
 export * from './threatDetectionDisplay';

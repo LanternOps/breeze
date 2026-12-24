@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { usePageHistory } from "@/lib/usePageHistory";
 import "@/lib/i18n";
 import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import {
@@ -197,6 +198,7 @@ const cutOf = (cut: boolean | undefined, times: Array<string | null | undefined>
 const read = async <T,>(url: string, signal: AbortSignal): Promise<T> => readBody<T>(await fetchWithAuth(url, { signal }));
 
 export default function AiRiskDashboard() {
+  usePageHistory();
   const { t } = useTranslation("security");
   // The selected tab lives in the URL hash (`#discovery`, ...); an empty or
   // unknown hash keeps the guardrails default.

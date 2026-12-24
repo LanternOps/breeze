@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
+import { vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
@@ -76,6 +77,9 @@ type Snapshot = {
    * engine requires `true` as well as a layout manifest; null (never
    * assessed) and false are both refused with snapshot_not_bare_metal_restorable. */
   bareMetalRestorable?: boolean | null;
+  /** What the backup holds, from GET /backup/snapshots (absent on an older API). */
+  backupType?: string | null;
+  backupKind?: string | null;
 };
 
 type HardwareChips = { cpuCores: number | null; memoryGb: number | null; diskGb: number | null };
@@ -142,6 +146,13 @@ function snapshotRebuildPlatform(snapshot: Snapshot | undefined): RebuildHostOs 
     : null;
 }
 
+/** The Hyper-V engine (full restore, instant boot) takes this backup. */
+const fitsHypervEngine = (snapshot: Snapshot): boolean => vmRestoreRefusal(snapshot, 'hyperv') === null;
+
+/** At least one engine can make a machine of this backup; the API refuses the others. */
+const canBecomeMachine = (snapshot: Snapshot): boolean =>
+  fitsHypervEngine(snapshot) || (vmRestoreRefusal(snapshot, 'rebuild') === null && snapshotRebuildPlatform(snapshot) !== null);
+
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
 const STEP_LABELS: Record<StepId, string> = {
@@ -178,6 +189,8 @@ function friendlyRestoreError(t: TFunction, code: string, body: unknown): string
     ? details.reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '').map((r) => r.trim())
     : [];
   switch (code) {
+    case 'snapshot_not_vm_restorable':
+      return t('vMRestoreWizard.snapshotNotVmRestorable');
     case 'checkpoint_selective_only':
       return t('backup:seedRestore.completeRequired');
     case 'checkpoint_not_ready':
@@ -209,10 +222,12 @@ function friendlyRestoreError(t: TFunction, code: string, body: unknown): string
 function RestoreModeOptions({
   mode,
   onSelect,
+  hypervEngineAvailable,
   rebuildEngineAvailable,
 }: {
   mode: RestoreMode | null;
   onSelect: (mode: RestoreMode) => void;
+  hypervEngineAvailable: boolean;
   rebuildEngineAvailable: boolean;
 }) {
   const { t } = useTranslation('backup');
@@ -220,7 +235,7 @@ function RestoreModeOptions({
     cn('rounded-lg border p-4 text-left', mode === option ? 'border-primary bg-primary/5' : 'border-muted bg-muted/20');
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <FeatureGate feature="backup_vm_restore_new">
+      {hypervEngineAvailable && <FeatureGate feature="backup_vm_restore_new">
         <button type="button" onClick={() => onSelect('full')} className={cardClass('full')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Server className="h-4 w-4 text-primary" />
@@ -228,8 +243,8 @@ function RestoreModeOptions({
           <p className="mt-2 text-xs text-muted-foreground">
             {t('vMRestoreWizard.restoresTheEntireBackupToANewVm')} </p>
         </button>
-      </FeatureGate>
-      <FeatureGate feature="backup_instant_boot">
+      </FeatureGate>}
+      {hypervEngineAvailable && <FeatureGate feature="backup_instant_boot">
         <button type="button" onClick={() => onSelect('instant')} className={cardClass('instant')}>
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <Zap className="h-4 w-4 text-primary" />
@@ -237,7 +252,7 @@ function RestoreModeOptions({
           <p className="mt-2 text-xs text-muted-foreground">
             {t('vMRestoreWizard.bootsTheVmDirectlyFromTheBackupStorage')} </p>
         </button>
-      </FeatureGate>
+      </FeatureGate>}
       {rebuildEngineAvailable && (
         <button
           type="button"
@@ -261,7 +276,9 @@ function RestoreModeOptions({
 export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const [stepId, setStepId] = useState<StepId>('snapshot');
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [allSnapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const snapshots = useMemo(() => allSnapshots.filter(canBecomeMachine), [allSnapshots]);
+  const unsuitableCount = allSnapshots.length - snapshots.length;
   const [deviceSearch, setDeviceSearch] = useState('');
   const [snapshotId, setSnapshotId] = useState('');
   const [targetDeviceId, setTargetDeviceId] = useState('');
@@ -293,15 +310,16 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const selectedSnapshot = snapshots.find((s) => s.id === snapshotId);
   const rebuildPlatform = snapshotRebuildPlatform(selectedSnapshot);
   const rebuildEngineAvailable = rebuildPlatform !== null;
+  const hypervEngineAvailable = !selectedSnapshot || fitsHypervEngine(selectedSnapshot);
   // Modes this viewer can use for this snapshot, in display order. A hidden mode
   // is never offered, never the default and never submitted.
   const availableModes = useMemo<readonly RestoreMode[]>(() => {
     const modes: RestoreMode[] = [];
-    if (fullMode.available) modes.push('full');
-    if (instantMode.available) modes.push('instant');
+    if (hypervEngineAvailable && fullMode.available) modes.push('full');
+    if (hypervEngineAvailable && instantMode.available) modes.push('instant');
     if (rebuildEngineAvailable) modes.push('rebuild');
     return modes;
-  }, [fullMode.available, instantMode.available, rebuildEngineAvailable]);
+  }, [fullMode.available, hypervEngineAvailable, instantMode.available, rebuildEngineAvailable]);
   const chosenModeAvailable = chosenMode !== null && availableModes.includes(chosenMode);
   // The pick while it stays available, else the first available mode (none: null).
   const mode: RestoreMode | null = chosenModeAvailable ? chosenMode : (availableModes[0] ?? null);
@@ -444,6 +462,21 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
 
   // Full restore / instant boot need a VM name; the rebuild engine takes none (#7213).
   const vmNameMissing = (mode === 'full' || mode === 'instant') && !vmName.trim();
+
+  // The first choice this step still needs, said beside the button it keeps
+  // off. A host is asked for on the step that picks it, and on Review.
+  const missingChoice = (): string | null => {
+    if (!selectedSnapshot) return t('vMRestoreWizard.chooseASnapshotToContinue');
+    if (mode === 'rebuild') {
+      if (step !== 'mode' && step !== 'review') return null;
+      if (!rebuildHostDeviceId) return t('vMRestoreWizard.chooseARebuildHostToContinue');
+      return outputPathValid ? null : t('vMRestoreWizard.enterAnOutputPathToContinue');
+    }
+    return mode !== null && (step === 'target' || step === 'review') && !targetDeviceId
+      ? t('vMRestoreWizard.chooseATargetHostToContinue')
+      : null;
+  };
+  const missing = missingChoice();
 
   // A backup without an integrity attestation is restored only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
@@ -631,7 +664,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                 />
               ) : snapshots.length === 0 ? (
                 <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
-                  {t('vMRestoreWizard.noSnapshotsAvailable')} </div>
+                  {unsuitableCount > 0 ? t('vMRestoreWizard.noSuitableBackup') : t('vMRestoreWizard.noSnapshotsAvailable')} </div>
               ) : (
                 <div className="grid gap-3 md:grid-cols-2">
                   {snapshots.map((snap) => (
@@ -669,6 +702,11 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                   ))}
                 </div>
               )}
+              {unsuitableCount > 0 && (
+                <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
+                  {t('vMRestoreWizard.unsuitableBackups', { count: unsuitableCount, formatted: formatNumber(unsuitableCount) })}
+                </p>
+              )}
             </div>
           )}
 
@@ -681,7 +719,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                   {t('vMRestoreWizard.chooseHowTheVmWillBeCreatedFrom')} </p>
               </div>
               {availableModes.length > 0 ? (
-                <RestoreModeOptions mode={mode} onSelect={setMode} rebuildEngineAvailable={rebuildEngineAvailable} />
+                <RestoreModeOptions mode={mode} onSelect={setMode} hypervEngineAvailable={hypervEngineAvailable} rebuildEngineAvailable={rebuildEngineAvailable} />
               ) : fullMode.settled && instantMode.settled ? (
                 <div
                   data-testid="vm-restore-no-mode"
@@ -872,6 +910,9 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           >
             <ArrowLeft className="h-4 w-4" /> {t('vMRestoreWizard.back')} </button>
           <div className="flex items-center gap-2">
+            {missing ? (
+              <p data-testid="vm-restore-missing" className="text-xs text-muted-foreground">{missing}</p>
+            ) : null}
             {isLastStep && vmNameMissing ? (
               <p className="text-xs text-muted-foreground">{t('vMRestoreWizard.enterAVmNameOnTheVmNameStep')}</p>
             ) : null}
@@ -884,7 +925,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               <button
                 type="button"
                 onClick={nextStep}
-                disabled={step === 'name' && vmNameMissing}
+                disabled={missing !== null || (step === 'name' && vmNameMissing)}
                 className="disabled:opacity-50 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
                 {t('vMRestoreWizard.continue')} <ArrowRight className="h-4 w-4" />

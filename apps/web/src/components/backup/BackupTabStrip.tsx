@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import type { FeatureKey } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { useHashState } from '@/lib/useHashState';
@@ -54,6 +55,7 @@ export const ENCRYPTION_TAB: BackupTab = 'encryption';
 
 /** The tab in the URL hash, and the tabs on offer. */
 export function useBackupTab() {
+  usePageHistory();
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [hashTab, setHashTab] = useHashState<BackupTab>('overview', tabFromHash);
   const encryption = useFeatureAvailable('backup_client_encryption');

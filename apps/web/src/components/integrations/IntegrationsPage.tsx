@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { BookOpen } from "lucide-react";
 import { DOCS_BASE_URL } from "@breeze/shared";
 import { PageHeader } from "../shared/PageHeader";
@@ -297,6 +298,7 @@ interface IntegrationsPageProps {
 export default function IntegrationsPage({
   initialTab = "overview",
 }: IntegrationsPageProps) {
+  usePageHistory();
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
   const claims = getJwtClaims();

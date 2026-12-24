@@ -40,6 +40,8 @@ export type SiteScopedSnapshot = {
   seedDroppedAt: Date | null;
   fileIndexStatus: string;
   metadata: unknown;
+  backupType: string | null;
+  layoutManifest: unknown;
   size: number | null;
   hardwareProfile: unknown;
 };
@@ -75,6 +77,8 @@ export async function loadSnapshotWithSiteAccess(
       seedDroppedAt: backupSnapshots.seedDroppedAt,
       fileIndexStatus: backupSnapshots.fileIndexStatus,
       metadata: backupSnapshots.metadata,
+      backupType: backupSnapshots.backupType,
+      layoutManifest: backupSnapshots.layoutManifest,
       size: backupSnapshots.size,
       hardwareProfile: backupSnapshots.hardwareProfile,
     })
