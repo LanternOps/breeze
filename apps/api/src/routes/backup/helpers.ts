@@ -10,6 +10,9 @@ import {
 } from '../../services/backupWriterWait';
 import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 import type { BackupPolicySchedule } from './types';
+import type { BackupAssignedDevice } from '../../services/featureConfigResolver';
+import type { loadActiveBackupSelections } from '../../services/backupJobCreation';
+import { backupHelperSupportsQueue } from '../../services/backupHelperCapabilities';
 
 export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 
@@ -431,4 +434,26 @@ export function resolveScopedOrgId(
   }
 
   return null;
+}
+
+/**
+ * Why a manual run would start no backup on this device now, or null when it
+ * would. The order of the checks is the one the run itself uses. `busyWhen`: the
+ * run still starts the parts of a backup that have no job yet, so for it only
+ * `every` part under way is in the way; `some` holds back the whole device.
+ */
+export function manualRunBlocker(
+  assignment: BackupAssignedDevice | undefined,
+  device: { status: string; backupVersion: string | null },
+  isActive: Awaited<ReturnType<typeof loadActiveBackupSelections>>,
+  busyWhen: 'every' | 'some' = 'every',
+): 'no_config' | 'offline' | 'broken_profile' | 'already_running' | null {
+  if (!assignment?.configId) return 'no_config';
+  if (device.status !== 'online') return 'offline';
+  if (assignment.selectionError) return 'broken_profile';
+  const { deviceId, configId, featureLinkId } = assignment;
+  const helperQueues = backupHelperSupportsQueue(device.backupVersion);
+  const underWay = (assignment.selectionSpecs ?? [undefined]).map((spec) =>
+    isActive({ deviceId, configId, featureLinkId: featureLinkId ?? null, backupMode: spec?.backupMode }, helperQueues));
+  return (busyWhen === 'every' ? underWay.every(Boolean) : underWay.some(Boolean)) ? 'already_running' : null;
 }

@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Recent decisions",
       "empty": "No decided requests yet.",
-      "amongNewest_one": "In the newest request",
-      "amongNewest_other": "Among the {{count}} newest requests",
-      "noneAmongNewest_one": "The newest request is not decided yet.",
-      "noneAmongNewest_other": "None of the {{count}} newest requests is decided yet."
+      "newest": "{{count}} recent decisions, latest first",
+      "partFailed": "Some decisions could not be read, so newer ones can be missing here."
     },
     "expires": {
       "expired": "expired"

@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Son kararlar",
       "empty": "Henüz kararlaştırılan bir istek yok.",
-      "amongNewest_one": "En yeni istekte",
-      "amongNewest_other": "En yeni {{count}} istek arasında",
-      "noneAmongNewest_one": "En yeni istek henüz karara bağlanmadı.",
-      "noneAmongNewest_other": "En yeni {{count}} istekten hiçbiri henüz karara bağlanmadı."
+      "newest": "{{count}} yakın tarihli karar, en sonuncusu başta",
+      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir."
     },
     "expires": {
       "expired": "süresi doldu"

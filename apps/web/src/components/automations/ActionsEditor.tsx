@@ -45,8 +45,14 @@ export interface ActionsEditorProps {
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
   softwareCatalog?: SoftwareCatalogItem[];
-  /** The channel list was read, so a stored channel it lacks is called unknown. */
+  /** The channel list was read, so a stored channel it lacks is said not to be in it. */
   channelsLoaded?: boolean;
+  /** The same for the stored script and package of an action. */
+  scriptsLoaded?: boolean;
+  softwareLoaded?: boolean;
+  /** Stored entries that the lists do not hold, as far as they could be read by themselves. */
+  storedScripts?: Script[];
+  storedSoftware?: SoftwareCatalogItem[];
   /** Shown under the script / software / channel select, e.g. that its list could not be read. */
   scriptsNotice?: ReactNode;
   softwareNotice?: ReactNode;
@@ -78,6 +84,10 @@ export default function ActionsEditor({
   notificationChannels = [],
   softwareCatalog = [],
   channelsLoaded = false,
+  scriptsLoaded = false,
+  softwareLoaded = false,
+  storedScripts = [],
+  storedSoftware = [],
   scriptsNotice,
   softwareNotice,
   channelsNotice,
@@ -99,6 +109,11 @@ export default function ActionsEditor({
 
   const actionTypeOptions = useMemo(() => getActionTypeOptions(t, allowAiTriage), [t, allowAiTriage]);
   const severityOptions = useMemo(() => getSeverityOptions(t), [t]);
+
+  const unlistedLabel = (id: unknown, stored: Array<{ id: string; name: string }>, loaded: boolean) => {
+    const name = stored.find((entry) => entry.id === id)?.name ?? String(id);
+    return loaded ? t('automationForm.notInList', { name }) : name;
+  };
 
   // `errors` is keyed by the same dotted path react-hook-form uses to
   // register fields, so a nested field-array name (e.g. 'recurrenceActions')
@@ -158,7 +173,11 @@ export default function ActionsEditor({
                         value={(watchActions?.[index]?.scriptId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectScript')}</option>
-                        <UnlistedOption value={watchActions?.[index]?.scriptId} items={scripts} />
+                        <UnlistedOption
+                          value={watchActions?.[index]?.scriptId}
+                          items={scripts}
+                          label={unlistedLabel(watchActions?.[index]?.scriptId, storedScripts, scriptsLoaded)}
+                        />
                         {scripts.map((script) => (
                           <option key={script.id} value={script.id}>
                             {script.name}
@@ -175,7 +194,7 @@ export default function ActionsEditor({
                       <RunContextSelect
                         allowScriptDefault
                         scriptDefault={
-                          scripts.find((s) => s.id === (watchActions?.[index]?.scriptId as string | undefined))
+                          [...scripts, ...storedScripts].find((s) => s.id === (watchActions?.[index]?.scriptId as string | undefined))
                             ?.runAs ?? null
                         }
                         value={(watchActions?.[index]?.runAs as 'system' | 'user' | 'elevated' | null) ?? null}
@@ -236,7 +255,7 @@ export default function ActionsEditor({
                             <UnlistedOption
                               value={channelField.value}
                               items={notificationChannels}
-                              label={channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id: channelField.value }) : undefined}
+                              label={unlistedLabel(channelField.value, [], channelsLoaded)}
                             />
                             {notificationChannels.map((channel) => (
                               <option key={channel.id} value={channel.id}>
@@ -335,7 +354,11 @@ export default function ActionsEditor({
                         value={(watchActions?.[index]?.catalogId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectSoftware')}</option>
-                        <UnlistedOption value={watchActions?.[index]?.catalogId} items={softwareCatalog} />
+                        <UnlistedOption
+                          value={watchActions?.[index]?.catalogId}
+                          items={softwareCatalog}
+                          label={unlistedLabel(watchActions?.[index]?.catalogId, storedSoftware, softwareLoaded)}
+                        />
                         {softwareCatalog.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.vendor ? `${item.name} (${item.vendor})` : item.name}
