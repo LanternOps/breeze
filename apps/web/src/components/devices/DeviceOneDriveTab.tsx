@@ -5,7 +5,6 @@ import { Cloud, CloudOff, HardDriveDownload, Clock, AlertTriangle } from 'lucide
 import { fetchDeviceOneDriveState, type OneDriveDeviceState } from '../../lib/api/onedrive';
 import { formatRelativeTime } from '../../lib/utils';
 import { ReadRegion } from '../shared/states/ReadRegion';
-import { loadErrorFromThrown } from '../shared/states/loadError';
 import { useRead } from '../shared/states/useRead';
 
 type DeviceOneDriveTabProps = {
@@ -72,19 +71,9 @@ function StatusChip({
   );
 }
 
-async function readState(deviceId: string): Promise<{ state: OneDriveDeviceState | null }> {
-  try {
-    return { state: await fetchDeviceOneDriveState(deviceId) };
-  } catch (err) {
-    const failure = loadErrorFromThrown(err);
-    // The API client puts the server's message in a plain Error; a TypeError is
-    // the browser's own text for a request that got no answer.
-    if (failure && !failure.message && err instanceof Error && !(err instanceof TypeError)) {
-      throw { ...failure, message: err.message };
-    }
-    throw failure;
-  }
-}
+const readState = async (deviceId: string): Promise<{ state: OneDriveDeviceState | null }> => ({
+  state: await fetchDeviceOneDriveState(deviceId),
+});
 
 export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
   const { t } = useTranslation('common');

@@ -4,6 +4,7 @@ import type { ScriptAdmissionResult } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import { navigateTo } from './navigation';
 import { i18n } from './i18n';
+import { wasNeverSent } from './neverSent';
 import { ActionError, runAction, type RunActionOptions } from './runAction';
 import { UnknownOutcomeError, isUnknownOutcome } from './unknownOutcome';
 
@@ -36,9 +37,6 @@ export function scriptOutcomeNotKnown(deviceCount = 1): UnknownOutcomeError {
     : i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
 }
 
-/** True when the request never left: the session could not be renewed first. */
-export const isAuthFailure = (err: unknown): boolean => err instanceof Error && err.name.startsWith('Auth');
-
 /**
  * POST /scripts/:id/execute through `runAction`. Throws an
  * `UnknownOutcomeError`, without a toast, when the answer does not say whether
@@ -59,7 +57,7 @@ export async function requestScriptRun(
         try {
           return await fetchWithAuth(`/scripts/${scriptId}/execute`, { method: 'POST', body: JSON.stringify(body) });
         } catch (err) {
-          notSent = isAuthFailure(err);
+          notSent = wasNeverSent(err);
           throw err;
         }
       },

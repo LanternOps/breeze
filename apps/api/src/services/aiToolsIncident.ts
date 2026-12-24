@@ -51,6 +51,22 @@ const listIncidentInputSchema = listIncidentsSchema.omit({ page: true }).extend(
   offset: z.number().int().min(0).default(0),
 });
 
+const MAX_TIMELINE_ENTRIES = 100;
+
+/**
+ * The newest entries in the order of time: they say where the incident stands.
+ * Stored entries can be in another order, because a result can arrive late.
+ */
+function newestTimeline(stored: (typeof incidents.$inferSelect)['timeline'] | null) {
+  const timeline = [...(stored ?? [])].sort((a, b) => a.at.localeCompare(b.at));
+  const older = Math.max(0, timeline.length - MAX_TIMELINE_ENTRIES);
+  return {
+    timeline: timeline.slice(-MAX_TIMELINE_ENTRIES),
+    ...(older > 0 ? { olderTimelineEntries: older } : {}),
+    timelineCount: timeline.length,
+  };
+}
+
 /**
  * Org axis + exact-device axis + SITE axis, through the shared incident rules
  * (services/incidentAccess.ts) that GET /incidents/:id applies.
@@ -642,9 +658,6 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
 
       // A-W05 (5c): cap actions/evidence/timeline so a long-running incident
       // can't blow the page budget; each carries the real count.
-      // The newest entries say where the incident stands.
-      const timeline = [...(incident.timeline ?? [])].sort((a, b) => a.at.localeCompare(b.at));
-      const olderEntries = Math.max(0, timeline.length - 100);
       return JSON.stringify({
         incident: {
           id: incident.id,
@@ -660,9 +673,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           resolvedAt: incident.resolvedAt,
           closedAt: incident.closedAt,
         },
-        timeline: timeline.slice(-100),
-        ...(olderEntries > 0 ? { olderTimelineEntries: olderEntries } : {}),
-        timelineCount: timeline.length,
+        ...newestTimeline(incident.timeline),
         actions: actions.slice(0, 50).map((a) => ({
           id: a.id,
           actionType: a.actionType,
@@ -700,7 +711,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'generate_incident_report',
       description:
-        'Generate a structured incident report with summaries, action counts, evidence breakdown, and full timeline. Useful for post-incident review and documentation.',
+        'Generate a structured incident report with summaries, action counts, evidence breakdown, and the newest 100 timeline entries in the order of time (olderTimelineEntries says how many came before them). Useful for post-incident review and documentation.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -793,7 +804,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           total: evidence.length,
           byType: evidenceByType,
         },
-        timeline: incident.timeline,
+        ...newestTimeline(incident.timeline),
         actions: actions.map((a) => ({
           id: a.id,
           actionType: a.actionType,

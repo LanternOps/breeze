@@ -80,6 +80,7 @@ export default function FindingsTab() {
       const json = await readBody<{ data?: Finding[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
       return { rows: rowsIn(json.data), pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
     },
+    { keepOnFailure: (data) => data.rows.length > 0 },
   );
   const { read, totalPages } = useListPaging(answer, {
     listKey: filterKey,

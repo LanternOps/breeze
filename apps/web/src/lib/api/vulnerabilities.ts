@@ -21,6 +21,7 @@ import {
 
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../runAction';
+import { failedRead, listIn } from './failedRead';
 import { showToast } from '../../components/shared/Toast';
 
 // Re-export the shared fleet-triage domain types so existing web call sites that
@@ -108,11 +109,9 @@ export async function fetchVulnerabilities(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'vulnerabilities');
   const body = (await res.json()) as { items?: FleetVulnerability[]; hasMore?: boolean };
-  return { items: body.items ?? [], hasMore: body.hasMore ?? false };
+  return { items: listIn(body.items, 'vulnerabilities'), hasMore: body.hasMore ?? false };
 }
 
 /** Per-device findings (one row per CVE on the device) for the device tab. */
@@ -129,11 +128,9 @@ export async function fetchDeviceVulnerabilities(
       patchAvailable: filters.patchAvailable,
     })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load device vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'device vulnerabilities');
   const body = (await res.json()) as { items?: DeviceVulnerabilityItem[] };
-  return { items: body.items ?? [] };
+  return { items: listIn(body.items, 'device vulnerabilities') };
 }
 
 /** Device tab: software-grouped findings + posture stats for one device. */
@@ -144,13 +141,11 @@ export async function fetchDeviceSoftwareGroups(
   const res = await fetchWithAuth(
     `/vulnerabilities/devices/${deviceId}/software${buildVulnQuery({ status: filters.status })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load device vulnerabilities (${res.status})`);
-  }
+  if (!res.ok) throw await failedRead(res, 'device vulnerabilities');
   const body = (await res.json()) as Partial<DeviceVulnSoftwareResponse>;
   return {
-    groups: body.groups ?? [],
-    findings: body.findings ?? [],
+    groups: listIn(body.groups, 'device software groups'),
+    findings: listIn(body.findings, 'device findings'),
     stats: body.stats ?? {
       openTotal: 0, critical: 0, high: 0, medium: 0, low: 0, unscored: 0,
       kevFindingCount: 0, patchReadyFindingCount: 0,
@@ -225,14 +220,18 @@ export async function fetchSoftwareGroups(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) throw new Error('Failed to load software groups');
-  return res.json() as Promise<{ items: SoftwareGroup[]; hasMore: boolean }>;
+  if (!res.ok) throw await failedRead(res, 'software groups');
+  const body = (await res.json()) as { items?: SoftwareGroup[]; hasMore?: boolean };
+  return { items: listIn(body.items, 'software groups'), hasMore: body.hasMore ?? false };
 }
 
 export async function fetchSoftwareGroupDetail(groupKey: string): Promise<SoftwareGroupDetail> {
   const res = await fetchWithAuth(`/vulnerabilities/software/${encodeURIComponent(groupKey)}`);
-  if (!res.ok) throw new Error('Failed to load software group');
-  return res.json() as Promise<SoftwareGroupDetail>;
+  if (!res.ok) throw await failedRead(res, 'software group');
+  const body = (await res.json()) as SoftwareGroupDetail;
+  listIn(body.devices, 'devices of the software group');
+  listIn(body.cves, 'CVEs of the software group');
+  return body;
 }
 
 /** Drawer drill-down: one device's findings within a software group (#2262). */
@@ -240,21 +239,23 @@ export async function fetchSoftwareGroupDeviceFindings(groupKey: string, deviceI
   const res = await fetchWithAuth(
     `/vulnerabilities/software/${encodeURIComponent(groupKey)}/devices/${encodeURIComponent(deviceId)}`,
   );
-  if (!res.ok) throw new Error('Failed to load device findings');
-  const body = (await res.json()) as SoftwareGroupDeviceFindings;
-  return body.findings;
+  if (!res.ok) throw await failedRead(res, 'device findings');
+  const body = (await res.json()) as Partial<SoftwareGroupDeviceFindings>;
+  return listIn(body.findings, 'device findings');
 }
 
 export async function fetchVulnStats(): Promise<FleetVulnStats> {
   const res = await fetchWithAuth('/vulnerabilities/stats');
-  if (!res.ok) throw new Error('Failed to load vulnerability stats');
+  if (!res.ok) throw await failedRead(res, 'vulnerability stats');
   return res.json() as Promise<FleetVulnStats>;
 }
 
 export async function fetchCveDevices(cveId: string): Promise<CveDevicesPayload> {
   const res = await fetchWithAuth(`/vulnerabilities/${encodeURIComponent(cveId)}/devices`);
-  if (!res.ok) throw new Error('Failed to load CVE details');
-  return res.json() as Promise<CveDevicesPayload>;
+  if (!res.ok) throw await failedRead(res, 'CVE details');
+  const body = (await res.json()) as CveDevicesPayload;
+  listIn(body.findings, 'findings of the CVE');
+  return body;
 }
 
 // ---- Bulk chunking (#3694) ----

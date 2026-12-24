@@ -34,6 +34,7 @@ export default function ScansTab() {
   const read = useRead(
     '/sensitive-data/scans',
     async (url, signal) => rowsIn((await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data),
+    { keepOnFailure: (rows) => rows.length > 0 },
   );
 
   const handleScanCreated = (_scans: Array<{ id: string; deviceId: string; orgId: string }>) => {

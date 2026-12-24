@@ -3421,7 +3421,8 @@
       "title": "Impossible de charger ce contenu",
       "timeoutTitle": "Le chargement a pris trop de temps",
       "timeoutHint": "Réessayez dans un instant.",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
     },
     "noMatch": {
       "title": "Aucun résultat ne correspond",

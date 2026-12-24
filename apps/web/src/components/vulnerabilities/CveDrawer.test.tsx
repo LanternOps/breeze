@@ -197,10 +197,32 @@ describe('CveDrawer', () => {
   it('shows an inline retry on fetch failure and recovers on retry', async () => {
     vi.mocked(api.fetchCveDevices).mockRejectedValueOnce(new Error('boom'));
     render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
-    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('boom');
-    fireEvent.click(screen.getByTestId('vuln-drawer-retry'));
+    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('Failed to load CVE');
+    fireEvent.click(screen.getByTestId('vuln-drawer-error-retry'));
     expect(await screen.findByTestId('vuln-finding-check-dv-1')).toBeInTheDocument();
   });
+
+  it.each([['a fault', 500, true], ['a refusal', 403, false], ['a record that is gone', 404, false]])(
+    'after an action, a reload that ends in %s never leaves an old choice to act on', async (_name, status, keeps) => {
+      vi.mocked(api.bulkAcceptVulnRisk).mockResolvedValue({ success: true, succeeded: 1, skipped: [] });
+      render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
+      fireEvent.click(await screen.findByTestId('vuln-action-accept'));
+      fireEvent.change(screen.getByTestId('vuln-bulk-text'), { target: { value: 'ok' } });
+      fireEvent.change(screen.getByTestId('vuln-bulk-until'), { target: { value: '2030-01-01' } });
+      vi.mocked(api.fetchCveDevices).mockRejectedValueOnce(Object.assign(new Error('x'), { status }));
+      fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
+      if (!keeps) {
+        expect(await screen.findByTestId('vuln-drawer-error')).toBeInTheDocument();
+        expect(screen.queryByTestId('vuln-finding-check-dv-1')).toBeNull();
+        expect(screen.queryByTestId('vuln-drawer-error-retry')).toBeNull();
+        return;
+      }
+      expect(await screen.findByTestId('vuln-drawer-stale')).toBeInTheDocument();
+      expect(screen.getByTestId('vuln-finding-check-dv-1')).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('vuln-drawer-stale-retry'));
+      await waitFor(() => expect(screen.getByTestId('vuln-finding-check-dv-1')).toBeChecked());
+      expect(screen.queryByTestId('vuln-drawer-stale')).toBeNull();
+    });
 
   it('reloads and notifies after a partial-skip bulk accept (some findings skipped)', async () => {
     // A partial success (non-empty skipped) is still a success: the drawer reloads
