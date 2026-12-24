@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const net = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../../stores/auth', async () => ({ ...(await vi.importActual<object>('../../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
+vi.mock('../../../stores/auth', async () => ({ registerOrgIdProvider: vi.fn(), ...(await vi.importActual<object>('../../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
 const nav = vi.hoisted(() => ({ navigateTo: vi.fn().mockResolvedValue('soft') }));
 vi.mock('@/lib/navigation', () => nav);
 vi.mock('../../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: true, loaded: true }) }));

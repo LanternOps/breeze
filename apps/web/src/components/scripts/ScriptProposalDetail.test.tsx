@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -60,12 +60,34 @@ describe('ScriptProposalDetail', () => {
     await waitFor(() => expect(screen.getByTestId('script-proposal-evidence-erased')).toBeTruthy());
   });
 
-  it('renders a load error for a non-404 failure (e.g. 403 forbidden)', async () => {
+  it('a refusal says that access is missing, without Retry, and is no load error', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'forbidden' }, 403));
 
     render(<ScriptProposalDetail proposalId="proposal-3" />);
 
-    await waitFor(() => expect(screen.getByText(/couldn't load/i)).toBeTruthy());
+    expect(await screen.findByTestId('script-proposal-failed')).toHaveTextContent(/access/i);
+    expect(screen.queryByText(/couldn't load/i)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('script-proposal-evidence-erased')).toBeNull();
+  });
+
+  it.each([
+    ['a server fault', async () => jsonResponse({}, 500)],
+    ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+    ['an answer without a proposal', async () => jsonResponse({})],
+  ])('%s is a load error whose Retry reads the proposal again', async (_name, failure) => {
+    fetchWithAuthMock.mockImplementationOnce(failure).mockResolvedValueOnce(jsonResponse(detail()));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    expect(await screen.findByTestId('script-proposal-failed')).toHaveTextContent("Couldn't load this proposal.");
+    screen.getByTestId('script-proposal-failed-retry').click();
+    expect(await screen.findByText('Restart the print spooler')).toBeTruthy();
+    expect(screen.queryByTestId('script-proposal-failed')).toBeNull();
+  });
+
+  it('draws the shape of the proposal while it loads', async () => {
+    fetchWithAuthMock.mockReturnValueOnce(new Promise(() => {}));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    expect(await screen.findByTestId('script-proposal-loading')).toHaveAttribute('data-state-loading');
   });
 
   it('renders a load error, not "evidence erased", when the 404 is feature_disabled', async () => {

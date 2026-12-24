@@ -13,7 +13,7 @@ vi.mock('../../stores/orgStore', () => ({
     return sel ? sel(st) : st;
   },
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 const perms = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'automations' && a === 'write' && perms.write }),
@@ -195,6 +195,31 @@ describe('FlowRunPage', () => {
     api.getFlowRun.mockRejectedValue(new ActionError('missing', 404));
     render(<FlowRunPage runId="run-1" />);
     expect(await screen.findByTestId('flow-run-not-found')).toBeTruthy();
+    expect(screen.queryByTestId('flow-run-error')).toBeNull();
+    expect(screen.queryByTestId('flow-run-error-action')).toBeNull();
+    expect(screen.getByTestId('flow-run-not-found-home').getAttribute('href')).toBe('/flows');
+  });
+
+  it.each([
+    ['a server fault', new ActionError('boom', 500)],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('%s says that the run could not be loaded, and Retry reads it again', async (_name, failure) => {
+    const answer = api.getFlowRun.getMockImplementation()!;
+    api.getFlowRun.mockRejectedValue(failure);
+    render(<FlowRunPage runId="run-1" />);
+    expect((await screen.findByTestId('flow-run-error')).textContent).toContain('Could not load this run.');
+    expect(screen.queryByTestId('flow-run-not-found')).toBeNull();
+    api.getFlowRun.mockImplementation(answer);
+    await userEvent.setup().click(screen.getByTestId('flow-run-error-action'));
+    expect(await screen.findByTestId('flow-run-status')).toBeTruthy();
+    expect(screen.queryByTestId('flow-run-error')).toBeNull();
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    api.getFlowRun.mockRejectedValue(new ActionError('no', 403));
+    render(<FlowRunPage runId="run-1" />);
+    expect(await screen.findByTestId('flow-run-forbidden')).toBeTruthy();
+    expect(screen.queryByTestId('flow-run-forbidden-retry')).toBeNull();
     expect(screen.queryByTestId('flow-run-error')).toBeNull();
   });
 

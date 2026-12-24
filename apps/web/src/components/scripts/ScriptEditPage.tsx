@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, History, Copy } from 'lucide-react';
 import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './ScriptForm';
@@ -7,6 +7,8 @@ import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { RecordState } from '../shared/record';
+import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { getJwtClaims } from '@/lib/authScope';
@@ -19,7 +21,6 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 
 type ScriptEditPageProps = {
@@ -34,10 +35,18 @@ type ScriptScope = {
 
 export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
   const { t } = useTranslation('scripts');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  return (
+    <StateRegion label={t('scriptEditPage.object')}>
+      <ScriptEditor scriptId={scriptId} />
+    </StateRegion>
+  );
+}
+
+function ScriptEditor({ scriptId }: ScriptEditPageProps) {
+  const { t } = useTranslation('scripts');
   const [script, setScript] = useState<ScriptFormValues | null>(null);
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
-  const [loading, setLoading] = useState(!!scriptId);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(scriptId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
@@ -53,21 +62,21 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
   const { organizations } = useOrgStore();
   const { scope: jwtScope } = getJwtClaims();
 
+  // An answer that a newer read has overtaken is dropped.
+  const readSeq = useRef(0);
   const fetchScript = useCallback(async () => {
     if (!scriptId) return;
 
+    const mine = ++readSeq.current;
     try {
-      setLoading(true);
-      setError(undefined);
+      setLoadState('loading');
       const response = await fetchWithAuth(`/scripts/${scriptId}`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(stableT('scriptEditPage.errors.fetch'));
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
       }
-      const data = await response.json();
+      const data = await readBody<any>(response);
+      if (mine !== readSeq.current) return;
       const scriptData = data.script ?? data;
       const scopeOrgId: string | null = scriptData.orgId ?? null;
       setScript({
@@ -97,12 +106,13 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
         partnerId: scriptData.partnerId ?? null,
         isSystem: scriptData.isSystem ?? false,
       });
+      setLoadState('ready');
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('scriptEditPage.errors.generic'));
-    } finally {
-      setLoading(false);
+      if (mine !== readSeq.current) return;
+      const failure = loadErrorFromThrown(err);
+      if (failure) setLoadState(failure); // none: the session ended, and the auth redirect handles it
     }
-  }, [scriptId, stableT]);
+  }, [scriptId]);
 
   useEffect(() => {
     fetchScript();
@@ -211,37 +221,18 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
 
   usePageItemName(script?.name);
 
-  if (loading) {
+  if (scriptId && loadState !== 'ready') {
+    const refused = typeof loadState === 'object' && loadState.kind === 'forbidden';
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('scriptEditPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && !script && !isNew) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <div className="mt-4 flex justify-center gap-3">
-          <a
-            href="/scripts"
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
-          >
-            {t('scriptEditPage.actions.backToScripts')}
-          </a>
-          <button
-            type="button"
-            onClick={fetchScript}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </div>
-      </div>
+      <RecordState
+        id={scriptId}
+        object={t('scriptEditPage.object')}
+        home={{ href: '/scripts', label: t('scriptEditPage.actions.backToScripts') }}
+        copy={{ errorTitle: t('scriptEditPage.errors.fetch') }}
+        status={loadState}
+        onRetry={refused ? undefined : () => void fetchScript()}
+        testId="script"
+      />
     );
   }
 
