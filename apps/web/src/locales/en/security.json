@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
+    "connectProvider": "Connect {{provider}}",
+    "notConnectedTitle": "{{provider}} is not connected",
+    "notConnectedDescription": "Connect {{provider}} under Integrations to see its detections here.",
     "huntressIncidents": "Huntress Incidents",
     "sentineloneThreats": "SentinelOne Threats",
     "threatsAndIncidentsAcrossYourFleetFrom": "Threats and incidents across your fleet from SentinelOne and Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Failed to create scan",
+      "policiesLoadFailed": "The policies could not be loaded.",
+      "policiesDenied": "You do not have access to the scan policies.",
       "devicesRequired": "Select at least one device",
       "devicesNotReady": "The device list is still loading or incomplete. Wait for it to finish, then try again.",
       "devicesLoadFailed": "The device list could not be loaded. Use Retry in the device list, then try again."
@@ -1521,8 +1526,7 @@
       "noDataYet": "No data yet"
     },
     "errors": {
-      "fetchDashboard": "Failed to fetch dashboard",
-      "generic": "An error occurred"
+      "fetchDashboard": "Failed to fetch dashboard"
     },
     "stats": {
       "totalFindings": "Total Findings",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Failed to fetch findings",
-      "generic": "An error occurred",
       "updateFinding": "Failed to update finding",
       "actionFailed": "Action failed"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Actions"
     },
     "empty": {
-      "noFilterMatches": "No findings match the current filters.",
+      "neverScannedTitle": "Nothing has been scanned yet",
+      "neverScannedDescription": "Start a scan to look for sensitive data on your devices.",
+      "unfinishedTitle": "No scan has finished yet",
+      "unfinishedDescription": "Findings appear when a scan completes. The Scans tab shows what is running and what failed.",
+      "cleanTitle": "No sensitive data found",
+      "cleanDescription": "The finished scans found nothing that matches their detection classes.",
+      "scansUnknown": "There are no findings, and Breeze could not check whether a scan has run",
+      "goToScans": "Go to scans",
       "noSearchMatches": "No findings on this page match your search."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Failed to fetch policies",
-      "generic": "An error occurred",
       "savePolicy": "Failed to save policy",
       "saveFailed": "Save failed",
       "deletePolicy": "Failed to delete policy",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Failed to fetch scans",
-      "generic": "An error occurred"
+      "fetchScans": "Failed to fetch scans"
     },
     "duration": {
       "running": "Running..."

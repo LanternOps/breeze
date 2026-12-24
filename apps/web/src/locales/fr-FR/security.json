@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Détection et réponse sur les terminaux",
+    "connectProvider": "Connecter {{provider}}",
+    "notConnectedTitle": "{{provider}} n'est pas connecté",
+    "notConnectedDescription": "Connectez {{provider}} dans Intégrations pour voir ses détections ici.",
     "huntressIncidents": "Incidents Huntress",
     "sentineloneThreats": "SentinelOne Menaces",
     "threatsAndIncidentsAcrossYourFleetFrom": "Menaces et incidents dans votre flotte, de SentinelOne et Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Impossible de créer un scan",
+      "policiesLoadFailed": "Impossible de charger les politiques.",
+      "policiesDenied": "Vous n'avez pas accès aux politiques d'analyse.",
       "devicesRequired": "Sélectionnez au moins un appareil",
       "devicesNotReady": "La liste des appareils est encore en cours de chargement ou est incomplète. Attendez la fin du chargement, puis réessayez.",
       "devicesLoadFailed": "La liste des appareils n'a pas pu être chargée. Utilisez Réessayer dans la liste des appareils, puis réessayez."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Pas encore de données"
     },
     "errors": {
-      "fetchDashboard": "Impossible de récupérer le tableau de bord",
-      "generic": "Une erreur s’est produite"
+      "fetchDashboard": "Impossible de récupérer le tableau de bord"
     },
     "stats": {
       "totalFindings": "Nombre total de constats",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossible de récupérer les constats",
-      "generic": "Une erreur s’est produite",
       "updateFinding": "Impossible de mettre à jour le constat",
       "actionFailed": "Action échouée"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Actions"
     },
     "empty": {
-      "noFilterMatches": "Aucun constat ne correspond aux filtres actuels.",
+      "neverScannedTitle": "Rien n'a encore été analysé",
+      "neverScannedDescription": "Lancez une analyse pour rechercher des données sensibles sur vos appareils.",
+      "unfinishedTitle": "Aucune analyse n'est encore terminée",
+      "unfinishedDescription": "Les constats apparaissent à la fin d'une analyse. L'onglet des analyses montre ce qui est en cours et ce qui a échoué.",
+      "cleanTitle": "Aucune donnée sensible trouvée",
+      "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
+      "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",
+      "goToScans": "Aller aux analyses",
       "noSearchMatches": "Aucun constat de cette page ne correspond à votre recherche."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Impossible de récupérer des stratégies",
-      "generic": "Une erreur s’est produite",
       "savePolicy": "Impossible d’enregistrer la stratégie",
       "saveFailed": "Échec de l’enregistrement",
       "deletePolicy": "Impossible de supprimer la politique",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Impossible de récupérer les analyses",
-      "generic": "Une erreur s’est produite"
+      "fetchScans": "Impossible de récupérer les analyses"
     },
     "duration": {
       "running": "En cours…"

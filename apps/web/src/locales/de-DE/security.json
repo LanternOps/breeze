@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpunkterkennung und -reaktion",
+    "connectProvider": "{{provider}} verbinden",
+    "notConnectedTitle": "{{provider}} ist nicht verbunden",
+    "notConnectedDescription": "Verbinden Sie {{provider}} unter Integrationen, um die Erkennungen hier zu sehen.",
     "huntressIncidents": "Huntress-Vorfälle",
     "sentineloneThreats": "SentinelOne-Bedrohungen",
     "threatsAndIncidentsAcrossYourFleetFrom": "Bedrohungen und Vorfälle in Ihrer gesamten Flotte durch SentinelOne und Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Scan konnte nicht erstellt werden",
+      "policiesLoadFailed": "Die Richtlinien konnten nicht geladen werden.",
+      "policiesDenied": "Sie haben keinen Zugriff auf die Scan-Richtlinien.",
       "devicesRequired": "Wählen Sie mindestens ein Gerät aus",
       "devicesNotReady": "Die Geräteliste wird noch geladen oder ist unvollständig. Warten Sie, bis sie fertig ist, und versuchen Sie es erneut.",
       "devicesLoadFailed": "Die Geräteliste konnte nicht geladen werden. Verwenden Sie „Wiederholen“ in der Geräteliste und versuchen Sie es erneut."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Noch keine Daten"
     },
     "errors": {
-      "fetchDashboard": "Das Dashboard konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten"
+      "fetchDashboard": "Das Dashboard konnte nicht abgerufen werden"
     },
     "stats": {
       "totalFindings": "Gesamtbefunde",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Befunde konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "updateFinding": "Der Befund konnte nicht aktualisiert werden",
       "actionFailed": "Aktion fehlgeschlagen"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Aktionen"
     },
     "empty": {
-      "noFilterMatches": "Keine Befunde entsprechen den aktuellen Filtern.",
+      "neverScannedTitle": "Es wurde noch nichts gescannt",
+      "neverScannedDescription": "Starten Sie einen Scan, um auf Ihren Geräten nach sensiblen Daten zu suchen.",
+      "unfinishedTitle": "Noch kein Scan ist abgeschlossen",
+      "unfinishedDescription": "Befunde erscheinen, sobald ein Scan abgeschlossen ist. Der Tab „Scans“ zeigt, was läuft und was fehlgeschlagen ist.",
+      "cleanTitle": "Keine sensiblen Daten gefunden",
+      "cleanDescription": "Die abgeschlossenen Scans haben nichts gefunden, das ihren Erkennungsklassen entspricht.",
+      "scansUnknown": "Es gibt keine Befunde, und Breeze konnte nicht prüfen, ob ein Scan gelaufen ist",
+      "goToScans": "Zu den Scans",
       "noSearchMatches": "Keine Befunde auf dieser Seite entsprechen Ihrer Suche."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Richtlinien konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "savePolicy": "Die Richtlinie konnte nicht gespeichert werden",
       "saveFailed": "Speichern fehlgeschlagen",
       "deletePolicy": "Die Richtlinie konnte nicht gelöscht werden",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Scans konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten"
+      "fetchScans": "Scans konnten nicht abgerufen werden"
     },
     "duration": {
       "running": "Wird ausgeführt..."

@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detección y respuesta de terminales",
+    "connectProvider": "Conectar {{provider}}",
+    "notConnectedTitle": "{{provider}} no está conectado",
+    "notConnectedDescription": "Conecte {{provider}} en Integraciones para ver aquí sus detecciones.",
     "huntressIncidents": "Huntress Incidentes",
     "sentineloneThreats": "SentinelOne Amenazas",
     "threatsAndIncidentsAcrossYourFleetFrom": "Amenazas e incidentes en toda su flota desde SentinelOne y Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "No se pudo crear el escaneo",
+      "policiesLoadFailed": "No se pudieron cargar las políticas.",
+      "policiesDenied": "No tiene acceso a las políticas de escaneo.",
       "devicesRequired": "Selecciona al menos un dispositivo",
       "devicesNotReady": "La lista de dispositivos aún se está cargando o está incompleta. Espera a que termine e inténtalo de nuevo.",
       "devicesLoadFailed": "No se pudo cargar la lista de dispositivos. Usa Reintentar en la lista de dispositivos e inténtalo de nuevo."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Aún no hay datos"
     },
     "errors": {
-      "fetchDashboard": "No se pudo recuperar el panel",
-      "generic": "Se produjo un error"
+      "fetchDashboard": "No se pudo recuperar el panel"
     },
     "stats": {
       "totalFindings": "Hallazgos totales",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "No se han podido recuperar los resultados",
-      "generic": "Se produjo un error",
       "updateFinding": "No se pudo actualizar el hallazgo",
       "actionFailed": "La acción falló"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Acciones"
     },
     "empty": {
-      "noFilterMatches": "Ningún resultado coincide con los filtros actuales.",
+      "neverScannedTitle": "Aún no se ha escaneado nada",
+      "neverScannedDescription": "Inicie un escaneo para buscar datos confidenciales en sus dispositivos.",
+      "unfinishedTitle": "Aún no ha terminado ningún escaneo",
+      "unfinishedDescription": "Los hallazgos aparecen cuando termina un escaneo. La pestaña de escaneos muestra lo que está en curso y lo que falló.",
+      "cleanTitle": "No se encontraron datos confidenciales",
+      "cleanDescription": "Los escaneos terminados no encontraron nada que coincida con sus clases de detección.",
+      "scansUnknown": "No hay hallazgos y Breeze no pudo comprobar si se ha ejecutado un escaneo",
+      "goToScans": "Ir a los escaneos",
       "noSearchMatches": "Ningún resultado en esta página coincide con su búsqueda."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "No se pudieron recuperar las políticas",
-      "generic": "Se produjo un error",
       "savePolicy": "No se pudo guardar la política",
       "saveFailed": "Error al guardar",
       "deletePolicy": "No se pudo eliminar la política",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "No se pudieron recuperar los escaneos",
-      "generic": "Se produjo un error"
+      "fetchScans": "No se pudieron recuperar los escaneos"
     },
     "duration": {
       "running": "En ejecución..."

@@ -1,11 +1,12 @@
 import '@/lib/i18n';
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { SCAN_STATUS_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { EntityLink } from '../shared/EntityLink';
+import { ReadRegion, readBody, useRead } from '../shared/states';
 import CreateScanModal from './CreateScanModal';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -27,50 +28,16 @@ type Scan = {
 export default function ScansTab() {
   const { t } = useTranslation('security');
   const { scanStatusLabel } = useSensitiveDataLabels();
-  const [scans, setScans] = useState<Scan[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [forbidden, setForbidden] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  const fetchRecentScans = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-
-      const res = await fetchWithAuth('/sensitive-data/scans');
-      if (res.status === 403) {
-        setScans([]);
-        setForbidden(true);
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(
-          t('sensitiveDataScansTab.errors.fetchScans', { defaultValue: 'Failed to fetch scans' }),
-        );
-      }
-      const json = await res.json();
-      setScans(json.data ?? []);
-    } catch (err) {
-      setScans([]);
-      setError(
-        err instanceof Error
-          ? err.message
-          : t('sensitiveDataScansTab.errors.generic', { defaultValue: 'An error occurred' }),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    fetchRecentScans();
-  }, []);
+  const read = useRead(
+    '/sensitive-data/scans',
+    async (url, signal) => (await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data ?? [],
+  );
 
   const handleScanCreated = (_scans: Array<{ id: string; deviceId: string; orgId: string }>) => {
     setShowCreateModal(false);
-    fetchRecentScans();
+    read.reload();
   };
 
   const formatDuration = (start: string | null, end: string | null): string => {
@@ -82,7 +49,7 @@ export default function ScansTab() {
     return `${Math.round(ms / 60000)}m`;
   };
 
-  if (forbidden) return <SensitiveDataAccessDenied />;
+  if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
   return (
     <div className="space-y-4">
@@ -93,10 +60,10 @@ export default function ScansTab() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={fetchRecentScans}
+            onClick={read.reload}
             className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
           >
-            <RefreshCw className="h-4 w-4" /> {t('common:actions.refresh', { defaultValue: 'Refresh' })}
+            <RefreshCw className={`h-4 w-4 ${read.loading ? 'animate-spin' : ''}`} /> {t('common:actions.refresh', { defaultValue: 'Refresh' })}
           </button>
           <button
             type="button"
@@ -108,10 +75,14 @@ export default function ScansTab() {
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
-      )}
-
+      <ReadRegion
+        read={read}
+        label={t('sensitiveDataScansTab.heading', { defaultValue: 'Scans' })}
+        errorTitle={t('sensitiveDataScansTab.errors.fetchScans', { defaultValue: 'Failed to fetch scans' })}
+        layout="rows"
+        testId="sensitive-scans"
+      >
+        {(scans) => (
       <div className="overflow-x-auto rounded-lg border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -125,14 +96,7 @@ export default function ScansTab() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading && (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center">
-                  <div className="mx-auto h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                </td>
-              </tr>
-            )}
-            {!loading && scans.length === 0 && (
+            {scans.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sensitiveDataScansTab.empty', {
@@ -141,7 +105,7 @@ export default function ScansTab() {
                 </td>
               </tr>
             )}
-            {!loading && scans.map((scan) => (
+            {scans.map((scan) => (
               <tr key={scan.id} className="text-sm hover:bg-muted/20">
                 <td className="px-4 py-3 font-mono text-xs">{scan.id.slice(0, 8)}</td>
                 <td className="px-4 py-3 text-xs">
@@ -164,6 +128,8 @@ export default function ScansTab() {
           </tbody>
         </table>
       </div>
+        )}
+      </ReadRegion>
 
       {showCreateModal && (
         <CreateScanModal

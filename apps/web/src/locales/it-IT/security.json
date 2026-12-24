@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
+    "connectProvider": "Connetti {{provider}}",
+    "notConnectedTitle": "{{provider}} non è connesso",
+    "notConnectedDescription": "Connetti {{provider}} in Integrazioni per vedere qui i suoi rilevamenti.",
     "huntressIncidents": "Incidenti Huntress",
     "sentineloneThreats": "Minacce SentinelOne",
     "threatsAndIncidentsAcrossYourFleetFrom": "Minacce e incidenti nella tua flotta da SentinelOne e Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Impossibile creare la scansione",
+      "policiesLoadFailed": "Impossibile caricare i criteri.",
+      "policiesDenied": "Non hai accesso ai criteri di scansione.",
       "devicesRequired": "Seleziona almeno un dispositivo",
       "devicesNotReady": "L'elenco dei dispositivi è ancora in caricamento o incompleto. Attendi il completamento e riprova.",
       "devicesLoadFailed": "Impossibile caricare l'elenco dei dispositivi. Usa Riprova nell'elenco dei dispositivi, poi riprova."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Nessun dato ancora"
     },
     "errors": {
-      "fetchDashboard": "Impossibile recuperare la Dashboard",
-      "generic": "Si è verificato un errore"
+      "fetchDashboard": "Impossibile recuperare la Dashboard"
     },
     "stats": {
       "totalFindings": "Rilevamenti totali",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossibile recuperare i rilevamenti",
-      "generic": "Si è verificato un errore",
       "updateFinding": "Impossibile aggiornare il rilevamento",
       "actionFailed": "Azione fallita"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Azioni"
     },
     "empty": {
-      "noFilterMatches": "Nessun rilevamento corrisponde ai filtri attuali.",
+      "neverScannedTitle": "Non è stato ancora scansionato nulla",
+      "neverScannedDescription": "Avvia una scansione per cercare dati sensibili sui tuoi dispositivi.",
+      "unfinishedTitle": "Nessuna scansione è ancora terminata",
+      "unfinishedDescription": "I rilevamenti compaiono al termine di una scansione. La scheda delle scansioni mostra cosa è in corso e cosa non è riuscito.",
+      "cleanTitle": "Nessun dato sensibile trovato",
+      "cleanDescription": "Le scansioni terminate non hanno trovato nulla che corrisponda alle loro classi di rilevamento.",
+      "scansUnknown": "Non ci sono rilevamenti e Breeze non ha potuto verificare se è stata eseguita una scansione",
+      "goToScans": "Vai alle scansioni",
       "noSearchMatches": "Nessun rilevamento in questa pagina corrisponde alla ricerca."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Impossibile recuperare i criteri",
-      "generic": "Si è verificato un errore",
       "savePolicy": "Impossibile salvare il criterio",
       "saveFailed": "Salvataggio fallito",
       "deletePolicy": "Impossibile eliminare il criterio",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Impossibile recuperare le scansioni",
-      "generic": "Si è verificato un errore"
+      "fetchScans": "Impossibile recuperare le scansioni"
     },
     "duration": {
       "running": "In esecuzione..."

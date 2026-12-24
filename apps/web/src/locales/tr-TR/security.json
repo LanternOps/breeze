@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Uç Nokta Tespiti ve Yanıtı",
+    "connectProvider": "{{provider}} bağlantısı kur",
+    "notConnectedTitle": "{{provider}} bağlı değil",
+    "notConnectedDescription": "Algılamalarını burada görmek için Entegrasyonlar altında {{provider}} bağlantısını kurun.",
     "huntressIncidents": "Huntress Olaylar",
     "sentineloneThreats": "SentinelOne Tehditleri",
     "threatsAndIncidentsAcrossYourFleetFrom": "Filonuz genelinde SentinelOne ve Huntress kaynaklı tehditler ve olaylar.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Tarama oluşturulamadı",
+      "policiesLoadFailed": "Politikalar yüklenemedi.",
+      "policiesDenied": "Tarama politikalarına erişiminiz yok.",
       "devicesRequired": "En az bir cihaz seçin",
       "devicesNotReady": "Cihaz listesi hâlâ yükleniyor veya eksik. Tamamlanmasını bekleyin ve tekrar deneyin.",
       "devicesLoadFailed": "Cihaz listesi yüklenemedi. Cihaz listesindeki Yeniden dene düğmesini kullanın, ardından tekrar deneyin."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Henüz veri yok"
     },
     "errors": {
-      "fetchDashboard": "Kontrol paneli getirilemedi",
-      "generic": "Bir hata oluştu"
+      "fetchDashboard": "Kontrol paneli getirilemedi"
     },
     "stats": {
       "totalFindings": "Toplam Bulgular",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Bulgular getirilemedi",
-      "generic": "Bir hata oluştu",
       "updateFinding": "Bulgu güncellenemedi",
       "actionFailed": "İşlem başarısız oldu"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Eylemler"
     },
     "empty": {
-      "noFilterMatches": "Mevcut filtrelerle eşleşen bulgu yok.",
+      "neverScannedTitle": "Henüz hiçbir şey taranmadı",
+      "neverScannedDescription": "Cihazlarınızda hassas veri aramak için bir tarama başlatın.",
+      "unfinishedTitle": "Henüz hiçbir tarama tamamlanmadı",
+      "unfinishedDescription": "Bulgular bir tarama tamamlandığında görünür. Taramalar sekmesi neyin çalıştığını ve neyin başarısız olduğunu gösterir.",
+      "cleanTitle": "Hassas veri bulunamadı",
+      "cleanDescription": "Tamamlanan taramalar, algılama sınıflarıyla eşleşen bir şey bulmadı.",
+      "scansUnknown": "Bulgu yok ve Breeze bir taramanın çalışıp çalışmadığını kontrol edemedi",
+      "goToScans": "Taramalara git",
       "noSearchMatches": "Bu sayfada aramanızla eşleşen hiçbir bulgu yok."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Politikalar getirilemedi",
-      "generic": "Bir hata oluştu",
       "savePolicy": "Politika kaydedilemedi",
       "saveFailed": "Kaydetme başarısız oldu",
       "deletePolicy": "Politika silinemedi",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Taramalar getirilemedi",
-      "generic": "Bir hata oluştu"
+      "fetchScans": "Taramalar getirilemedi"
     },
     "duration": {
       "running": "Koşuyor..."

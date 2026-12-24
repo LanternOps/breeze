@@ -265,6 +265,9 @@
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detecção e resposta de endpoint",
+    "connectProvider": "Conectar {{provider}}",
+    "notConnectedTitle": "{{provider}} não está conectado",
+    "notConnectedDescription": "Conecte o {{provider}} em Integrações para ver aqui as detecções.",
     "huntressIncidents": "Incidentes do Huntress",
     "sentineloneThreats": "Ameaças do SentinelOne",
     "threatsAndIncidentsAcrossYourFleetFrom": "Ameaças e incidentes em sua frota vindos do SentinelOne e do Huntress.",
@@ -1499,6 +1502,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Falha ao criar varredura",
+      "policiesLoadFailed": "Não foi possível carregar as políticas.",
+      "policiesDenied": "Você não tem acesso às políticas de varredura.",
       "devicesRequired": "Selecione pelo menos um dispositivo",
       "devicesNotReady": "A lista de dispositivos ainda está carregando ou está incompleta. Aguarde a conclusão e tente novamente.",
       "devicesLoadFailed": "Não foi possível carregar a lista de dispositivos. Use Tentar novamente na lista de dispositivos e tente de novo."
@@ -1521,8 +1526,7 @@
       "noDataYet": "Ainda não há dados"
     },
     "errors": {
-      "fetchDashboard": "Falha ao buscar painel",
-      "generic": "Ocorreu um erro"
+      "fetchDashboard": "Falha ao buscar painel"
     },
     "stats": {
       "totalFindings": "Total de achados",
@@ -1538,7 +1542,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Falha ao buscar achados",
-      "generic": "Ocorreu um erro",
       "updateFinding": "Falha ao atualizar achado",
       "actionFailed": "Falha na ação"
     },
@@ -1567,7 +1570,14 @@
       "actions": "Ações"
     },
     "empty": {
-      "noFilterMatches": "Nenhum achado corresponde aos filtros atuais.",
+      "neverScannedTitle": "Nada foi varrido ainda",
+      "neverScannedDescription": "Inicie uma varredura para procurar dados sensíveis nos seus dispositivos.",
+      "unfinishedTitle": "Nenhuma varredura foi concluída ainda",
+      "unfinishedDescription": "Os achados aparecem quando uma varredura termina. A guia de varreduras mostra o que está em andamento e o que falhou.",
+      "cleanTitle": "Nenhum dado sensível encontrado",
+      "cleanDescription": "As varreduras concluídas não encontraram nada que corresponda às suas classes de detecção.",
+      "scansUnknown": "Não há achados, e o Breeze não conseguiu verificar se uma varredura foi executada",
+      "goToScans": "Ir para as varreduras",
       "noSearchMatches": "Nenhum achado nesta página corresponde à sua pesquisa."
     },
     "pagination": {
@@ -1583,7 +1593,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Falha ao buscar políticas",
-      "generic": "Ocorreu um erro",
       "savePolicy": "Falha ao salvar política",
       "saveFailed": "Falha ao salvar",
       "deletePolicy": "Falha ao excluir política",
@@ -1687,8 +1696,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Falha ao buscar varreduras",
-      "generic": "Ocorreu um erro"
+      "fetchScans": "Falha ao buscar varreduras"
     },
     "duration": {
       "running": "Em execução..."
