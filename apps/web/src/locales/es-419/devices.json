@@ -6141,6 +6141,31 @@
       "removeFailed": "No se pudo eliminar el vínculo",
       "vmHostHint": "Para un host de virtualización y sus máquinas virtuales, elija \"{{action}}\": los invitados aparecen bajo la fila del servidor host en la lista de dispositivos y siguen siendo equipos totalmente administrados."
     },
-    "alertReported": "Alerta notificada"
+    "alertReported": "Alerta notificada",
+    "onedrive": {
+      "signedIn": "Sesión iniciada",
+      "notSignedIn": "Sin sesión iniciada",
+      "filesOnDemand": "Archivos a petición: {{state}}",
+      "on": "Activado",
+      "off": "Desactivado",
+      "reported": "Informado: {{time}}",
+      "knownFolders": "Carpetas conocidas movidas a OneDrive",
+      "folder": {
+        "Desktop": "Escritorio",
+        "Documents": "Documentos",
+        "Pictures": "Imágenes"
+      },
+      "kfm": {
+        "redirected": "Redirigida",
+        "not_redirected": "No redirigida",
+        "unknown": "Desconocido"
+      },
+      "entitled": "Bibliotecas asignadas",
+      "noneEntitled": "Ninguna asignada.",
+      "mounted": "Rutas montadas",
+      "noneMounted": "Ninguna montada.",
+      "drift": "Desviaciones",
+      "overLimit": "Desconocido: el dispositivo informó más de lo que se almacena."
+    }
   }
 }

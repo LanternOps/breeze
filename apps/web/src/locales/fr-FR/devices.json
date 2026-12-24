@@ -6141,6 +6141,31 @@
       "removeFailed": "Impossible de supprimer le lien",
       "vmHostHint": "Pour un hôte de virtualisation et ses machines virtuelles, choisissez plutôt « {{action}} » : les invités s’affichent sous la ligne du serveur hôte dans la liste des appareils et restent des postes entièrement gérés."
     },
-    "alertReported": "Alerte signalée"
+    "alertReported": "Alerte signalée",
+    "onedrive": {
+      "signedIn": "Connecté",
+      "notSignedIn": "Non connecté",
+      "filesOnDemand": "Fichiers à la demande : {{state}}",
+      "on": "Activé",
+      "off": "Désactivé",
+      "reported": "Signalé : {{time}}",
+      "knownFolders": "Dossiers connus déplacés vers OneDrive",
+      "folder": {
+        "Desktop": "Bureau",
+        "Documents": "Mes documents",
+        "Pictures": "Images"
+      },
+      "kfm": {
+        "redirected": "Redirigé",
+        "not_redirected": "Non redirigé",
+        "unknown": "Inconnu"
+      },
+      "entitled": "Bibliothèques attribuées",
+      "noneEntitled": "Aucune attribuée.",
+      "mounted": "Chemins montés",
+      "noneMounted": "Aucun monté.",
+      "drift": "Écarts",
+      "overLimit": "Inconnu : l’appareil a signalé plus que ce qui est conservé."
+    }
   }
 }

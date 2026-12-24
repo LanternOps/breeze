@@ -14,6 +14,7 @@ import DeviceEventLogViewer from './DeviceEventLogViewer';
 import DeviceHardwareInventory from './DeviceHardwareInventory';
 import DeviceIpHistoryTab from './DeviceIpHistoryTab';
 import DeviceLogsTab from './DeviceLogsTab';
+import DeviceOneDriveTab from './DeviceOneDriveTab';
 import DeviceVaultStatus from '../backup/DeviceVaultStatus';
 import Breadcrumbs from '../layout/Breadcrumbs';
 
@@ -118,6 +119,19 @@ describe('the device record speaks the operator language', () => {
     answer({ '/backup/vault': { data: [{ id: 'v1', deviceId: 'd1', isActive: true, lastSyncStatus: null, lastSyncAt: null, vaultPath: 'D:/v' }] } });
     const text = await shown(<DeviceVaultStatus deviceId="d1" />, /Noch nie synchronisiert/);
     expect(text).not.toContain('Never synced');
+  });
+
+  it('OneDrive: states, folders and headings', async () => {
+    answer({ '/state': { state: {
+      signedIn: true, filesOnDemandOn: false, oneDriveVersion: null, lastReportedAt: new Date().toISOString(),
+      kfmFolderStates: { Desktop: 'redirected' }, entitledLibraries: [], mountedLibraries: null, driftEntries: [],
+    } } });
+    render(<DeviceOneDriveTab deviceId="d-1" />);
+    await waitFor(() => expect(document.body).toHaveTextContent('Angemeldet'));
+    for (const text of ['Dateien bei Bedarf: Aus', 'Schreibtisch', 'Umgeleitet', 'Zugewiesene Bibliotheken', 'Keine zugewiesen.', 'Unbekannt: Das Gerät']) {
+      expect(document.body).toHaveTextContent(text);
+    }
+    expect(document.body).not.toHaveTextContent(/Signed in|Desktop|None|Unknown|Reported/);
   });
 
   it('shared words: role source, metric names, breadcrumbs', () => {

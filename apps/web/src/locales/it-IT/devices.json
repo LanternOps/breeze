@@ -6141,6 +6141,31 @@
       "removeFailed": "Impossibile rimuovere il collegamento",
       "vmHostHint": "Per un host di virtualizzazione e le sue VM guest, scelga invece \"{{action}}\": i guest compaiono sotto la riga del server host nell’elenco dei dispositivi e restano endpoint completamente gestiti."
     },
-    "alertReported": "Avviso segnalato"
+    "alertReported": "Avviso segnalato",
+    "onedrive": {
+      "signedIn": "Accesso effettuato",
+      "notSignedIn": "Accesso non effettuato",
+      "filesOnDemand": "File su richiesta: {{state}}",
+      "on": "Attivo",
+      "off": "Disattivato",
+      "reported": "Segnalato: {{time}}",
+      "knownFolders": "Cartelle note spostate in OneDrive",
+      "folder": {
+        "Desktop": "Scrivania",
+        "Documents": "Documenti",
+        "Pictures": "Immagini"
+      },
+      "kfm": {
+        "redirected": "Reindirizzata",
+        "not_redirected": "Non reindirizzata",
+        "unknown": "Sconosciuto"
+      },
+      "entitled": "Raccolte assegnate",
+      "noneEntitled": "Nessuna assegnata.",
+      "mounted": "Percorsi montati",
+      "noneMounted": "Nessuno montato.",
+      "drift": "Scostamenti",
+      "overLimit": "Sconosciuto: il dispositivo ha segnalato più di quanto viene memorizzato."
+    }
   }
 }

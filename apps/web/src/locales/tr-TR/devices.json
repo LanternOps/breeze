@@ -6141,6 +6141,31 @@
       "removeFailed": "Bağlantı kaldırılamadı",
       "vmHostHint": "Bir sanallaştırma ana bilgisayarı ve konuk VM’leri için bunun yerine \"{{action}}\" seçeneğini kullanın: konuklar cihaz listesinde ana sunucunun satırının altında görünür ve tam yönetilen uç noktalar olarak kalır."
     },
-    "alertReported": "Uyarı bildirildi"
+    "alertReported": "Uyarı bildirildi",
+    "onedrive": {
+      "signedIn": "Oturum açık",
+      "notSignedIn": "Oturum açık değil",
+      "filesOnDemand": "İsteğe Bağlı Dosyalar: {{state}}",
+      "on": "Açık",
+      "off": "Kapalı",
+      "reported": "Bildirildi: {{time}}",
+      "knownFolders": "OneDrive'a taşınan bilinen klasörler",
+      "folder": {
+        "Desktop": "Masaüstü",
+        "Documents": "Belgeler",
+        "Pictures": "Resimler"
+      },
+      "kfm": {
+        "redirected": "Yönlendirildi",
+        "not_redirected": "Yönlendirilmedi",
+        "unknown": "Bilinmiyor"
+      },
+      "entitled": "Atanan kitaplıklar",
+      "noneEntitled": "Atanan yok.",
+      "mounted": "Bağlı yollar",
+      "noneMounted": "Bağlı yol yok.",
+      "drift": "Sapmalar",
+      "overLimit": "Bilinmiyor: cihaz saklanandan fazlasını bildirdi."
+    }
   }
 }

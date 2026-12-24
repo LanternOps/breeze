@@ -6141,6 +6141,31 @@
       "removeFailed": "Die Verknüpfung konnte nicht entfernt werden",
       "vmHostHint": "Für einen Virtualisierungshost und seine Gast-VMs wählen Sie stattdessen „{{action}}“: Die Gäste stehen in der Geräteliste unter der Zeile des Hostservers und bleiben vollständig verwaltete Endpunkte."
     },
-    "alertReported": "Alarm gemeldet"
+    "alertReported": "Alarm gemeldet",
+    "onedrive": {
+      "signedIn": "Angemeldet",
+      "notSignedIn": "Nicht angemeldet",
+      "filesOnDemand": "Dateien bei Bedarf: {{state}}",
+      "on": "Ein",
+      "off": "Aus",
+      "reported": "Gemeldet: {{time}}",
+      "knownFolders": "Nach OneDrive verschobene Ordner",
+      "folder": {
+        "Desktop": "Schreibtisch",
+        "Documents": "Dokumente",
+        "Pictures": "Bilder"
+      },
+      "kfm": {
+        "redirected": "Umgeleitet",
+        "not_redirected": "Nicht umgeleitet",
+        "unknown": "Unbekannt"
+      },
+      "entitled": "Zugewiesene Bibliotheken",
+      "noneEntitled": "Keine zugewiesen.",
+      "mounted": "Eingebundene Pfade",
+      "noneMounted": "Keine eingebunden.",
+      "drift": "Abweichungen",
+      "overLimit": "Unbekannt: Das Gerät hat mehr gemeldet, als gespeichert wird."
+    }
   }
 }

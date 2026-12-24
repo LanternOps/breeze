@@ -6141,6 +6141,31 @@
       "removeFailed": "Could not remove the link",
       "vmHostHint": "For a virtualization host and its guest VMs, choose \"{{action}}\" instead: the guests nest under the host server's row in the device list and stay fully managed endpoints."
     },
-    "alertReported": "Alert reported"
+    "alertReported": "Alert reported",
+    "onedrive": {
+      "signedIn": "Signed in",
+      "notSignedIn": "Not signed in",
+      "filesOnDemand": "Files On-Demand: {{state}}",
+      "on": "On",
+      "off": "Off",
+      "reported": "Reported {{time}}",
+      "knownFolders": "Known folders moved to OneDrive",
+      "folder": {
+        "Desktop": "Desktop",
+        "Documents": "Documents",
+        "Pictures": "Pictures"
+      },
+      "kfm": {
+        "redirected": "Redirected",
+        "not_redirected": "Not redirected",
+        "unknown": "Unknown"
+      },
+      "entitled": "Entitled libraries",
+      "noneEntitled": "None entitled.",
+      "mounted": "Mounted paths",
+      "noneMounted": "None mounted.",
+      "drift": "Drift",
+      "overLimit": "Unknown: the device reported more than is stored."
+    }
   }
 }

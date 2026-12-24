@@ -6141,6 +6141,31 @@
       "removeFailed": "Não foi possível remover o vínculo",
       "vmHostHint": "Para um host de virtualização e suas VMs convidadas, escolha \"{{action}}\": os convidados ficam sob a linha do servidor host na lista de dispositivos e continuam sendo endpoints totalmente gerenciados."
     },
-    "alertReported": "Alerta informado"
+    "alertReported": "Alerta informado",
+    "onedrive": {
+      "signedIn": "Conectado",
+      "notSignedIn": "Não conectado",
+      "filesOnDemand": "Arquivos sob demanda: {{state}}",
+      "on": "Ativado",
+      "off": "Desativado",
+      "reported": "Informado: {{time}}",
+      "knownFolders": "Pastas conhecidas movidas para o OneDrive",
+      "folder": {
+        "Desktop": "Área de trabalho",
+        "Documents": "Documentos",
+        "Pictures": "Imagens"
+      },
+      "kfm": {
+        "redirected": "Redirecionada",
+        "not_redirected": "Não redirecionada",
+        "unknown": "Desconhecido"
+      },
+      "entitled": "Bibliotecas atribuídas",
+      "noneEntitled": "Nenhuma atribuída.",
+      "mounted": "Caminhos montados",
+      "noneMounted": "Nenhum montado.",
+      "drift": "Desvios",
+      "overLimit": "Desconhecido: o dispositivo informou mais do que é armazenado."
+    }
   }
 }
