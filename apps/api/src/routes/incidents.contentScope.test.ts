@@ -82,9 +82,11 @@ const request = (path: string, init?: RequestInit) => app.request(`/incidents${p
   ...init, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer t' },
 });
 
-function expectNarrowed(incident: any) {
+/** `timeline: false` for an answer that does not carry it. */
+function expectNarrowed(incident: any, { timeline = true } = {}) {
   expect(incident.affectedDevices).toEqual(['in-reach']);
-  expect(incident.timeline).toEqual([NARROWED_LINE]);
+  if (timeline) expect(incident.timeline).toEqual([NARROWED_LINE]);
+  else expect(incident).not.toHaveProperty('timeline');
   expect(JSON.stringify(incident)).not.toContain(OUT_OF_SITE);
 }
 
@@ -92,16 +94,20 @@ describe('REST incident doors use the shared narrowing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     scope.scopeIncidentsForCaller.mockImplementation(async (_auth: unknown, rows: any[]) =>
-      rows.map((r) => ({ ...r, affectedDevices: ['in-reach'], timeline: [NARROWED_LINE] })));
+      rows.map((r) => ({ ...r, affectedDevices: ['in-reach'], ...('timeline' in r ? { timeline: [NARROWED_LINE] } : {}) })));
   });
 
-  it('GET / returns each row as narrowed', async () => {
+  it('GET / returns each row as narrowed, and does not read the timeline', async () => {
+    const { timeline: _timeline, ...listed } = stored() as any;
     vi.mocked(db.select)
       .mockReturnValueOnce(selectReturning([{ count: 1 }]) as any)
-      .mockReturnValueOnce(selectReturning([stored()]) as any);
+      .mockReturnValueOnce(selectReturning([listed]) as any);
     const body = await (await request('?limit=10')).json();
     expect(body.data).toHaveLength(1);
-    expectNarrowed(body.data[0]);
+    expectNarrowed(body.data[0], { timeline: false });
+    const columns = vi.mocked(db.select).mock.calls[1]![0] as unknown as Record<string, unknown>;
+    expect(columns).toHaveProperty('affectedDevices');
+    expect(columns).not.toHaveProperty('timeline');
   });
 
   it('GET /:id returns the incident and its timeline as narrowed', async () => {
@@ -110,7 +116,7 @@ describe('REST incident doors use the shared narrowing', () => {
       .mockReturnValueOnce(selectReturning([]) as any)
       .mockReturnValueOnce(selectReturning([]) as any);
     const body = await (await request(`/${ID}`)).json();
-    expectNarrowed(body.incident);
+    expectNarrowed(body.incident, { timeline: false });
     expect(body.timeline).toEqual([NARROWED_LINE]);
     expect(JSON.stringify(body)).not.toContain(OUT_OF_SITE);
   });
@@ -138,7 +144,7 @@ describe('REST incident doors use the shared narrowing', () => {
     txWith(stored(), stored());
     const res = await request(`/${ID}${path}`, { method: 'POST', body: JSON.stringify(body) });
     expect(res.status).toBe(200);
-    expectNarrowed(await res.json());
+    expectNarrowed(await res.json(), { timeline: false });
   });
 
   it('POST /:id/close returns the closed incident as narrowed', async () => {

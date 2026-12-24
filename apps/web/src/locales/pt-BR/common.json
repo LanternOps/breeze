@@ -2653,6 +2653,7 @@
         "steps": {
           "analyzing": "Iniciar a análise",
           "contained": "Marcar como contido",
+          "containedConfirm": "Isto registra que o incidente está contido e não faz nada em nenhum dispositivo. Não é possível desfazer.",
           "recovering": "Iniciar a recuperação",
           "done": "Status alterado para {{status}}",
           "failed": "Não foi possível alterar o status"

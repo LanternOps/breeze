@@ -8,17 +8,30 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
+import { db } from '../../db';
+import { publishEvent } from '../../services/eventBus';
+import { scopeIncidentsForCaller } from '../../services/incidentAccess';
 import { incidentRoutes } from '../../routes/incidents';
 import { __testOnly } from '../../jobs/incidentJobs';
-import { incidents, organizationUsers } from '../../db/schema';
+import { incidentEvidence, incidents, organizationUsers } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import {
   assignUserToOrganization, createDevice, createOrganization, createPartner, createRole, createSite, createUser, grantRolePermissions,
 } from './db-utils';
 import { getTestDb } from './setup';
+
+vi.mock('../../services/eventBus', async (original) => ({
+  ...(await original<typeof import('../../services/eventBus')>()),
+  publishEvent: vi.fn(async () => 'event-id'),
+}));
+vi.mock('../../services/incidentAccess', async (original) => {
+  const real = await original<typeof import('../../services/incidentAccess')>();
+  return { ...real, scopeIncidentsForCaller: vi.fn(real.scopeIncidentsForCaller) };
+});
+beforeEach(() => { vi.mocked(publishEvent).mockClear(); });
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const app = new Hono();
@@ -80,19 +93,36 @@ const types = (row: { timeline: { type: string }[] }) => row.timeline.map((entry
  * Starts `writers` while another connection holds the row, lets them reach it,
  * and then lets go: every one of them has started before any can finish.
  */
+async function untilWaiting(w: World, n: number): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const rows = await w.db.execute(sql`select count(*)::int as n from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock' and query ilike '%incident%'`);
+    if (Number((rows.rows ?? rows)[0].n) >= n) return;
+    if (Date.now() > deadline) throw new Error('the writers did not come to wait for the row');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Two writers that wait for the same row, `first` ahead of `second`. */
+async function oneBehindTheOther(w: World, id: string, first: () => Promise<Response>, second: () => Promise<Response>): Promise<number[]> {
+  const started: Promise<Response>[] = [];
+  await w.db.transaction(async (tx: any) => {
+    await tx.execute(sql`select id from incidents where id = ${id} for update`);
+    started.push(first());
+    await untilWaiting(w, 1);
+    started.push(second());
+    await untilWaiting(w, 2);
+  });
+  return (await Promise.all(started)).map((res) => res.status);
+}
+
 async function whileRowIsHeld<T>(w: World, id: string, writers: () => Promise<T>[], hold?: (tx: any) => Promise<void>): Promise<T[]> {
   let started: Promise<T>[] = [];
   await w.db.transaction(async (tx: any) => {
     await tx.execute(sql`select id from incidents where id = ${id} for update`);
     started = writers();
-    const deadline = Date.now() + 10_000;
-    for (;;) {
-      const rows = await w.db.execute(sql`select count(*)::int as n from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock' and query ilike '%incident%'`);
-      if (Number((rows.rows ?? rows)[0].n) >= started.length) break;
-      if (Date.now() > deadline) throw new Error('the writers did not come to wait for the row');
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await untilWaiting(w, started.length);
     await hold?.(tx);
   });
   return Promise.all(started);
@@ -145,8 +175,7 @@ describe('incident status (real Postgres)', () => {
     expect(answers.map((res) => res.status)).toEqual([200, 200]);
     const row = await read(w, id);
     expect(types(row)).toEqual(['status_changed', 'status_changed']);
-    // Whoever came second got the first one's step, and did not write another over it.
-    for (const res of answers) expect((await res.json()).timeline).toEqual(row.timeline);
+    for (const res of answers) expect((await res.json()).status).toBe('contained');
   });
 
   runDb('keeps the first containment time', async () => {
@@ -194,6 +223,40 @@ describe('incident writers at the same time (real Postgres)', () => {
     expect(types(await read(w, id)).sort()).toEqual(['containment_executed', 'evidence_collected', 'note']);
   });
 
+  const evidence = { evidenceType: 'log', storagePath: 's3://evidence/a.log', hash: 'a'.repeat(64) };
+  const evidenceOf = (w: World, id: string) => w.db.select().from(incidentEvidence).where(eq(incidentEvidence.incidentId, id));
+
+  runDb('evidence that comes behind a close is refused, and nothing of it is stored', async () => {
+    const w = await seed();
+    const id = await insertIncident(w, { status: 'contained' });
+    expect(await oneBehindTheOther(w, id,
+      () => post(w.first.token, `/${id}/close`, { summary: 'Rebuilt' }),
+      () => post(w.second.token, `/${id}/evidence`, evidence),
+    )).toEqual([200, 400]);
+    expect(await evidenceOf(w, id)).toEqual([]);
+    expect(types(await read(w, id))).toEqual(['incident_closed']);
+  });
+
+  runDb('evidence that comes ahead of a close is kept, and the close keeps its entry', async () => {
+    const w = await seed();
+    const id = await insertIncident(w, { status: 'contained' });
+    expect(await oneBehindTheOther(w, id,
+      () => post(w.second.token, `/${id}/evidence`, evidence),
+      () => post(w.first.token, `/${id}/close`, { summary: 'Rebuilt' }),
+    )).toEqual([201, 200]);
+    expect(await evidenceOf(w, id)).toHaveLength(1);
+    expect(types(await read(w, id))).toEqual(['evidence_collected', 'incident_closed']);
+  });
+
+  runDb('of two notes for the last free place one is taken', async () => {
+    const w = await seed();
+    const note = (i: number) => ({ at: '2026-12-01T00:00:00.000Z', type: 'note', actor: 'user', summary: `Note ${i}` });
+    const id = await insertIncident(w, { timeline: Array.from({ length: 499 }, (_, i) => note(i)) });
+    const answers = await whileRowIsHeld(w, id, () => [w.first, w.second].map(({ token }) => post(token, `/${id}/notes`, { text: 'The last one' })));
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 400]);
+    expect((await read(w, id)).timeline).toHaveLength(500);
+  });
+
   runDb('the escalation pass keeps a note written after its scan', async () => {
     const w = await seed();
     const id = await insertIncident(w, { severity: 'p1', detectedAt: new Date('2026-01-01T00:00:00.000Z') });
@@ -202,6 +265,46 @@ describe('incident writers at the same time (real Postgres)', () => {
       await tx.update(incidents).set({ timeline: [note] }).where(eq(incidents.id, id));
     });
     expect(types(await read(w, id))).toEqual(['note', 'incident_escalated']);
+  });
+});
+
+describe('incident events (real Postgres)', () => {
+  const steps = [
+    ['status', { status: 'recovering' }, 'incident.status_changed', 'recovering'],
+    ['close', { summary: 'Rebuilt' }, 'incident.closed', 'closed'],
+    ['contain', { actionType: 'block_ip', description: 'Blocked at the firewall' }, 'incident.contained', 'contained'],
+  ] as const;
+
+  runDb.each(steps)('a subscriber that reads at once finds what %s wrote', async (path, body, event, status) => {
+    const w = await seed();
+    const id = await insertIncident(w, { status: path === 'contain' ? 'analyzing' : 'contained' });
+    let seen: Promise<{ status: string; timeline: unknown[] }> | undefined;
+    vi.mocked(publishEvent).mockImplementationOnce(async () => {
+      seen = read(w, id);
+      await seen;
+      return 'event-id';
+    });
+    expect((await post(w.first.token, `/${id}/${path}`, body)).status).toBe(200);
+    await vi.waitFor(() => expect(publishEvent).toHaveBeenCalledWith(event, w.org.id, expect.anything(), expect.anything(), expect.anything()));
+    expect(await seen).toMatchObject({ status, timeline: [expect.anything()] });
+  });
+
+  runDb.each(steps)('a %s that is rolled back publishes nothing', async (path, body) => {
+    const w = await seed();
+    const before = path === 'contain' ? 'analyzing' : 'contained';
+    const id = await insertIncident(w, { status: before });
+    // The last read of the request fails, and takes its transaction with it.
+    vi.mocked(scopeIncidentsForCaller).mockImplementationOnce(async () => {
+      await db.execute(sql`select 1 / 0`);
+      return [];
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await Promise.resolve(post(w.first.token, `/${id}/${path}`, body)).catch(() => null);
+    log.mockRestore();
+    expect(res?.status ?? 500).toBe(500);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await read(w, id)).toMatchObject({ status: before, timeline: [] });
+    expect(publishEvent).not.toHaveBeenCalled();
   });
 });
 
@@ -215,6 +318,17 @@ describe('incident notes and access (real Postgres)', () => {
     expect(row.timeline).toEqual([expect.objectContaining({
       type: 'note', actor: 'user', summary: 'Insurer informed', metadata: { userId: w.second.id, userName: 'Second Responder' },
     })]);
+  });
+
+  runDb('takes a note and a close with characters that Postgres cannot hold', async () => {
+    const w = await seed();
+    const id = await insertIncident(w, { status: 'contained' });
+    const raw = 'Called\u0000 the \ud83d customer';
+    expect((await post(w.first.token, `/${id}/notes`, { text: raw })).status).toBe(200);
+    expect((await post(w.first.token, `/${id}/close`, { summary: raw, lessonsLearned: raw })).status).toBe(200);
+    const row = await read(w, id);
+    expect(row.summary).toBe('Called the  customer');
+    expect(row.timeline.map((e: { summary: string }) => e.summary)).toEqual(['Called the  customer', 'Called the  customer']);
   });
 
   runDb('a caller without access gets 404, one without the grant 403, and nothing is written', async () => {

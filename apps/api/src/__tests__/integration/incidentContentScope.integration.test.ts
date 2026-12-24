@@ -269,14 +269,15 @@ describe('REST doors (real Postgres)', () => {
     const list = await (await call(w.rest.site, 'GET', '?limit=100')).json();
     const listRow = list.data.find((r: any) => r.id === m.id);
     expect(listRow.affectedDevices).toEqual([w.dA1]);
-    expectSiteTimeline(w, m, listRow.timeline);
+    expect(listRow).not.toHaveProperty('timeline');
+    expectNothingOutOfSite(w, m, listRow);
 
     const feed = await (await call(w.rest.site, 'GET', '/feed?kind=tracked&limit=100')).json();
     expect(feed.data.find((r: any) => r.trackedIncidentId === m.id).deviceId).toBe(w.dA1);
 
     const detail = await (await call(w.rest.site, 'GET', `/${m.id}`)).json();
     expect(detail.incident.affectedDevices).toEqual([w.dA1]);
-    expectSiteTimeline(w, m, detail.incident.timeline);
+    expect(detail.incident).not.toHaveProperty('timeline');
     expectSiteTimeline(w, m, detail.timeline);
     expect(detail.actions.map((a: any) => a.description).sort()).toEqual(SITE_ACTIONS);
     expectNothingOutOfSite(w, m, detail);
@@ -291,7 +292,7 @@ describe('REST doors (real Postgres)', () => {
       const all = await (await call(w.rest[who], 'GET', '?limit=100')).json();
       const row = all.data.find((r: any) => r.id === m.id);
       expect(row.affectedDevices).toEqual([w.dA2, w.dA1]);
-      expectFullTimeline(m, row.timeline);
+      expect(row).not.toHaveProperty('timeline');
       const f = await (await call(w.rest[who], 'GET', '/feed?kind=tracked&limit=100')).json();
       expect(f.data.find((r: any) => r.trackedIncidentId === m.id).deviceId).toBe(w.dA2);
       const d = await (await call(w.rest[who], 'GET', `/${m.id}`)).json();

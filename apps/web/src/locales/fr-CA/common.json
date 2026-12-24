@@ -2653,6 +2653,7 @@
         "steps": {
           "analyzing": "Commencer l’analyse",
           "contained": "Marquer comme contenu",
+          "containedConfirm": "Cette étape consigne que l’incident est contenu et n’a aucun effet sur les appareils. Elle est irréversible.",
           "recovering": "Commencer le rétablissement",
           "done": "État passé à {{status}}",
           "failed": "L’état n’a pas pu être changé"

@@ -28,9 +28,10 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Timeline | Newest first. It says only Technician, Breeze AI or System, not who. Nothing can be added to it. |
-| Evidence | Kind and collector are codes. The hash is cut and cannot be copied (F6). |
-| Actions | Does not say that an action was reversed (F4). |
+| Overview | The first tab: the summary, what was learned, the affected devices (F1) and their isolation. |
+| Timeline | In the order it happened, oldest first. It names who wrote a note, changed the status or closed; for the other steps it says Technician, Breeze AI or System. Notes are added from the header. |
+| Evidence | Kind and collector in words. The hash is cut, and a button copies all of it (F6). |
+| Actions | A reversed action says so (F4). |
 
 ## Findings
 
@@ -38,7 +39,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 2. Mark: Fail.
 - Evidence: `components/incidents/IncidentDetailPage.tsx:220` and `components/devices/networkIsolation/IncidentIsolation.tsx:29-49`, verified in code.
 - Cost: A. Size: S.
-- Fix: a list of the devices, each a link with its actions. Filed: . Fixed: .
+- Fix: a list of the devices, each a link with its actions. Filed: . Fixed: the devices are listed on the Overview tab, each a link.
 - Belongs to: this area.
 
 ### F2. An incident cannot be worked on: its record has no way to change the status, close it, assign it, add a note or get the report.

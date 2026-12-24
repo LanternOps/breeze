@@ -651,12 +651,22 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           summary: { type: 'string', nullable: true },
           affectedDevices: { type: 'array', items: { type: 'string', format: 'uuid' } },
           assignedTo: { type: 'string', format: 'uuid', nullable: true },
-          timeline: { type: 'array', items: { $ref: '#/components/schemas/IncidentTimelineEntry' } },
           detectedAt: { type: 'string', format: 'date-time' },
           containedAt: { type: 'string', format: 'date-time', nullable: true },
           resolvedAt: { type: 'string', format: 'date-time', nullable: true },
           closedAt: { type: 'string', format: 'date-time', nullable: true }
         }
+      },
+      IncidentWithTimeline: {
+        allOf: [
+          { $ref: '#/components/schemas/Incident' },
+          {
+            type: 'object',
+            properties: {
+              timeline: { type: 'array', items: { $ref: '#/components/schemas/IncidentTimelineEntry' } }
+            }
+          }
+        ]
       },
       IncidentTimelineEntry: {
         type: 'object',
@@ -4807,7 +4817,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'changeIncidentStatus',
         tags: ['Incidents'],
         summary: 'Change the status of an incident',
-        description: 'Requires alerts:write and MFA. The present status again answers 200 and changes nothing. An incident is closed with POST /incidents/{id}/close.',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. The present status again answers 200 and changes nothing. An incident is closed with POST /incidents/{id}/close.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -4825,7 +4835,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         },
         responses: {
           '200': {
-            description: 'The incident',
+            description: 'The incident, without its timeline',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/Incident' }
@@ -4833,6 +4843,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           '400': { description: 'The present status does not allow this step' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
           '404': { description: 'Incident not found' }
         }
       }
@@ -4842,7 +4853,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'addIncidentNote',
         tags: ['Incidents'],
         summary: 'Add a note to an incident',
-        description: 'Requires alerts:write and MFA. The note is an entry of the timeline, with its author. Any status takes one.',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. The note is an entry of the timeline, with its author. Any status takes one. An incident takes up to 500 notes.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -4852,7 +4863,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 type: 'object',
                 required: ['text'],
                 properties: {
-                  text: { type: 'string', minLength: 1, maxLength: 10000 }
+                  text: { type: 'string', minLength: 1, maxLength: 4000 }
                 }
               }
             }
@@ -4860,14 +4871,15 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         },
         responses: {
           '200': {
-            description: 'The incident, with the note on its timeline',
+            description: 'The incident, without its timeline: read it with GET /incidents/{id}',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/Incident' }
               }
             }
           },
-          '400': { description: 'The text is missing or too long' },
+          '400': { description: 'The text is missing or too long, or the incident has 500 notes already (INCIDENT_NOTE_LIMIT)' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
           '404': { description: 'Incident not found' }
         }
       }
@@ -4877,7 +4889,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'closeIncident',
         tags: ['Incidents'],
         summary: 'Close an incident',
-        description: 'Requires alerts:write and MFA. Only a contained or recovering incident can be closed.',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. Only a contained or recovering incident can be closed.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -4900,11 +4912,12 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             description: 'The closed incident',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/Incident' }
+                schema: { $ref: '#/components/schemas/IncidentWithTimeline' }
               }
             }
           },
-          '400': { description: 'The incident is already closed, or is not contained or recovering' },
+          '400': { description: 'The incident is already closed or is not contained or recovering, the summary is missing, or resolvedAt is in the future' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
           '404': { description: 'Incident not found' }
         }
       }

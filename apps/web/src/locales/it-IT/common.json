@@ -2653,6 +2653,7 @@
         "steps": {
           "analyzing": "Avvia l’analisi",
           "contained": "Segna come contenuto",
+          "containedConfirm": "Registra che l’incidente è contenuto e non fa nulla sui dispositivi. Non si può annullare.",
           "recovering": "Avvia il ripristino",
           "done": "Stato cambiato in {{status}}",
           "failed": "Impossibile cambiare lo stato"

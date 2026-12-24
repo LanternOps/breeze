@@ -592,7 +592,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'get_incident_timeline',
       description:
-        'Get the full timeline of an incident including all actions and evidence. Returns the incident details, actions sorted by execution time, and collected evidence.',
+        'Get the timeline of an incident with its actions and evidence. Returns the incident details, the newest 100 timeline entries in the order of time (olderTimelineEntries says how many came before them), actions sorted by execution time, and collected evidence.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -642,7 +642,9 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
 
       // A-W05 (5c): cap actions/evidence/timeline so a long-running incident
       // can't blow the page budget; each carries the real count.
-      const timeline = incident.timeline ?? [];
+      // The newest entries say where the incident stands.
+      const timeline = [...(incident.timeline ?? [])].sort((a, b) => a.at.localeCompare(b.at));
+      const olderEntries = Math.max(0, timeline.length - 100);
       return JSON.stringify({
         incident: {
           id: incident.id,
@@ -658,7 +660,8 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           resolvedAt: incident.resolvedAt,
           closedAt: incident.closedAt,
         },
-        timeline: timeline.slice(0, 100),
+        timeline: timeline.slice(-100),
+        ...(olderEntries > 0 ? { olderTimelineEntries: olderEntries } : {}),
         timelineCount: timeline.length,
         actions: actions.slice(0, 50).map((a) => ({
           id: a.id,

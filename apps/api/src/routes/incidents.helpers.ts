@@ -48,6 +48,11 @@ export function appendTimeline(
   return [...timeline, entry];
 }
 
+/** An incident for an answer that does not carry its timeline. */
+export function withoutTimeline<T extends { timeline: unknown }>({ timeline: _timeline, ...rest }: T): Omit<T, 'timeline'> {
+  return rest;
+}
+
 export function normalizeTimelineWithSort(value: unknown): IncidentTimelineEntry[] {
   const timeline = asTimeline(value);
   return [...timeline].sort((a, b) => a.at.localeCompare(b.at));

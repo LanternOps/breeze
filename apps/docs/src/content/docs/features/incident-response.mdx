@@ -64,9 +64,9 @@ The header offers what can be done next. One action is the button in front; the 
 | Recovering | **Close incident** | Mark as contained, Add note, Report |
 | Closed | **Report** | Add note |
 
-Changing the status, closing and adding a note need permission to change alerts, and multi-factor authentication. The report needs only permission to view alerts.
+Changing the status, closing and adding a note need permission to change alerts, and multi-factor authentication (MFA) when your MFA policy requires it. The report needs only permission to view alerts.
 
-Marking an incident as contained records that it is contained. It does not act on a device: to cut one off, use [network isolation](/features/network-isolation/).
+Marking an incident as contained records that it is contained. Breeze asks before it does this, because the step cannot be taken back. It does not act on a device: to cut one off, use [network isolation](/features/network-isolation/).
 
 ### Add a note
 
@@ -75,7 +75,7 @@ Marking an incident as contained records that it is contained. It does not act o
 2. Write the note and choose **Add note**.
 </Steps>
 
-The note is on the **Timeline** tab with your name and the time. It cannot be changed or removed later. A closed incident takes notes too.
+The note is on the **Timeline** tab with your name and the time. It cannot be changed or removed later. A note has at most 4,000 characters, and an incident takes up to 500 notes. A closed incident takes notes too.
 
 ### Close an incident
 
@@ -91,7 +91,7 @@ If the request fails, or you leave the dialog, both texts stay until the inciden
 
 ### Read the report
 
-Choose **Report** to read the summary, what was learned, the number of actions and pieces of evidence, and the timeline. **Download report** saves it as a text file and **Copy report** copies the same text.
+Choose **Report** to read the summary, what was learned, the number of actions and pieces of evidence, and the timeline. Its times name their time zone. **Download report** saves it as a text file and **Copy report** copies the same text.
 
 ---
 
@@ -238,7 +238,7 @@ Content-Type: application/json
 { "status": "analyzing" }
 ```
 
-`status` is `analyzing`, `contained` or `recovering`, and has to be an allowed transition from the present status (see [Incident Lifecycle](#incident-lifecycle)); anything else returns `400`. Sending the present status again returns the incident unchanged. `closed` is refused: [close the incident](#closing-an-incident) with a summary instead. The first change to `contained` sets `containedAt`. The response is the incident.
+`status` is `analyzing`, `contained` or `recovering`, and has to be an allowed transition from the present status (see [Incident Lifecycle](#incident-lifecycle)); anything else returns `400`. Sending the present status again returns the incident unchanged. `closed` is refused: [close the incident](#closing-an-incident) with a summary instead. The first change to `contained` sets `containedAt`. The response is the incident without its timeline.
 
 ---
 
@@ -251,7 +251,7 @@ Content-Type: application/json
 { "text": "Called the customer. They have a clean backup from last night." }
 ```
 
-`text` has 1 to 10,000 characters. The note is added to the timeline with your name, whatever the status of the incident. The response is the incident.
+`text` has 1 to 4,000 characters. The note is added to the timeline with your name, whatever the status of the incident. An incident takes up to 500 notes; the next one returns `400` with the code `INCIDENT_NOTE_LIMIT`. Entries that Breeze writes do not count. The response is the incident without its timeline.
 
 ---
 
@@ -277,7 +277,7 @@ View the full timeline:
 GET /incidents/:id
 ```
 
-The response includes the incident details (with `assigneeName`, or `null` when nobody is assigned or you cannot see that person), timeline array, all containment actions, and all collected evidence.
+The response has `incident` (with `assigneeName`, or `null` when nobody is assigned or you cannot see that person), and beside it `timeline`, `actions` and `evidence`. The list, `GET /incidents`, does not include timelines.
 
 ---
 
@@ -293,7 +293,7 @@ POST /incidents/:id/close
 }
 ```
 
-Closing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline. An incident that is already closed returns `400`, and its summary stays as it is.
+Closing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline. `resolvedAt` cannot be in the future. An incident that is already closed returns `400`, and its summary stays as it is. Evidence cannot be attached to a closed incident.
 
 ---
 
@@ -323,7 +323,7 @@ The AI assistant provides five tools for incident management:
 | `create_incident` | Tier 2 | Create a new incident with classification and severity |
 | `execute_containment` | Tier 3 | Run a containment action on a device (requires approval) |
 | `collect_evidence` | Tier 2 | Collect forensic evidence from a device |
-| `get_incident_timeline` | Tier 1 | View the full incident timeline |
+| `get_incident_timeline` | Tier 1 | View the incident timeline: the newest 100 entries, and how many came before them |
 | `generate_incident_report` | Tier 1 | Generate a structured incident report |
 
 The AI can also trigger playbooks as part of incident response. Ask the AI to run a playbook against an affected device, and it will execute the playbook with the incident ID in the execution context for traceability.

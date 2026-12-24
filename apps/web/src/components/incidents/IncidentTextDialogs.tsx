@@ -1,14 +1,14 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addIncidentNote, closeIncident } from '@/lib/incidents';
-import { handleActionError, mayHaveHappened } from '@/lib/runAction';
+import { ActionError, handleActionError, mayHaveHappened } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
 
 const FIELD = 'w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring read-only:opacity-60';
 /** As the server limits them. */
 const SUMMARY_MIN = 3;
 const CLOSE_TEXT_MAX = 15_000;
-const NOTE_MAX = 10_000;
+const NOTE_MAX = 4_000;
 
 interface TextDialogProps {
   incidentId: string;
@@ -38,16 +38,21 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
   // No answer came to the last request, so it may have been carried out.
   const [unsure, setUnsure] = useState(false);
 
+  const [refusal, setRefusal] = useState<string | null>(null);
+
   const submit = async () => {
     if (sending || !ready) return;
     setSending(true);
     setUnsure(false);
+    setRefusal(null);
     try {
       await send();
       onDone();
     } catch (err) {
       handleActionError(err, fallback);
       setUnsure(mayHaveHappened(err));
+      // The toast goes, and the text cannot be sent as it is.
+      if (err instanceof ActionError && err.status >= 400 && err.status < 500 && err.status !== 401) setRefusal(err.message);
       onFailed();
     } finally {
       setSending(false);
@@ -71,6 +76,11 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">{title}</h2>
         <div className="mt-4 space-y-4">{children(sending)}</div>
+        {refusal && (
+          <p role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid={`${testId}-refused`}>
+            {refusal}
+          </p>
+        )}
         {unsure && (
           <p role="alert" className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid={`${testId}-unsure`}>
             {t('longTail.incidents.IncidentDetailPage.maybeSaved')}

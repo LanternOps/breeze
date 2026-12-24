@@ -31,6 +31,8 @@ export function incidentBreadcrumbs(t: T, { incident }: IncidentRecord): Breadcr
 }
 
 export interface IncidentHeaderOptions {
+  /** A step is being sent. */
+  stepping: boolean;
   onStep(step: IncidentStep): Promise<void>;
   onClose(): void;
   onAddNote(): void;
@@ -78,6 +80,11 @@ function incidentActions(t: T, status: IncidentStatus, options: IncidentHeaderOp
     surfaces,
     // After recovery comes the close; going back to contained stays under More.
     primary: i === 0 && status !== 'recovering',
+    busy: options.stepping,
+    // Containment starts the way out: there is no step back to the analysis.
+    ...(step === 'contained'
+      ? { confirm: 'warning' as const, confirmation: { message: t('longTail.incidents.IncidentDetailPage.steps.containedConfirm') } }
+      : {}),
     run: () => options.onStep(step),
   }));
   return [

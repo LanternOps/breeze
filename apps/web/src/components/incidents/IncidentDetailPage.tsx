@@ -40,6 +40,7 @@ export default function IncidentDetailPage({ incidentId }: { incidentId: string 
 function IncidentRecordPage({ incidentId }: { incidentId: string }) {
   const { t } = useTranslation('common');
   const [dialog, setDialog] = useState<'close' | 'note' | 'report' | null>(null);
+  const [stepping, setStepping] = useState(false);
   const source = useRecordSource(incidentId, loadIncident);
   const { record, reload: read } = source;
   const reload = useCallback(() => read({ silent: true }), [read]);
@@ -47,6 +48,7 @@ function IncidentRecordPage({ incidentId }: { incidentId: string }) {
 
   const step = async (status: IncidentStep) => {
     const failed = t('longTail.incidents.IncidentDetailPage.steps.failed');
+    setStepping(true);
     try {
       await changeIncidentStatus(incidentId, status, {
         success: t('longTail.incidents.IncidentDetailPage.steps.done', { status: statusLabel(t, status) }),
@@ -57,6 +59,7 @@ function IncidentRecordPage({ incidentId }: { incidentId: string }) {
     }
     // After a refusal too: somebody else may have moved the incident.
     await reload();
+    setStepping(false);
   };
 
   const textDialog = {
@@ -82,6 +85,7 @@ function IncidentRecordPage({ incidentId }: { incidentId: string }) {
         breadcrumbs={(r) => incidentBreadcrumbs(t, r)}
         header={(r) =>
           incidentHeader(t, r, {
+            stepping,
             onStep: step,
             onClose: () => setDialog('close'),
             onAddNote: () => setDialog('note'),

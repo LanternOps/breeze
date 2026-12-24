@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, gte, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import {
   devices,
   edrDetections,
@@ -40,6 +40,7 @@ import {
   getIncidentWithOrgCheck,
   lockIncidentForCaller,
   timelineAuthor,
+  withoutTimeline,
 } from './incidents.helpers';
 import { incidentActionRoutes } from './incidentActions';
 import { incidentWorkflowRoutes } from './incidentWorkflow';
@@ -284,7 +285,7 @@ incidentRoutes.get(
         .from(incidents)
         .where(whereCondition),
       db
-        .select()
+        .select(withoutTimeline(getTableColumns(incidents)))
         .from(incidents)
         .where(whereCondition)
         .orderBy(desc(incidents.detectedAt), desc(incidents.createdAt), desc(incidents.id))
@@ -293,7 +294,7 @@ incidentRoutes.get(
     ]);
 
     return c.json({
-      // Each row's device ids and timeline as the caller may see them.
+      // Each row's device ids as the caller may see them. The timeline is in GET /:id.
       data: await scopeIncidentsForCaller(auth, rows),
       pagination: {
         page,
@@ -405,7 +406,8 @@ incidentRoutes.get(
       : [];
 
     return c.json({
-      incident: { ...incident, assigneeName: assignee?.name ?? null },
+      // The timeline once, beside the incident: that is where clients read it.
+      incident: { ...withoutTimeline(incident), assigneeName: assignee?.name ?? null },
       timeline: normalizeTimelineWithSort(incident.timeline),
       evidence,
       actions,
@@ -481,21 +483,24 @@ incidentRoutes.post(
 
     const { incident, updated } = result;
 
-    try {
-      await publishEvent(
-        'incident.closed',
-        incident.orgId,
-        {
-          incidentId: incident.id,
-          closedAt: updated.closedAt?.toISOString(),
-          resolvedAt: updated.resolvedAt?.toISOString(),
-        },
-        'incidents-route',
-        { userId: auth.user.id }
-      );
-    } catch (error) {
-      console.error('[IncidentsRoute] Failed to publish incident.closed event:', error);
-    }
+    // A subscriber reads the incident at once: it has to find it closed.
+    runAfterDbContextCommit('incidents.close', async () => {
+      try {
+        await publishEvent(
+          'incident.closed',
+          incident.orgId,
+          {
+            incidentId: incident.id,
+            closedAt: updated.closedAt?.toISOString(),
+            resolvedAt: updated.resolvedAt?.toISOString(),
+          },
+          'incidents-route',
+          { userId: auth.user.id }
+        );
+      } catch (error) {
+        console.error('[IncidentsRoute] Failed to publish incident.closed event:', error);
+      }
+    });
 
     const closed = (await scopeIncidentsForCaller(auth, [updated]))[0];
 

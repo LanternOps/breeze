@@ -28,6 +28,7 @@ const download = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => download);
 
 import { useOrgStore } from '../../stores/orgStore';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import IncidentDetailPage from './IncidentDetailPage';
 
 const ID = '9f1c0f4e-0000-4000-8000-000000000001';
@@ -90,6 +91,15 @@ describe('the record', () => {
     expect(facts).toHaveTextContent('Assigned to: Sam Doe');
     expect(facts).toHaveTextContent('Detected: ');
     expect(facts).not.toHaveTextContent('Contained: ');
+  });
+
+  it('shows what was learned on the first tab', async () => {
+    server.timeline = [{ at: '2026-06-21T00:00:00Z', type: 'incident_closed', actor: 'user', summary: 'Rebuilt', metadata: { lessonsLearned: 'Patch sooner' } }];
+    await open('closed');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    const panel = within(screen.getByRole('tabpanel'));
+    expect(panel.getByRole('heading', { name: 'What was learned' })).toBeInTheDocument();
+    expect(panel.getByText('Patch sooner')).toBeInTheDocument();
   });
 
   it('says nothing of an assignee when the server gives no name', async () => {
@@ -170,6 +180,54 @@ describe('the next steps', () => {
     expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it('asks before it marks an incident as contained, and a second press after the first step sends nothing', async () => {
+    await open('detected');
+    answers['/status'] = async () => {
+      server.incident = { ...server.incident, status: bodyOf('/status').status };
+      return answer(server.incident);
+    };
+    await userEvent.click(screen.getByTestId('incident-action-analyzing'));
+    await userEvent.click(await screen.findByTestId('incident-action-contained')); // meant for the first button
+    expect(callsTo('/status')).toHaveLength(1);
+    const question = screen.getByTestId('incident-confirm-dialog');
+    expect(question).toHaveTextContent('Mark as contained');
+    expect(question).toHaveTextContent('It cannot be taken back.');
+
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(callsTo('/status')).toHaveLength(1);
+    await userEvent.click(screen.getByTestId('incident-action-contained'));
+    await userEvent.click(screen.getByTestId('incident-confirm'));
+    await waitFor(() => expect(screen.getByTestId('incident-status')).toHaveTextContent('Contained'));
+    expect(bodyOf('/status')).toEqual({ status: 'contained' });
+  });
+
+  it('asks from the menu too', async () => {
+    await open('detected');
+    await choose('contained');
+    expect(screen.getByTestId('incident-confirm-dialog')).toBeInTheDocument();
+    expect(callsTo('/status')).toHaveLength(0);
+  });
+
+  it('the button is busy, and takes no press, until the step is done and the record read again', async () => {
+    await open('detected');
+    let arrive = (_: unknown) => {};
+    answers['/status'] = () => new Promise((resolve) => { arrive = resolve; });
+    const button = screen.getByTestId('incident-action-analyzing');
+    expect(button).not.toHaveAttribute('aria-busy');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    await openMore();
+    expect(screen.getByTestId('incident-action-contained')).toHaveAttribute('aria-disabled', 'true');
+    expect(callsTo('/status')).toHaveLength(1);
+    server.incident = { ...server.incident, status: 'analyzing' };
+    arrive(answer(server.incident));
+    await waitFor(() => expect(screen.getByTestId('incident-status')).toHaveTextContent('Analyzing'));
+    await waitFor(() => expect(screen.getByTestId('incident-action-contained')).not.toHaveAttribute('aria-busy'));
+  });
+
   it('a refused step says so and shows the status as the server has it', async () => {
     await open('detected');
     answers['/status'] = async () => {
@@ -179,6 +237,20 @@ describe('the next steps', () => {
     await userEvent.click(screen.getByTestId('incident-action-analyzing'));
     await waitFor(() => expect(screen.getByTestId('incident-status')).toHaveTextContent('Closed'));
     expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Cannot transition incident from closed to analyzing' }));
+  });
+
+  it('starts anew for another incident: no dialog and no text of the first one', async () => {
+    server.incident = { ...server.incident, status: 'recovering' };
+    const { rerender } = render(<IncidentDetailPage incidentId={ID} />);
+    await screen.findByTestId('incident-title');
+    await choose('note');
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'About the first one');
+    fetchWithAuth.mockImplementation(async () => answer({ ...server, incident: { ...base, id: 'other', title: 'Another incident' } }));
+    rerender(<IncidentDetailPage incidentId="other" />);
+    await waitFor(() => expect(screen.getByTestId('incident-title')).toHaveTextContent('Another incident'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('');
   });
 
   it('a viewer who may only read gets the report and nothing that writes', async () => {
@@ -300,6 +372,39 @@ describe('notes', () => {
     expect(screen.getByTestId('incident-note-text')).toHaveValue('');
   });
 
+  it('cannot be left or changed while it is being sent', async () => {
+    await open();
+    let arrive = (_: unknown) => {};
+    answers['/notes'] = () => new Promise((resolve) => { arrive = resolve; });
+    await choose('note');
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'Called the customer');
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    await userEvent.type(screen.getByTestId('incident-note-text'), ' twice');
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('Called the customer');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    arrive(answer(server.incident));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says in the dialog why a note was refused, and keeps the text', async () => {
+    await open();
+    answers['/notes'] = async () => answer({ error: 'This incident has 500 notes, and cannot take more', code: 'INCIDENT_NOTE_LIMIT' }, 400);
+    await choose('note');
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'One more');
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    expect(await screen.findByTestId('incident-note-refused')).toHaveTextContent('This incident has 500 notes, which is as many as it can take.');
+    expect(screen.queryByTestId('incident-note-unsure')).toBeNull();
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('One more');
+  });
+
+  it('takes as many characters as the server does', async () => {
+    await open();
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toHaveAttribute('maxlength', '4000');
+  });
+
   it('can be added to a closed incident', async () => {
     await open('closed');
     await choose('note');
@@ -348,6 +453,17 @@ describe('report', () => {
     expect(writeText).toHaveBeenCalledWith(text);
   });
 
+  it('gives its times with their time zone', async () => {
+    await open('closed');
+    answers['/report'] = async () => answer(report);
+    await userEvent.click(screen.getByTestId('incident-action-report'));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Patch sooner');
+    for (const at of ['2026-06-20T00:00:00Z', '2026-06-20T01:00:00Z', '2026-06-22T00:00:00Z']) {
+      expect(dialog).toHaveTextContent(formatDateTime(at, { timeZoneName: 'short' }));
+    }
+  });
+
   it('says that it was not copied when the browser refuses', async () => {
     const user = userEvent.setup();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
@@ -376,10 +492,11 @@ describe('what was done', () => {
   it('says that an action was reversed, and when the timeline knows it', async () => {
     server.actions = [action, { ...action, id: 'a-2' }, { ...action, id: 'a-3', reversed: false }];
     server.timeline = [{ at: '2026-06-21T09:30:00Z', type: 'containment_released', actor: 'user', summary: 'Network isolation released', metadata: { actionId: 'a-1' } }];
+    server.timeline.push({ ...server.timeline[0], at: '2026-06-24T09:30:00Z' }); // isolated and released again
     await open('contained', '#actions');
     const rows = (await screen.findAllByRole('row')).slice(1);
     expect(rows[0]).toHaveTextContent('Network isolation');
-    expect(rows[0]).toHaveTextContent(/Reversed .*2026/);
+    expect(rows[0]).toHaveTextContent(formatDateTime('2026-06-24T09:30:00Z'));
     expect(rows[1]).toHaveTextContent(/Reversed(?!.*Reversed)/);
     expect(within(rows[1]!).getByTestId('incident-action-reversed').textContent).toBe('Reversed');
     expect(rows[2]).not.toHaveTextContent('Reversed');

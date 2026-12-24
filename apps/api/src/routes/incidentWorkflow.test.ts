@@ -62,7 +62,7 @@ const stored = (over: Record<string, unknown> = {}) => ({
 
 /** One transaction: its row read (with the lock it asked for) and its write. */
 function transaction(row: Record<string, unknown> | null) {
-  const calls = { lock: vi.fn(), where: vi.fn(), set: vi.fn() };
+  const calls = { lock: vi.fn(), where: vi.fn(), set: vi.fn(), insert: vi.fn() };
   vi.mocked(db.transaction).mockImplementationOnce(async (callback: any) =>
     callback({
       select: () => ({
@@ -73,10 +73,16 @@ function transaction(row: Record<string, unknown> | null) {
           },
         }),
       }),
+      insert: () => ({
+        values: (values: Record<string, unknown>) => {
+          calls.insert(values);
+          return { returning: async () => [{ id: 'new-row', ...values }] };
+        },
+      }),
       update: () => ({
         set: (values: Record<string, unknown>) => {
           calls.set(values);
-          return { where: () => ({ returning: async () => [{ ...row, ...values }] }) };
+          return { where: () => Object.assign(Promise.resolve(), { returning: async () => [{ ...row, ...values }] }) };
         },
       }),
     }));
@@ -111,6 +117,7 @@ describe.each([
   ['/status', { status: 'analyzing' }],
   ['/notes', { text: 'Called the customer' }],
   ['/close', { summary: 'All machines rebuilt' }],
+  ['/evidence', { evidenceType: 'log', storagePath: 's3://evidence/a.log', hash: 'a'.repeat(64) }],
 ])('POST /incidents/:id%s gates', (path, body) => {
   it('refuses a caller with read access only', async () => {
     state.grants = [{ resource: 'alerts', action: 'read' }];
@@ -138,7 +145,7 @@ describe.each([
     expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 
-  it('answers with the incident as the caller may see it', async () => {
+  it.skipIf(path === '/evidence')('answers with the incident as the caller may see it', async () => {
     transaction(stored({ status: path === '/close' ? 'contained' : 'detected' }));
     scope.scopeIncidentsForCaller.mockResolvedValue([{ id: ID, narrowed: true }]);
     const res = await post(path, body);
@@ -261,18 +268,125 @@ describe('POST /incidents/:id/notes', () => {
     expect(tx.set).toHaveBeenCalledTimes(1);
   });
 
-  it.each([['empty', ''], ['only spaces', '   \n '], ['too long', 'x'.repeat(10_001)]])('refuses a note that is %s', async (_name, text) => {
+  it.each([['empty', ''], ['only spaces', '   \n '], ['too long', 'x'.repeat(4_001)]])('refuses a note that is %s', async (_name, text) => {
     expect((await post('/notes', { text })).status).toBe(400);
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it('takes 500 notes and refuses the next one with a reason; what the system writes does not count', async () => {
+    const entries = (type: string, n: number) => Array.from({ length: n }, (_, i) => ({ at: '2026-12-01T00:00:00.000Z', type, actor: 'user', summary: `${type} ${i}` }));
+    const last = transaction(stored({ timeline: [...entries('evidence_collected', 700), ...entries('note', 499)] }));
+    expect((await post('/notes', { text: 'Number 500' })).status).toBe(200);
+    expect(last.set).toHaveBeenCalledTimes(1);
+
+    const full = transaction(stored({ timeline: entries('note', 500) }));
+    const res = await post('/notes', { text: 'Number 501' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.stringContaining('500 notes'), code: 'INCIDENT_NOTE_LIMIT' });
+    expect(full.set).not.toHaveBeenCalled();
+    expect(writeRouteAudit).toHaveBeenCalledTimes(1);
+
+    const system = transaction(stored({ timeline: entries('note', 500) }));
+    expect((await post('/status', { status: 'analyzing' })).status).toBe(200);
+    expect(system.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when the incident was last changed', async () => {
+    const tx = transaction(stored());
+    await post('/notes', { text: 'Called the customer' });
+    expect(tx.set.mock.calls[0]![0].updatedAt).toBeInstanceOf(Date);
+  });
+
   it('counts the length after the spaces around it are gone', async () => {
     transaction(stored());
-    expect((await post('/notes', { text: ` ${'x'.repeat(10_000)} ` })).status).toBe(200);
+    expect((await post('/notes', { text: ` ${'x'.repeat(4_000)} ` })).status).toBe(200);
+  });
+});
+
+describe('the answer to a step and to a note', () => {
+  it.each([['/status', { status: 'analyzing' }], ['/notes', { text: 'Called the customer' }]])('%s does not carry the timeline', async (path, body) => {
+    transaction(stored());
+    const answer = await (await post(path, body)).json();
+    expect(answer).toMatchObject({ id: ID, title: 'War room' });
+    expect(answer).not.toHaveProperty('timeline');
+  });
+});
+
+describe('texts the database cannot hold', () => {
+  const RAW = 'Called\u0000 the \ud83d customer \ud83d\ude00';
+  const STORED = 'Called the  customer \ud83d\ude00';
+
+  it('a note loses the characters, and keeps whole emoji', async () => {
+    const tx = transaction(stored());
+    expect((await post('/notes', { text: RAW })).status).toBe(200);
+    expect(tx.set.mock.calls[0]![0].timeline[1].summary).toBe(STORED);
+  });
+
+  it('so do both texts of a close', async () => {
+    const tx = transaction(stored({ status: 'contained' }));
+    expect((await post('/close', { summary: RAW, lessonsLearned: RAW })).status).toBe(200);
+    expect(tx.set.mock.calls[0]![0].summary).toBe(STORED);
+    expect(tx.set.mock.calls[0]![0].timeline[1]).toMatchObject({ summary: STORED, metadata: { lessonsLearned: STORED } });
+  });
+
+  it('a text of nothing else is refused', async () => {
+    expect((await post('/notes', { text: '\u0000\ud83d' })).status).toBe(400);
+    expect((await post('/close', { summary: '\u0000\u0000\u0000' })).status).toBe(400);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /incidents/:id/evidence', () => {
+  const evidence = { evidenceType: 'log', storagePath: 's3://evidence/a.log', hash: 'a'.repeat(64) };
+
+  it('looks at the status of the locked row, and stores nothing on a closed incident', async () => {
+    const tx = transaction(stored({ status: 'closed' }));
+    const res = await post('/evidence', evidence);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('Cannot attach evidence to a closed incident');
+    expect(tx.lock).toHaveBeenCalledWith('update');
+    expect(tx.insert).not.toHaveBeenCalled();
+    expect(tx.set).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('adds its entry to the timeline of the locked row', async () => {
+    const tx = transaction(stored());
+    expect((await post('/evidence', evidence)).status).toBe(201);
+    expect(tx.insert).toHaveBeenCalledWith(expect.objectContaining({ incidentId: ID, orgId: ORG, hash: evidence.hash }));
+    expect(tx.set.mock.calls[0]![0].timeline.map((e: { type: string }) => e.type)).toEqual(['incident_created', 'evidence_collected']);
+  });
+});
+
+describe('the events of a close and a containment', () => {
+  it.each([
+    ['/close', { summary: 'All machines rebuilt' }, 'incident.closed'],
+    ['/contain', { actionType: 'block_ip', description: 'Blocked at the firewall' }, 'incident.contained'],
+  ])('%s publishes only once the change is committed', async (path, body, event) => {
+    let commit = (): unknown => undefined;
+    vi.mocked(runAfterDbContextCommit).mockImplementationOnce((_label, work) => { commit = work; });
+    transaction(stored({ status: 'contained' }));
+    expect((await post(path, body)).status).toBe(200);
+    expect(publishEvent).not.toHaveBeenCalled();
+    await commit();
+    expect(publishEvent).toHaveBeenCalledWith(event, ORG, expect.objectContaining({ incidentId: ID }), 'incidents-route', { userId: USER });
   });
 });
 
 describe('POST /incidents/:id/close', () => {
+  it('refuses a summary of spaces only', async () => {
+    expect((await post('/close', { summary: '      ' })).status).toBe(400);
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses a time of resolution that is still to come, and takes one that has passed', async () => {
+    const resolvedAt = (ms: number) => new Date(Date.now() + ms).toISOString();
+    expect((await post('/close', { summary: 'Rebuilt', resolvedAt: resolvedAt(60_000) })).status).toBe(400);
+    expect(db.transaction).not.toHaveBeenCalled();
+    transaction(stored({ status: 'contained' }));
+    expect((await post('/close', { summary: 'Rebuilt', resolvedAt: resolvedAt(-60_000) })).status).toBe(200);
+  });
+
   it('records who closed it', async () => {
     const tx = transaction(stored({ status: 'contained' }));
     await post('/close', { summary: 'All machines rebuilt', lessonsLearned: 'Patch sooner' });

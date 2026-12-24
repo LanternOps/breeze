@@ -54,11 +54,16 @@ export function IncidentReportDialog({ incidentId, orgId, onClose }: { incidentI
                 <h3 className="break-words font-semibold">{text.title}</h3>
                 <ul className="mt-1 space-y-0.5 text-muted-foreground">{text.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
               </div>
-              {text.sections.map(({ heading, lines }) => (
+              {text.sections.map(({ heading, entries }) => (
                 <section key={heading}>
                   <h3 className="font-semibold">{heading}</h3>
                   <div className="mt-1 space-y-2">
-                    {lines.map((line, i) => <p key={i} className="whitespace-pre-wrap break-words">{line}</p>)}
+                    {entries.map(({ by, text: words }, i) => (
+                      <div key={i}>
+                        {by && <p className="text-muted-foreground">{by}</p>}
+                        <p className="whitespace-pre-wrap break-words">{words}</p>
+                      </div>
+                    ))}
                   </div>
                 </section>
               ))}

@@ -648,8 +648,8 @@ The vulnerabilities dashboard is a fleet-wide, fix-first queue. The `/software` 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/incidents/feed` | Unified tracked-incident + EDR-finding feed (see below) |
-| `POST` | `/incidents/:id/status` | Move an incident to `analyzing`, `contained` or `recovering` (requires `alerts:write` + MFA) |
-| `POST` | `/incidents/:id/notes` | Add a note to the timeline of an incident (requires `alerts:write` + MFA) |
+| `POST` | `/incidents/:id/status` | Move an incident to `analyzing`, `contained` or `recovering` (requires `alerts:write`, and MFA when your MFA policy requires it) |
+| `POST` | `/incidents/:id/notes` | Add a note to the timeline of an incident (requires `alerts:write`, and MFA when your MFA policy requires it) |
 
 `GET /incidents/feed` merges native tracked incidents (`kind: "tracked"`, `source: "breeze"`) with not-yet-promoted Huntress and SentinelOne findings (`kind: "finding"`, `source: "huntress"` or `"s1"`) into a single feed, ordered by severity rank (p1 first) then detection time (most recent first).
 

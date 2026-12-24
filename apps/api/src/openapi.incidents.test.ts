@@ -19,4 +19,17 @@ describe('incident OpenAPI contract', () => {
     expect(closeIncidentSchema.safeParse({ summary: 'x'.repeat(summary.maxLength) }).success).toBe(true);
     expect(closeIncidentSchema.safeParse({ summary: 'x'.repeat(summary.maxLength + 1) }).success).toBe(false);
   });
+
+  it.each(['/incidents/{id}/status', '/incidents/{id}/notes', '/incidents/{id}/close'] as const)('%s says that it can refuse the caller', (path) => {
+    expect(paths[path].post.responses).toHaveProperty('403');
+  });
+
+  it('says which answers carry the timeline', () => {
+    const ref = (path: '/incidents/{id}/status' | '/incidents/{id}/notes' | '/incidents/{id}/close') =>
+      paths[path].post.responses['200'].content['application/json'].schema;
+    expect(openApiSpec.components.schemas.Incident.properties).not.toHaveProperty('timeline');
+    expect(ref('/incidents/{id}/status')).toEqual({ $ref: '#/components/schemas/Incident' });
+    expect(ref('/incidents/{id}/notes')).toEqual({ $ref: '#/components/schemas/Incident' });
+    expect(ref('/incidents/{id}/close')).toEqual({ $ref: '#/components/schemas/IncidentWithTimeline' });
+  });
 });

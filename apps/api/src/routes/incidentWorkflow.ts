@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
+import { ERROR_CODES } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { db, runAfterDbContextCommit } from '../db';
 import { incidents } from '../db/schema';
@@ -8,8 +9,8 @@ import { scopeIncidentsForCaller } from '../services/incidentAccess';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
-import { addIncidentNoteSchema, changeIncidentStatusSchema, uuidParamSchema } from './incidents.validation';
-import { appendTimeline, canTransitionStatus, lockIncidentForCaller, timelineAuthor } from './incidents.helpers';
+import { addIncidentNoteSchema, changeIncidentStatusSchema, MAX_INCIDENT_NOTES, uuidParamSchema } from './incidents.validation';
+import { appendTimeline, asTimeline, canTransitionStatus, lockIncidentForCaller, timelineAuthor, withoutTimeline } from './incidents.helpers';
 
 /** The steps of an incident between its creation and its close, and the notes on it. */
 export const incidentWorkflowRoutes = new Hono();
@@ -100,7 +101,7 @@ incidentWorkflowRoutes.post(
       });
     }
 
-    return c.json((await scopeIncidentsForCaller(auth, [updated]))[0]);
+    return c.json((await scopeIncidentsForCaller(auth, [withoutTimeline(updated)]))[0]);
   }
 );
 
@@ -117,9 +118,19 @@ incidentWorkflowRoutes.post(
     const { text } = c.req.valid('json');
 
     // Any status: what is learned after the close belongs to the record too.
-    const updated = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const incident = await lockIncidentForCaller(tx, id, auth);
-      if (!incident) return null;
+      if (!incident) {
+        return { error: 'Incident not found', status: 404 as const };
+      }
+      // Counted under the lock: of two people who write the last one, one is told.
+      if (asTimeline(incident.timeline).filter((entry) => entry.type === 'note').length >= MAX_INCIDENT_NOTES) {
+        return {
+          error: `This incident has ${MAX_INCIDENT_NOTES} notes, and cannot take more`,
+          code: ERROR_CODES.INCIDENT_NOTE_LIMIT,
+          status: 400 as const,
+        };
+      }
 
       const now = new Date();
       const [row] = await tx
@@ -140,12 +151,14 @@ incidentWorkflowRoutes.post(
       if (!row) {
         throw new Error('Failed to add the note to the incident');
       }
-      return row;
+      return { updated: row };
     });
 
-    if (!updated) {
-      return c.json({ error: 'Incident not found' }, 404);
+    if ('error' in result) {
+      const { status, ...refusal } = result;
+      return c.json(refusal, status);
     }
+    const { updated } = result;
 
     writeRouteAudit(c, {
       orgId: updated.orgId,
@@ -156,6 +169,6 @@ incidentWorkflowRoutes.post(
       details: { length: text.length },
     });
 
-    return c.json((await scopeIncidentsForCaller(auth, [updated]))[0]);
+    return c.json((await scopeIncidentsForCaller(auth, [withoutTimeline(updated)]))[0]);
   }
 );

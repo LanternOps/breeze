@@ -17,9 +17,15 @@ export interface IncidentReport {
   };
 }
 
+export interface ReportEntry {
+  /** When, and who. */
+  by?: string;
+  text: string;
+}
+
 export interface ReportSection {
   heading: string;
-  lines: string[];
+  entries: ReportEntry[];
 }
 
 export interface ReportText {
@@ -28,6 +34,9 @@ export interface ReportText {
   facts: string[];
   sections: ReportSection[];
 }
+
+/** With the time zone: the file is read elsewhere, and by others. */
+const reportTime = (at: string): string => formatDateTime(at, { timeZoneName: 'short' });
 
 /** The report in words: the dialog draws these, and the file and the copy hold the same. */
 export function reportText(t: T, { incident, report }: IncidentReport, orgName: string | undefined): ReportText {
@@ -42,16 +51,16 @@ export function reportText(t: T, { incident, report }: IncidentReport, orgName: 
       ...(incident.classification
         ? [`${t('longTail.incidents.IncidentDetailPage.report.classification')}: ${classificationLabel(t, incident.classification)}`]
         : []),
-      ...incidentDates(t, incident),
-      t('longTail.incidents.IncidentDetailPage.report.generated', { date: formatDateTime(report.generatedAt) }),
+      ...incidentDates(t, incident, reportTime),
+      t('longTail.incidents.IncidentDetailPage.report.generated', { date: reportTime(report.generatedAt) }),
     ],
     sections: [
-      ...(incident.summary ? [{ heading: t('longTail.incidents.IncidentDetailPage.summary'), lines: [incident.summary] }] : []),
-      ...(lessonsLearned ? [{ heading: t('longTail.incidents.IncidentDetailPage.lessonsLearned'), lines: [lessonsLearned] }] : []),
+      ...(incident.summary ? [{ heading: t('longTail.incidents.IncidentDetailPage.summary'), entries: [{ text: incident.summary }] }] : []),
+      ...(lessonsLearned ? [{ heading: t('longTail.incidents.IncidentDetailPage.lessonsLearned'), entries: [{ text: lessonsLearned }] }] : []),
       {
         heading: t('common:labels.actions'),
-        lines: [
-          actions.total === 0
+        entries: [{
+          text: actions.total === 0
             ? t('longTail.incidents.IncidentDetailPage.actions.empty')
             : t('longTail.incidents.IncidentDetailPage.report.actions', {
                 total: formatNumber(actions.total),
@@ -59,38 +68,47 @@ export function reportText(t: T, { incident, report }: IncidentReport, orgName: 
                 failed: formatNumber(actions.failed),
                 reversible: formatNumber(actions.reversible),
               }),
-        ],
+        }],
       },
       {
         heading: t('longTail.incidents.IncidentDetailPage.tabs.evidence'),
-        lines:
+        entries:
           evidence.total === 0
-            ? [t('longTail.incidents.IncidentDetailPage.evidence.empty')]
-            : Object.entries(evidence.byType).map(([type, count]) => `${evidenceTypeLabel(t, type)}: ${formatNumber(count)}`),
+            ? [{ text: t('longTail.incidents.IncidentDetailPage.evidence.empty') }]
+            : Object.entries(evidence.byType).map(([type, count]) => ({ text: `${evidenceTypeLabel(t, type)}: ${formatNumber(count)}` })),
       },
       {
         heading: t('longTail.incidents.IncidentDetailPage.tabs.timeline'),
-        lines:
+        entries:
           timeline.length === 0
-            ? [t('longTail.incidents.IncidentDetailPage.timeline.empty')]
-            : timeline.map((entry) =>
-                [
-                  [formatDateTime(entry.at), entryAuthor(t, entry)].filter(Boolean).join(', '),
-                  entry.type === 'note'
-                    ? `${t('longTail.incidents.IncidentDetailPage.note.kind')}: ${entrySummary(t, entry)}`
-                    : entrySummary(t, entry),
-                ].join('\n'),
-              ),
+            ? [{ text: t('longTail.incidents.IncidentDetailPage.timeline.empty') }]
+            : timeline.map((entry) => ({
+                by: [reportTime(entry.at), entryAuthor(t, entry)].filter(Boolean).join(', '),
+                text: entry.type === 'note'
+                  ? `${t('longTail.incidents.IncidentDetailPage.note.kind')}: ${entrySummary(t, entry)}`
+                  : entrySummary(t, entry),
+              })),
       },
     ],
   };
 }
 
-/** The report as a text file, readable without Breeze. */
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const indented = (text: string, by: string): string =>
+  text.split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/).map((line) => (line.trim() ? by + line : '')).join('\n');
+
+/**
+ * The report as a text file, readable without Breeze. Only the title, the facts and the
+ * headings start at the edge: a text of several lines cannot pass for a section.
+ */
 export function reportAsPlainText({ title, facts, sections }: ReportText): string {
   return [
-    [title, ...facts].join('\n'),
-    ...sections.map(({ heading, lines }) => [heading, '-'.repeat(heading.length), ...lines].join('\n')),
+    [title, ...facts].map(oneLine).join('\n'),
+    ...sections.map(({ heading, entries }) => [
+      heading,
+      '-'.repeat(heading.length),
+      ...entries.flatMap(({ by, text }) => (by ? [`  ${oneLine(by)}`, indented(text, '    ')] : [indented(text, '  ')])),
+    ].join('\n')),
   ].join('\n\n') + '\n';
 }
 

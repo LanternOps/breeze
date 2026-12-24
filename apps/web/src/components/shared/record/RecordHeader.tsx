@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useJwtClaims } from '@/lib/authScope';
@@ -94,7 +95,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
     }
   };
   const start = (action: RecordAction<T>) => {
-    if (reasonFor(action, record) !== null) return;
+    if (action.busy || reasonFor(action, record) !== null) return;
     keepFocus();
     if (confirmsHere(action)) setAsked(action);
     else void run(action);
@@ -130,7 +131,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
       label: action.label,
       description: reason ?? undefined,
       hint: reason === null ? action.hint : undefined,
-      disabled: reason !== null,
+      disabled: reason !== null || action.busy === true,
       tone: danger ? 'destructive' : 'default',
       separatorBefore: action === destructive[0] && plain.length > 0,
       testId: testIdOf(action),
@@ -211,11 +212,14 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                   <button
                     type="button"
                     className={BUTTON}
-                    aria-disabled={primaryReason !== null || undefined}
+                    // Not `disabled`: the button keeps focus while its action runs.
+                    aria-disabled={primaryReason !== null || primary.busy || undefined}
+                    aria-busy={primary.busy || undefined}
                     aria-describedby={primaryDescribedBy}
                     onClick={() => start(primary)}
                     data-testid={testIdOf(primary)}
                   >
+                    {primary.busy && <Loader2 aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin motion-reduce:animate-none" />}
                     {primary.label}
                   </button>
                 )}

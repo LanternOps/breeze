@@ -136,12 +136,12 @@ export function reversedAt(timeline: readonly TimelineEntry[], actionId: string)
 export type IncidentDates = Pick<Incident, 'detectedAt' | 'containedAt' | 'resolvedAt' | 'closedAt'>;
 
 /** The dates that are known, as "Detected: <date>". */
-export function incidentDates(t: T, incident: IncidentDates): string[] {
+export function incidentDates(t: T, incident: IncidentDates, format: (at: string) => string = formatDateTime): string[] {
   const dates: Array<[string, string | null]> = [
     [t('longTail.incidents.IncidentDetailPage.dates.detected'), incident.detectedAt],
     [t('longTail.incidents.IncidentDetailPage.dates.contained'), incident.containedAt],
     [t('longTail.incidents.IncidentDetailPage.dates.resolved'), incident.resolvedAt],
     [t('longTail.incidents.IncidentDetailPage.dates.closed'), incident.closedAt],
   ];
-  return dates.flatMap(([label, at]) => (at ? [`${label}: ${formatDateTime(at)}`] : []));
+  return dates.flatMap(([label, at]) => (at ? [`${label}: ${format(at)}`] : []));
 }

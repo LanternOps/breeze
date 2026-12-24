@@ -2653,6 +2653,7 @@
         "steps": {
           "analyzing": "Analizi başlat",
           "contained": "Kontrol altında olarak işaretle",
+          "containedConfirm": "Bu adım olayın kontrol altında olduğunu kaydeder ve hiçbir cihazda işlem yapmaz. Geri alınamaz.",
           "recovering": "Kurtarmayı başlat",
           "done": "Durum {{status}} olarak değiştirildi",
           "failed": "Durum değiştirilemedi"

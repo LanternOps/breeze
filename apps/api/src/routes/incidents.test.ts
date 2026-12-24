@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
     transaction: vi.fn(),
   },
 
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -160,9 +161,16 @@ function mockCloseTransaction(incident: unknown, updated: unknown) {
   });
 }
 
-function mockEvidenceTransaction(evidence: unknown) {
+function mockEvidenceTransaction(incident: unknown, evidence: unknown) {
   vi.mocked(db.transaction).mockImplementationOnce(async (callback: any) => {
     const tx = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
+          }),
+        }),
+      }),
       insert: vi.fn().mockReturnValue({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([evidence]),
@@ -533,14 +541,6 @@ describe('incidentRoutes', () => {
   });
 
   it('rejects hash/content mismatch during evidence upload', async () => {
-    vi.mocked(db.select).mockReturnValueOnce(mockSelectSingle({
-      id: '33333333-3333-4333-8333-333333333333',
-      orgId: '22222222-2222-4222-8222-222222222222',
-      title: 'Credential compromise',
-      status: 'analyzing',
-      timeline: [],
-    }));
-
     const res = await app.request('/incidents/33333333-3333-4333-8333-333333333333/evidence', {
       method: 'POST',
       headers: {
@@ -561,14 +561,13 @@ describe('incidentRoutes', () => {
   });
 
   it('stores evidence when content hash is computed server-side', async () => {
-    vi.mocked(db.select).mockReturnValueOnce(mockSelectSingle({
+    mockEvidenceTransaction({
       id: '33333333-3333-4333-8333-333333333333',
       orgId: '22222222-2222-4222-8222-222222222222',
       title: 'Credential compromise',
       status: 'analyzing',
       timeline: [],
-    }));
-    mockEvidenceTransaction({
+    }, {
       id: 'evidence-1',
       evidenceType: 'log',
       storagePath: 's3://incident-evidence/org-1/log.txt',
