@@ -1218,6 +1218,13 @@ func restoreFiles(
 
 	attested := cfg.Integrity.Attested()
 	stager := newAttestedStager(provider, cfg.Integrity)
+	places := newSharedPlaces(links)
+	restored := func(file manifestFile, targetPath string, mapped bool) {
+		links.restored(file, targetPath)
+		if !mapped {
+			places.restored(&file, targetPath)
+		}
+	}
 
 	breakerTripped := false
 	var sessionLostErr error
@@ -1392,7 +1399,7 @@ func restoreFiles(
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
 			}
 			noteReplacedLink()
-			links.restored(file, targetPath)
+			restored(file, targetPath, overridden)
 			filesRestored++
 			bytesRestored += file.Size
 			continue
@@ -1455,12 +1462,13 @@ func restoreFiles(
 			continue
 		}
 		noteReplacedLink()
-		links.restored(file, targetPath)
+		restored(file, targetPath, overridden)
 
 		filesRestored++
 		bytesRestored += file.Size
 	}
 
+	warnings = append(warnings, places.notes(manifest.Files, plan)...)
 	expected := links.expected(len(manifest.Files))
 	if sessionLostErr != nil {
 		skipped := expected - filesRestored - failedFiles

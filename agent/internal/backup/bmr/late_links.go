@@ -84,7 +84,7 @@ func (r *recoveryLinks) placeLateLinks() {
 		place := r.realPath(l.dest)
 		info, err := os.Lstat(place)
 		c := r.carriers[r.key(longNames(place))]
-		if err != nil || !isLink(place, info) || r.refused(l.dest) || l.standsAt(place) || c != nil && c.state != gaveWay {
+		if err != nil || !isLink(place, info) || r.refused(l.dest) || l.standsAt(place) || r.otherLinkStays(&l.recordedLink) || c != nil && c.state != gaveWay {
 			continue
 		}
 		aside, err := integrity.StagingPath(filepath.Dir(place))

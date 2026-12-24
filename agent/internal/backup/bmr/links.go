@@ -48,8 +48,13 @@ type recoveryLinks struct {
 	// linkToCome is set if look stopped at a link that is still to come, which
 	// it does only for mustWait (mayWait).
 	linkToCome, mayWait bool
-	// passed is the last recorded link that look went through.
-	passed *recordedLink
+	// passed is the last recorded link that look went through, and onWay has
+	// the places of all of them. carry holds those that something was restored
+	// behind, and staysOutside the links left out for them (links_clash.go).
+	passed       *recordedLink
+	onWay        []string
+	carry        map[string]struct{}
+	staysOutside linkcontent.Examples
 	// late holds the links that come last, by their key, and aside what
 	// stood in their places (late_links.go).
 	late  map[string]*lateLink
@@ -113,7 +118,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if !hasLinks {
 		return nil, nil
 	}
-	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, standing: map[string]string{}, carriers: map[string]*carrier{},
+	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
 		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed()}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range manifest.Files {
@@ -198,6 +203,7 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 	if r == nil {
 		return
 	}
+	r.carried(dest)
 	if f.Kind == "symlink" {
 		if !linkOpensFolder(dest) {
 			r.fileLinks = append(r.fileLinks, recordedLink{dest: dest, target: f.LinkTarget})
@@ -396,13 +402,15 @@ func placeEntry(orig, dest string, kind linkcontent.Kind) (linkcontent.Entry, bo
 }
 
 // key is the comparison form of a destination.
-func (r *recoveryLinks) key(path string) string {
+func (r *recoveryLinks) key(path string) string { return placeKey(path, r.fold) }
+
+func placeKey(path string, fold func(string) string) string {
 	if mp, ok := parseMatchPath(path); ok && mp.style == windowsPathStyle {
 		return mp.key(len(mp.comps)) // `\\?\C:\x` is `C:\x`
 	}
 	path = filepath.Clean(path)
-	if r.fold != nil {
-		path = r.fold(path)
+	if fold != nil {
+		path = fold(path)
 	}
 	return path
 }
@@ -495,6 +503,9 @@ func (r *recoveryLinks) notes() []string {
 			}})
 		})
 	})
+	if r.staysOutside.Count > 0 {
+		notes = append(notes, fmt.Sprintf("%d link(s) not recreated: the backup records another link at the same place, and files of this recovery lie behind that one: %s", r.staysOutside.Count, r.staysOutside))
+	}
 	if r.createdFolders.Count > 0 {
 		notes = append(notes, fmt.Sprintf("%d folder(s) that links lead to did not exist and were created: %s. If a volume belongs there, mount it and run the recovery again", r.createdFolders.Count, r.createdFolders))
 	}

@@ -241,7 +241,7 @@ func (r *recoveryLinks) look(parent string) {
 	if parent == r.seenParent && r.seenFolder != "" && (!r.linkToCome || r.mayWait) {
 		return
 	}
-	r.seenParent, r.barrier, r.linkToCome, r.passed = parent, "", false, nil
+	r.seenParent, r.barrier, r.linkToCome, r.passed, r.onWay = parent, "", false, nil, nil
 	r.seenFolder, _ = follow(parent, func(place string) error {
 		if r.mayWait && r.toCome(place) {
 			r.linkToCome = true
@@ -264,7 +264,8 @@ func (r *recoveryLinks) look(parent string) {
 		}
 		for _, l := range r.recordedAt(place) {
 			if l.standsAt(place) {
-				r.passed = l
+				r.passed, r.onWay = l, append(r.onWay, r.key(longNames(place)))
+				break
 			}
 		}
 		return nil
