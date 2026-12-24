@@ -268,7 +268,16 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	// each) left one Desktop handle open.
 	c := &dxgiCapturer{config: config, desktopCalls: calls, dxgiInit: initDXGI}
 	var initErr error
-	res := runInitOnInputDesktop(calls, func() { initErr = c.startDXGILocked() })
+	res := runInitOnInputDesktop(calls, func() {
+		if onSecureDesktop() {
+			// DXGI would start here and then show little or nothing. Clicks would
+			// go to the selected display until the first desktop check, and the
+			// picture and the prompt are at the origin.
+			initErr = errSecureDesktopShown
+			return
+		}
+		initErr = c.startDXGILocked()
+	})
 	c.currentDesktop = res.owned
 	if res.attachErr != nil {
 		slog.Debug("DXGI capturer init: could not attach to the input desktop", "error", res.attachErr.Error())

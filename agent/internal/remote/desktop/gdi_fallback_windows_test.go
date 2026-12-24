@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"sync/atomic"
 	"testing"
@@ -142,6 +143,46 @@ func TestWindowsGDIFallbackIsRebuiltOnASecureDesktop(t *testing.T) {
 	c.settleFallbackLocked(true)
 	if c.gdiFallback != kept {
 		t.Fatal("a fallback already at the origin was rebuilt")
+	}
+}
+
+// With an elevation prompt or the lock screen up, a new capturer shows that from
+// the start, from the origin, also when DXGI would start.
+func TestWindowsGDIFallbackStartsOnASecureDesktop(t *testing.T) {
+	for _, secure := range []bool{true, false} {
+		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
+			prev := onSecureDesktop
+			onSecureDesktop = func() bool { return secure }
+			t.Cleanup(func() { onSecureDesktop = prev })
+			var ordinary atomic.Bool
+			ordinary.Store(!secure)
+			setOrdinaryDesktop(t, &ordinary)
+
+			fake := fallbackTestCapturer(t, &fakeDisplay{rect: rectB, dxgi: true})
+			started := false
+			c := newDXGICapturer(fake.config, newFakeDesktops(), func(c *dxgiCapturer) error {
+				started = true
+				c.listMonitors = fake.listMonitors
+				c.outputRect = rectB
+				return nil
+			})
+			t.Cleanup(func() { _ = c.Close() })
+
+			if started == secure {
+				t.Errorf("DXGI started: %v", started)
+			}
+			at, active := c.GDIFallbackOrigin()
+			if active != secure || at != (image.Point{}) {
+				t.Errorf("GDIFallbackOrigin = %v, %v; want the origin, %v", at, active, secure)
+			}
+			if c.OnSecureDesktop() != secure {
+				t.Errorf("OnSecureDesktop = %v", c.OnSecureDesktop())
+			}
+			// The offset is right from the start, so there is nothing to tell.
+			if c.ConsumeDesktopSwitch() {
+				t.Error("the start was signalled as a desktop switch")
+			}
+		})
 	}
 }
 
