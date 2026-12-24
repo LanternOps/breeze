@@ -20,6 +20,7 @@ import '@/lib/i18n';
 import { formatBytes, formatDateTime } from './filesystemTabUtils';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ErrorState } from '../../shared/states/ErrorState';
+import { CHIP_TONE } from '@/components/shared/chipTones';
 
 const PAGE_LIMIT = 20;
 // #6485 F-6: a run started elsewhere (the AI lane, another tech's tab) never
@@ -43,10 +44,10 @@ export type CleanupRunListItem = {
 };
 
 const statusClasses: Record<string, string> = {
-  previewed: 'bg-gray-500/15 text-gray-700 border-gray-500/30 dark:text-gray-300',
-  running: 'bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300',
-  executed: 'bg-green-500/15 text-green-700 border-green-500/30 dark:text-green-300',
-  failed: 'bg-red-500/15 text-red-700 border-red-500/30 dark:text-red-300',
+  previewed: CHIP_TONE.neutral,
+  running: CHIP_TONE.info,
+  executed: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
 };
 
 function isAbort(error: unknown): boolean {
@@ -180,7 +181,7 @@ export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
                   ? ` · ${t('deviceFilesystemTab.historyActions', { count: run.actionCount })}`
                   : ''}
               </p>
-              {run.error && <p className="text-xs text-amber-700">{run.error}</p>}
+              {run.error && <p className="text-xs text-warning-ink">{run.error}</p>}
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">

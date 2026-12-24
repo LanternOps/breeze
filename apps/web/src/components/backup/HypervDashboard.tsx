@@ -568,7 +568,7 @@ function VmRow({
               stateCfg.className
             )}
           >
-            {t(stateCfg.labelKey)}
+            {t(/* i18n-dynamic */ stateCfg.labelKey)}
           </span>
           <p data-testid="hyperv-state-time" className="mt-1 text-xs text-muted-foreground">
             {refreshing

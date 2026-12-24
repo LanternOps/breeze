@@ -122,7 +122,7 @@ function InstantBootStatusBody() {
                 )}
               >
                 <StatusIcon className={cn('h-3.5 w-3.5', boot.status === 'booting' && 'animate-spin')} />
-                {t(config.labelKey)}
+                {t(/* i18n-dynamic */ config.labelKey)}
               </span>
             </div>
 

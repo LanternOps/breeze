@@ -17,6 +17,7 @@ const FILES = [
   'configurationPolicies/featureTabs/FeatureTabShell.tsx',
   'devices/DeviceComplianceTab.tsx',
   'devices/DeviceOverviewState.tsx',
+  'devices/filesystem/CleanupRunHistory.tsx',
   'billing/shared/statusPillRoles.ts',
 ];
 /** Changed by other open pull requests. */

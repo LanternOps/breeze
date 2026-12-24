@@ -265,7 +265,7 @@ describe('VaultDashboard device cell', () => {
       render(<VaultDashboard />);
       await screen.findByText('FILES-01');
       expect(screen.getByText('Fehlgeschlagen')).toBeTruthy();
-      expect(screen.getByText('Lokal')).toBeTruthy();
+      expect(screen.getByText('Lokaler Datenträger')).toBeTruthy();
       expect(screen.queryByText(/early access/)).toBeNull();
     } finally {
       await i18n.changeLanguage('en');

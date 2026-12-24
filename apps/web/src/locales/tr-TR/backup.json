@@ -1279,11 +1279,7 @@
       "failed": "Başarısız",
       "never": "Hiç senkronize edilmedi"
     },
-    "kind": {
-      "local": "Yerel",
-      "smb": "SMB (desteklenmiyor)",
-      "usb": "USB"
-    }
+    "smbUnsupported": "SMB (desteklenmiyor)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Olağanüstü durum kurtarma yükleniyor...",

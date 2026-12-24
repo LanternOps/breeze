@@ -1279,11 +1279,7 @@
       "failed": "Failed",
       "never": "Never synced"
     },
-    "kind": {
-      "local": "Local",
-      "smb": "SMB (unsupported)",
-      "usb": "USB"
-    }
+    "smbUnsupported": "SMB (unsupported)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",

@@ -1279,11 +1279,7 @@
       "failed": "Échec",
       "never": "Jamais synchronisé"
     },
-    "kind": {
-      "local": "Local",
-      "smb": "SMB (non pris en charge)",
-      "usb": "USB"
-    }
+    "smbUnsupported": "SMB (non pris en charge)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Chargement de la récupération après sinistre...",

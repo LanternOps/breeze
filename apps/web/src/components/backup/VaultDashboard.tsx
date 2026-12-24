@@ -54,11 +54,11 @@ const statusConfig = {
 } as const satisfies Record<VaultStatus, { icon: typeof CheckCircle2; className: string; labelKey: string }>;
 
 const typeConfig = {
-  local: { icon: HardDrive, labelKey: 'vaultDashboard.kind.local', className: 'bg-primary/10 text-primary-ink' },
+  local: { icon: HardDrive, labelKey: 'deviceVaultStatus.types.local', className: 'bg-primary/10 text-primary-ink' },
   // A vault saved with the SMB share type before it was refused; the device
   // does not use it.
-  smb: { icon: Server, labelKey: 'vaultDashboard.kind.smb', className: 'bg-warning/10 text-warning-ink' },
-  usb: { icon: Usb, labelKey: 'vaultDashboard.kind.usb', className: 'bg-muted text-muted-foreground' },
+  smb: { icon: Server, labelKey: 'vaultDashboard.smbUnsupported', className: 'bg-warning/10 text-warning-ink' },
+  usb: { icon: Usb, labelKey: 'deviceVaultStatus.types.usb', className: 'bg-muted text-muted-foreground' },
 } as const satisfies Record<VaultType, { icon: typeof HardDrive; className: string; labelKey: string }>;
 
 // ── Component ─────────────────────────────────────────────────────
@@ -323,7 +323,7 @@ export default function VaultDashboard() {
                       <td className="px-4 py-3">
                         <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', tCfg.className)}>
                           <TypeIcon className="h-3 w-3" />
-                          {t(tCfg.labelKey)}
+                          {t(/* i18n-dynamic */ tCfg.labelKey)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -335,7 +335,7 @@ export default function VaultDashboard() {
                         ) : (
                           <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', sCfg.className)}>
                             <StatusIcon className={cn('h-3 w-3', vault.status === 'syncing' && 'animate-spin')} />
-                            {t(sCfg.labelKey)}
+                            {t(/* i18n-dynamic */ sCfg.labelKey)}
                           </span>
                         )}
                       </td>

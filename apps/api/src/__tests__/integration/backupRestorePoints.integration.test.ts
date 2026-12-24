@@ -31,12 +31,12 @@ async function seedOrg() {
     .values({ orgId: org.id, name: 'cfg', type: 'file', provider: 'local', providerConfig: {} })
     .returning();
 
-  const device = async (status: 'online' | 'decommissioned' = 'online') => {
+  const device = async (status: 'online' | 'decommissioned' = 'online', osType: 'windows' | 'macos' | 'linux' = 'windows') => {
     const [row] = await getTestDb()
       .insert(devices)
       .values({
         orgId: org.id, siteId: site.id, agentId: `agent-${randomUUID()}`, hostname: `host-${randomUUID().slice(0, 8)}`,
-        osType: 'windows', osVersion: '1.0', architecture: 'amd64', agentVersion: '1.0.0', status,
+        osType, osVersion: '1.0', architecture: 'amd64', agentVersion: '1.0.0', status,
       })
       .returning();
     return row!;
@@ -133,6 +133,22 @@ describe('readProviderBackups', () => {
     await seed.atProvider({ accountType: 'm365' });
     expect(await read(null)).toEqual({ hasBackup: true, deviceIds: [] });
     expect(await read([(await seed.device()).id])).toEqual({ hasBackup: false, deviceIds: [] });
+  });
+});
+
+describe('snapshotVmRestoreRefusal', () => {
+  it('takes the system of the device when the backup records none, and the recorded one first', async () => {
+    const seed = await seedOrg();
+    const mac = await seed.device('online', 'macos');
+    const windows = await seed.device();
+    const files = await seed.snapshot(mac.id, { backupType: 'file' });
+    const machine = await seed.snapshot(mac.id, { backupType: 'system_image', layoutManifest: { platform: 'windows' } });
+    const windowsFiles = await seed.snapshot(windows.id, { backupType: 'file' });
+
+    const refusal = (snapshot: typeof files) => asOrg(seed.orgId, () => snapshotVmRestoreRefusal(snapshot, 'hyperv'));
+    expect(await refusal(files)).toMatchObject({ reason: 'platform' });
+    expect(await refusal(machine)).toBeNull();
+    expect(await refusal(windowsFiles)).toBeNull();
   });
 });
 

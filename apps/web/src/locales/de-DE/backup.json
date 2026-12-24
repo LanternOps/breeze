@@ -1279,11 +1279,7 @@
       "failed": "Fehlgeschlagen",
       "never": "Nie synchronisiert"
     },
-    "kind": {
-      "local": "Lokal",
-      "smb": "SMB (nicht unterstützt)",
-      "usb": "USB"
-    }
+    "smbUnsupported": "SMB (nicht unterstützt)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",
