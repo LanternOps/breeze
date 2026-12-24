@@ -85,6 +85,7 @@ import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
 import { useDeviceListReview, type ListGroupState, type MatchingDecision } from './useDeviceListReview';
 import { useLinkGroupLayout } from './linkGroupLayout';
+import { withRemovedInHash } from './removedDevices';
 
 /** A page's handler for one action: the ticked rows it applies to. */
 export type DeviceRowsHandler = (rows: DeviceRow[]) => void | Promise<void>;
@@ -119,7 +120,7 @@ export interface DeviceLiveSource {
 type LivePatch = Partial<Pick<DeviceRow, 'status' | 'lastSeenAt' | 'agentVersion'>>;
 
 /** Actions that skip rows by status; the page is handed only the rows they apply to. */
-const STATUS_GATED_ACTIONS: ReadonlySet<string> = new Set(['wake', 'maintenance-off']);
+const STATUS_GATED_ACTIONS: ReadonlySet<string> = new Set(['wake', 'maintenance-off', 'restore', 'permanent-delete']);
 
 /** Fields whose change can move a row in or out of the page, or within it. */
 const STATUS_FIELDS: ReadonlySet<string> = new Set(['status', 'lastSeenAt']);
@@ -369,16 +370,17 @@ function seedLegacyPreferences(userId: string | undefined, listId: string): void
   }
 }
 
-/** `/devices` with the preset and the user's filter and search. */
+/** `/devices` with the preset, the user's filter and search, and removed devices when this list shows them. */
 export function openInDevicesHref(
   preset: FilterConditionGroup,
   filter: FilterConditionGroup | null,
   search: string,
+  showRemoved = false,
 ): string {
   // As the list sends it (`toDeviceListQuery`): a row still being built is no part of it.
   const combined = combinePresetFilter(preset, filter && withoutIncompleteConditions(filter)) ?? null;
   const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search });
-  return `/devices${hash}`;
+  return `/devices${withRemovedInHash(hash, showRemoved)}`;
 }
 
 export function DeviceListView(props: DeviceListViewProps) {
@@ -529,7 +531,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The query, total and row ids of the page shown, for the CSV export. Keyed by `listKey`, below.
   const [shownPageFor, setShownPageFor] = useState<ShownPage & { key: string } | null>(null);
   const presetFilter = preset?.filter ?? null;
-  const sourceKey = JSON.stringify([include ?? null, presetFilter]);
+  const sourceKey = JSON.stringify([include ?? null, presetFilter, includeDecommissioned]);
   const contextKey = `${context.scope}:${context.orgId ?? ''}`;
   // The page and class counts belong to the organization and source they were
   // read for: while another one loads, the last ones are not shown (#14506).
@@ -784,7 +786,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         .map((rowId) => seenRows.current.get(rowId))
         .filter((row): row is DeviceRow => row !== undefined);
       const handler = handlersRef.current[id];
-      // Wake and Disable maintenance skip rows by status: the page gets the rows
+      // These actions skip rows by status: the page gets the rows
       // the menu counted as eligible, so its dialog and request match the menu (#14307).
       const rows = STATUS_GATED_ACTIONS.has(id)
         ? resolved.filter((row) => byId.get(id)?.appliesTo(row) === true)
@@ -1040,7 +1042,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       {/* While held, the link would open the preset without the user's filter. */}
       {preset && preset.openInDevicesFilter !== null && !api.held && (
         <a
-          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
+          href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search, includeDecommissioned)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
           data-testid={`${testId}-open-in-devices`}
         >
@@ -1069,8 +1071,9 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const renderGrid = (rows: DeviceRow[]) => {
     if (!gridCard) return null;
+    // Columns wide enough for a name beside the card's Connect button and menu, never wider than the page.
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
           const parts = linkGroups.gridParts(row.id);
           if (parts === undefined) return gridCard(row);

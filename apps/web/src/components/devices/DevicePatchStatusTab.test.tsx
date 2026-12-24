@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
   registerOrgIdProvider: vi.fn(),
 }));
 
@@ -26,6 +28,29 @@ const deviceId = '11111111-1111-1111-1111-111111111111';
 describe('DevicePatchStatusTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('without the permission to run commands there is no install and no scan', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 0,
+        pending: [{ id: 'p-1', title: 'Update one', source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'approved' }],
+        installed: [],
+      },
+    }));
+    auth.permissions = [{ resource: 'devices', action: 'read' }];
+    const viewer = render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /scan/i })).toBeNull();
+    viewer.unmount();
+
+    auth.permissions = [{ resource: 'devices', action: 'execute' }];
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.getAllByRole('button', { name: /install/i }).length).toBeGreaterThan(1);
+    expect(screen.getAllByRole('button', { name: /scan/i })).toHaveLength(2);
+    auth.permissions = undefined;
   });
 
   it('renders Windows-specific patch sections for Windows devices', async () => {
@@ -1100,6 +1125,27 @@ describe('DevicePatchStatusTab', () => {
     const installAuto = screen.getByRole('button', { name: /Auto Update \(KB1\)/ });
     expect(installAuto).toBeDisabled();
     expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
+  });
+
+  it('a patch somebody deferred says so, not that the ring approves it on that date', async () => {
+    const deferred = (id: string, holdUntil: string | null) => ({
+      id, title: id, source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'deferred', installFailure: null,
+      effectiveApproval: { state: 'deferred', reason: 'deferred_by_decision', holdUntil },
+    });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: {
+      compliancePercent: 0,
+      approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+      pending: [deferred('dated', '2099-10-07T12:00:00.000Z'), deferred('undated', null)], installed: [],
+    } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+    const date = new Date('2099-10-07T12:00:00.000Z').toLocaleDateString([], { timeZone: 'UTC' });
+    const dated = await screen.findByTestId('device-patch-dated-approval');
+    expect(dated).toHaveTextContent(`Deferred until ${date}`);
+    expect(dated.getAttribute('title')).toContain('Somebody deferred this patch');
+    expect(screen.getByTestId('device-patch-undated-approval')).toHaveTextContent('Deferred until somebody decides');
+    // Nothing here is compliant: no green check beside "0% compliant".
+    expect(screen.getByText('0% compliant')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-patch-compliant-check')).toBeNull();
   });
 
   // #11073, spec 4.6: says who owns it, not that a policy blocked it.

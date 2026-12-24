@@ -9,10 +9,13 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { throwIfNotOk } from '../../lib/httpError';
 import { formatNumber } from '../../lib/i18n/format';
 import { formatStorage } from '../devices/storage/storageSize';
 import { EntityLink } from '../shared/EntityLink';
 import { EmptyState } from '../shared/EmptyState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import {
   daysBetween,
@@ -32,7 +35,7 @@ const FRESH_FORECAST_DAYS = 1;
 
 type LoadState =
   | { status: 'loading' }
-  | { status: 'error' }
+  | { status: 'error'; error: LoadError }
   | { status: 'loaded'; response: StorageRunwayResponse };
 
 // --- Response validation -------------------------------------------------
@@ -130,7 +133,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         `/analytics/storage-runway?withinDays=${windowDays}&page=${page}&limit=${PAGE_SIZE}`,
         { signal: request.signal },
       );
-      if (!response.ok) throw new Error(`Storage runway request failed with ${response.status}`);
+      throwIfNotOk(response);
       const parsed = parseStorageRunwayResponse(await response.json());
       if (request.cancelled) return;
       // Rows can leave the list between page loads (a nightly run, a device
@@ -144,7 +147,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     } catch (err) {
       if (request.cancelled) return;
       console.error('[StorageRunway] failed to load the storage runway', err);
-      setState({ status: 'error' });
+      setState({ status: 'error', error: loadErrorFromThrown(err) ?? { kind: 'error', retryable: true } });
     } finally {
       request.settle();
     }
@@ -382,19 +385,12 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
             </div>
           </div>
         ) : state.status === 'error' ? (
-          <div
-            data-testid="storage-runway-error"
-            className="flex flex-col items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-6 text-center"
-          >
-            <p className="text-sm text-destructive">{t('analytics.storageRunway.loadError')}</p>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              {t('common:actions.retry')}
-            </button>
-          </div>
+          <LoadErrorState
+            error={state.error}
+            title={t('analytics.storageRunway.loadError')}
+            onRetry={() => void load()}
+            testId="storage-runway-error"
+          />
         ) : (
           renderList(state.response)
         )}

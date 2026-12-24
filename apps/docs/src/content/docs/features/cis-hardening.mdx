@@ -305,7 +305,8 @@ The response includes a summary and per-device results. Only the most recent sca
     "devicesAudited": 45,
     "averageScore": 87,
     "failingDevices": 12,
-    "compliantDevices": 33
+    "compliantDevices": 33,
+    "scanFailedDevices": 1
   },
   "pagination": {
     "limit": 200,
@@ -315,7 +316,9 @@ The response includes a summary and per-device results. Only the most recent sca
 }
 ```
 
-`averageScore` leaves out a scan that evaluated no checks: such a scan is stored with score 100, but nothing was measured. It is `null` when nothing is left to average, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
+The summary counts **devices**, over the active baselines: a device that fails two baselines is one failing device, and the results of a baseline that is switched off are not counted.
+
+A scan that failed or evaluated no check measured nothing. It is left out of `averageScore`, `devicesAudited` and `failingDevices`; its device is counted in `scanFailedDevices`, and its row has `score: null` and `scanFailure` with the `kind` (`failed` or `nothing_evaluated`) and the `reason`. The page shows **Scan failed** with the reason. `minScore` and `maxScore` match only results with a score. `averageScore` is `null` when nothing is left to average, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
 
 <Aside type="tip">
   Use the `minScore` and `maxScore` filters to focus on devices that need attention. For example, `maxScore=69` shows all devices with a D or F grade, while `minScore=90` shows only devices with an A grade.

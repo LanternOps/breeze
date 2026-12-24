@@ -989,7 +989,7 @@ export default function DeviceDetails({
       )}
 
       {tab === "alerts" && (
-        <DeviceAlertHistory deviceId={device.id} timezone={effectiveTimezone} />
+        <DeviceAlertHistory deviceId={device.id} timezone={effectiveTimezone} onChanged={refreshTabCounts} />
       )}
 
       {tab === "anomalies" && (

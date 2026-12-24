@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "No se pudo recuperar la automatización",
+      "fetch": "No se pudo cargar el trabajo",
       "generic": "Se produjo un error",
-      "save": "No se pudo guardar la automatización",
+      "save": "No se pudo guardar el trabajo",
       "invalidTarget": "El destino de dispositivos no es válido: {{detail}}"
     },
-    "loading": "Cargando automatización...",
+    "loading": "Cargando trabajo...",
     "breadcrumb": {
       "automations": "Trabajos",
-      "new": "Nueva automatización",
-      "edit": "Editar automatización"
+      "new": "Nuevo trabajo",
+      "edit": "Editar trabajo"
     },
     "title": {
-      "create": "Crear automatización",
-      "edit": "Editar automatización"
+      "create": "Crear trabajo",
+      "edit": "Editar trabajo"
     },
     "description": {
-      "create": "Cree un flujo de trabajo automatizado con desencadenantes, condiciones y acciones.",
-      "edit": "Modificar la configuración de la automatización."
+      "create": "Cree un trabajo con un desencadenante, condiciones y acciones.",
+      "edit": "Cambie qué hace el trabajo y cuándo se ejecuta."
     },
     "managed": {
       "title": "Gestionada por un agente de IA",
-      "description": "Esta automatización la mantiene su agente de IA. Configure el agente en lugar de esta automatización."
+      "description": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar."
     },
     "actions": {
-      "create": "Crear automatización",
+      "create": "Crear trabajo",
       "saveChanges": "Guardar cambios",
       "backToAutomations": "Volver a trabajos"
-    }
+    },
+    "saved": "Trabajo «{{name}}» guardado"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Se requiere valor",
-      "nameRequired": "El nombre de la automatización es obligatorio.",
+      "nameRequired": "El nombre del trabajo es obligatorio",
       "actionRequired": "Se requiere al menos una acción",
       "failureChannelRequired": "«Detener y notificar» necesita un canal. Elige uno o selecciona otra opción arriba."
     },
@@ -144,7 +145,7 @@
       "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
     },
     "actions": {
-      "saveAutomation": "Guardar automatización",
+      "saveAutomation": "Guardar trabajo",
       "copyUrl": "Copiar URL",
       "addCondition": "Agregar condición",
       "addAction": "Agregar acción",
@@ -153,12 +154,12 @@
     "scope": {
       "title": "Alcance",
       "allOrganizations": "Todas las organizaciones",
-      "partnerWide": "(automatización en todo el socio)",
+      "partnerWide": "(trabajo de todo el socio)",
       "organizationOnly": "Esta organización sólo",
       "orgUnset": "Antes de guardar, elige la organización a la que pertenece este trabajo."
     },
     "fields": {
-      "name": "Nombre de la automatización",
+      "name": "Nombre del trabajo",
       "cronExpression": "Expresión cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL de webhook",
@@ -223,7 +224,10 @@
     "partnerTargetBlocked": "Esta automatización de todo el socio apunta a dispositivos específicos o a grupos de dispositivos de una organización, lo cual no es compatible. Quítelos o cambie el destino a Todos los dispositivos, a los grupos de dispositivos del socio o a un filtro avanzado antes de guardar.",
     "groupsTargetEmpty": "Seleccione al menos un grupo de dispositivos o cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar.",
     "channels": {
-      "loadFailed": "No se pudieron cargar los canales de notificación."
+      "loadFailed": "No se pudieron cargar los canales de notificación.",
+      "removedAction": "Este canal de notificación ya no existe. Elija otro o quite la acción antes de guardar.",
+      "removedFailure": "Este canal de notificación ya no existe. Elija otro antes de guardar.",
+      "removedOther": "Ya no existe: quítelo antes de guardar."
     },
     "lists": {
       "reading": "Se están leyendo más entradas: {{shown}} de {{total}} hasta ahora.",
@@ -240,9 +244,9 @@
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
-    "title": "Automatizaciones",
-    "summary": "{{shown}} de automatizaciones {{total}}",
-    "searchPlaceholder": "Buscar automatizaciones...",
+    "title": "Trabajos",
+    "summary": "{{shown}} de {{total}} trabajos",
+    "searchPlaceholder": "Buscar trabajos...",
     "filters": {
       "allTriggers": "Todos los desencadenantes",
       "allStatus": "Todo el estado",
@@ -259,7 +263,7 @@
       "trigger": "Desencadenador",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron automatizaciones. Intente ajustar su búsqueda o filtros.",
+    "empty": "No se encontraron trabajos. Intente ajustar su búsqueda o filtros.",
     "read": {
       "reading": "Leyendo los trabajos: {{read}} de {{total}} hasta ahora.",
       "limit": "Los {{read}} trabajos modificados más recientemente, de {{total}}. La búsqueda, las pestañas y los filtros solo miran en estos.",
@@ -271,19 +275,29 @@
       "emptySoFar": "No hay coincidencias en los {{read}} trabajos leídos hasta ahora. El resto todavía se está leyendo.",
       "emptyPart": "No hay coincidencias en los {{read}} trabajos leídos. Puede haber alguna en los demás."
     },
-    "partnerWideTitle": "Automatización en todo el socio: se aplica a todas las organizaciones",
+    "partnerWideTitle": "Trabajo de todo el socio: se aplica a todas las organizaciones",
     "allOrgs": "En todo el socio",
     "managedByAgent": "Gestionada por un agente de IA",
-    "managedByAgentHint": "Esta automatización la mantiene su agente de IA. Configure el agente en lugar de esta automatización.",
+    "managedByAgentHint": "Este trabajo lo mantiene su agente de IA. Configure el agente en su lugar.",
     "never": "Nunca",
     "actions": {
       "runNow": "Ejecutar ahora",
-      "runHistory": "Historial de ejecución"
+      "runHistory": "Historial de ejecución",
+      "runNowNamed": "Ejecutar «{{name}}» ahora",
+      "editNamed": "Editar «{{name}}»",
+      "moreNamed": "Más acciones para «{{name}}»",
+      "enabledNamed": "«{{name}}» está habilitado"
     },
     "pagination": {
       "showing": "Mostrando {{start}} a {{end}} de {{total}}",
       "page": "Página {{page}} de {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} más movidos a Flujos",
+    "movedToFlows_one": "{{formatted}} más movido a Flujos",
+    "movedToFlows_other": "{{formatted}} más movidos a Flujos",
+    "managedByAgents": "{{formatted}} más gestionados por agentes de IA",
+    "managedByAgents_one": "{{formatted}} más gestionado por un agente de IA",
+    "managedByAgents_other": "{{formatted}} más gestionados por agentes de IA"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -412,30 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automatización sin título"
+      "untitled": "Trabajo sin título"
     },
     "errors": {
-      "fetch": "No se pudieron recuperar las automatizaciones",
+      "fetch": "No se pudieron cargar los trabajos",
       "generic": "Se produjo un error",
-      "run": "No se pudo ejecutar la automatización",
-      "enable": "No se pudo habilitar la automatización",
-      "disable": "No se pudo desactivar la automatización",
-      "delete": "No se pudo eliminar la automatización"
+      "run": "No se pudo ejecutar el trabajo",
+      "enable": "No se pudo habilitar el trabajo",
+      "disable": "No se pudo deshabilitar el trabajo",
+      "delete": "No se pudo eliminar el trabajo"
     },
-    "loading": "Cargando automatizaciones...",
+    "loading": "Cargando trabajos...",
     "refreshFailed": "No se pudo volver a leer la lista. Muestra los trabajos como estaban antes.",
     "link": {
       "missing": "El trabajo de este enlace no está aquí. Se eliminó, pertenece a un monitor o usted no tiene acceso a él.",
       "failed": "No se pudo leer el trabajo de este enlace."
     },
     "title": "Trabajos",
-    "description": "Automatizaciones programadas, bajo demanda, por webhook y por eventos.",
+    "description": "Trabajos programados, bajo demanda, por webhook y por eventos.",
     "actions": {
-      "new": "Nueva automatización",
+      "new": "Nuevo trabajo",
       "deleting": "Eliminando..."
     },
     "deleteDialog": {
-      "title": "Eliminar automatización",
+      "title": "Eliminar trabajo",
       "confirmPrefix": "¿Está seguro de que desea eliminar?",
       "confirmSuffix": "Esta acción no se puede deshacer."
     },
@@ -453,6 +467,11 @@
       "view": "Ver ejecución",
       "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
       "viewHistory": "Ver historial de ejecuciones"
+    },
+    "toast": {
+      "enabled": "«{{name}}» habilitado",
+      "disabled": "«{{name}}» deshabilitado",
+      "deleted": "«{{name}}» eliminado"
     }
   },
   "executionDetails": {
@@ -814,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Se ejecutará cuando el dispositivo esté en línea"
+      "runsWhenOnline": "Se ejecutará cuando el dispositivo esté en línea",
+      "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos no están en línea: el script se ejecutará ahí cuando lo estén",
+      "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos no está en línea: el script se ejecutará ahí cuando lo esté",
+      "someRunWhenOnline_other": "{{formatted}} de {{total}} dispositivos no están en línea: el script se ejecutará ahí cuando lo estén"
     },
     "targetMode": {
       "label": "Ejecutar en",

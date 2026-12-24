@@ -54,7 +54,8 @@ export const ACTION_TABLE: ActionRow[] = [
   { label: 'Start chat', permissions: ['endpoint_messages:send', 'tickets:write'], offer: without(always(null), 'decommissioned') },
   { label: 'Refresh', permissions: ['devices:execute'], offer: LIVE },
   { label: 'Run vendor updates', permissions: ['devices:execute'], offer: LIVE },
-  { label: 'Deploy software', permissions: ['devices:execute'], offer: always(null) },
+  // A deployment to a removed device only ever ends as failed (#15233).
+  { label: 'Deploy software', permissions: ['devices:execute'], offer: { ...always(null), decommissioned: REMOVED } },
   { label: 'Install Homebrew', permissions: ['devices:execute'], offer: always(null), os: 'macos' },
   { label: 'Clear Sessions', permissions: ['devices:read', 'remote:access'], offer: always(null) },
   { label: 'Restart agent', permissions: ['devices:recover_agent'], offer: without(always(null), 'decommissioned') },

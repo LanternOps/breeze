@@ -612,7 +612,9 @@
     "notMeasuredTitle": "Aucun appareil n'a encore été mesuré",
     "notMeasuredDescription": "Le score apparaît dès qu'un appareil a envoyé ses données de sécurité.",
     "weight": "Poids",
-    "weighted": "Lesté"
+    "weighted": "Lesté",
+    "noData_one": "{{countLabel}} appareil n'a envoyé aucune donnée",
+    "noData_other": "{{countLabel}} appareils n'ont envoyé aucune donnée"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Sur tous les actifs",
@@ -791,7 +793,9 @@
     "startedColumn": "Démarré",
     "status": "Statut : {{status}}",
     "status2": "Statut",
-    "type": "Type"
+    "type": "Type",
+    "submittingScans_one": "Envoi du scan à {{count}} appareil...",
+    "submittingScans_other": "Envoi des scans à {{count}} appareils..."
   },
   "threatActionDialog": {
     "kill": {
@@ -896,7 +900,7 @@
     "relatedShownOfTotal": "Affichage de {{shown}} autres menaces sur {{total}} pour cet appareil."
   },
   "securityThreatList": {
-    "active": "Actives",
+    "active": "Active",
     "all": "tous",
     "allDevices": "Tous les appareils",
     "allSeverities": "Tous les niveaux de gravité",
@@ -1016,7 +1020,7 @@
     }
   },
   "securityVulnerabilitiesPage": {
-    "active": "Actives",
+    "active": "Active",
     "allCategories": "Toutes les catégories",
     "allSeverities": "Tous les niveaux de gravité",
     "allStatuses": "Tous les statuts",
@@ -1350,7 +1354,8 @@
       "none": "— aucun —",
       "daysNoneEveryDay": "Jours (aucun = tous les jours)",
       "timezoneOptional": "Fuseau horaire (optionnel)",
-      "enabled": "Activé"
+      "enabled": "Activé",
+      "chooseOrganization": "Choisissez une organisation"
     },
     "fields": {
       "signer": "Signataire",
@@ -2066,7 +2071,9 @@
     "activeBaselines": "Lignes de base actives",
     "pendingRemediations": "En attente de remédiations",
     "pendingRemediationsTooltip": "Des corrections automatisées sont en attente d’approbation. Vérifiez-les avant de les appliquer : certaines modifications peuvent affecter le comportement du système.",
-    "notScannedYet": "Rien n'a encore été analysé"
+    "notScannedYet": "Rien n'a encore été analysé",
+    "scanFailed_one": "L'analyse a échoué sur {{count}} appareil",
+    "scanFailed_other": "L'analyse a échoué sur {{count}} appareils"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Rechercher un nom d’hôte ou une référence CIS...",
@@ -2095,7 +2102,10 @@
       "high": "Élevée",
       "critical": "Critique"
     },
-    "noFailedFindings": "Aucun constat en échec."
+    "noFailedFindings": "Aucun constat en échec.",
+    "scanFailed": "L'analyse a échoué",
+    "nothingEvaluated": "L'analyse n'a évalué aucun contrôle.",
+    "noReason": "L'appareil n'a donné aucune raison."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Références",
@@ -2521,7 +2531,8 @@
       "devices": "Dispositifs",
       "created": "Création",
       "expires": "Expiration",
-      "actions": "Actions"
+      "actions": "Actions",
+      "requestedBy": "Demandé par"
     },
     "baselineState": {
       "changed": "La référence a changé depuis cette demande. Soumettez une nouvelle demande pour appliquer les paramètres actuels.",
@@ -2530,6 +2541,20 @@
     "recordedSettings": {
       "summary": "Paramètres enregistrés ({{count}})",
       "target": "Plateforme : {{osType}} · Profil : {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Demandé par : {{name}}",
+      "you": "Vous",
+      "requesterLoading": "Chargement du nom...",
+      "requesterUnnamed": "Autre utilisateur (nom non disponible)",
+      "namesLoading": "Chargement des noms des appareils...",
+      "unnamedDevices_one": "{{count}} autre appareil dont le nom ne peut pas être affiché",
+      "unnamedDevices_other": "{{count}} autres appareils dont les noms ne peuvent pas être affichés"
+    },
+    "executeQuestion": {
+      "title_one": "Modifier les paramètres de sécurité de {{count}} appareil ?",
+      "title_other": "Modifier les paramètres de sécurité de {{count}} appareils ?",
+      "message": "Breeze applique maintenant la référence « {{baseline}} » à ces appareils :"
     }
   },
   "securityScansPage": {
@@ -2994,5 +3019,40 @@
     "secretHidden": "masqué (secret)",
     "variableWithheld": "défini par sa variable du locataire",
     "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer; demandez une nouvelle demande."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Ports ouverts",
+      "osCurrency": "Version du système d'exploitation"
+    },
+    "threatStatus": {
+      "restored": "Restaurée"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Logiciel publicitaire"
+    },
+    "scoreStatus": {
+      "good": "Bon",
+      "warning": "Avertissement",
+      "critical": "Critique",
+      "noData": "Aucune donnée"
+    },
+    "trend": {
+      "improving": "En amélioration",
+      "stable": "Stable",
+      "declining": "En baisse"
+    },
+    "scanStatus": {
+      "queued": "En file d’attente",
+      "waitingForDevice": "En attente de l’appareil"
+    }
+  },
+  "securityPromotion": {
+    "title": "Créer un incident de sécurité ?",
+    "message": "Breeze crée un incident de sécurité dans Réponse de sécurité à partir de ce résultat. Rien ne change sur l’appareil.",
+    "confirm": "Créer l’incident",
+    "created": "L’incident de sécurité a été créé.",
+    "open": "Ouvrir l’incident"
   }
 }

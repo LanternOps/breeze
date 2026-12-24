@@ -271,6 +271,8 @@ describe('EncryptionPage on the shared device list', () => {
     render(<EncryptionPage />);
     await table();
     await waitFor(() => expect(screen.getByTestId('encryption-state-total')).toHaveTextContent('12'));
+    // Six tiles beside each other are too narrow for their labels below 1280 px.
+    expect(screen.getByTestId('encryption-state-total').parentElement!.className).not.toContain('lg:grid-cols-6');
     expect(screen.getByTestId('encryption-state-encrypted')).toHaveTextContent('4');
     expect(screen.getByTestId('encryption-state-partial')).toHaveTextContent('1');
     expect(screen.getByTestId('encryption-state-unencrypted')).toHaveTextContent('2');
@@ -378,8 +380,8 @@ describe('EncryptionPage on the shared device list', () => {
     const rows = within(drawer).getAllByTestId(/^encryption-volume-/);
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^C:YesBitLockerEncrypted \(100%\)$/),
-      expect.stringMatching(/^D:NoNone-$/),
-      expect.stringMatching(/^E:UnknownUnknown-$/),
+      expect.stringMatching(/^D:NoNoneNot reported$/),
+      expect.stringMatching(/^E:UnknownUnknownNot reported$/),
     ]);
     expect(within(drawer).getByTestId('recovery-keys-stub')).toHaveTextContent(uuid(1));
   });
@@ -400,7 +402,7 @@ describe('EncryptionPage on the shared device list', () => {
     const drawer = await screen.findByTestId('encryption-details');
     expect(within(drawer).getAllByTestId(/^encryption-volume-/).map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^YesBitLockerEncrypted \(100%\)$/),
-      expect.stringMatching(/^NoNone-$/),
+      expect.stringMatching(/^NoNoneNot reported$/),
     ]);
     expect(error.mock.calls.filter(([msg]) => String(msg).includes('same key'))).toEqual([]);
     error.mockRestore();

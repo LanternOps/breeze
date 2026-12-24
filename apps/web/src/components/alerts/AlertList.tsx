@@ -2,13 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   CheckCircle,
-  XCircle,
-  Bell,
-  BellOff,
   Calendar,
   GitBranch,
   Activity,
@@ -28,11 +23,13 @@ import {
   formatAnomalyType,
   type MetricAnomalyAlertContext,
 } from './alertMlContext';
-import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
+import { LIST_PAGE_SIZES, type AlertAiVerdictSummaryDto, type ListPageSize } from '@breeze/shared';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { DeviceCell } from '@/components/shared/list';
+import { ListPager } from '@/components/shared/list/ListPager';
+import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
 
@@ -101,12 +98,13 @@ type AlertListProps = {
   bulkSubmitting?: boolean;
   /** Alerts with a request in flight; their rows show a spinner in place of the actions. */
   submittingIds?: ReadonlySet<string>;
-  /** Matching alerts on every page (`pagination.total`). */
-  total: number;
+  /** Matching alerts on every page (`pagination.total`); null while not known. */
+  total: number | null;
   /** 1-based. */
   page: number;
   onPageChange: (page: number) => void;
-  pageSize?: number;
+  pageSize?: ListPageSize;
+  onPageSizeChange?: (size: ListPageSize) => void;
   /** False while the rows are still those of another filter or page: no count, and no "no match". */
   rowsCurrent?: boolean;
   /** Given while something narrows the list. */
@@ -115,6 +113,16 @@ type AlertListProps = {
   /** Fleet (All-organizations) view: show which org each alert belongs to. */
   showOrgColumn?: boolean;
 };
+
+const BULK_TRIGGER = 'flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted';
+const ROW_BUTTON = 'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+/** What GET /alerts gives at most for one page is 100. */
+const ALERT_PAGE_SIZES = LIST_PAGE_SIZES.filter((size) => size <= 100);
+// The actions stay at the right edge while a wide table scrolls, as in the shared list.
+const STICKY_END = 'sm:sticky sm:right-0 sm:z-[1] sm:bg-card sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+// Below `sm` a row is a card: the same cells, wrapped, so nothing has to be scrolled to.
+const CARD_ROW = 'max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:p-4';
+const CARD_CELL = 'max-sm:max-w-full max-sm:p-0';
 
 /** One page of alerts, already filtered by GET /alerts (#12324). */
 export default function AlertList({
@@ -134,6 +142,7 @@ export default function AlertList({
   page,
   onPageChange,
   pageSize = 25,
+  onPageSizeChange,
   rowsCurrent = true,
   onClearFilters,
   alertCorrelationDisabled = false,
@@ -145,20 +154,15 @@ export default function AlertList({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
-  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
 
   useEffect(() => {
     setSelectedIds(previous => new Set([...previous].filter(id => !actionsBlocked && alerts.some(a => a.id === id))));
-    if (actionsBlocked) setBulkMenuOpen(false);
   }, [actionsBlocked, alerts]);
 
   useEffect(() => {
     if (!bulkDone?.length) return;
     setSelectedIds(previous => new Set([...previous].filter(id => !bulkDone.includes(id))));
   }, [bulkDone]);
-
-  const totalPages = Math.ceil(total / pageSize);
-  const firstRow = (page - 1) * pageSize + 1;
 
   const handleSelectAll = (checked: boolean) => {
     if (actionsBlocked) return;
@@ -186,9 +190,41 @@ export default function AlertList({
     if (selected.length) onBulkAction?.(action, selected);
     // The selection stays: the action may ask first, and Cancel or a refusal
     // must not cost it. `bulkDone` ends it.
-    setBulkMenuOpen(false);
   };
 
+  const bulkItems: ActionMenuItem[] = [
+    ...(canAck ? [{ id: 'acknowledge', label: t('alertList.acknowledge') }] : []),
+    ...(canWrite ? [
+      { id: 'resolve', label: t('alertList.resolve') },
+      { id: 'suppress', label: t('alertList.suppress') },
+      { id: 'dismiss', label: t('alertList.dismissPermanently'), tone: 'destructive' as const, separatorBefore: true },
+    ] : []),
+  ].map((item) => ({ ...item, onSelect: () => handleBulkAction(item.id) }));
+
+  /** What the row's menu holds; its first action stands beside the menu as a button. */
+  const menuItems = (alert: Alert): ActionMenuItem[] => {
+    if (!canWrite || alert.status === 'dismissed') return [];
+    const open = alert.status === 'active' || alert.status === 'acknowledged';
+    const suppressed = alert.status === 'suppressed';
+    return [
+      ...(suppressed
+        ? [{ id: 'unsuppress', label: t('alertActions.endSuppression'), hint: t('alertActions.endSuppressionHint'), onSelect: () => onUnsuppress?.(alert) }]
+        : []),
+      ...(open && canAck && alert.status === 'active'
+        ? [{ id: 'resolve', label: t('alertList.resolve'), hint: t('alertList.closeThisAlertMarksTheIssueAs'), onSelect: () => onResolve?.(alert) }]
+        : []),
+      ...(open
+        ? [{ id: 'suppress', label: t('alertList.suppress'), hint: t('alertList.silenceThisAlertStopsNotificationsWithoutResolving'), onSelect: () => onSuppress?.(alert) }]
+        : []),
+      {
+        id: 'dismiss', label: t('alertList.dismiss'), hint: t('alertList.dismissHint'),
+        tone: 'destructive' as const, separatorBefore: open || suppressed, onSelect: () => onDismiss?.(alert),
+      },
+    ];
+  };
+
+  // A column of dashes would only push the others out of the window.
+  const showVerdicts = alerts.some((a) => a.aiVerdict);
   const allSelected =
     alerts.length > 0 && alerts.every(a => selectedIds.has(a.id));
   const someSelected = alerts.some(a => selectedIds.has(a.id));
@@ -204,10 +240,10 @@ export default function AlertList({
           <span
             data-testid="alert-list-count"
             data-filtered={alerts.length}
-            data-total={total}
+            data-total={total ?? undefined}
             className="text-xs text-muted-foreground whitespace-nowrap"
           >
-            {alerts.length} {t('alertList.of')} {total}
+            {alerts.length} {t('alertList.of')} {total ?? alerts.length}
           </span>
         </div>
       )}
@@ -216,67 +252,19 @@ export default function AlertList({
       {selectedIds.size > 0 && (canAck || canWrite) && (
         <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2">
           <span className="text-sm font-medium">{selectedIds.size} {t('alertList.selected')}</span>
-          <div className="relative">
-            <button
-              type="button"
-              disabled={actionsBlocked || bulkSubmitting}
-              onClick={() => setBulkMenuOpen(!bulkMenuOpen)}
-              aria-expanded={bulkMenuOpen}
-              aria-haspopup="menu"
-              className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            >
+          {actionsBlocked || bulkSubmitting ? (
+            <button type="button" disabled className={cn(BULK_TRIGGER, 'opacity-50')}>
               {bulkSubmitting ? t('common:states.processing') : t('alertList.bulkActions')}
-              <ChevronDown className="h-3.5 w-3.5" />
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            {bulkMenuOpen && !actionsBlocked && (
-              <div role="menu" className="absolute left-0 top-full z-10 mt-1 w-48 rounded-md border bg-card shadow-lg">
-                {canAck && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleBulkAction('acknowledge')}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <CheckCircle className="h-4 w-4" />
-                  {t('alertList.acknowledge')}
-                </button>
-                )}
-                {canWrite && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleBulkAction('resolve')}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <CheckCircle className="h-4 w-4 text-success" />
-                  {t('alertList.resolve')}
-                </button>
-                )}
-                {canWrite && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleBulkAction('suppress')}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <BellOff className="h-4 w-4" />
-                  {t('alertList.suppress')}
-                </button>
-                )}
-                {canWrite && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleBulkAction('dismiss')}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <XCircle className="h-4 w-4" />
-                  {t('alertList.dismissPermanently')}
-                </button>
-                )}
-              </div>
-            )}
-          </div>
+          ) : (
+            <ActionMenu
+              label={t('alertList.bulkActions')}
+              items={bulkItems}
+              triggerClassName={BULK_TRIGGER}
+              trigger={<>{t('alertList.bulkActions')}<ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /></>}
+            />
+          )}
           <button
             type="button"
             onClick={() => setSelectedIds(new Set())}
@@ -289,13 +277,14 @@ export default function AlertList({
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
+        <table className="min-w-full divide-y max-sm:block">
+          {/* On a phone the head is only the box for the whole page. */}
+          <thead className="bg-muted/40 max-sm:block max-sm:[&_th:not(:first-child)]:hidden">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3 w-10">
+              <th className="px-3 py-3 w-10 max-sm:flex max-sm:w-auto max-sm:items-center max-sm:gap-3">
                 <input
                   type="checkbox"
-                        disabled={actionsBlocked}
+                  disabled={actionsBlocked}
                   checked={allSelected}
                   aria-label={t('alertList.selectAllAlerts')}
                   ref={el => {
@@ -304,21 +293,22 @@ export default function AlertList({
                   onChange={e => handleSelectAll(e.target.checked)}
                   className="h-4 w-4 rounded border-border"
                 />
+                <span aria-hidden="true" className="normal-case sm:hidden">{t('alertList.selectAllAlerts')}</span>
               </th>
-              <th className="px-4 py-3">{t('subject.label')}</th>
-              {showOrgColumn && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-              <th className="px-4 py-3">{t('alertList.title')}</th>
-              <th className="px-4 py-3">{t('alertList.severity')}</th>
-              <th className="px-4 py-3">{t('alertList.status')}</th>
-              <th className="px-4 py-3">{t('alertList.aiVerdict')}</th>
-              <th className="px-4 py-3">{t('alertList.triggered')}</th>
-              <th className="px-4 py-3 text-right">{t('alertList.actions')}</th>
+              <th className="px-3 py-3">{t('subject.label')}</th>
+              {showOrgColumn && <th className="px-3 py-3">{t('common:labels.organization')}</th>}
+              <th className="px-3 py-3">{t('alertList.title')}</th>
+              <th className="px-3 py-3">{t('alertList.severity')}</th>
+              <th className="px-3 py-3">{t('alertList.status')}</th>
+              {showVerdicts && <th className="px-3 py-3">{t('alertList.aiVerdict')}</th>}
+              <th className="px-3 py-3">{t('alertList.triggered')}</th>
+              <th className={cn('px-3 py-3 text-right', STICKY_END, 'sm:bg-muted')}>{t('alertList.actions')}</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className="divide-y max-sm:block">
             {alerts.length === 0 ? (
               <tr>
-                <td colSpan={showOrgColumn ? 9 : 8} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={7 + (showOrgColumn ? 1 : 0) + (showVerdicts ? 1 : 0)} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {rowsCurrent ? t('alertList.noAlertsMatchYourFilters') : t('alertsPage.loadingAlerts')}
                   {rowsCurrent && onClearFilters && (
                     <button
@@ -344,10 +334,11 @@ export default function AlertList({
                     onClick={() => onSelect?.(alert)}
                     className={cn(
                       'cursor-pointer transition hover:bg-muted/40',
+                      CARD_ROW,
                       isSubmitting && 'opacity-60 pointer-events-none'
                     )}
                   >
-                    <td className="px-4 py-3">
+                    <td className={cn('px-3 py-3', CARD_CELL)}>
                       <input
                         type="checkbox"
                         disabled={actionsBlocked}
@@ -358,19 +349,19 @@ export default function AlertList({
                         className="h-4 w-4 rounded border-border"
                       />
                     </td>
-                    <td className="max-w-[160px] px-4 py-3">
+                    <td className={cn('max-w-[160px] px-3 py-3', CARD_CELL, 'max-sm:order-4')}>
                       {isDeviceAlert(alert) ? (
                         <DeviceCell device={{ id: alert.deviceId, name: alert.deviceName, hostname: alert.deviceHostname }} showOrg={false} />
                       ) : <AlertSubjectChip {...alert} />}
                     </td>
                     {showOrgColumn && (
-                      <td className="max-w-[140px] px-4 py-3">
+                      <td className={cn('max-w-[140px] px-3 py-3', CARD_CELL, 'max-sm:order-5', !alert.orgName && 'max-sm:hidden')}>
                         <span className="block truncate text-sm text-muted-foreground" title={alert.orgName ?? undefined}>
                           {alert.orgName ? <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" /> : '—'}
                         </span>
                       </td>
                     )}
-                    <td className="max-w-[280px] px-4 py-3">
+                    <td className={cn('max-w-[280px] px-3 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
                       <div className="min-w-0">
                         <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
                           <EntityLink kind="alert" id={alert.id} name={alert.title} />
@@ -423,7 +414,7 @@ export default function AlertList({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-2')}>
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
@@ -435,7 +426,7 @@ export default function AlertList({
                         {t(/* i18n-dynamic */ `alertList.severityLabel.${alert.severity}`)}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-3')}>
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
@@ -446,7 +437,7 @@ export default function AlertList({
                       </span>
                       <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1 max-w-[160px]" />
                     </td>
-                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                    {showVerdicts && <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-7', !alert.aiVerdict && 'max-sm:hidden')} onClick={e => e.stopPropagation()}>
                       {alert.aiVerdict ? (
                         <AlertVerdictBadge
                           compact
@@ -456,92 +447,46 @@ export default function AlertList({
                       ) : (
                         <span title={t('alertVerdict.none')}>—</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                    </td>}
+                    <td className={cn('whitespace-nowrap px-3 py-3 text-sm text-muted-foreground', CARD_CELL, 'max-sm:order-6')}>
                       <div className="flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
                         {formatRelativeTime(alert.triggeredAt)}
                       </div>
                     </td>
                     {/* A press on a button that is disabled just now does not open the row either. */}
-                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
+                    <td className={cn('px-3 py-3', STICKY_END, CARD_CELL, 'max-sm:order-8 max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11')} onClick={e => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {isSubmitting ? (
                           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                         ) : (
                           <>
-                            {canAck && alert.status === 'active' && (
+                            {canAck && alert.status === 'active' ? (
                               <button
                                 type="button"
                                 disabled={actionsBlocked}
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  onAcknowledge?.(alert);
-                                }}
+                                onClick={() => onAcknowledge?.(alert)}
                                 title={t('alertList.markAsSeenStopsEscalationButKeeps')}
                                 aria-label={t('alertList.acknowledgeAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                                className={ROW_BUTTON}
                               >
-                                <CheckCircle className="h-3.5 w-3.5" />
+                                <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                 {t('alertList.ack')}
                               </button>
-                            )}
-                            {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
+                            ) : canWrite && (alert.status === 'active' || alert.status === 'acknowledged') ? (
                               <ResolveButton
                                 alertTitle={alert.title}
                                 look="row"
                                 disabled={actionsBlocked}
                                 onResolve={() => onResolve?.(alert)}
                               />
-                            )}
-                            {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
-                              <button
-                                type="button"
-                                disabled={actionsBlocked}
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  onSuppress?.(alert);
-                                }}
-                                title={t('alertList.silenceThisAlertStopsNotificationsWithoutResolving')}
-                                aria-label={t('alertList.suppressAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                              >
-                                <BellOff className="h-3.5 w-3.5" />
-                                {t('alertList.suppress')}
-                              </button>
-                            )}
-                            {canWrite && alert.status === 'suppressed' && (
-                              <button
-                                type="button"
-                                disabled={actionsBlocked}
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  onUnsuppress?.(alert);
-                                }}
-                                title={t('alertActions.endSuppressionHint')}
-                                aria-label={t('alertActions.endSuppressionFor', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                              >
-                                <Bell className="h-3.5 w-3.5" />
-                                {t('alertActions.endSuppression')}
-                              </button>
-                            )}
-                            {canWrite && alert.status !== 'dismissed' && (
-                              <button
-                                type="button"
-                                disabled={actionsBlocked}
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  onDismiss?.(alert);
-                                }}
-                                title={t('alertList.dismissPermanentlyHidesThisAlertForGood')}
-                                aria-label={t('alertList.dismissAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                {t('alertList.dismiss')}
-                              </button>
-                            )}
+                            ) : null}
+                            <ActionMenu
+                              label={t('common:list.row.menuLabel', { name: alert.title })}
+                              items={menuItems(alert).map((item) => ({ ...item, disabled: actionsBlocked }))}
+                              testId={`alert-menu-${alert.id}`}
+                              triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                            />
                           </>
                         )}
                       </div>
@@ -554,36 +499,18 @@ export default function AlertList({
         </table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t px-4 py-3">
-          <p className="text-sm text-muted-foreground">
-            {rowsCurrent && <>{firstRow}–{Math.min(firstRow + pageSize - 1, total)} {t('alertList.of')} {total}</>}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onPageChange(Math.max(1, page - 1))}
-              disabled={!rowsCurrent || page === 1}
-              aria-label={t('common:actions.previousPage')}
-              className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm tabular-nums">
-              {rowsCurrent && <>{page} / {totalPages}</>}
-            </span>
-            <button
-              type="button"
-              onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-              disabled={!rowsCurrent || page >= totalPages}
-              aria-label={t('common:actions.nextPage')}
-              className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+      {((total ?? 0) > LIST_PAGE_SIZES[0] || page > 1) && (
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          pageSizes={ALERT_PAGE_SIZES}
+          total={total}
+          pageRowCount={alerts.length}
+          onPageChange={onPageChange}
+          onPageSizeChange={(size) => onPageSizeChange?.(size)}
+          busy={!rowsCurrent}
+          testId="alert-list-pager"
+        />
       )}
     </div>
   );

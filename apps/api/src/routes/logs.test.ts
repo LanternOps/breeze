@@ -341,6 +341,41 @@ describe('logs routes', () => {
     }));
   });
 
+  describe('one organization of the caller', () => {
+    const OWN = '11111111-1111-1111-1111-111111111111';
+    const OTHER = '22222222-2222-2222-2222-222222222222';
+    const search = (body: object) => app.request('/logs/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    it('reaches search, aggregation and trends', async () => {
+      expect((await search({ orgId: OWN })).status).toBe(200);
+      expect(searchFleetLogsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      getLogAggregationMock.mockResolvedValue({});
+      expect((await app.request(`/logs/aggregation?orgId=${OWN}`)).status).toBe(200);
+      expect(getLogAggregationMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      getLogTrendsMock.mockResolvedValue({});
+      expect((await app.request(`/logs/trends?orgId=${OWN}`)).status).toBe(200);
+      expect(getLogTrendsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      expect(resolveCurrentLogReadDeviceIdsMock.mock.calls.map(([, orgId]) => orgId)).toEqual([OWN, OWN, OWN]);
+    });
+
+    it('also narrows a saved search', async () => {
+      getSavedLogSearchQueryMock.mockResolvedValue({ id: OTHER, filters: { source: 'ntfs' } });
+      expect((await search({ savedQueryId: OTHER, orgId: OWN })).status).toBe(200);
+      expect(searchFleetLogsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+    });
+
+    it('is refused with 403 when the caller may not use it', async () => {
+      expect((await search({ orgId: OTHER })).status).toBe(403);
+      expect((await app.request(`/logs/aggregation?orgId=${OTHER}`)).status).toBe(403);
+      expect((await app.request(`/logs/trends?orgId=${OTHER}`)).status).toBe(403);
+      expect(searchFleetLogsMock).not.toHaveBeenCalled();
+      expect(getLogAggregationMock).not.toHaveBeenCalled();
+      expect(getLogTrendsMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('queues ad-hoc correlation detection jobs and returns 202', async () => {
     const res = await app.request('/logs/correlation/detect', {
       method: 'POST',

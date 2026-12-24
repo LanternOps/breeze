@@ -44,14 +44,25 @@
       "codeValidationFailed": "Kayıtlı ayarlar artık geçerli değil",
       "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
       "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
-      "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır."
+      "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
+      "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
+      "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
+      "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
+      "attached_one": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_other": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "disableTitle": "{{formatted}} monitör devre dışı bırakılsın mı?",
+      "attached": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur."
     },
     "builtIn": "Yerleşik",
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
       "description": "Yerleşik monitörleri bir ilkeye ekleyin."
-    }
+    },
+    "attachedOne_one": "{{formatted}} politikaya bağlı: uyarıları bu politikanın cihazlarında durur.",
+    "attachedOne_other": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "readOnly": "Monitörleri değiştirme izniniz yok.",
+    "attachedOne": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur."
   },
   "lifecycle": {
     "autoResolveOn": "Açık",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Yaşam döngüsü varsayılanları yüklenemedi.",
       "save": "Yaşam döngüsü varsayılanları kaydedilemedi."
-    }
+    },
+    "readOnlyOrg": "Bu varsayılanları değiştirme izniniz yok."
   },
   "editor": {
     "attachedToPolicy": "Monitör oluşturuldu ve ilkeye bağlandı",

@@ -125,8 +125,7 @@
     "viewTicket": "Ticket {{ticket}} anzeigen",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Diese Warnung stummschalten – stoppt Benachrichtigungen ohne Lösung",
     "suppress": "Unterdrücken",
-    "dismissPermanentlyHidesThisAlertForGood": "Dauerhaft schließen – blendet diese Warnung endgültig aus (bei Ablauf der Garantie wird keine erneute Warnung für dasselbe Enddatum angezeigt; andere Bedingungen können dennoch eine neue Warnung öffnen, wenn sie erneut auftreten)",
-    "dismiss": "Schließen",
+    "dismiss": "Verwerfen",
     "markAsSeenStopsEscalationButKeeps": "Als gesehen markieren – stoppt die Eskalation, hält die Warnung jedoch aktiv",
     "acknowledge": "Bestätigen",
     "resolve": "Lösen",
@@ -150,7 +149,8 @@
       "sent": "Gesendet",
       "failed": "Fehlgeschlagen",
       "pending": "Ausstehend"
-    }
+    },
+    "dismissHint": "Verwerfen: nimmt diese Warnung aus der Liste. Sie kann nicht wieder aktiviert werden; filtern Sie nach Status, um sie zu sehen."
   },
   "alertFilters": {
     "category": "Warnung",
@@ -188,7 +188,7 @@
     "acknowledge": "Bestätigen",
     "resolve": "Lösen",
     "suppress": "Unterdrücken",
-    "dismissPermanently": "Endgültig ausblenden",
+    "dismissPermanently": "Endgültig verwerfen",
     "clearSelection": "Auswahl aufheben",
     "selectAllAlerts": "Wählen Sie alle Warnungen aus",
     "device": "Gerät",
@@ -210,8 +210,7 @@
     "ack": "Ack",
     "closeThisAlertMarksTheIssueAs": "Diese Warnung schließen – markiert das Problem als behoben",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Diese Warnung stummschalten – stoppt Benachrichtigungen ohne Lösung",
-    "dismissPermanentlyHidesThisAlertForGood": "Dauerhaft schließen – blendet diese Warnung endgültig aus (bei Ablauf der Garantie wird keine erneute Warnung für dasselbe Enddatum angezeigt; andere Bedingungen können dennoch eine neue Warnung öffnen, wenn sie erneut auftreten)",
-    "dismiss": "Schließen",
+    "dismiss": "Verwerfen",
     "selectAlert": "Wählen Sie {{title}}",
     "openIncidentGroup": "Öffnen Sie die Vorfallgruppe {{groupId}}",
     "noiseCut": "· {{percent}} % Lärmreduzierung",
@@ -220,7 +219,7 @@
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Entschlossenheit: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
-    "dismissAlert": "Ausblenden: {{title}}",
+    "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
       "high": "Hoch",
@@ -234,7 +233,8 @@
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
-    }
+    },
+    "dismissHint": "Verwerfen: nimmt diese Warnung aus der Liste. Sie kann nicht wieder aktiviert werden; filtern Sie nach Status, um sie zu sehen."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Warnungsregel wird geladen...",
@@ -467,7 +467,6 @@
     "tryAgain": "Versuchen Sie es erneut",
     "alerts": "Warnungen",
     "alert": "Alarm",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Verworfene Warnungen werden endgültig ausgeblendet. Bei Ablauf der Garantie wird für dasselbe Enddatum keine erneute Benachrichtigung angezeigt. Andere Warnungen können weiterhin ausgelöst werden, wenn ihr Zustand erneut auftritt.",
     "allClear": "Alles klar",
     "noActiveAlertsYourFleetIsHealthy": "Keine aktiven Warnungen. Ihre Flotte ist gesund.",
     "noDevicesTitle": "Noch keine Geräte vorhanden",
@@ -491,7 +490,7 @@
     "noAlertsBulkActioned": "Keine Warnungen {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
-      "dismiss": "Endgültig ausblenden",
+      "dismiss": "Endgültig verwerfen",
       "resolve": "Lösen",
       "acknowledge": "Bestätigen"
     },
@@ -504,7 +503,7 @@
       "acknowledged": "anerkannt",
       "resolved": "gelöst",
       "suppressed": "unterdrückt",
-      "dismissed": "ausgeblendet"
+      "dismissed": "verworfen"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} Alarm?",
     "bulkLeftOut": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
@@ -513,10 +512,11 @@
     "bulkNoneLeft": "Keiner dieser Alarme ist noch so wie bei der Rückfrage. Es gibt nichts zu bestätigen.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
-    "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt."
+    "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt.",
+    "failedToFetchSummary": "Die Anzahl der Warnungen konnte nicht gelesen werden.",
+    "dismissedAlertsAreHiddenWarranty": "Verworfene Warnungen verschwinden aus der Liste und können nicht wieder aktiviert werden. Um sie zu sehen, filtern Sie nach Status. Ein Garantieablauf löst für dasselbe Enddatum keine Warnung mehr aus; andere Warnungen können neu entstehen, wenn ihre Bedingung wieder eintritt."
   },
   "alertsSummary": {
-    "activeAlerts": "Aktive Warnungen",
     "vsYesterday": "vs. gestern:",
     "total": "insgesamt",
     "alerts": "Warnungen",
@@ -531,7 +531,8 @@
       "info": "Infos"
     },
     "severityAlertCount_one": "{{count}} {{severity}} Warnung",
-    "severityAlertCount_other": "{{count}} {{severity}} Warnungen"
+    "severityAlertCount_other": "{{count}} {{severity}} Warnungen",
+    "activeAndAcknowledged": "Aktive und anerkannte Warnungen"
   },
   "alertsTabStrip": {
     "alertsSections": "Abschnitte mit Warnungen",
@@ -1079,9 +1080,9 @@
     "suppressedUntil": "Unterdrückt bis {{date}}",
     "suppressionPassed": "Die Unterdrückung endete am {{date}}",
     "suppressedForever": "Ohne Enddatum unterdrückt",
-    "dismissTitle": "Diesen Alarm endgültig ausblenden?",
-    "dismissed": "„{{title}}“ ausgeblendet",
-    "dismissFailed": "Der Alarm konnte nicht ausgeblendet werden"
+    "dismissTitle": "Diese Warnung endgültig verwerfen?",
+    "dismissed": "„{{title}}“ verworfen",
+    "dismissFailed": "Die Warnung konnte nicht verworfen werden"
   },
   "templates": {
     "frozen": {

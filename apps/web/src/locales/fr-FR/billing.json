@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Le prix en {{currency}} enregistré pour cet article n’est pas valide en {{currency}} — corrigez-le dans le catalogue, ou supprimez le lien au catalogue et saisissez une ligne manuelle.",
         "priceSourceOrgOverride": "Prix spécifique à l’organisation {{org}}",
         "catalogUnread": "Le catalogue n'a pas pu être lu.",
-        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus."
+        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus.",
+        "priceInvalid": "Saisissez un prix de 0 ou plus, avec au plus 2 décimales (par exemple 12.50) et au plus 10 chiffres devant."
       },
       "editLine": {
         "save": "Enregistrer la ligne",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Impossible d'enregistrer les conditions.",
       "updateLine": "Impossible de mettre à jour la ligne.",
       "noPriceForCurrency": "Aucun prix en {{currency}} pour cet article. Ajoutez-en un dans le catalogue ou saisissez une ligne manuelle.",
-      "saveLineDetail": "Impossible de mettre à jour l’impression des saisies de temps"
+      "saveLineDetail": "Impossible de mettre à jour l’impression des saisies de temps",
+      "atMostTwoDecimals": "Utilisez au plus 2 décimales."
     },
     "fields": {
       "descriptionOptional": "Description (facultatif)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Acompte ({{amount}})",
       "fillBalance": "Solde total ({{amount}})",
       "refreshFailed": "Les paiements n'ont pas pu être relus. Cette liste est peut-être obsolète.",
-      "staleBalance": "Le solde de {{balance}} est peut-être obsolète : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré."
+      "staleBalance": "Le solde de {{balance}} est peut-être obsolète : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré.",
+      "amountInvalid": "Saisissez un montant supérieur à 0, avec au plus 2 décimales."
     },
     "requestPayment": {
       "invoiceSent": "Facture envoyée",
@@ -2385,6 +2388,7 @@
     "terms": "Conditions générales",
     "void": {
       "button": "Annuler la facture",
+      "contractDescription": "Cette facture porte sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer à nouveau la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "error": "Impossible d'annuler la facture.",
       "reason": "Motif",
@@ -2485,6 +2489,7 @@
       "confirm": "Émettre les factures"
     },
     "bulkVoid": {
+      "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer à nouveau, ouvrez la facture et annulez-la depuis sa page avec « {{reissue}} ».",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "reason": "Motif",
       "submit": "Annuler les factures",

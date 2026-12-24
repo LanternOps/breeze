@@ -23,6 +23,7 @@ import {
 } from '../shared/states';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import type { ListPageSize } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
@@ -258,6 +259,17 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
   // Everyone seen so far: a filter on one user must not take the others out of the menu.
   const [users, setUsers] = useState<ReadonlyMap<string, string>>(new Map());
   const requestRef = useRef(0);
+  // fetchWithAuth sends the organization chosen in the header; another one is another list.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const [listOrgId, setListOrgId] = useState(currentOrgId);
+  if (listOrgId !== currentOrgId) {
+    setListOrgId(currentOrgId);
+    setPage(1);
+    setSessions([]);
+    setTotals(null);
+    setUsers(new Map());
+    setFilters((current) => ({ ...current, userId: 'all' }));
+  }
 
   const changeFilters = (change: Partial<SessionFilters>) => {
     setFilters((current) => ({ ...current, ...change }));
@@ -308,7 +320,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     return () => {
       requestRef.current += 1;
     };
-  }, [filters, page, pageSize, reload]);
+  }, [filters, page, pageSize, reload, listOrgId]);
 
   const stats = totals?.for === filters ? totals.stats : null;
   const total = totals?.for === filters ? totals.total : null;

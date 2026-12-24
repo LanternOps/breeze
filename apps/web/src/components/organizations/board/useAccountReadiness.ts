@@ -25,6 +25,8 @@ export interface AccountReadinessState {
   status: ReadinessStatus;
   /** Partner-level connectors, identical across batches — the first successful batch wins. null until then, or when withheld. */
   connectors: ReadinessConnector[] | null;
+  /** Every check that is missing was refused for lack of permission: asking again changes nothing. */
+  denied: boolean;
   /** Re-requests only what failed (a batch, or the organizations an answer left out); rows that already landed are kept. */
   retry: () => void;
 }
@@ -35,13 +37,13 @@ export function chunkIds(ids: readonly string[], size = READINESS_BATCH_SIZE): s
   return chunks;
 }
 
-type BatchResult = { kind: 'ok'; response: AccountReadinessResponse } | { kind: 'failed' } | { kind: 'unauthorized' };
+type BatchResult = { kind: 'ok'; response: AccountReadinessResponse } | { kind: 'failed'; denied?: boolean } | { kind: 'unauthorized' };
 
 async function fetchBatch(ids: string[], partnerId?: string): Promise<BatchResult> {
   try {
     const res = await fetchWithAuth(`/orgs/account-readiness?${partnerId ? `partnerId=${encodeURIComponent(partnerId)}&` : ''}orgIds=${ids.join(',')}`);
     if (res.status === 401) return { kind: 'unauthorized' };
-    if (!res.ok) return { kind: 'failed' };
+    if (!res.ok) return { kind: 'failed', denied: res.status === 403 };
     const body = (await res.json()) as AccountReadinessResponse | null;
     // An envelope without `orgs`/`capabilities` is not a readiness payload; treat it as a failed batch, never as "all complete".
     if (!body || typeof body !== 'object' || !Array.isArray(body.orgs) || !body.capabilities) return { kind: 'failed' };
@@ -65,7 +67,7 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
   const [rowState, setRowState] = useState<Map<string, ReadinessRowState>>(() => new Map());
   const [connectors, setConnectors] = useState<ReadinessConnector[] | null>(null);
   const [inFlight, setInFlight] = useState(0);
-  const [failedChunks, setFailedChunks] = useState<string[][]>([]);
+  const [failedChunks, setFailedChunks] = useState<Array<{ ids: string[]; denied: boolean }>>([]);
   const generation = useRef(0);
   const mounted = useRef(true);
 
@@ -98,7 +100,7 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
             for (const id of chunk) next.set(id, 'failed');
             return next;
           });
-          setFailedChunks((prev) => [...prev, chunk]);
+          setFailedChunks((prev) => [...prev, { ids: chunk, denied: result.denied === true }]);
         } else {
           const { response } = result;
           setCapabilities(response.capabilities);
@@ -119,7 +121,7 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
             return next;
           });
           const missing = chunk.filter((id) => !returnedIds.has(id));
-          if (missing.length > 0) setFailedChunks((prev) => [...prev, missing]);
+          if (missing.length > 0) setFailedChunks((prev) => [...prev, { ids: missing, denied: false }]);
         }
         setInFlight((n) => n - 1);
       }
@@ -143,7 +145,7 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
 
   const retry = useCallback(() => {
     if (failedChunks.length === 0) return;
-    const chunks = failedChunks;
+    const chunks = failedChunks.map((failed) => failed.ids);
     setFailedChunks([]);
     setRowState((prev) => {
       const next = new Map(prev);
@@ -155,5 +157,7 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
 
   const status: ReadinessStatus = key === '' ? 'idle' : inFlight > 0 ? 'loading' : failedChunks.length > 0 ? 'partial' : 'ready';
 
-  return { capabilities, mode, byOrg, rowState, status, connectors, retry };
+  const denied = status === 'partial' && failedChunks.every((failed) => failed.denied);
+
+  return { capabilities, mode, byOrg, rowState, status, connectors, denied, retry };
 }

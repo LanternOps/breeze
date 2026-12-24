@@ -68,7 +68,7 @@ export default function AlertsSummary({
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('alertsSummary.activeAlerts')}</span>
+          <span className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('alertsSummary.activeAndAcknowledged')}</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-3xl font-bold tracking-tight">{totalActive}</span>

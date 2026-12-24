@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { DeviceCell } from '../shared/list';
+import { MissingValue } from '../shared/states/MissingValue';
 import type { ComplianceEntry } from './types';
 
 const severityBadge: Record<string, string> = {
@@ -21,9 +22,11 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
   const { t } = useTranslation('security');
   const [expanded, setExpanded] = useState(false);
   const { result, baseline, device } = entry;
-  const scoreColor = result.score >= 80 ? 'bg-emerald-500' : result.score >= 60 ? 'bg-amber-500' : 'bg-red-500';
+  const { score, scanFailure } = result;
+  const scoreColor = score === null ? '' : score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500';
 
-  const failedFindings = (result.findings ?? []).filter(
+  // The one "check" of a scan that failed is the failure itself, which the row already names.
+  const failedFindings = score === null ? [] : (result.findings ?? []).filter(
     (f) => f.status === 'fail' || f.status === 'failed'
   );
 
@@ -50,17 +53,28 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
         <td className="px-4 py-3">{baseline.name}</td>
         <td className="px-4 py-3 uppercase text-muted-foreground">{device.osType}</td>
         <td className="px-4 py-3">
+          {score === null ? (
+            <div className="max-w-xs" data-testid={`cis-scan-failed-${result.id}`}>
+              <p className="text-xs font-medium">{t('cisHardeningCisComplianceRow.scanFailed')}</p>
+              <p className="wrap-break-word text-xs text-muted-foreground">
+                {scanFailure?.reason ?? (scanFailure?.kind === 'nothing_evaluated'
+                  ? t('cisHardeningCisComplianceRow.nothingEvaluated')
+                  : t('cisHardeningCisComplianceRow.noReason'))}
+              </p>
+            </div>
+          ) : (
           <div className="flex items-center gap-2">
             <div className="h-1.5 w-16 rounded-full bg-muted">
               <div
                 className={cn('h-1.5 rounded-full', scoreColor)}
-                style={{ width: `${result.score}%` }}
+                style={{ width: `${score}%` }}
               />
             </div>
-            <span className="text-xs font-medium">{result.score}%</span>
+            <span className="text-xs font-medium">{score}%</span>
           </div>
+          )}
         </td>
-        <td className="px-4 py-3 text-muted-foreground">{result.failedChecks}</td>
+        <td className="px-4 py-3 text-muted-foreground">{score === null ? <MissingValue reason="notApplicable" /> : result.failedChecks}</td>
         <td className="px-4 py-3 text-xs text-muted-foreground">
           {formatRelativeTime(new Date(result.checkedAt))}
         </td>
@@ -98,7 +112,7 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
       {expanded && failedFindings.length === 0 && (
         <tr>
           <td colSpan={7} className="bg-muted/20 px-4 py-3 text-center text-sm text-muted-foreground">
-            {t('cisHardeningCisComplianceRow.noFailedFindings')}
+            {score === null ? t('cisHardeningCisComplianceRow.nothingEvaluated') : t('cisHardeningCisComplianceRow.noFailedFindings')}
           </td>
         </tr>
       )}

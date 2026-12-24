@@ -286,3 +286,29 @@ describe('posture scope and duplicates (#12044)', () => {
     expect(text(render(summary, [row('WS-01'), row('WS-01')]))).not.toMatch(/never checked in|last seen/);
   });
 });
+
+describe('UAC interception, counted per device', () => {
+  const pdf = (privilegedAccess: PostureSummary['privilegedAccess']) => text(buildReportPdf(rows, {
+    ...opts, summary: { ...summary, privilegedAccess: { ...summary.privilegedAccess, ...privilegedAccess } },
+  })).replace(/\s+/g, ' ');
+
+  it('names how many Windows devices have it on', () => {
+    const partly = pdf({ uacInterceptionEnabled: false, uacInterceptionDevices: 5, uacInterceptionWindowsDevices: 7 });
+    expect(partly).toContain('5 of 7 Windows devices');
+    expect(partly).toContain('currently 5 of 7');
+    const all = pdf({ uacInterceptionEnabled: true, uacInterceptionDevices: 7, uacInterceptionWindowsDevices: 7 });
+    expect(all).toContain('7 of 7 Windows devices');
+    expect(all).not.toContain('Enable UAC interception');
+  });
+
+  it('asks for nothing where there is no Windows device', () => {
+    const none = pdf({ uacInterceptionEnabled: undefined, uacInterceptionDevices: 0, uacInterceptionWindowsDevices: 0 });
+    expect(none).toContain('No Windows devices');
+    expect(none).not.toContain('Enable UAC interception');
+  });
+
+  it('a snapshot from before the count still reads Enabled or Disabled', () => {
+    expect(pdf({ uacInterceptionEnabled: false })).toContain('Disabled');
+    expect(pdf({ uacInterceptionEnabled: true })).toContain('Enabled');
+  });
+});

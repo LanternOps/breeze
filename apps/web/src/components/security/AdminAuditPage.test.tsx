@@ -1,6 +1,5 @@
-import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -12,6 +11,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   }),
 }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import AdminAuditPage from './AdminAuditPage';
 
@@ -71,5 +71,43 @@ describe('AdminAuditPage: a device that never sent its administrators', () => {
     await screen.findByTestId('admin-audit-admins-d1');
     fireEvent.change(screen.getByRole('combobox', { name: 'Issue filter' }), { target: { value: 'not_reported' } });
     await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.lastCall?.[0]).toContain('issue=not_reported'));
+  });
+});
+
+describe('AdminAuditPage words', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const serve = () => vi.mocked(fetchWithAuth).mockResolvedValue({
+    ok: true, status: 200, statusText: 'OK',
+    json: vi.fn().mockResolvedValue({ data: [{
+      deviceId: 'd1', deviceName: 'mac-01', os: 'macos', reported: true, totalAdmins: 2, hasIssues: true, issueTypes: ['default_account'],
+      adminAccounts: [
+        { username: 'root', isBuiltIn: true, enabled: true, lastLogin: '', passwordAgeDays: 0, issues: ['default_account'] },
+        { username: 'ada', isBuiltIn: false, enabled: true, lastLogin: '2026-06-20T12:00:00Z', passwordAgeDays: 3, issues: [] },
+      ],
+    }] }),
+  } as unknown as Response);
+
+  it('writes macOS, names the issue, and says Not reported for a login that never came', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    const os = await screen.findByTestId('admin-audit-os-d1');
+    expect(os).toHaveTextContent(/^macOS$/);
+    expect(os.className).not.toContain('capitalize');
+    fireEvent.click(screen.getByTestId('admin-audit-admins-d1'));
+    const account = (await screen.findByText('root')).closest('tr')!;
+    // The last login and the password age.
+    expect(account).toHaveTextContent(/Not reported.*Not reported/);
+    expect(screen.queryByText('default_account')).toBeNull();
+    expect(screen.queryByText('-')).toBeNull();
+  });
+
+  it('writes the last login as the language of the console does', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    serve();
+    render(<AdminAuditPage />);
+    fireEvent.click(await screen.findByTestId('admin-audit-admins-d1'));
+    expect((await screen.findByText('ada')).closest('tr')).toHaveTextContent(/20\.0?6\.2026/);
   });
 });

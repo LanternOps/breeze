@@ -3206,7 +3206,7 @@ describe('a job that names its patches installs only those', () => {
     const result: any = await run();
 
     expect(resolveApprovedPatchesForDevice).toHaveBeenCalledWith(
-      'device-1', 'org-1', expect.any(Object), { patchIds: [A], excludeSuperseded: true },
+      'device-1', 'org-1', expect.any(Object), expect.objectContaining({ patchIds: [A], excludeSuperseded: true }),
     );
     expect(dispatchedPatchIds()).toEqual([A]);
     expect(result).toMatchObject({ kind: 'queued', patchCount: 1 });
@@ -3238,6 +3238,68 @@ describe('a job that names its patches installs only those', () => {
       deviceId: 'device-1', patchId: null, status: 'skipped', errorMessage: 'requested_patches_not_eligible',
     }));
     expect(result).toEqual({ kind: 'skipped', skipped: true, reason: 'Requested patches are not eligible' });
+  });
+
+  describe('requested patches that a decision keeps out are recorded, one row per patch and device', () => {
+    /** The resolver as it is: eligible ones back, the others told to `onLeftOut`. */
+    function resolverLeavingOut(eligible: typeof ELIGIBLE, leftOut: Array<{ patchId: string; reason: string }>) {
+      vi.mocked(resolveApprovedPatchesForDevice).mockImplementation((async (
+        _d: string, _o: string, _c: unknown, requested?: { onLeftOut?: (e: unknown[]) => void },
+      ) => { requested?.onLeftOut?.(leftOut); return eligible; }) as any);
+    }
+    const skipRows = () => insertedRows.flat().filter((r: any) => r?.status === 'skipped');
+
+    it('installs A and records B as skipped with held_version', async () => {
+      primeJob({ patchIds: [A, B] });
+      resolverLeavingOut([ELIGIBLE[0]!], [{ patchId: B, reason: 'held_version' }]);
+      queuedDispatch();
+
+      const result: any = await run();
+
+      expect(result).toMatchObject({ kind: 'queued', patchCount: 1 });
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ deviceId: 'device-1', patchId: B, errorMessage: 'held_version' }),
+      ]);
+    });
+
+    it('records B also when the device could not be asked to install A', async () => {
+      primeJob({ patchIds: [A, B] });
+      resolverLeavingOut([ELIGIBLE[0]!], [{ patchId: B, reason: 'held_version' }]);
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code: 'device_offline', error: 'offline' } as any);
+
+      await run();
+
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: B, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'device_offline' }),
+      ]);
+    });
+
+    it('records a deferred patch, and none the device does not need', async () => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: 'not_outstanding' }, { patchId: B, reason: 'deferred_by_decision' }]);
+
+      await run();
+
+      expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: B, errorMessage: 'deferred_by_decision' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'requested_patches_not_eligible' }),
+      ]);
+    });
+
+    it('says all_patches_held when every patch the device needs is held', async () => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: 'held_version' }, { patchId: B, reason: 'held_version' }]);
+
+      await run();
+
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: A, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: B, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'all_patches_held' }),
+      ]);
+    });
   });
 
   it.each([

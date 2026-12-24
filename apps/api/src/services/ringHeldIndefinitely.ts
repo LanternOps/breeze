@@ -82,6 +82,23 @@ async function loadUndatedCandidates(deviceIds: string[], deviceScope: SQL[]): P
   return rows.map((row) => ({ ...row, firstSeenAt: null }));
 }
 
+/** A ring's devices by the patch sources their policy covers: policies differ in nothing else, so each set is judged once. */
+export async function ringSourceCohorts(
+  devicesByPolicy: ReadonlyMap<string, readonly string[]>,
+): Promise<Array<{ sources: string[]; devices: Set<string> }>> {
+  const sourcesByPolicy = await loadPatchPolicySources([...devicesByPolicy.keys()]);
+  const cohorts = new Map<string, { sources: string[]; devices: Set<string> }>();
+  for (const [policyId, ids] of devicesByPolicy) {
+    const sources = sourcesByPolicy.get(policyId);
+    if (!sources) continue;
+    const key = [...sources].sort().join(',');
+    const cohort = cohorts.get(key) ?? { sources: [...sources], devices: new Set<string>() };
+    for (const id of ids) cohort.devices.add(id);
+    cohorts.set(key, cohort);
+  }
+  return [...cohorts.values()];
+}
+
 export async function loadRingHeldIndefinitely(args: {
   ring: { id: string; partnerId: string; deferralDays: number };
   /** The ring's devices by the config policy that links them (`resolveRingDevicesByPolicy`). */
@@ -110,21 +127,11 @@ export async function loadRingHeldIndefinitely(args: {
     ...(draft.featureUpdates ? { featureUpdates: draft.featureUpdates } : {}),
   };
 
-  // Policies differ only in their patch sources; judge once per distinct set.
-  const sourcesByPolicy = await loadPatchPolicySources([...devicesByPolicy.keys()]);
-  const cohorts = new Map<string, { sources: string[]; devices: Set<string> }>();
-  for (const [policyId, ids] of devicesByPolicy) {
-    const sources = sourcesByPolicy.get(policyId);
-    if (!sources) continue;
-    const key = [...sources].sort().join(',');
-    const cohort = cohorts.get(key) ?? { sources: [...sources], devices: new Set<string>() };
-    for (const id of ids) cohort.devices.add(id);
-    cohorts.set(key, cohort);
-  }
+  const cohorts = await ringSourceCohorts(devicesByPolicy);
 
   const heldPatches = new Set<string>();
   const heldDevices = new Set<string>();
-  for (const { sources, devices: cohortDevices } of cohorts.values()) {
+  for (const { sources, devices: cohortDevices } of cohorts) {
     const rows = candidates.flatMap((candidate): HeldCandidate[] => {
       const ids = candidate.deviceIds.filter((id) => cohortDevices.has(id));
       if (ids.length === 0) return [];

@@ -1,3 +1,4 @@
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, excludeBlockedReason, STEP_UP_UNAVAILABLE } from './autopayReason';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -336,12 +337,19 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     }
   }, [busy, dueDateDraft, invoice.id, refresh, t]);
 
+  // Voiding releases time and parts, never the period of a contract: only the
+  // reissue in the same dialog bills that again.
+  const madeByContract = detail.lines.some((l) => l.sourceType === 'contract');
+
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.
   const payOverBalance = payAmount !== '' && Math.round(Number(payAmount) * 100) > Math.round(Number(invoice.balance) * 100);
 
+  // The server takes only an amount above zero with at most two decimals.
+  const payAmountInvalid = payAmount !== '' && !(Number(payAmount) > 0 && hasAtMostTwoDecimals(Number(payAmount)));
+
   const recordPayment = useCallback(async () => {
-    if (busy || !payAmount || payOverBalance) return;
+    if (busy || !payAmount || payAmountInvalid || payOverBalance) return;
     setBusy(true);
     const payment = {
       amount: Number(payAmount),
@@ -377,7 +385,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     } finally {
       setBusy(false);
     }
-  }, [busy, payAmount, payOverBalance, payMethod, payRef, payDate, invoice.id, refresh, t]);
+  }, [busy, payAmount, payAmountInvalid, payOverBalance, payMethod, payRef, payDate, invoice.id, refresh, t]);
 
   const voidPayment = useCallback(async (paymentId: string) => {
     if (busy) return;
@@ -971,6 +979,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                     type="number" min="0" step="0.01" placeholder={t('invoiceDetail.payments.amount')} value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
                     aria-label={t('invoiceDetail.payments.amount')}
+                    aria-invalid={payAmountInvalid ? true : undefined}
+                    aria-describedby={payAmountInvalid ? 'invoice-payment-invalid-amount' : undefined}
                     data-testid="invoice-payment-amount"
                     className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
@@ -998,13 +1008,18 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                     className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
                 </div>
+                {payAmountInvalid && (
+                  <p id="invoice-payment-invalid-amount" role="alert" className="text-xs text-destructive" data-testid="invoice-payment-invalid-amount">
+                    {t('invoiceDetail.payments.amountInvalid')}
+                  </p>
+                )}
                 {payOverBalance && (
                   <p role="alert" className="text-xs text-destructive" data-testid="invoice-payment-overpayment">
                     {t('invoiceDetail.payments.overpayment', { balance: formatMoney(invoice.balance, currency) })}
                   </p>
                 )}
                 <button
-                  type="button" onClick={() => setPayConfirmOpen(true)} disabled={busy || !payAmount || payOverBalance}
+                  type="button" onClick={() => setPayConfirmOpen(true)} disabled={busy || !payAmount || payAmountInvalid || payOverBalance}
                   title={!payAmount ? t('invoiceDetail.payments.amountRequired') : undefined}
                   aria-describedby={!payAmount ? 'invoice-payment-submit-hint' : undefined}
                   data-testid="invoice-payment-submit"
@@ -1106,7 +1121,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           <div>
             <h2 id="invoice-void-title" className="text-lg font-semibold">{t('invoiceDetail.void.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t('invoiceDetail.void.description')}
+              {madeByContract
+                ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

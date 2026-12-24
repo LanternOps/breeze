@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRuleModal from './PamRuleModal';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import type { PamRuleDraft, PamRuleNegateKey } from './types';
 
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
@@ -46,6 +47,7 @@ function installFetchRoutes({
 describe('PamRuleModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: null });
   });
 
   it('pre-fills create-mode inputs from the initial draft', async () => {
@@ -189,6 +191,43 @@ describe('PamRuleModal', () => {
     await waitFor(() => {
       expect((screen.getByTestId('pam-rule-org') as HTMLSelectElement).value).toBe('org-2');
     });
+  });
+
+  describe('the organization a new rule starts with', () => {
+    const orgs = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+    const orgField = async () => await screen.findByTestId('pam-rule-org') as HTMLSelectElement;
+    const siteReads = () => fetchWithAuthMock.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/orgs/sites'));
+
+    it('is the one chosen in the header, and the rule is saved for it', async () => {
+      useOrgStore.setState({ currentOrgId: 'org-2' });
+      installFetchRoutes({ orgs });
+      render(<PamRuleModal rule={null} onClose={() => {}} onSaved={() => {}} />);
+      await waitFor(async () => expect((await orgField()).value).toBe('org-2'));
+      fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'Installers' } });
+      fireEvent.change(screen.getByTestId('pam-rule-signer'), { target: { value: 'Contoso' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('pam-rule-submit'));
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => url === '/pam/rules')).toBe(true));
+      const [, init] = fetchWithAuthMock.mock.calls.find(([url]) => url === '/pam/rules')!;
+      expect(JSON.parse(String(init!.body))).toMatchObject({ orgId: 'org-2' });
+    });
+
+    it.each([['"All organizations"', null], ['an organization that is not on the list', 'org-9']])(
+      'is empty and required with %s in the header', async (_name, currentOrgId) => {
+        useOrgStore.setState({ currentOrgId });
+        installFetchRoutes({ orgs });
+        render(<PamRuleModal rule={null} onClose={() => {}} onSaved={() => {}} />);
+        const field = await orgField();
+        expect(field.value).toBe('');
+        expect(field).toBeRequired();
+        fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'Installers' } });
+        expect(screen.getByTestId('pam-rule-submit')).toBeDisabled();
+        expect(siteReads()).toEqual([]);
+
+        fireEvent.change(field, { target: { value: 'org-1' } });
+        await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
+        expect(siteReads()).toEqual([expect.stringContaining('organizationId=org-1')]);
+      });
   });
 
   describe('rule preview', () => {

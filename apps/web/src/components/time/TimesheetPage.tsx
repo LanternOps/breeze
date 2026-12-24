@@ -230,7 +230,7 @@ function SelectAll({ ids, selected, onChange, label, visibleLabel, testId }: {
 // ---------------------------------------------------------------------------
 
 export default function TimesheetPage() {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
   // #8133: Delete is offered to anyone who can write time entries; the server
@@ -632,7 +632,8 @@ export default function TimesheetPage() {
   }, [pendingDelete, deleteFriendly, t, loadSheet, week, tech]);
 
   // Timesheet days are UTC days, so their names are formatted in UTC.
-  const weekLabel = formatDate(`${week}T00:00:00Z`, { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+  // In the language of the text around the date: the server writes English, and so must the first render here.
+  const weekLabel = formatDate(`${week}T00:00:00Z`, { locale: i18n.language, timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
   const dayLabel = (date: string) => formatDate(`${date}T00:00:00Z`, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
   return (
@@ -648,7 +649,7 @@ export default function TimesheetPage() {
             onChange={(e) => handleTechChange(e.target.value)}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
-            className="h-8 rounded-md border bg-background px-2 text-sm"
+            className="h-8 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
           >
             <option value="">{t('longTail.time.TimesheetPage.myTimesheet')}</option>
             {users.map((u) => (

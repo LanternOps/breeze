@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import type { DeviceListPasswordPolicyCheck } from "@breeze/shared";
 import { Drawer } from "../shared/Drawer";
+import { MissingValue } from "../shared/states/MissingValue";
 
 export interface PasswordPolicyDetailsDrawerProps {
   deviceName: string;
@@ -38,8 +39,8 @@ export default function PasswordPolicyDetailsDrawer({ deviceName, checks, onClos
                     <span className="text-red-600">{t("securityPasswordPolicyPage.fail")}</span>
                   )}
                 </td>
-                <td className="py-1 text-muted-foreground">{c.current ?? "-"}</td>
-                <td className="py-1 text-muted-foreground">{c.required ?? "-"}</td>
+                <td className="py-1 text-muted-foreground">{c.current ?? <MissingValue reason="notReported" filterable />}</td>
+                <td className="py-1 text-muted-foreground">{c.required ?? <MissingValue reason="notReported" filterable />}</td>
               </tr>
             ))}
           </tbody>

@@ -110,7 +110,7 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Below that, **Active Scans** shows what's currently queued or running, and **Scan History** lists the most recent completed and failed runs with their result and duration.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Below that, **Active Scans** shows what's currently queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the most recent completed and failed runs with their result and duration.
 - **Threats** — a filterable list of detected threats (by status, severity, device) across the fleet. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
@@ -344,7 +344,7 @@ The scan is queued as a `SECURITY_SCAN` command to the agent. The response retur
 | Status | Description |
 |--------|-------------|
 | **`queued`** | Scan command sent to the agent, waiting for execution |
-| **`running`** | Agent is actively scanning |
+| **`running`** | The scan was handed to the device. While the device has not picked it up, `waitingForDevice` is `true` in `GET /security/scans/:deviceId` |
 | **`completed`** | Scan finished; results include `threatsFound` count and `durationSeconds` |
 | **`failed`** | Scan encountered an error |
 | **`cancelled`** | The scan was stopped before it ran, for example when its sweep was cancelled |
@@ -534,15 +534,15 @@ GET /security/dashboard?orgId={orgId}
 | `activeThreats` | Threats in `active` status |
 | `quarantinedThreats` | Threats currently quarantined |
 | `removedThreats` | Threats that have been removed |
-| `securityScore` | Fleet-wide average posture score (0-100) |
+| `securityScore` | Fleet-wide average posture score (0-100); `null` when no device was measured yet |
 | `providers` | AV provider distribution with device counts and coverage percentages |
 | `antivirus` | Real-time protection counts: `protected`, `unprotected`, and `unknown` (state could not be read) |
 | `firewall` | Firewall counts: `enabled`, `disabled`, and `unknown` |
 | `firewallEnabled` / `firewallDisabled` | Firewall state counts (devices with an unknown state are in neither) |
 | `encryption` | BitLocker and FileVault enabled counts |
-| `passwordPolicyCompliance` | Average password policy factor score |
+| `passwordPolicyCompliance` | Average password policy factor score of the devices that sent one; `null` when none did |
 | `adminAudit` | Summary of default/weak/stale admin account issues with top affected devices |
-| `recommendations` | Top security recommendations with priority and category |
+| `recommendations` | Top open security recommendations with priority and category; completed and dismissed ones are left out |
 | `trend` | 30-day score trend as timestamp/score data points |
 
 `protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. The **Antivirus** page tiles and the **Security** overview card both use it: the total is `protected + unprotected + unknown`, and coverage is `protected` divided by that total.
@@ -555,7 +555,7 @@ For a detailed per-factor breakdown, use the score breakdown endpoint:
 GET /security/score-breakdown
 ```
 
-Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold.
+Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
 
 ---
 

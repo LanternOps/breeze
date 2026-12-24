@@ -235,7 +235,14 @@ describe('DiscoveryPage', () => {
       await screen.findByTestId('mock-form-submit');
     };
 
-    it('sends siteId and moveDiscoveredAssets on PATCH and toasts what moved', async () => {
+    it('says that access to the profiles is missing when they are refused, without a retry', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<DiscoveryPage />);
+    expect(await screen.findByTestId('discovery-profiles-denied')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  it('sends siteId and moveDiscoveredAssets on PATCH and toasts what moved', async () => {
       await openEditor();
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
         ...profilesPayload.data[0],

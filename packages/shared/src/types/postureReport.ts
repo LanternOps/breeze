@@ -81,7 +81,12 @@ export type PostureControls = {
 };
 
 export type PosturePrivilegedAccess = {
+  /** On for every Windows device in scope; absent when there is none. Older snapshots: the organization's own setting. */
   uacInterceptionEnabled?: boolean;
+  /** Windows devices in scope with UAC interception on, by their configuration policy. Absent on older snapshots. */
+  uacInterceptionDevices?: number;
+  /** Windows devices in scope. Absent on older snapshots. */
+  uacInterceptionWindowsDevices?: number;
   activePamRules?: number;
   /** Length of the elevation-activity window in days (report config; default 30). */
   windowDays?: number;

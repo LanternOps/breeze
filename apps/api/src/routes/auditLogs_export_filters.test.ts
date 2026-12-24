@@ -45,7 +45,7 @@ vi.mock('../db/schema', () => ({
   auditLogs: {
     orgId: 'orgId', actorId: 'actorId', timestamp: 'timestamp', id: 'id', partnerId: 'partnerId',
     action: 'action', actorEmail: 'actorEmail', resourceType: 'resourceType',
-    resourceName: 'resourceName', details: 'details'
+    resourceName: 'resourceName', details: 'details', result: 'result'
   },
   users: { id: 'id', name: 'name', email: 'email' },
   devices: { agentId: 'agentId', hostname: 'hostname', displayName: 'displayName', siteId: 'siteId' }
@@ -101,6 +101,7 @@ describe('GET /audit-logs/export honours the list filters (#8366)', () => {
     ['date range', 'from=2026-10-01T00:00:00.000Z&to=2026-10-09T00:00:00.000Z', '/audit-logs'],
     ['action', 'action=device.update', '/audit-logs'],
     ['resource', 'resource=device', '/audit-logs'],
+    ['result', 'result=failure,denied', '/audit-logs'],
     ['user', 'user=riley', '/audit-logs'],
     ['search', 'q=needle', '/audit-logs/search'],
     ['all combined', 'from=2026-10-01T00:00:00.000Z&to=2026-10-09T00:00:00.000Z&action=device&resource=dev&user=riley&q=needle', '/audit-logs/search'],
@@ -179,6 +180,22 @@ describe('GET /audit-logs/export honours the list filters (#8366)', () => {
     expect(params.filter((p: unknown) => p === '%dana@example.com%').length).toBe(3);
     expect(params).toEqual(expect.arrayContaining(['actorEmail', 'email', 'name']));
     expect(text).toContain('ilike');
+  });
+
+  it('?result= keeps the lines with one of the named results', async () => {
+    const res = await app.request('/audit-logs/logs?result=failure,denied&skipCount=true&limit=5');
+    expect(res.status).toBe(200);
+    const { sql: text, params } = JSON.parse(render(lastWhere()));
+    expect(params).toEqual(expect.arrayContaining(['result', 'failure', 'denied']));
+    expect(text).toContain('accessible_orgs_sentinel');
+  });
+
+  it.each(['nonsense', 'failure,nonsense', ','])('?result=%s is refused, not ignored', async (value) => {
+    for (const path of ['/audit-logs', '/audit-logs/export']) {
+      const res = await app.request(`${path}?result=${value}`);
+      expect(res.status).toBe(400);
+    }
+    expect(queryWheres).toHaveLength(0);
   });
 
   it('rejects a pinned org the caller cannot access, like the list (403)', async () => {

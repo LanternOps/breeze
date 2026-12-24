@@ -164,7 +164,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Durchschnittliche Dauer nach Tool (ms)",
     "avgMs": "Durchschn. ms",
-    "executionsOverTime": "Hinrichtungen im Laufe der Zeit",
+    "executionsOverTime": "Ausführungen im Zeitverlauf",
     "mostUsedToolsTop10": "Am häufigsten verwendete Tools (Top 10)",
     "noDurationDataAvailable": "Keine Daten zur Dauer verfügbar",
     "noToolExecutionsInThisTimePeriod": "Keine Tool-Ausführungen in diesem Zeitraum.",
@@ -612,7 +612,9 @@
     "notMeasuredTitle": "Noch kein Gerät wurde gemessen",
     "notMeasuredDescription": "Die Bewertung erscheint, sobald ein Gerät seine Sicherheitsdaten gesendet hat.",
     "weight": "Gewicht",
-    "weighted": "Gewichtet"
+    "weighted": "Gewichtet",
+    "noData_one": "{{countLabel}} Gerät hat keine Daten gesendet",
+    "noData_other": "{{countLabel}} Geräte haben keine Daten gesendet"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Über alle Assets hinweg",
@@ -791,7 +793,9 @@
     "startedColumn": "Begonnen",
     "status": "Status: {{status}}",
     "status2": "Status",
-    "type": "Typ"
+    "type": "Typ",
+    "submittingScans_one": "Scan wird an {{count}} Gerät gesendet...",
+    "submittingScans_other": "Scans werden an {{count}} Geräte gesendet..."
   },
   "threatActionDialog": {
     "kill": {
@@ -1350,7 +1354,8 @@
       "none": "– keine –",
       "daysNoneEveryDay": "Tage (keine = jeden Tag)",
       "timezoneOptional": "Zeitzone (optional)",
-      "enabled": "Aktiviert"
+      "enabled": "Aktiviert",
+      "chooseOrganization": "Organisation auswählen"
     },
     "fields": {
       "signer": "Unterzeichner",
@@ -2066,7 +2071,9 @@
     "activeBaselines": "Aktive Baselines",
     "pendingRemediations": "Ausstehende Abhilfemaßnahmen",
     "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken.",
-    "notScannedYet": "Noch nichts gescannt"
+    "notScannedYet": "Noch nichts gescannt",
+    "scanFailed_one": "Scan auf {{count}} Gerät fehlgeschlagen",
+    "scanFailed_other": "Scan auf {{count}} Geräten fehlgeschlagen"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Hostnamen oder Baseline suchen...",
@@ -2095,7 +2102,10 @@
       "high": "hoch",
       "critical": "kritisch"
     },
-    "noFailedFindings": "Keine fehlgeschlagenen Feststellungen."
+    "noFailedFindings": "Keine fehlgeschlagenen Feststellungen.",
+    "scanFailed": "Scan fehlgeschlagen",
+    "nothingEvaluated": "Der Scan hat keine Prüfung ausgewertet.",
+    "noReason": "Das Gerät hat keinen Grund genannt."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",
@@ -2521,7 +2531,8 @@
       "devices": "Geräte",
       "created": "Erstellt",
       "expires": "Läuft ab",
-      "actions": "Aktionen"
+      "actions": "Aktionen",
+      "requestedBy": "Angefragt von"
     },
     "baselineState": {
       "changed": "Die Baseline wurde seit dieser Anfrage geändert. Stellen Sie eine neue Anfrage, um die aktuellen Einstellungen anzuwenden.",
@@ -2530,6 +2541,20 @@
     "recordedSettings": {
       "summary": "Erfasste Einstellungen ({{count}})",
       "target": "Betriebssystem: {{osType}} · Profil: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Angefragt von: {{name}}",
+      "you": "Sie",
+      "requesterLoading": "Name wird geladen...",
+      "requesterUnnamed": "Anderer Benutzer (Name nicht verfügbar)",
+      "namesLoading": "Gerätenamen werden geladen...",
+      "unnamedDevices_one": "{{count}} weiteres Gerät, dessen Name nicht angezeigt werden kann",
+      "unnamedDevices_other": "{{count}} weitere Geräte, deren Namen nicht angezeigt werden können"
+    },
+    "executeQuestion": {
+      "title_one": "Sicherheitseinstellungen von {{count}} Gerät ändern?",
+      "title_other": "Sicherheitseinstellungen von {{count}} Geräten ändern?",
+      "message": "Breeze wendet die Baseline „{{baseline}}“ jetzt auf diese Geräte an:"
     }
   },
   "securityScansPage": {
@@ -2994,5 +3019,40 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Offene Ports",
+      "osCurrency": "Version des Betriebssystems"
+    },
+    "threatStatus": {
+      "restored": "Wiederhergestellt"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Gut",
+      "warning": "Warnung",
+      "critical": "Kritisch",
+      "noData": "Keine Daten"
+    },
+    "trend": {
+      "improving": "Verbessert sich",
+      "stable": "Stabil",
+      "declining": "Verschlechtert sich"
+    },
+    "scanStatus": {
+      "queued": "In der Warteschlange",
+      "waitingForDevice": "Warten auf das Gerät"
+    }
+  },
+  "securityPromotion": {
+    "title": "Sicherheitsvorfall erstellen?",
+    "message": "Breeze erstellt aus diesem Fund einen Sicherheitsvorfall unter „Sicherheitsreaktion“. Auf dem Gerät ändert sich nichts.",
+    "confirm": "Vorfall erstellen",
+    "created": "Der Sicherheitsvorfall wurde erstellt.",
+    "open": "Vorfall öffnen"
   }
 }

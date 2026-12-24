@@ -1371,7 +1371,9 @@
         "identity": "kimlik",
         "automation": "otomasyon",
         "asset": "varlık"
-      }
+      },
+      "userNotPicked": "Kullanıcıyı listeden seçin. Filtre uygulanmaz.",
+      "result": "Sonuç"
     },
     "auditLogDetail": {
       "title": "Denetim Günlüğü Ayrıntısı",
@@ -1435,7 +1437,8 @@
       "results": {
         "success": "Başarılı",
         "failure": "Başarısız",
-        "denied": "Reddedildi"
+        "denied": "Reddedildi",
+        "dispatched": "Gönderildi"
       },
       "object": "denetim günlükleri",
       "exportCut": "{{total}} satır eşleşiyor. Dışa aktarma yalnızca en yeni {{limit}} satırı yazar ve bunu dosyada belirtir. Kalanları almak için daha kısa bir tarih aralığına göre filtreleyin.",

@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Adiar",
-        "description": "Adiar a decisão e revisar mais tarde."
+        "description": "Adie a decisão. Nenhum anel instala o patch antes da data; depois dela, as regras do anel voltam a valer."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "chooseDeferUntil": "Escolha até quando o patch deve ficar adiado",
-      "updateFailed": "Falha ao atualizar a aprovação do patch"
+      "updateFailed": "Falha ao atualizar a aprovação do patch",
+      "deferUntilPast": "Escolha um momento no futuro. Até lá, o patch não é instalado."
     },
     "toast": {
       "approved": "Patch aprovado",
       "declined": "Patch recusado",
       "declinedAllRings": "Patch recusado em todos os anéis de atualização",
-      "deferred": "Patch adiado"
+      "deferred": "Patch adiado",
+      "unapproved": "Aprovação removida. O patch não é instalado até ser aprovado novamente.",
+      "unapprovedAllRings": "Aprovação removida em todos os anéis de atualização. O patch não é instalado até ser aprovado novamente."
     },
     "allRings": {
       "label": "Limpar todas as aprovações de anéis",
@@ -72,7 +75,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% em conformidade",
-      "devices": "{{compliant}} de {{total}} dispositivos",
+      "devices": "{{compliant}} de {{total}} dispositivos verificados",
       "pendingDevices": "{{count}} com patches pendentes",
       "approved": "{{count}} aprovados",
       "pendingApproval": "{{count}} aguardando aprovação",
@@ -81,7 +84,10 @@
       "critical": "{{count}} críticos",
       "reboot": "{{count}} reinicialização",
       "imagesNotChecked_one": "{{count}} imagem de contêiner não verificada",
-      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas"
+      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas",
+      "noneScanned": "Nenhum dispositivo foi verificado em busca de patches ainda",
+      "notScanned_one": "{{count}} dispositivo não verificado",
+      "notScanned_other": "{{count}} dispositivos não verificados"
     },
     "table": {
       "status": "Status",
@@ -98,7 +104,8 @@
       "ok": "OK",
       "outstanding": "{{count}} pendentes",
       "imagesBehind_one": "{{count}} imagem desatualizada",
-      "imagesBehind_other": "{{count}} imagens desatualizadas"
+      "imagesBehind_other": "{{count}} imagens desatualizadas",
+      "notScanned": "Não verificado"
     },
     "reboot": {
       "offlineTitle": "O dispositivo está offline — isso reflete o estado do SO no último check-in e pode estar desatualizado.",
@@ -127,7 +134,9 @@
       "messageOne": "{{action}} em {{count}} dispositivo em {{org}}?",
       "messageMany": "{{action}} em {{count}} dispositivos em {{org}}?",
       "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?",
-      "chosen": "Escolhidos na aba Patches: {{patches}}"
+      "chosen": "Escolhidos na aba Patches: {{patches}}",
+      "leftOut_one": "{{count}} dos {{ticked}} dispositivos marcados fica de fora: {{reason}}.",
+      "leftOut_other": "{{count}} dos {{ticked}} dispositivos marcados ficam de fora: {{reason}}."
     },
     "quickFilters": {
       "needsPatches": "Patches pendentes",
@@ -135,7 +144,8 @@
       "failed": "Instalações com falha",
       "reboot": "Reinicialização pendente",
       "thirdParty": "Pendentes de terceiros",
-      "compliant": "Em conformidade"
+      "compliant": "Em conformidade",
+      "notScanned": "Não verificado"
     },
     "fields": {
       "compliant": "Em conformidade com patches",
@@ -167,6 +177,16 @@
       "notStarted": "{{count}} de {{total}} trabalhos de patches foram criados, mas ainda não iniciados. O Breeze tenta de novo automaticamente.",
       "nothingApproved": "Nenhum patch aprovado para instalar",
       "busy": "Uma verificação ou instalação de patches ainda está sendo enviada. Aguarde a conclusão."
+    },
+    "held": {
+      "heading": "Versões retidas não são instaladas:",
+      "item_one": "{{title}} (em {{count}} dispositivo)",
+      "item_other": "{{title}} (em {{count}} dispositivos)",
+      "more_one": "e mais {{count}}",
+      "more_other": "e mais {{count}}",
+      "checking": "Verificando versões retidas...",
+      "failed": "Não foi possível verificar as versões retidas. O trabalho as deixa de fora e informa quais são.",
+      "matching": "Versões retidas não são instaladas. O trabalho informa cada uma que deixa de fora."
     }
   },
   "patchInstallHistory": {
@@ -275,7 +295,11 @@
       "pending": "Pendente",
       "approved": "Aprovado",
       "declined": "Recusado",
-      "deferred": "Adiado"
+      "deferred": "Adiado",
+      "approvedByRing": "Aprovado pelo anel",
+      "approvedByRingHint": "As regras do anel aprovam este patch e a próxima execução agendada o instala. Ninguém precisa decidir.",
+      "deferredUntil": "Adiado até {{date}}",
+      "deferredUndated": "Adiado até alguém decidir"
     },
     "filters": {
       "allSeverities": "Todas as severidades",
@@ -298,7 +322,8 @@
       "declineCount": "Recusar {{count}}",
       "deployCount": "Implantar {{count}}",
       "clearSelection": "Limpar seleção",
-      "tryAgain": "Tentar novamente"
+      "tryAgain": "Tentar novamente",
+      "change": "Alterar"
     },
     "selection": {
       "selected": "{{count}} selecionados",
@@ -531,7 +556,8 @@
       "held_version": "Ignorado: a versão oferecida a este dispositivo está retida, então não foi instalada.",
       "agent_too_old_for_held_package": "Ignorado: este pacote tem uma versão retida e o agente do dispositivo é antigo demais para verificar qual versão ele instalaria. Atualize o agente para instalá-lo.",
       "all_patches_held": "Ignorado: todas as atualizações aprovadas para este dispositivo estão retidas ou precisam de um agente mais novo para verificar as versões retidas.",
-      "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais."
+      "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais.",
+      "deferred_by_decision": "Ignorado: alguém adiou este patch, então ele aguarda até a data ou uma nova decisão."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",

@@ -54,8 +54,8 @@ export default function ConfigurationPoliciesPage() {
   const jwtClaims = useJwtClaims();
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
-  // UX only; the copy route re-checks. An unknown permission list is left to the server.
-  const canCopy = !permissions || hasPermission(permissions, "devices", "write");
+  // UX only; the create and copy routes re-check. An unknown permission list is left to the server.
+  const canWrite = !permissions || hasPermission(permissions, "devices", "write");
   const [selectedPolicy, setSelectedPolicy] = useState<ConfigPolicy | null>(
     null,
   );
@@ -303,7 +303,7 @@ export default function ConfigurationPoliciesPage() {
               "policies:configurationPolicies.configurationPoliciesPage.breezeDefaults",
             )}
           </a>
-          <a
+          {canWrite && <a
             href="/configuration-policies/new"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
@@ -311,7 +311,7 @@ export default function ConfigurationPoliciesPage() {
             {i18n.t(
               "policies:configurationPolicies.configurationPoliciesPage.newPolicy",
             )}
-          </a>
+          </a>}
         </div>
       </div>
 
@@ -393,7 +393,8 @@ export default function ConfigurationPoliciesPage() {
         }
         onEdit={handleEdit}
         onDelete={handleDelete}
-        onCopy={canCopy ? setCopySource : undefined}
+        canCreate={canWrite}
+        onCopy={canWrite ? setCopySource : undefined}
       />
 
       {copySource && (

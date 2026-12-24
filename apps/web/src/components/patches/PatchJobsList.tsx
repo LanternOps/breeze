@@ -9,6 +9,8 @@ import { asList, hasList } from '@/lib/asList';
 import '../../lib/i18n';
 import { useKnownTotal } from '../shared/list/useKnownTotal';
 import { EmptyState, ReadRegion, readBody, useRead } from '../shared/states';
+import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
 
 export type PatchJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -28,11 +30,11 @@ export type PatchJobRow = {
 const JOBS_PAGE_LIMIT = 25;
 
 const STATUS_STYLES: Record<PatchJobStatus, string> = {
-  scheduled: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  running: 'bg-amber-500/20 text-amber-700 border-amber-500/40',
-  completed: 'bg-green-500/20 text-green-700 border-green-500/40',
-  failed: 'bg-red-500/20 text-red-700 border-red-500/40',
-  cancelled: 'bg-muted text-muted-foreground border-border',
+  scheduled: PATCH_CHIP.info,
+  running: PATCH_CHIP.warn,
+  completed: PATCH_CHIP.good,
+  failed: PATCH_CHIP.bad,
+  cancelled: PATCH_CHIP.neutral,
 };
 
 function normalizeJob(row: Record<string, unknown>): PatchJobRow {
@@ -110,7 +112,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
                   onClick={() => onSelectJob(job.id)}
                   className="cursor-pointer transition hover:bg-muted/40"
                 >
-                  <td className="max-w-xs truncate px-4 py-3 font-medium">{job.name}</td>
+                  <td className="max-w-xs truncate px-4 py-3 font-medium">{patchJobName(job.name)}</td>
                   <td className="px-4 py-3">
                     <span className={cn('inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
                       {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
@@ -131,7 +133,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
             {jobs.map((job) => (
               <DataCard key={job.id} onClick={() => onSelectJob(job.id)}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{job.name}</span>
+                  <span className="min-w-0 truncate font-medium">{patchJobName(job.name)}</span>
                   <span className={cn('inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
                     {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
                   </span>

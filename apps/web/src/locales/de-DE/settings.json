@@ -3404,7 +3404,8 @@
           "no_ring_resolved": "Das Gerät hat keinen Update-Ring",
           "ring_reference_invalid": "Update-Ring der Richtlinie ist ungültig",
           "unsupported_user_scope": "Installation pro Benutzer, die Breeze noch nicht anwenden kann",
-          "device_not_in_org": "Gerät gehört nicht zu dieser Organisation"
+          "device_not_in_org": "Gerät gehört nicht zu dieser Organisation",
+          "deferred_by_decision": "Zurückgestellt: wartet auf sein Datum oder eine neue Entscheidung"
         },
         "failureClasses": {
           "transient": "Vorübergehend",

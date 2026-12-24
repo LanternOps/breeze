@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Otomasyon getirilemedi",
+      "fetch": "İş yüklenemedi",
       "generic": "Bir hata oluştu",
-      "save": "Otomasyon kaydedilemedi",
+      "save": "İş kaydedilemedi",
       "invalidTarget": "Cihaz hedefi geçersiz: {{detail}}"
     },
-    "loading": "Otomasyon yükleniyor...",
+    "loading": "İş yükleniyor...",
     "breadcrumb": {
       "automations": "İşler",
-      "new": "Yeni Otomasyon",
-      "edit": "Otomasyonu Düzenle"
+      "new": "Yeni iş",
+      "edit": "İşi düzenle"
     },
     "title": {
-      "create": "Otomasyon Oluşturun",
-      "edit": "Otomasyonu Düzenle"
+      "create": "İş oluştur",
+      "edit": "İşi düzenle"
     },
     "description": {
-      "create": "Tetikleyiciler, koşullar ve eylemlerle otomatik bir iş akışı oluşturun.",
-      "edit": "Otomasyon yapılandırmasını değiştirin."
+      "create": "Tetikleyici, koşullar ve eylemlerle bir iş oluşturun.",
+      "edit": "İşin ne yaptığını ve ne zaman çalıştığını değiştirin."
     },
     "managed": {
       "title": "Yapay zeka aracısı tarafından yönetiliyor",
-      "description": "Bu otomasyon, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın."
+      "description": "Bu iş, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın."
     },
     "actions": {
-      "create": "Otomasyon Oluşturun",
+      "create": "İş oluştur",
       "saveChanges": "Değişiklikleri Kaydet",
       "backToAutomations": "İşlere Dön"
-    }
+    },
+    "saved": "“{{name}}” işi kaydedildi"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Değer gerekli",
-      "nameRequired": "Otomasyon adı gerekli",
+      "nameRequired": "İş adı gereklidir",
       "actionRequired": "En az bir işlem gerekli",
       "failureChannelRequired": "“Durdur ve Bildir” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
@@ -144,7 +145,7 @@
       "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
     },
     "actions": {
-      "saveAutomation": "Otomasyonu kaydet",
+      "saveAutomation": "İşi kaydet",
       "copyUrl": "URL'yi kopyala",
       "addCondition": "Koşul Ekle",
       "addAction": "Eylem Ekle",
@@ -153,12 +154,12 @@
     "scope": {
       "title": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
-      "partnerWide": "(iş ortağı çapında otomasyon)",
+      "partnerWide": "(iş ortağı genelinde iş)",
       "organizationOnly": "Yalnızca bu kuruluş",
       "orgUnset": "Kaydetmeden önce bu işin ait olduğu kuruluşu seçin."
     },
     "fields": {
-      "name": "Otomasyon adı",
+      "name": "İş adı",
       "cronExpression": "Cron İfadesi",
       "eventType": "Etkinlik Türü",
       "webhookUrl": "Web kancası URL'si",
@@ -223,7 +224,10 @@
     "partnerTargetBlocked": "Bu ortak geneli otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, ortağın cihaz grupları veya Gelişmiş Filtre olarak değiştirin.",
     "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin.",
     "channels": {
-      "loadFailed": "Bildirim kanalları yüklenemedi."
+      "loadFailed": "Bildirim kanalları yüklenemedi.",
+      "removedAction": "Bu bildirim kanalı artık yok. Kaydetmeden önce başka bir kanal seçin veya eylemi kaldırın.",
+      "removedFailure": "Bu bildirim kanalı artık yok. Kaydetmeden önce başka bir kanal seçin.",
+      "removedOther": "Artık yok: kaydetmeden önce kaldırın."
     },
     "lists": {
       "reading": "Diğer girişler okunuyor: şu ana kadar {{shown}} / {{total}}.",
@@ -240,9 +244,9 @@
       "hoursAgo": "{{count}}h önce",
       "daysAgo": "{{count}}d önce"
     },
-    "title": "Otomasyonlar",
-    "summary": "{{shown}} / {{total}} otomasyon",
-    "searchPlaceholder": "Arama otomasyonları...",
+    "title": "İşler",
+    "summary": "{{total}} işten {{shown}} tanesi",
+    "searchPlaceholder": "İş ara...",
     "filters": {
       "allTriggers": "Tüm Tetikleyiciler",
       "allStatus": "Tüm Durumlar",
@@ -259,7 +263,7 @@
       "trigger": "Tetikleyici",
       "lastRun": "Son Çalıştırma"
     },
-    "empty": "Otomasyon bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "empty": "İş bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "read": {
       "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
       "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
@@ -271,19 +275,29 @@
       "emptySoFar": "Şu ana kadar okunan {{read}} işte eşleşme yok. Kalanı hâlâ okunuyor.",
       "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
     },
-    "partnerWideTitle": "İş ortağı çapında otomasyon — her kuruluş için geçerlidir",
+    "partnerWideTitle": "İş ortağı genelinde iş: her kuruluş için geçerlidir",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
-    "managedByAgentHint": "Bu otomasyon, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
+    "managedByAgentHint": "Bu iş, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
     "never": "Hiçbir zaman",
     "actions": {
       "runNow": "Şimdi çalıştır",
-      "runHistory": "Çalıştırma Geçmişi"
+      "runHistory": "Çalıştırma Geçmişi",
+      "runNowNamed": "“{{name}}” işini şimdi çalıştır",
+      "editNamed": "“{{name}}” işini düzenle",
+      "moreNamed": "“{{name}}” için diğer eylemler",
+      "enabledNamed": "“{{name}}” etkin"
     },
     "pagination": {
       "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
       "page": "Sayfa {{page}} / {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} tane daha Akışlar’a taşındı",
+    "movedToFlows_one": "{{formatted}} tane daha Akışlar’a taşındı",
+    "movedToFlows_other": "{{formatted}} tane daha Akışlar’a taşındı",
+    "managedByAgents": "{{formatted}} tane daha yapay zeka aracıları tarafından yönetiliyor",
+    "managedByAgents_one": "{{formatted}} tane daha yapay zeka aracısı tarafından yönetiliyor",
+    "managedByAgents_other": "{{formatted}} tane daha yapay zeka aracıları tarafından yönetiliyor"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -412,30 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Başlıksız Otomasyon"
+      "untitled": "Başlıksız iş"
     },
     "errors": {
-      "fetch": "Otomasyonlar getirilemedi",
+      "fetch": "İşler yüklenemedi",
       "generic": "Bir hata oluştu",
-      "run": "Otomasyon çalıştırılamadı",
-      "enable": "Otomasyon etkinleştirilemedi",
-      "disable": "Otomasyon devre dışı bırakılamadı",
-      "delete": "Otomasyon silinemedi"
+      "run": "İş çalıştırılamadı",
+      "enable": "İş etkinleştirilemedi",
+      "disable": "İş devre dışı bırakılamadı",
+      "delete": "İş silinemedi"
     },
-    "loading": "Otomasyonlar yükleniyor...",
+    "loading": "İşler yükleniyor...",
     "refreshFailed": "Liste yeniden okunamadı. İşleri önceki hâlleriyle gösteriyor.",
     "link": {
       "missing": "Bu bağlantıdaki iş burada değil. Silinmiş, bir monitöre ait veya erişiminiz yok.",
       "failed": "Bu bağlantıdaki iş okunamadı."
     },
     "title": "İşler",
-    "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı otomasyonlar.",
+    "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı işler.",
     "actions": {
-      "new": "Yeni Otomasyon",
+      "new": "Yeni iş",
       "deleting": "Siliniyor..."
     },
     "deleteDialog": {
-      "title": "Otomasyonu Sil",
+      "title": "İşi sil",
       "confirmPrefix": "Silmek istediğinizden emin misiniz?",
       "confirmSuffix": "Bu işlem geri alınamaz."
     },
@@ -453,6 +467,11 @@
       "view": "Çalıştırmayı görüntüle",
       "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
       "viewHistory": "Çalıştırma geçmişini görüntüle"
+    },
+    "toast": {
+      "enabled": "“{{name}}” etkinleştirildi",
+      "disabled": "“{{name}}” devre dışı bırakıldı",
+      "deleted": "“{{name}}” silindi"
     }
   },
   "executionDetails": {
@@ -814,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır"
+      "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır",
+      "someRunWhenOnline": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır",
+      "someRunWhenOnline_one": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihaz çevrimiçi olunca çalışır",
+      "someRunWhenOnline_other": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır"
     },
     "targetMode": {
       "label": "Çalıştırılacak yer",
@@ -875,7 +897,7 @@
     "breadcrumb": {
       "scripts": "Komut Dosyaları",
       "script": "Komut Dosyası",
-      "executions": "İnfazlar"
+      "executions": "Çalıştırmalar"
     },
     "title": "Yürütme Geçmişi",
     "fields": {

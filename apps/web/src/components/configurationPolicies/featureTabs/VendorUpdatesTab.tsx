@@ -247,7 +247,7 @@ export default function VendorUpdatesTab({
     if (result) onLinkChanged(result, 'oem_updates');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id))) onLinkChanged(null, 'oem_updates');
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink }))) onLinkChanged(null, 'oem_updates');
   };
 
   const setVendor = (lane: OemLane, patch: Partial<VendorState>) =>

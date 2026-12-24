@@ -484,6 +484,18 @@ describe('TicketWorkbench assignee picker', () => {
     vi.clearAllMocks();
   });
 
+  it('offers only people who can sign in, and keeps the name of an assignee who no longer can', async () => {
+    const person = (id: string, name: string, status: string) => ({ id, name, email: `${id}@test.com`, status });
+    mockTicketApiWithUsers(
+      { 'tk-1': makeTicket({ assignedTo: 'u-off', assigneeName: null }) },
+      [person('u-on', 'Active Ann', 'active'), person('u-off', 'Disabled Dan', 'disabled'), person('u-gone', 'Disabled Eve', 'disabled'), person('u-inv', 'Invited Ivy', 'invited')],
+    );
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-assignee') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Disabled Dan', 'Active Ann']);
+    expect(select.value).toBe('u-off');
+  });
+
   it('shows an assignee select when /users succeeds; changing value POSTs /assign', async () => {
     const users = [{ id: 'u-9', name: 'Alice', email: 'alice@test.com' }];
     mockTicketApiWithUsers({ 'tk-1': makeTicket() }, users);
@@ -1545,6 +1557,26 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     // Discriminating assertion: an orphan <select> value with no matching option
     // reads as '' in jsdom, so assert the actual chosen status, not just non-empty.
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
+  });
+
+  it('says the status change was not saved when the ticket is closed with the form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    showToast.mockClear();
+    unmount();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('says nothing when the ticket is closed without a form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    unmount();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('says the status change was not saved when the resolve form is left by switching tickets', async () => {

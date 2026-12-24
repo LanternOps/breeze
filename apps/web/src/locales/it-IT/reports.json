@@ -69,7 +69,8 @@
       "nothingToMeasure": "Nessun dispositivo registrato da misurare"
     },
     "chartWidget": {
-      "noData": "Nessun dato disponibile"
+      "noData": "Nessun dato disponibile",
+      "readFailed": "Impossibile caricare questi dati"
     },
     "dashboardGrid": {
       "drag": "Trascina",
@@ -1648,6 +1649,9 @@
       "ownerIneligible": "Non puoi essere proprietario di un report per queste organizzazioni: {{list}}",
       "ccTooMany": "Troppi indirizzi in copia interna (massimo {{max}}).",
       "otherOrgs": "altre organizzazioni"
+    },
+    "reportExport": {
+      "deviceGroups": "Gruppi di dispositivi: {{names}}"
     }
   }
 }
