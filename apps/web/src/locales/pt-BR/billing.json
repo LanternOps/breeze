@@ -789,6 +789,26 @@
         "replaces": "Os novos orçamentos que usam “{{name}}” recebem a versão {{number}} em vez da versão {{current}}. Os orçamentos que já contêm o modelo mantêm a versão que têm. Uma versão publicada não pode mais ser alterada.",
         "older": "A versão {{number}} de “{{name}}” é anterior à versão em uso: os novos orçamentos continuam usando a versão {{current}}. Uma versão publicada não pode mais ser alterada."
       },
+      "version": {
+        "open": "Abrir v{{number}}",
+        "title": "Versão {{number}}",
+        "unknownTitle": "Versão não encontrada",
+        "unknown": "Este modelo não tem essa versão.",
+        "notEdited": "Somente leitura. Esta não é a versão que está sendo editada.",
+        "edited": "Somente leitura. O texto no editor partiu desta versão; este é o texto como foi salvo.",
+        "saved": "Salva",
+        "published": "Publicada",
+        "notPublished": "Não publicada",
+        "author": "Autor",
+        "authorHidden": "Não visível para você",
+        "authorLoading": "Carregando nome…",
+        "authorUnknown": "Não foi possível ler o nome",
+        "readFailed": "Não foi possível ler o texto desta versão",
+        "empty": "Esta versão não contém texto.",
+        "uploaded": "Esta versão é um PDF enviado.",
+        "download": "Baixar PDF",
+        "fileFailed": "Não foi possível ler o PDF desta versão"
+      },
       "details": {
         "title": "Nome e descrição",
         "success": "Detalhes do modelo salvos",

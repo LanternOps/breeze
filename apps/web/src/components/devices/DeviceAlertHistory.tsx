@@ -135,42 +135,8 @@ export default function DeviceAlertHistory({
     fetchAlerts();
   }, [fetchAlerts]);
 
-  // This route does not carry the end of a suppression; the alerts list does.
-  // One more read, only when a suppressed alert is shown. Without an answer the
-  // row makes no claim about the end.
-  const canReadAlerts = can("alerts", "read");
-  const hasSuppressed = alerts.some((a) => a.status === "suppressed" && a.suppressedUntil === undefined);
-  const [suppressionEnds, setSuppressionEnds] = useState<ReadonlyMap<string, string | null>>(new Map());
-  useEffect(() => {
-    if (!hasSuppressed || !canReadAlerts) return;
-    let current = true;
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(
-          `/alerts?${new URLSearchParams({ deviceId, status: "suppressed", limit: "100" })}`,
-          // Like the rows: the device decides, not the organization in the header.
-          { skipOrgIdInjection: true },
-        );
-        if (!response.ok) throw new Error(`suppressed alerts: ${response.status}`);
-        const rows: { id: string; suppressedUntil?: string | null }[] = (await response.json())?.data ?? [];
-        if (current) setSuppressionEnds(new Map(rows.flatMap((r) => (r.suppressedUntil === undefined ? [] : [[r.id, r.suppressedUntil] as const]))));
-      } catch (err) {
-        console.error("[device-alerts] reading the ends of suppressions failed", err);
-        if (current) setSuppressionEnds(new Map());
-      }
-    })();
-    return () => {
-      current = false;
-    };
-    // `alerts`: a re-read of the rows reads the ends again.
-  }, [alerts, canReadAlerts, deviceId, hasSuppressed]);
-
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-    // The re-read that follows drops the end again, so it is kept here as well.
-    if ("suppressedUntil" in patch) {
-      setSuppressionEnds((prev) => new Map(prev).set(id, patch.suppressedUntil as string | null));
-    }
   }, []);
 
   const actions = useAlertActions<ActionableItem>({
@@ -336,7 +302,7 @@ export default function DeviceAlertHistory({
                     {alertId && (
                       <AlertSuppressedUntil
                         status={status}
-                        suppressedUntil={alert.suppressedUntil === undefined ? suppressionEnds.get(alertId) : alert.suppressedUntil}
+                        suppressedUntil={alert.suppressedUntil}
                         className="mt-1"
                       />
                     )}

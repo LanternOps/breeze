@@ -789,6 +789,26 @@
         "replaces": "New quotes that use “{{name}}” get version {{number}} instead of version {{current}}. Quotes that already carry the template keep the version they have. A published version can no longer be changed.",
         "older": "Version {{number}} of “{{name}}” is older than the version in use: new quotes go on using version {{current}}. A published version can no longer be changed."
       },
+      "version": {
+        "open": "Open v{{number}}",
+        "title": "Version {{number}}",
+        "unknownTitle": "Version not found",
+        "unknown": "This template has no such version.",
+        "notEdited": "Read only. This is not the version being edited.",
+        "edited": "Read only. The text in the editor started from this version; this is the text as it was saved.",
+        "saved": "Saved",
+        "published": "Published",
+        "notPublished": "Not published",
+        "author": "Author",
+        "authorHidden": "Not shown to you",
+        "authorLoading": "Loading name…",
+        "authorUnknown": "Name could not be read",
+        "readFailed": "The text of this version could not be read",
+        "empty": "This version holds no text.",
+        "uploaded": "This version is an uploaded PDF.",
+        "download": "Download PDF",
+        "fileFailed": "The PDF of this version could not be read"
+      },
       "details": {
         "title": "Name and description",
         "success": "Template details saved",

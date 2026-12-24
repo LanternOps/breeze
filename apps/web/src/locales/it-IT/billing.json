@@ -789,6 +789,26 @@
         "replaces": "I nuovi preventivi che usano “{{name}}” ricevono la versione {{number}} invece della versione {{current}}. I preventivi che contengono già il modello mantengono la loro versione. Una versione pubblicata non può più essere modificata.",
         "older": "La versione {{number}} di “{{name}}” è precedente a quella in uso: i nuovi preventivi continuano a usare la versione {{current}}. Una versione pubblicata non può più essere modificata."
       },
+      "version": {
+        "open": "Apri v{{number}}",
+        "title": "Versione {{number}}",
+        "unknownTitle": "Versione non trovata",
+        "unknown": "Questo modello non ha questa versione.",
+        "notEdited": "Sola lettura. Questa non è la versione in fase di modifica.",
+        "edited": "Sola lettura. Il testo nell’editor è partito da questa versione; questo è il testo salvato.",
+        "saved": "Salvata",
+        "published": "Pubblicata",
+        "notPublished": "Non pubblicata",
+        "author": "Autore",
+        "authorHidden": "Non visibile per te",
+        "authorLoading": "Caricamento nome…",
+        "authorUnknown": "Impossibile leggere il nome",
+        "readFailed": "Impossibile leggere il testo di questa versione",
+        "empty": "Questa versione non contiene testo.",
+        "uploaded": "Questa versione è un PDF caricato.",
+        "download": "Scarica PDF",
+        "fileFailed": "Impossibile leggere il PDF di questa versione"
+      },
       "details": {
         "title": "Nome e descrizione",
         "success": "Dettagli del modello salvati",

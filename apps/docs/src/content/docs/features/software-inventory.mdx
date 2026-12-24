@@ -255,7 +255,7 @@ Deployments support two scheduling modes:
 - **Immediate**: When no `scheduleAt` field is provided, the deployment enters `pending` status and begins execution as soon as targeted devices check in.
 - **Scheduled**: When `scheduleAt` is set to an ISO 8601 datetime string, the deployment enters `queued` status and waits until the scheduled time.
 
-The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range.
+The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
 
 ### Deployment Schema Fields
 
@@ -270,7 +270,7 @@ The database schema also supports associating a deployment with a **maintenance 
 | `targetIds` | JSON | Array of target identifiers based on `targetType`. |
 | `scheduleType` | string | Scheduling mode (immediate, scheduled, maintenance_window). Max 30 characters. |
 | `scheduledAt` | timestamp | When the deployment should execute (for scheduled deployments). |
-| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. |
+| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. For a maintenance deployment the window must also be scheduled and must not have ended. |
 | `options` | JSON | Additional deployment options. |
 | `createdBy` | UUID | The user who created the deployment. |
 | `createdAt` | timestamp | When the deployment was created. |

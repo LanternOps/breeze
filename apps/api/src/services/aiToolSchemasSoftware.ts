@@ -5,11 +5,11 @@
  * `bootstrap_homebrew`, `manage_fleet_findings`, `manage_custom_fields`.
  *
  * Plain strict `z.object`s with an `action` enum where the tool multiplexes (no
- * top-level unions or refinements) so `toolActionEnum` can read
- * `.shape.action.options` and the chat SDK `tool()` declarations can take
- * `.shape` directly. Per-action required fields, and the route's own body
- * schemas, are applied in the handlers. No `z.undefined()` anywhere: it empties
- * the model's tool list.
+ * top-level unions) so `toolActionEnum` can read `.shape.action.options` and the
+ * chat SDK `tool()` declarations can take `.shape` directly; the one refinement,
+ * on `manage_software_deployments`, keeps `.shape`. Per-action required fields,
+ * and the route's own body schemas, are applied in the handlers. No
+ * `z.undefined()` anywhere: it empties the model's tool list.
  *
  * Deliberately ABSENT (W12 plan, "Not built"): a version `downloadUrl` reader
  * (presigned bearer URL), version upload, `preInstallScript` /
@@ -42,6 +42,16 @@ export const CUSTOM_FIELD_ACTIONS = ['create_definition', 'update_definition', '
  * Groups (whose membership is resolved at release and can hold the whole org), `all` and `filter` are absent.
  */
 export const MAX_DEPLOYMENT_DEVICE_TARGETS = 100;
+
+/**
+ * `create` installs at once by default, so a call that names a time or a window
+ * has to say the schedule type itself. The message when it does not, else null.
+ */
+export function missingScheduleType(input: { scheduleType?: unknown; scheduledAt?: unknown; maintenanceWindowId?: unknown }): string | null {
+  if (input.scheduleType !== undefined) return null;
+  if (input.scheduledAt === undefined && input.maintenanceWindowId === undefined) return null;
+  return "scheduleType is required with scheduledAt ('scheduled') or maintenanceWindowId ('maintenance')";
+}
 
 const PLATFORMS = ['windows', 'macos', 'linux'] as const;
 const INSTALL_METHOD_PLATFORMS = ['windows', 'macos'] as const;
@@ -123,7 +133,12 @@ export const softwareToolSchemas = {
     reason: z.string().max(500).optional(),
     limit: limit.optional(),
     offset: offset.optional(),
-  }).strict(),
+  }).strict().superRefine((value, ctx) => {
+    // validateToolInput runs this before a call is put to a person for approval.
+    // The handler keeps its own check.
+    const message = value.action === 'create' ? missingScheduleType(value) : null;
+    if (message) ctx.addIssue({ code: 'custom', path: ['scheduleType'], message });
+  }),
 
   get_device_software: z.object({
     deviceId: uuid,

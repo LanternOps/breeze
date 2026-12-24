@@ -789,6 +789,26 @@
         "replaces": "Las cotizaciones nuevas que usan «{{name}}» reciben la versión {{number}} en lugar de la versión {{current}}. Las cotizaciones que ya incluyen la plantilla conservan su versión. Una versión publicada ya no se puede cambiar.",
         "older": "La versión {{number}} de «{{name}}» es anterior a la versión en uso: las cotizaciones nuevas siguen usando la versión {{current}}. Una versión publicada ya no se puede cambiar."
       },
+      "version": {
+        "open": "Abrir v{{number}}",
+        "title": "Versión {{number}}",
+        "unknownTitle": "Versión no encontrada",
+        "unknown": "Esta plantilla no tiene esa versión.",
+        "notEdited": "Solo lectura. Esta no es la versión que se está editando.",
+        "edited": "Solo lectura. El texto del editor partió de esta versión; este es el texto tal como se guardó.",
+        "saved": "Guardada",
+        "published": "Publicada",
+        "notPublished": "No publicada",
+        "author": "Autor",
+        "authorHidden": "No visible para ti",
+        "authorLoading": "Cargando nombre…",
+        "authorUnknown": "No se pudo leer el nombre",
+        "readFailed": "No se pudo leer el texto de esta versión",
+        "empty": "Esta versión no tiene texto.",
+        "uploaded": "Esta versión es un PDF subido.",
+        "download": "Descargar PDF",
+        "fileFailed": "No se pudo leer el PDF de esta versión"
+      },
       "details": {
         "title": "Nombre y descripción",
         "success": "Detalles de la plantilla guardados",

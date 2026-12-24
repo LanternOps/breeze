@@ -15,6 +15,7 @@ export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './backupHealth';
 export * from './backupActiveJob';
+export * from './mssqlBackupChains';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';

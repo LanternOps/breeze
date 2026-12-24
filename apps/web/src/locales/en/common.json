@@ -2661,6 +2661,7 @@
         "affectedDevices": {
           "heading": "Affected devices you can see ({{total}})",
           "none": "There is no affected device that you can see for this incident.",
+          "gone": "Removed, or cannot be shown",
           "shownOfTotal": "Showing {{shown}} of {{total}}",
           "showMore": "Show more"
         }

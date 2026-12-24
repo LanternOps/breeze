@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Database, HardDrive, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { parseHashGrammar } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
@@ -168,6 +169,11 @@ function BackupDashboardInner() {
   const [overdueUnknown, setOverdueUnknown] = useState(false);
   const [attentionUnknown, setAttentionUnknown] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
+  // A link that names a job (`#overview&job=<id>`) needs the full list, which opens it.
+  const [linkedJob] = useHashState<string | null>(null, (h) => parseHashGrammar(h, ALL_TABS).params.job?.[0]);
+  useEffect(() => {
+    if (linkedJob) setShowAllJobs(true);
+  }, [linkedJob]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   // The API cuts both lists; these say how many there are in all.
@@ -293,6 +299,13 @@ function BackupDashboardInner() {
 
   useEffect(() => {
     fetchOverview();
+  }, [fetchOverview]);
+
+  // The overview was read when the page opened, so a job begun since is not in it.
+  // The full list reads the jobs itself.
+  const seeJobs = useCallback(() => {
+    setShowAllJobs(true);
+    void fetchOverview();
   }, [fetchOverview]);
 
   const handleRunAllClick = useCallback(async () => {
@@ -559,7 +572,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'mssql' && (
         <Suspense fallback={<TabFallback />}>
-          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} />
+          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} onSeeJobs={seeJobs} />
         </Suspense>
       )}
 
