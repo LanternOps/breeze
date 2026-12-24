@@ -1338,7 +1338,13 @@ export default function DeploymentWizard({
             )}
             <StateRegion label={i18n.t("policies:software.deploymentWizard.selectSoftware")} className="space-y-3">
               {serverPage?.error ? (
-                <LoadErrorState error={serverPage.error} onRetry={serverPage.reload} testId="deployment-package-page-error" />
+                <LoadErrorState
+                  size="sm"
+                  error={serverPage.error}
+                  title={i18n.t("policies:software.deploymentWizard.catalogFailed")}
+                  onRetry={serverPage.reload}
+                  testId="deployment-package-page-error"
+                />
               ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
                 <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
               ) : filteredSoftware.length === 0 && query.trim() ? (
