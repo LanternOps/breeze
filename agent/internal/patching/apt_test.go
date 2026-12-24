@@ -490,6 +490,7 @@ func TestAptScanLooksForASourceOnlyWhenNeeded(t *testing.T) {
 // number, or that line belongs to another index.
 func TestAptUpdateProblemKeepsTheLastWordOfAnIndex(t *testing.T) {
 	for name, output := range map[string]string{
+		"failed after others":  "Hit:4 http://a.example noble InRelease\nGet:5 http://a.example ./ Packages [1 MB]\nErr:5 http://a.example ./ Packages\n  Hash Sum mismatch\n",
 		"failed after a start": "Get:5 http://a.example ./ Packages [1 MB]\nErr:5 http://a.example ./ Packages\n  Hash Sum mismatch\n",
 		"another one worked":   "Err:1 http://a.example noble InRelease\n  Could not resolve\nGet:11 http://b.example noble InRelease [1 kB]\nHit:2 http://c.example noble InRelease\n",
 		"ignored afterwards":   "Err:1 http://a.example noble InRelease\nIgn:1 http://a.example noble InRelease\n",
@@ -500,11 +501,18 @@ func TestAptUpdateProblemKeepsTheLastWordOfAnIndex(t *testing.T) {
 	}
 }
 
+func TestAptUpdateProblemEndsWithAnUnchangedIndex(t *testing.T) {
+	if got := aptUpdateProblem([]byte("Err:3 file:/repo ./ Packages\n  File not found\nHit:3 file:/repo ./ Packages\n")); got != "" {
+		t.Errorf("problem = %q, want none", got)
+	}
+}
+
 func TestAptUpdateErrorHidesCredentials(t *testing.T) {
 	const failed = "E: Failed to fetch http://user:secret@mirror.example/dists/x/InRelease  401  Unauthorized\n"
 	for name, update := range map[string]fakeAptResponse{
 		"exit 0":   {out: []byte(failed)},
 		"exit 100": {out: []byte(failed), err: errors.New("exit status 100")},
+		"@ in it":  {out: []byte(strings.Replace(failed, "secret", "p@secret", 1))},
 	} {
 		f := &fakeApt{responses: map[string]fakeAptResponse{"update": update, "list": {out: []byte(aptNothingToUpgrade)}}}
 		_, err := newTestApt(f, nil).Scan()

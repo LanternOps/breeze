@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The outputs were taken from choco 2.8 with one installed package. Every run
-// ended with exit code 0.
+// The outputs were taken from choco 2.8 and 1.4 with one installed package. Every
+// run ended with exit code 0.
 const (
 	chocoOneUpdate = "chocolatey-core.extension|1.3.3|1.4.0|false\r\n"
 
@@ -17,6 +17,9 @@ const (
 		"For more information on this issue and guidance in resolving the problem, see https://ch0.co/t/svcidx\r\n" +
 		"Unable to connect to source 'http://127.0.0.1:9/api/v2/':\r\n" +
 		" Object reference not set to an instance of an object\r\n"
+
+	choco1SourceFailed = "Error retrieving packages from source 'http://127.0.0.1:9/api/v2/':\r\n" +
+		" Error: ConnectFailure (Connection refused)\r\n"
 )
 
 type fakeChocoProvider struct{ output string }
@@ -44,6 +47,8 @@ func TestChocoOutdated(t *testing.T) {
 		// every package it did not find, so that a failed source gives no row.
 		{name: "source failed, no row", output: chocoSourceFailed, degraded: true},
 		{name: "one of two sources failed", output: chocoSourceFailed + chocoOneUpdate, want: []string{"chocolatey-core.extension@1.4.0"}, degraded: true},
+		{name: "choco 1, source failed, no row", output: choco1SourceFailed, degraded: true},
+		{name: "choco 1, one of two sources failed", output: choco1SourceFailed + chocoOneUpdate, want: []string{"chocolatey-core.extension@1.4.0"}, degraded: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			patches, covered, err := NewPatchManager(fakeChocoProvider{tc.output}).ScanWithCoverage()

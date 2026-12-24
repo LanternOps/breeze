@@ -3,15 +3,17 @@ package patching
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // validChocoPkgName matches valid Chocolatey package names (alphanumeric, dots, hyphens).
 var validChocoPkgName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.\-]{0,127}$`)
 
-// chocoSourceFailedMessage starts the line choco 2 writes for a source that
-// gave no answer. It goes on with the other sources and ends with exit code 0.
-const chocoSourceFailedMessage = "Unable to connect to source"
+// chocoSourceFailedMessages start the line choco writes for a source that gave
+// no answer: choco 2 the first, choco 1 the second. It goes on with the other
+// sources and ends with exit code 0.
+var chocoSourceFailedMessages = []string{"Unable to connect to source", "Error retrieving packages from source"}
 
 // parseChocoOutdated reads the output of `choco outdated -r`: a line
 // "name|installed|available|pinned" for each package. When a source gave no
@@ -25,7 +27,7 @@ func parseChocoOutdated(output []byte) ([]AvailablePatch, error) {
 		if line == "" {
 			continue
 		}
-		if sourceFailure == "" && strings.HasPrefix(line, chocoSourceFailedMessage) {
+		if sourceFailure == "" && slices.ContainsFunc(chocoSourceFailedMessages, func(m string) bool { return strings.HasPrefix(line, m) }) {
 			sourceFailure = strings.TrimSuffix(withoutURLCredentials(line), ":")
 		}
 		parts := strings.Split(line, "|")

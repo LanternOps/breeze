@@ -109,7 +109,7 @@ func truncatePatchOutput(output []byte) string {
 	if len(text) <= patchOutputLimit {
 		return text
 	}
-	return strings.TrimSpace(text[:patchOutputLimit]) + "... [truncated]"
+	return strings.TrimSpace(wholeCharacters(text[:patchOutputLimit])) + "... [truncated]"
 }
 
 // tailPatchOutput keeps the END of output, where apt and dpkg print the error
@@ -118,12 +118,17 @@ func tailPatchOutput(output []byte) string {
 	return tailPatchText(string(output), patchOutputLimit)
 }
 
+// wholeCharacters drops the part of a character that a cut by length left.
+func wholeCharacters(cut string) string {
+	return strings.ToValidUTF8(cut, "")
+}
+
 func tailPatchText(text string, limit int) string {
 	text = strings.TrimSpace(text)
 	if len(text) <= limit {
 		return text
 	}
-	return "[truncated] ..." + strings.TrimSpace(text[len(text)-limit:])
+	return "[truncated] ..." + strings.TrimSpace(wholeCharacters(text[len(text)-limit:]))
 }
 
 var urlCredentials = regexp.MustCompile(`://[^/\s]*@`)
@@ -139,7 +144,7 @@ func truncatePatchField(value string) string {
 	if len(value) <= patchFieldLimit {
 		return value
 	}
-	return strings.TrimSpace(value[:patchFieldLimit]) + "... [truncated]"
+	return strings.TrimSpace(wholeCharacters(value[:patchFieldLimit])) + "... [truncated]"
 }
 
 func truncatePatchDescription(value string) string {
@@ -147,7 +152,7 @@ func truncatePatchDescription(value string) string {
 	if len(value) <= patchDescriptionLimit {
 		return value
 	}
-	return strings.TrimSpace(value[:patchDescriptionLimit]) + "... [truncated]"
+	return strings.TrimSpace(wholeCharacters(value[:patchDescriptionLimit])) + "... [truncated]"
 }
 
 // validateAptPackageName rejects anything apt-get could read as other than a

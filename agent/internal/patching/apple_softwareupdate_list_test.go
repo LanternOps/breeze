@@ -67,6 +67,11 @@ func TestSoftwareUpdateListConfirmed(t *testing.T) {
 		{name: "updates available, one with a restart", output: suList27,
 			want: []string{"Command Line Tools for Xcode 27.3-27.3", "macOS 27.3.1-26C91"}},
 		{name: "updates available, older macOS", output: suList14, want: []string{"Safari17.6VenturaAuto-17.6"}},
+		// The details of an entry are no message of the tool, whatever they say.
+		{name: "an update whose title reads like a failure", output: strings.Replace(suList14, "Title: Safari", "Title: Secure Connection Update", 1),
+			want: []string{"Safari17.6VenturaAuto-17.6"}},
+		{name: "a second line of details", want: []string{"Command Line Tools for Xcode 27.3-27.3", "macOS 27.3.1-26C91"},
+			output: suList27 + "\tThe latest available Background Security Improvement (a) will also be installed\n"},
 		{name: "a deferred update", output: strings.Replace(suList27, "Action: restart, \n", "Action: restart, Deferred: YES\n", 1),
 			want: []string{"Command Line Tools for Xcode 27.3-27.3", "macOS 27.3.1-26C91"}},
 	} {
