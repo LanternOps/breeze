@@ -38,7 +38,7 @@
   "publicRoutes": [],
   "agentRoutes": false,
   "jobs": [
-    { "id": "cipp-sync", "kind": "cron", "interval": "1h", "description": "Sync CIPP tenants, users, devices into Breeze (licensed / privileged filter)" }
+    { "name": "cipp-sync", "cron": "0 * * * *" }
   ],
   "aiTools": [],
   "tenancy": {
