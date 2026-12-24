@@ -43,7 +43,7 @@
   ],
   "aiTools": [],
   "tenancy": {
-    "orgCascadeDeleteTables": ["cipp_connections", "cipp_sync_runs", "cipp_tenant_links", "cipp_tech_commands"],
+    "orgCascadeDeleteTables": ["cipp_connections", "cipp_sync_runs", "cipp_tenant_links", "cipp_tech_commands", "cipp_groups", "cipp_licenses", "cipp_devices", "cipp_mfa"],
     "orgMergePolicies": {}
   }
 }

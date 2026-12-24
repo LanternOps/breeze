@@ -44,7 +44,7 @@
   ],
   "aiTools": [],
   "tenancy": {
-    "orgCascadeDeleteTables": ["hudu_connections", "hudu_sync_runs", "hudu_company_links", "hudu_doc_cache", "hudu_password_cache"],
+    "orgCascadeDeleteTables": ["hudu_connections", "hudu_sync_runs", "hudu_company_links", "hudu_doc_cache", "hudu_password_cache", "hudu_asset_cache", "hudu_procedure_cache"],
     "orgMergePolicies": {}
   }
 }
