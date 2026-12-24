@@ -325,7 +325,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     if (search === filters.search) return;
     const timer = setTimeout(() => changeFilters({ search }), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `filters` holds everything `changeFilters` reads that can change meanwhile
+  // `filters` holds everything `changeFilters` reads that can change meanwhile
   }, [searchText, filters, pageSize]);
 
   useEffect(() => {
