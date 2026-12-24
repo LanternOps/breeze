@@ -116,4 +116,3 @@ export async function followRecentFoldedAlertRules(): Promise<number> {
   for (const event of events) left += (await followFoldedAlertRules(event)).length;
   return left;
 }
-

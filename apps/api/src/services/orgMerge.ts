@@ -150,9 +150,9 @@ export interface OrgMergeEventSummary {
   /** Operator-review notes: duplicate portal logins / external links, discarded integration connections, revoked capabilities, demotions and role conflicts. */
   warnings: string[];
   /** Present on merges performed after topology foundation rollout. */
-  topology?: { rekeyed: number; fenced: number   /** Built-in alert rules folded into the survivor's (foldedAlertRules.ts reads them back). */
+  topology?: { rekeyed: number; fenced: number };
+  /** Built-in alert rules folded into the survivor's (foldedAlertRules.ts reads them back). */
   foldedAlertRules?: FoldedAlertRule[];
-};
 }
 
 export interface OrgMergeResult extends OrgMergeEventSummary {
