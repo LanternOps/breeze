@@ -1351,11 +1351,9 @@ export default function DeploymentWizard({
                 <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
               ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  {i18n.t(
-                    fleetActive && packagePage.total !== null && packagePage.total > PACKAGE_PAGE_SIZE
-                      ? "policies:software.deploymentWizard.noFleetPackageOnPage"
-                      : "policies:software.deploymentWizard.noSoftwarePackagesAvailable",
-                  )}
+                  {fleetActive && packagePage.total !== null && packagePage.total > PACKAGE_PAGE_SIZE
+                    ? i18n.t("policies:software.deploymentWizard.noFleetPackageOnPage")
+                    : i18n.t("policies:software.deploymentWizard.noSoftwarePackagesAvailable")}
                 </p>
               ) : (
                 filteredSoftware.map((item) => {
