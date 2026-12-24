@@ -241,7 +241,26 @@ export default function MonitorsListPage() {
             getRowLabel={rowName}
             actions={actions}
             rowSelection={can('alerts', 'write')}
-            states={{ empty: <EmptyState title={t('monitoring:list.empty')} testId="monitors-list-empty" /> }}
+            states={{
+              empty: (
+                <EmptyState
+                  title={t('monitoring:list.empty')}
+                  description={t('monitoring:list.emptyDescription')}
+                  testId="monitors-list-empty"
+                  action={(
+                    <button
+                      type="button"
+                      data-testid="monitors-list-empty-new"
+                      onClick={() => void navigateTo('/alerts/monitors/new')}
+                      className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+                    >
+                      <Plus className="h-4 w-4" />
+                      {t('monitoring:list.new')}
+                    </button>
+                  )}
+                />
+              ),
+            }}
             testId="monitors-list"
           />
 

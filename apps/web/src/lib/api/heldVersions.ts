@@ -19,6 +19,8 @@ export interface HoldRow {
   /** ISO timestamp, or null when the hold lasts until it is released. */
   expiresAt: string | null;
   fixesCves: string[];
+  /** Set on an automatic hold that applies to this organization only; null when it applies to all. */
+  limitedToOrg?: { id: string; name: string | null } | null;
   damagedDevices?: number;
   failedDevices?: number;
   note?: string | null;

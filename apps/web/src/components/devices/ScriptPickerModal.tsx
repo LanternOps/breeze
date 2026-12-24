@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,9 @@ import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type Scri
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { RunContextChip, RunContextSelect, isRunContextValue, launchRunContextFor } from '../common/RunContext';
 
 export type ScriptLanguage = 'powershell' | 'bash' | 'python' | 'cmd';
@@ -95,7 +98,9 @@ export default function ScriptPickerModal({
   const { t } = useTranslation('devices');
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
+  // An answer of an older read never replaces a newer one.
+  const readSeq = useRef(0);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   // #13076 — the run context starts from the script's SAVED value, mapped the
@@ -167,13 +172,15 @@ export default function ScriptPickerModal({
   }, [showSessionTarget, deviceId, canListLiveSessions]);
 
   async function fetchScripts() {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
-      setError(undefined);
+      setError(null);
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
       const { data: scriptList } = await fetchAllScripts({ includeSystem: true, ...(orgId ? { orgId } : {}) });
+      if (seq !== readSeq.current) return;
 
       // Transform scripts
       const transformedScripts: Script[] = scriptList
@@ -194,14 +201,14 @@ export default function ScriptPickerModal({
         }));
 
       setScripts(transformedScripts);
+      setLoading(false);
     } catch (err) {
-      // fetchAllScripts throws the failed Response, not an Error.
-      if (err instanceof Response) {
-        setError(t('scriptPickerModal.errors.fetch'));
-        return;
-      }
-      setError(err instanceof Error ? err.message : t('scriptPickerModal.errors.load'));
-    } finally {
+      if (seq !== readSeq.current) return;
+      // fetchAllScripts throws the failed Response, not an Error: its status says what failed.
+      const failure = loadErrorFromThrown(err instanceof Response ? { status: err.status } : err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!failure) return;
+      setError(failure);
       setLoading(false);
     }
   }
@@ -386,14 +393,19 @@ export default function ScriptPickerModal({
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4">
+            <StateRegion label={t('scriptPickerModal.title')}>
             {loading ? (
-              <div className="flex items-center justify-center py-12">
+              <div className="flex items-center justify-center py-12" data-state-loading="">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             ) : error ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {error}
-              </div>
+              <LoadErrorState
+                error={error}
+                onRetry={() => void fetchScripts()}
+                title={t('scriptPickerModal.errors.load')}
+                size="sm"
+                testId="script-picker-error"
+              />
             ) : filteredScripts.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 {scripts.length === 0 ? t('scriptPickerModal.empty') : t('scriptPickerModal.emptySearch')}
@@ -478,12 +490,13 @@ export default function ScriptPickerModal({
                 })}
               </div>
             )}
+            </StateRegion>
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-between border-t px-6 py-4">
             <p className="text-sm text-muted-foreground">
-              {t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
+              {!error && t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
             </p>
             <button
               type="button"

@@ -20,6 +20,7 @@ const event: VersionHoldEvent = {
   reasonCode: 'removes_app',
   expiresAt: new Date('2027-03-01T00:00:00.000Z'),
   actorUserId: null,
+  limitedToOrgId: null,
 };
 
 describe('publishVersionHoldEvent (#14133)', () => {
@@ -32,7 +33,7 @@ describe('publishVersionHoldEvent (#14133)', () => {
     await publishVersionHoldEvent('held', event);
     expect(publishEvent).toHaveBeenCalledWith('patch.version_held', PARTNER_ID, {
       partnerId: PARTNER_ID, provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'auto',
-      reasonCode: 'removes_app', expiresAt: '2027-03-01T00:00:00.000Z', actorUserId: null,
+      reasonCode: 'removes_app', expiresAt: '2027-03-01T00:00:00.000Z', limitedToOrgId: null, actorUserId: null,
     }, 'patchHolds', expect.objectContaining({ priority: 'high' }));
   });
 

@@ -879,7 +879,11 @@
     "loading": "Loading held versions",
     "loadFailed": "Held versions could not be loaded.",
     "refreshFailed": "The list could not be refreshed. Showing the last result.",
-    "description": "Versions Breeze will not install on any device under your partner account.",
+    "description": "Versions Breeze will not install. A version applies to every device under your partner account, unless it says it is held for one organization only.",
+    "onlyFor": "Only for {{organization}}. Held for all if a second organization reports it.",
+    "oneOrganization": "one organization",
+    "holdForAll": "Hold for all",
+    "holdForAllRow": "Hold {{packageId}} {{version}} for all organizations",
     "holdButton": "Hold a version",
     "empty": "No versions are held.",
     "release": "Release",
@@ -909,6 +913,7 @@
       "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} is now held for all organizations until you release it.",
       "released": "Released {{packageId}} {{version}}",
       "held": "Holding {{packageId}} {{version}}"
     },

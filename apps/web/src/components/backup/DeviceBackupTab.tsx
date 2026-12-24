@@ -1,6 +1,6 @@
 import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { BackupErrorDetail } from './BackupErrorDetail';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,7 +17,12 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
-import { friendlyFetchError } from '../../lib/utils';
+import ReadFailed from '../shared/ReadFailed';
+import AccessDenied from '../shared/AccessDenied';
+import { ErrorState } from '../shared/states/ErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useScrollToError } from '../../lib/scrollToError';
 import BackupVerificationTab from './BackupVerificationTab';
 import ExternalBackupCard from './ExternalBackupCard';
@@ -260,13 +265,47 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
   return 'unknown';
 }
 
+type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
+const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
+const readUrl = (name: BackupRead, deviceId: string): string => ({
+  status: `/backup/status/${deviceId}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}`,
+  snapshots: `/backup/snapshots?deviceId=${deviceId}`,
+  series: `/backup/seed-series?deviceId=${deviceId}`,
+})[name];
+
+/** A read's body, or why there is none. `error: null` is an ended session, which the auth redirect handles. */
+type ReadOutcome = { body: unknown } | { error: LoadError | null };
+
+async function readOne(name: BackupRead, deviceId: string): Promise<ReadOutcome> {
+  try {
+    const res = await fetchWithAuth(readUrl(name, deviceId));
+    // Own-org readers may lack backup:read. Older servers have no series route.
+    if (name === 'series' && (res.status === 403 || res.status === 404)) return { body: null };
+    if (!res.ok) return { error: loadErrorFromStatus(res.status, await res.json().catch(() => null)) };
+    const body: unknown = await res.json();
+    if ((name === 'jobs' || name === 'snapshots') && !Array.isArray((body as { data?: unknown } | null)?.data)) {
+      throw new Error(`The answer for ${name} has no list`);
+    }
+    return { body };
+  } catch (err) {
+    console.error('[DeviceBackupTab] read failed:', name, err);
+    return { error: loadErrorFromThrown(err) };
+  }
+}
+
 type DeviceBackupTabProps = {
   deviceId: string;
   deviceStatus?: 'online' | 'offline' | 'maintenance' | 'decommissioned' | 'quarantined' | 'updating' | 'pending';
   timezone?: string;
 };
 
-export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps) {
+/** One tab per device: what was read for another device never stays on screen. */
+export default function DeviceBackupTab(props: DeviceBackupTabProps) {
+  return <DeviceBackup key={props.deviceId} {...props} />;
+}
+
+function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps) {
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
@@ -276,14 +315,15 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [failures, setFailures] = useState<Partial<Record<BackupRead, LoadError>>>({});
+  const [retrying, setRetrying] = useState<ReadonlySet<BackupRead>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
   const [reason, setReason] = useState('');
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string>();
-  const errorBannerRef = useScrollToError<HTMLDivElement>(error || actionError);
+  const errorBannerRef = useScrollToError<HTMLDivElement>(failures.status || failures.series ? 'read' : actionError);
   const [actionMessage, setActionMessage] = useState<string>();
   const [actionInfo, setActionInfo] = useState<string>();
   const [runningBackup, setRunningBackup] = useState(false);
@@ -292,55 +332,83 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const [hasExternalBackup, setHasExternalBackup] = useState<boolean | null>(null);
 
   // The tab re-fetches on a timer while a backup is in flight, so requests can
-  // overlap with a refresh or a stop. Only the newest request may write state.
-  const latestFetchRef = useRef(0);
-  const fetchData = useCallback(async () => {
-    const fetchId = ++latestFetchRef.current;
-    try {
-      const [statusRes, jobsRes, snapshotsRes, seriesRes] = await Promise.all([
-        fetchWithAuth(`/backup/status/${deviceId}`),
-        fetchWithAuth(`/backup/jobs?deviceId=${deviceId}`),
-        fetchWithAuth(`/backup/snapshots?deviceId=${deviceId}`),
-        fetchWithAuth(`/backup/seed-series?deviceId=${deviceId}`),
-      ]);
-      const [statusPayload, jobsPayload, snapshotsPayload, seriesPayload] = await Promise.all([
-        statusRes.ok ? statusRes.json() : null,
-        jobsRes.ok ? jobsRes.json() : null,
-        snapshotsRes.ok ? snapshotsRes.json() : null,
-        seriesRes.ok ? seriesRes.json() : null,
-      ]);
-      if (fetchId !== latestFetchRef.current) return;
+  // overlap with a refresh or a stop. Only the newest request of each read may
+  // write state.
+  const latestFetchRef = useRef<Record<BackupRead, number>>({ status: 0, jobs: 0, snapshots: 0, series: 0 });
+  const fetchData = useCallback(async (names: readonly BackupRead[] = ALL_READS) => {
+    const latest = latestFetchRef.current;
+    const started = names.map((name) => ({ name, id: ++latest[name] }));
+    const outcomes = await Promise.all(names.map((name) => readOne(name, deviceId)));
+    const settled = started
+      .map(({ name, id }, i) => ({ name, id, outcome: outcomes[i]! }))
+      .filter(({ name, id }) => id === latest[name]);
+    if (settled.length === 0 || settled.some(({ outcome }) => 'error' in outcome && !outcome.error)) return;
 
-      if (statusRes.ok) {
-        setStatus(statusPayload?.data ?? statusPayload ?? null);
-      }
-
-      if (jobsRes.ok) {
-        setJobs(Array.isArray(jobsPayload?.data) ? jobsPayload.data : []);
-      }
-
-      if (snapshotsRes.ok) {
-        setSnapshots(Array.isArray(snapshotsPayload?.data) ? snapshotsPayload.data : []);
-      }
-
-      // Own-org readers may lack backup:read. Older servers have no series route.
-      const unavailable = seriesRes.status === 403 || seriesRes.status === 404;
-      if (seriesRes.ok || unavailable) {
-        setOpenSeries(Array.isArray(seriesPayload?.data) ? seriesPayload.data : []);
-      }
-
-      // Set from the outcome instead of clearing up front: a banner cleared at
-      // the start of every 5 s poll would blink, and useScrollToError would
-      // pull the page back to it each time it reappeared.
-      const firstFail = [statusRes, jobsRes, snapshotsRes, seriesRes].find(r => !r.ok && !(r === seriesRes && unavailable));
-      setError(firstFail ? `Failed to load some data (${firstFail.status})` : undefined);
-    } catch (err) {
-      console.error('[DeviceBackupTab] fetchData:', err);
-      if (fetchId === latestFetchRef.current) setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
+    for (const { name, outcome } of settled) {
+      // What was read before stays while a later read fails; the notice says so.
+      // A refusal takes it away.
+      if ('error' in outcome && outcome.error?.kind !== 'forbidden') continue;
+      const body = 'body' in outcome ? (outcome.body as { data?: unknown } | null) : null;
+      const rows = Array.isArray(body?.data) ? body.data : [];
+      if (name === 'status') setStatus((body?.data ?? body ?? null) as BackupStatus | null);
+      if (name === 'jobs') setJobs(rows as BackupJob[]);
+      if (name === 'snapshots') setSnapshots(rows as Snapshot[]);
+      if (name === 'series') setOpenSeries(rows as SeedSeries[]);
     }
+    // Set from the outcome instead of clearing up front: a banner cleared at
+    // the start of every 5 s poll would blink, and useScrollToError would
+    // pull the page back to it each time it reappeared.
+    setFailures((prev) => {
+      const next = { ...prev };
+      for (const { name, outcome } of settled) {
+        if ('error' in outcome && outcome.error) next[name] = outcome.error;
+        else delete next[name];
+      }
+      return next;
+    });
+    setLoading(false);
   }, [deviceId]);
+
+  const retry = async (name: BackupRead) => {
+    setRetrying((prev) => new Set(prev).add(name));
+    await fetchData([name]);
+    setRetrying((prev) => new Set([...prev].filter((other) => other !== name)));
+  };
+
+  /** The failed read in place of its content. */
+  const drawFailed = (name: BackupRead, title: string): JSX.Element | null => {
+    const failure = failures[name];
+    if (!failure) return null;
+    if (failure.kind === 'forbidden') return <AccessDenied testId={`device-backup-${name}-denied`} />;
+    return (
+      <ErrorState
+        size="sm"
+        kind={failure.kind === 'timeout' ? 'timeout' : 'error'}
+        title={title}
+        message={failure.message}
+        busy={retrying.has(name)}
+        onRetry={failure.retryable ? () => void retry(name) : undefined}
+        testId={`device-backup-${name}-failed`}
+      />
+    );
+  };
+
+  /** The failed read said above content that stays. */
+  const drawFailedAbove = (name: BackupRead, message: string): JSX.Element | null => {
+    const failure = failures[name];
+    if (!failure) return null;
+    if (!failure.retryable) return drawFailed(name, message);
+    return (
+      <ReadFailed
+        variant="warning"
+        message={message}
+        retrying={retrying.has(name)}
+        onRetry={() => retry(name)}
+        testId={`device-backup-${name}-failed`}
+        retryTestId={`device-backup-${name}-failed-retry`}
+      />
+    );
+  };
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -548,8 +616,20 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
     );
   }
 
+  const anyFailure = ALL_READS.some((name) => failures[name]);
+
+  // The whole tab is refused: say it once.
+  if (failures.status?.kind === 'forbidden' && failures.jobs?.kind === 'forbidden' && failures.snapshots?.kind === 'forbidden') {
+    return (
+      <div className="space-y-6">
+        <ExternalBackupCard deviceId={deviceId} onPresenceChange={setHasExternalBackup} />
+        <AccessDenied testId="device-backup-denied" />
+      </div>
+    );
+  }
+
   // Empty state
-  if (!error && !status?.protected && !status?.lastJob && jobs.length === 0 && series.length === 0 && hasExternalBackup !== true) {
+  if (!anyFailure && !status?.protected && !status?.lastJob && jobs.length === 0 && series.length === 0 && hasExternalBackup !== true) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <Database className="h-12 w-12 text-muted-foreground/40" />
@@ -606,7 +686,11 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const backupInFlight = status?.activeJobs
     ? hasActiveJobs
     : jobs.some((job) => IN_FLIGHT_STATUSES.includes(job.status));
-  const runBackupDisabledReason = !status?.protected
+  // A status that was never read is not "no policy".
+  const statusUnknown = status === null && failures.status !== undefined;
+  const runBackupDisabledReason = statusUnknown
+    ? t('deviceBackupTab.statusUnknownRunBackup')
+    : !status?.protected
     ? t('deviceBackupTab.assignABackupPolicyToProtectThisDevice')
     : startBlock === 'offline'
       ? t('deviceBackupTab.deviceIsOfflineBackupsRequireAConnectedAgent')
@@ -647,13 +731,11 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
         onPresenceChange={setHasExternalBackup}
         onUnlinked={() => void fetchData()}
       />
-      {(error || actionError) && (
+      <StateRegion label={t('deviceBackupTab.status')} className="space-y-6">
+      {(failures.status || failures.series || actionError) && (
         <div ref={errorBannerRef} className="space-y-6">
-          {error && (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
+          {drawFailedAbove('status', t('deviceBackupTab.statusLoadFailed'))}
+          {drawFailedAbove('series', t('deviceBackupTab.seedingLoadFailed'))}
           {actionError && (
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               {actionError}
@@ -694,6 +776,11 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     {t('deviceBackupTab.lastBackupEnded', { time: formatTime(lastFinishedJob.completedAt, effectiveZone) })}
                   </span>
                 )}
+              </div>
+            ) : statusUnknown ? (
+              <div data-testid="device-backup-last-backup" className="flex items-center gap-2 text-xs">
+                <span className="font-medium text-muted-foreground">{t('deviceBackupTab.lastBackup')}</span>
+                <MissingValue reason="unknown" />
               </div>
             ) : noneFinished ? (
               <div data-testid="device-backup-last-backup" className="flex items-center gap-2">
@@ -747,6 +834,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
           </div>
         </div>
       </div>
+      </StateRegion>
 
       {series.map(row => (
         <SeedSeriesRow
@@ -754,7 +842,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
           series={row}
           timezone={effectiveZone}
           canExecute={can('devices', 'execute')}
-          onRefresh={fetchData}
+          onRefresh={() => fetchData()}
         />
       ))}
 
@@ -767,7 +855,11 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       {/* Job History */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="mb-4 font-semibold">{t('deviceBackupTab.jobHistory')}</h3>
-        {recentJobs.length === 0 ? (
+        <StateRegion label={t('deviceBackupTab.jobHistory')} className="space-y-3">
+        {recentJobs.length > 0 && drawFailedAbove('jobs', t('deviceBackupTab.jobsLoadFailed'))}
+        {recentJobs.length === 0 && failures.jobs ? (
+          drawFailed('jobs', t('deviceBackupTab.jobsLoadFailed'))
+        ) : recentJobs.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {status?.protected && !hasLaterBackup
               ? 'No jobs yet. The first backup will run at the next scheduled time.'
@@ -912,6 +1004,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
             </table>
           </div>
         )}
+        </StateRegion>
       </div>
 
       {/* Latest-run diagnostic. Rendered whether or not there is VSS metadata:
@@ -1040,6 +1133,14 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       <DeviceVaultStatus deviceId={deviceId} />
 
       {/* Snapshots */}
+      <StateRegion label={t('deviceBackupTab.restorePoints')} className="space-y-3 empty:!mt-0">
+      {snapshots.length === 0 && failures.snapshots && (
+        <div className="rounded-lg border bg-card p-5 shadow-xs">
+          <h3 className="mb-4 font-semibold">{t('deviceBackupTab.restorePoints')}</h3>
+          {drawFailed('snapshots', t('deviceBackupTab.restorePointsLoadFailed'))}
+        </div>
+      )}
+      {snapshots.length > 0 && drawFailedAbove('snapshots', t('deviceBackupTab.restorePointsLoadFailed'))}
       {snapshots.length > 0 && (
         <div className="rounded-lg border bg-card p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1296,6 +1397,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
           </div>
         </div>
       )}
+      </StateRegion>
 
       {/* Verification & Readiness */}
       <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} />

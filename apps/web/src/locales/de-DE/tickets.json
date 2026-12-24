@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Organisationskontakte",
+    "contactsFailed": "Die Kontakte der Organisation konnten nicht geladen werden.",
+    "portalUsersFailed": "Die Portalbenutzer konnten nicht geladen werden.",
     "saveContact": "Anfragenden als Organisationskontakt speichern",
     "saveContactHint": "Erfordert eine E-Mail-Adresse. Es wird kein Portalkonto erstellt und keine Einladung versendet. Bei Verknüpfung mit einem bestehenden Portalzugang kann dieser das Ticket sehen.",
     "limitHint": "Bis zu 100 Organisationskontakte werden angezeigt. Geben Sie für einen anderen Kontakt Namen und E-Mail-Adresse manuell ein.",
@@ -381,6 +383,7 @@
     "unknownSender": "(unbekannter Absender)",
     "noSubject": "(kein Thema)",
     "selectOrganization": "Organisation auswählen…",
+    "orgsFailed": "Die Organisationen konnten nicht geladen werden.",
     "createTicket": "Ticket erstellen",
     "convertToTicket": "In Ticket umwandeln",
     "dismiss": "Verwerfen",
@@ -421,12 +424,14 @@
     "requesterEmail": "E-Mail des Antragstellers",
     "deviceOptional": "Gerät (optional)",
     "category": "Kategorie",
+    "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",
     "priority": "Priorität",
     "creating": "Erstellen",
     "createTicket": "Ticket erstellen",
     "creationFailed": "Die Ticketerstellung ist fehlgeschlagen. Wiederholen.",
     "createdToast": "Ticket {{number}} erstellt",
     "startFromForm": "Beginnen Sie mit einem Formular (optional)",
+    "formsFailed": "Die Aufnahmeformulare konnten nicht geladen werden.",
     "blankTicketOption": "Leeres Ticket",
     "priorityOptions": {
       "low": "Niedrig",
@@ -517,8 +522,9 @@
       "closed": "Geschlossen"
     },
     "empty": {
-      "title": "Noch keine Tickets",
-      "description": "Tickets kommen vom Kundenportal, von Alarmregeln und von Technikern. Erstellen Sie das erste oder verknüpfen Sie eine Benachrichtigungsregel, um Tickets automatisch zu öffnen."
+      "title": "Keine offenen Tickets",
+      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen vom Kundenportal, von Alarmregeln und von Technikern.",
+      "viewClosed": "Geschlossene Tickets anzeigen"
     },
     "bulk": {
       "assignToAria": "Massenzuweisung an",
@@ -668,11 +674,11 @@
       "reopened": "{{number}} wurde wieder geöffnet.",
       "reopenFailed": "Das Ticket konnte nicht wieder geöffnet werden.",
       "loading": "Tickets werden geladen …",
-      "candidatesFailed": "Tickets konnten nicht geladen werden. Schließen Sie den Dialog und versuchen Sie es erneut.",
+      "candidatesFailed": "Die Tickets konnten nicht geladen werden.",
       "noCandidates": "Diese Organisation hat keine weiteren offenen Tickets.",
       "noCandidatesAll": "Keine anderen Tickets in dieser Organisation.",
       "previewLoading": "Zusammenführung wird geprüft …",
-      "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden. Wählen Sie das Ticket erneut aus, um es noch einmal zu versuchen.",
+      "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden.",
       "side": {
         "source": "Dieses Ticket",
         "survivor": "Das Ziel",
@@ -1174,11 +1180,13 @@
       "os": "Betriebssystem",
       "signedIn": "Angemeldet",
       "nobodySignedIn": "Niemand angemeldet",
+      "sessionFailed": "Wer angemeldet ist, konnte nicht geladen werden.",
       "lastUser": "Letzter Benutzer {{user}}",
       "activeAlerts": "Aktive Warnungen",
       "noAlerts": "Keine aktiven Warnungen",
       "alertsFailed": "Warnungen konnten nicht geladen werden.",
       "untitledAlert": "Warnung ohne Titel",
+      "alertMenu": "Weitere Aktionen: {{title}}",
       "userSignedIn": "{{user}} angemeldet",
       "alertCount": "{{count}} Warnungen",
       "alertCount_one": "{{count}} Warnung",

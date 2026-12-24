@@ -879,7 +879,11 @@
     "loading": "Carregando versões retidas",
     "loadFailed": "Não foi possível carregar as versões retidas.",
     "refreshFailed": "Não foi possível atualizar a lista. Exibindo o último resultado.",
-    "description": "Versões que o Breeze não instalará em nenhum dispositivo da sua conta de parceiro.",
+    "description": "Versões que o Breeze não instalará. Uma versão se aplica a todos os dispositivos da sua conta de parceiro, a menos que indique estar retida apenas para uma organização.",
+    "onlyFor": "Somente para {{organization}}. Será retida para todas se uma segunda organização a relatar.",
+    "oneOrganization": "uma organização",
+    "holdForAll": "Reter para todas",
+    "holdForAllRow": "Reter {{packageId}} {{version}} para todas as organizações",
     "holdButton": "Reter uma versão",
     "empty": "Nenhuma versão retida.",
     "release": "Liberar",
@@ -909,6 +913,7 @@
       "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os dispositivos da sua conta de parceiro."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} agora está retida para todas as organizações até que você a libere.",
       "released": "{{packageId}} {{version}} liberada",
       "held": "Retendo {{packageId}} {{version}}"
     },

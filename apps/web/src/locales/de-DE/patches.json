@@ -879,7 +879,11 @@
     "loading": "Gesperrte Versionen werden geladen",
     "loadFailed": "Die gesperrten Versionen konnten nicht geladen werden.",
     "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Es wird das letzte Ergebnis angezeigt.",
-    "description": "Versionen, die Breeze auf keinem Gerät Ihres Partnerkontos installiert.",
+    "description": "Versionen, die Breeze nicht installiert. Eine Version gilt für alle Geräte Ihres Partnerkontos, sofern nicht angegeben ist, dass sie nur für eine Organisation gesperrt ist.",
+    "onlyFor": "Nur für {{organization}}. Wird für alle gesperrt, wenn eine zweite Organisation sie meldet.",
+    "oneOrganization": "eine Organisation",
+    "holdForAll": "Für alle sperren",
+    "holdForAllRow": "{{packageId}} {{version}} für alle Organisationen sperren",
     "holdButton": "Version sperren",
     "empty": "Keine Versionen gesperrt.",
     "release": "Freigeben",
@@ -909,6 +913,7 @@
       "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} ist jetzt für alle Organisationen gesperrt, bis Sie die Version freigeben.",
       "released": "{{packageId}} {{version}} freigegeben",
       "held": "{{packageId}} {{version}} wird gesperrt"
     },

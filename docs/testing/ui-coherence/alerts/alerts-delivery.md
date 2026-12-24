@@ -58,7 +58,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/delivery/useDeliveryResource.ts:17`. Verified in code.
 - Cost: B. Size: S.
-- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
+- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a refused part shows the no-access state under its own heading with no Retry, and one state for the page when all three are refused.
 
 ### F7. The palette does not find this page by its name, and "channels" leads to a different page.
 - Rule: 11. Mark: Fail.
@@ -100,7 +100,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/delivery/EscalationPoliciesSection.tsx:46`. Verified in code.
 - Cost: C. Size: S.
-- Fix: `shared/EmptyState.tsx` with a next step. Filed: . Fixed: .
+- Fix: `shared/EmptyState.tsx` with a next step. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: `EmptyState` with the "New escalation policy" action.
 
 ### F14. Channels and escalation policies named in a rule are plain text.
 - Rule: 2. Mark: Partial.

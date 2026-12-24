@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
-import type { useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { cn } from '@/lib/utils';
+import ReadFailed from '../shared/ReadFailed';
+import type { LoadError } from '../shared/states';
 
 /**
  * Small pieces the wizard's steps share (#8313 W6).
@@ -62,6 +64,27 @@ export function Notice({ tone = 'info', testId, children }: { tone?: 'info' | 'w
       {children}
     </div>
   );
+}
+
+/** A failed read of the wizard: Retry on a fault, the missing access without one on a refusal. */
+export function ImportReadFailed({ error, message, onRetry, testId, retryTestId = `${testId}-retry`, variant = 'warning' }: {
+  error: LoadError;
+  message: string;
+  onRetry: () => unknown;
+  testId: string;
+  retryTestId?: string;
+  variant?: 'inline' | 'warning';
+}) {
+  const { t } = useTranslation('common');
+  if (error.kind === 'forbidden') {
+    return (
+      <div role="alert" data-testid={testId}
+        className={variant === 'inline' ? 'text-xs text-muted-foreground' : 'rounded-md border border-border bg-muted/50 px-3 py-2 text-sm'}>
+        {message} {t('shared.accessDenied.message')}
+      </div>
+    );
+  }
+  return <ReadFailed variant={variant} message={message} onRetry={onRetry} testId={testId} retryTestId={retryTestId} />;
 }
 
 export function formatCount(value: number): string {

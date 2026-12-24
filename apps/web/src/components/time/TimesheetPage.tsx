@@ -7,6 +7,10 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown } from '../shared/states/loadError';
+import { readBody } from '../shared/states/useRead';
 import { PageHeader } from '../shared/PageHeader';
 import TicketQuickTimeEntry, { type LoggedTime } from '../tickets/TicketQuickTimeEntry';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
@@ -242,6 +246,7 @@ export default function TimesheetPage() {
   const [tech, setTech] = useHashState<string | null>(null, (h) => parseHash(h).tech ?? undefined);
   const [sheet, setSheet] = useState<TsSheet | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [usersFailed, setUsersFailed] = useState(false);
   const [adminDenied, setAdminDenied] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -295,15 +300,18 @@ export default function TimesheetPage() {
   }, [t]);
 
   // Load users once on mount
-  useEffect(() => {
-    void (async () => {
-      const res = await fetchWithAuth('/users');
-      if (!res.ok) return;
-      const body = await res.json().catch(() => null) as { data?: User[] } | User[] | null;
-      const rows = Array.isArray(body) ? body : body?.data ?? [];
-      setUsers(rows);
-    })();
+  const loadUsers = useCallback(async () => {
+    try {
+      const body = await readBody<{ data?: User[] } | User[]>(await fetchWithAuth('/users'));
+      setUsers(Array.isArray(body) ? body : body.data ?? []);
+      setUsersFailed(false);
+    } catch (err) {
+      const error = loadErrorFromThrown(err);
+      // A role that may not list the users has no choice of technician: nothing to say.
+      setUsersFailed(error !== null && error.kind !== 'forbidden');
+    }
   }, []);
+  useEffect(() => { void loadUsers(); }, [loadUsers]);
 
   // Load timesheet when week or tech changes.
   //
@@ -630,6 +638,10 @@ export default function TimesheetPage() {
   return (
     <div className="flex flex-col gap-4" data-testid="timesheet-page">
       <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" actions={<>
+        <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
+        {usersFailed && (
+          <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="timesheet-technicians-failed" retryTestId="timesheet-technicians-retry" />
+        )}
         {users.length > 0 && (
           <select
             value={tech ?? ''}
@@ -644,6 +656,7 @@ export default function TimesheetPage() {
             ))}
           </select>
         )}
+        </StateRegion>
 
         <div className="flex items-center gap-1">
           <button

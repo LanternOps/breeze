@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, readImport, type ImportSourceDetail, type Preflight } from './ticketImportApi';
 import { runPreflight } from './PreflightStep';
-import { Notice, Panel, buttonPrimary, importFriendly, inputClass, labelClass } from './importUi';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Notice, Panel, buttonPrimary, importFriendly, inputClass, labelClass } from './importUi';
 import { usePartnerOrgs } from './usePartnerOrgs';
 
 /**
@@ -142,18 +145,26 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const isOwner = userId !== null && source.ownerUserId === userId;
   const locked = source.activeRunId !== null;
   const { orgs } = usePartnerOrgs();
-  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  /** Null until they were read: without them no group can be mapped. */
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [categoriesError, setCategoriesError] = useState<LoadError | null>(null);
+  const categoriesSeq = useRef(0);
   const [form, setForm] = useState<Form | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    readImport<Array<{ id: string; name: string; isActive?: boolean }>>('/ticket-categories')
-      .then(({ data }) => { if (!cancelled) setCategories(data.filter((c) => c.isActive !== false)); })
-      .catch(() => { if (!cancelled) setCategories([]); });
-    return () => { cancelled = true; };
+  const loadCategories = useCallback(async () => {
+    const seq = ++categoriesSeq.current;
+    try {
+      const { data } = await readImport<Array<{ id: string; name: string; isActive?: boolean }>>('/ticket-categories');
+      if (seq !== categoriesSeq.current) return;
+      setCategories(data.filter((c) => c.isActive !== false));
+      setCategoriesError(null);
+    } catch (err) {
+      if (seq === categoriesSeq.current) setCategoriesError(loadErrorFromThrown(err));
+    }
   }, []);
+  useEffect(() => { void loadCategories(); }, [loadCategories]);
 
   useEffect(() => {
     if (preflight) setForm(initialForm(source, preflight, orgs));
@@ -186,8 +197,12 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const setIn = (key: 'orgs' | 'categories' | 'priorities' | 'states', sub: string, value: string) =>
     setForm((f) => (f ? { ...f, [key]: { ...f[key], [sub]: value } } : f));
 
+  // Saved before the categories are known, every group would import without one
+  // unnoticed. A refusal does not pass: the notice says what is saved then.
+  const awaitingCategories = preflight.catalog.groups.length > 0 && categories === null && categoriesError?.kind !== 'forbidden';
+
   const save = async (andContinue: boolean) => {
-    if (!editable) return;
+    if (!editable || awaitingCategories) return;
     setSaving(true);
     try {
       await runAction({
@@ -222,7 +237,8 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
       {!isOwner && <div className="mb-4"><Notice testId="ticket-import-mappings-not-owner">{t('mappings.notOwner')}</Notice></div>}
       {locked && <div className="mb-4"><Notice tone="warning" testId="ticket-import-mappings-locked">{t('mappings.locked')}</Notice></div>}
 
-      <fieldset disabled={!editable} className="space-y-6">
+      <div className="space-y-6">
+      <fieldset disabled={!editable}>
         <section data-testid="ticket-import-mappings-orgs">
           <h3 className="mb-1 text-sm font-semibold">{t('mappings.orgsTitle')}</h3>
           <p className="mb-2 text-xs text-muted-foreground">{t('mappings.orgsHelp', { mapped: mappedCount, total: preflight.catalog.orgs.length })}</p>
@@ -263,11 +279,22 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t('mappings.fallbackHelp')}</span>
           </label>
         </section>
+      </fieldset>
 
+        {/* Outside a disabled fieldset, which would disable Retry too. */}
+        <StateRegion label={t('mappings.groupsTitle')}>
         <section data-testid="ticket-import-mappings-groups">
           <h3 className="mb-1 text-sm font-semibold">{t('mappings.groupsTitle')}</h3>
           <p className="mb-2 text-xs text-muted-foreground">{t('mappings.groupsHelp')}</p>
-          {preflight.catalog.groups.map((group) => (
+          {categoriesError && (
+            <ImportReadFailed error={categoriesError} onRetry={loadCategories} testId="ticket-import-mappings-categories-failed"
+              message={categoriesError.kind === 'forbidden' ? t('mappings.categoriesDenied') : t('mappings.categoriesFailed')} />
+          )}
+          {!categoriesError && categories === null && (
+            <LoadingState layout="block" rows={preflight.catalog.groups.length} testId="ticket-import-mappings-categories-loading" />
+          )}
+          <fieldset disabled={!editable}>
+          {categories && preflight.catalog.groups.map((group) => (
             <label key={group.key} className="mb-1 grid items-center gap-2 text-sm sm:grid-cols-2">
               <span className="truncate">{group.name}{group.active === false ? ` (${t('mappings.inactive')})` : ''}</span>
               <select className={inputClass} value={form.categories[group.key] ?? ''} onChange={(e) => setIn('categories', group.key, e.target.value)}
@@ -277,8 +304,11 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
               </select>
             </label>
           ))}
+          </fieldset>
         </section>
+        </StateRegion>
 
+      <fieldset disabled={!editable} className="space-y-6">
         <section data-testid="ticket-import-mappings-priorities">
           <h3 className="mb-2 text-sm font-semibold">{t('mappings.prioritiesTitle')}</h3>
           {preflight.catalog.priorities.map((p) => (
@@ -350,9 +380,11 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           )}
         </section>
       </fieldset>
+      </div>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        <button type="button" className={buttonPrimary} disabled={!editable || saving} onClick={() => void save(true)}
+        <button type="button" className={buttonPrimary} disabled={!editable || saving || awaitingCategories} onClick={() => void save(true)}
+          title={editable && awaitingCategories ? t('mappings.saveNeedsCategories') : undefined}
           data-testid="ticket-import-mappings-save">
           {saving ? t('mappings.saving') : t('mappings.saveAndContinue')}
         </button>

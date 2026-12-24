@@ -879,7 +879,11 @@
     "loading": "Caricamento delle versioni bloccate",
     "loadFailed": "Impossibile caricare le versioni bloccate.",
     "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
-    "description": "Versioni che Breeze non installerà su alcun dispositivo del tuo account partner.",
+    "description": "Versioni che Breeze non installerà. Una versione vale per tutti i dispositivi del tuo account partner, salvo indicazione che è bloccata per una sola organizzazione.",
+    "onlyFor": "Solo per {{organization}}. Viene bloccata per tutte se la segnala una seconda organizzazione.",
+    "oneOrganization": "una sola organizzazione",
+    "holdForAll": "Blocca per tutte",
+    "holdForAllRow": "Blocca {{packageId}} {{version}} per tutte le organizzazioni",
     "holdButton": "Blocca una versione",
     "empty": "Nessuna versione bloccata.",
     "release": "Sblocca",
@@ -909,6 +913,7 @@
       "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i dispositivi del tuo account partner."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} è ora bloccata per tutte le organizzazioni finché non la sblocchi.",
       "released": "Sbloccata {{packageId}} {{version}}",
       "held": "Blocco di {{packageId}} {{version}}"
     },

@@ -126,6 +126,30 @@ describe('HeldVersionsTab', () => {
     });
   });
 
+  describe('an automatic hold for one organization', () => {
+    const limited = () => row({ limitedToOrg: { id: 'o1', name: 'Contoso' } });
+
+    it('names the organization, and holds the version for all on request', async () => {
+      api.list.mockResolvedValue([limited(), row({ id: 'h2', packageId: 'Foo.Bar', limitedToOrg: null })]);
+      api.set.mockResolvedValue(ok());
+      render(<HeldVersionsTab />);
+      expect((await screen.findByTestId('held-version-reach-h1')).textContent).toContain('Only for Contoso');
+      expect(screen.queryByTestId('held-version-reach-h2')).toBeNull();
+      expect(screen.queryByTestId('held-version-hold-all-h2')).toBeNull();
+      const { provider, packageId, version } = limited();
+      fireEvent.click(screen.getByTestId('held-version-hold-all-h1'));
+      await waitFor(() => expect(api.set).toHaveBeenCalledWith({ provider, packageId, version }, 'held'));
+    });
+
+    it('offers no action to a user who cannot manage partner-wide state', async () => {
+      h.canManagePartnerWide = false;
+      api.list.mockResolvedValue([limited()]);
+      render(<HeldVersionsTab />);
+      expect((await screen.findByTestId('held-version-reach-h1')).textContent).toContain('Contoso');
+      expect(screen.queryByTestId('held-version-hold-all-h1')).toBeNull();
+    });
+  });
+
   it('shows a manual hold\'s note', async () => {
     api.list.mockResolvedValue([row({ reasonCode: 'manual', origin: 'manual', note: 'Breaks SSO', heldBy: { id: 'u', name: 'Dana' } })]);
     render(<HeldVersionsTab />);

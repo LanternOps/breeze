@@ -525,3 +525,46 @@ describe('MergeTicketDialog — resolved and closed targets (#12256)', () => {
     await waitFor(() => expect(screen.queryByTestId('ticket-merge-reopen-first')).toBeNull());
   });
 });
+
+describe('MergeTicketDialog: reads that fail (F15)', () => {
+  const failures: Array<[string, () => Promise<Response>]> = [
+    ['a 500', async () => json({ error: 'x' }, 500)],
+    ['no network', async () => { throw new Error('offline'); }],
+  ];
+  const failFor = (part: string, answer: () => Promise<Response>) => {
+    mockApi();
+    const impl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).includes(part) ? answer() : impl(input, init)));
+  };
+
+  it.each(failures)('%s for the tickets is not "no tickets"; Retry lists them', async (_name, answer) => {
+    failFor('/tickets?', answer);
+    renderDialog();
+    expect(await screen.findByTestId('ticket-merge-picker-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-merge-picker-empty')).toBeNull();
+    mockApi();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-merge-option-tk-old')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-merge-picker-error')).toBeNull();
+  });
+
+  it('refused tickets offer no Retry', async () => {
+    failFor('/tickets?', async () => json({ error: 'no' }, 403));
+    renderDialog();
+    expect(await screen.findByTestId('ticket-merge-picker-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it.each(failures)('%s for the preview has a Retry that checks the same ticket again', async (_name, answer) => {
+    failFor('/merge-preview', answer);
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('ticket-merge-option-tk-old'));
+    expect(await screen.findByTestId('ticket-merge-preview-error')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
+    mockApi();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-merge-preview')).toBeInTheDocument();
+    expect(previewCalls()).toHaveLength(2);
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeEnabled();
+  });
+});

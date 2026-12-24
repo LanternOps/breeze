@@ -100,6 +100,35 @@ describe('AssignParkedDeviceDialog', () => {
     expect(submit.disabled).toBe(false);
   });
 
+  it.each([
+    ['a network error', new TypeError('Failed to fetch')],
+    ['a 500', Object.assign(new Error('Failed to fetch sites (status 500)'), { status: 500 })],
+  ])('%s of the sites is said in the site field with Retry, never as "no sites"', async (_name, failure) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    sitesMock.mockRejectedValueOnce(failure);
+    renderDialog([deviceA]);
+    await user.selectOptions(screen.getByTestId('assign-parked-target-org'), 'org-a');
+    expect(await screen.findByText(/The sites of this organization could not be loaded\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('assign-parked-no-sites')).toBeNull();
+    expect(screen.queryByTestId('assign-parked-error')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('assign-parked-target-site')).toHaveTextContent('HQ');
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(sitesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused read of the sites says that access is missing and offers no Retry', async () => {
+    const user = userEvent.setup();
+    sitesMock.mockRejectedValueOnce(Object.assign(new Error('Failed to fetch sites (status 403)'), { status: 403 }));
+    renderDialog([deviceA]);
+    await user.selectOptions(screen.getByTestId('assign-parked-target-org'), 'org-a');
+    expect(await screen.findByText(/You don't have permission to view this\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('assign-parked-no-sites')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
   it('single: asks for step-up when the server does, then mints a grant bound to the device and destination', async () => {
     const user = userEvent.setup();
     fetchMock

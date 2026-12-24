@@ -41,6 +41,9 @@ export function holdReason(row: HeldVersion, t: TFunction<'patches'>): { text: s
   }
 }
 
+/** The one organization an automatic hold applies to, or null when it applies to all. */
+const limitedTo = (row: HeldVersion) => (row.origin === 'advisory' ? null : row.limitedToOrg ?? null);
+
 /**
  * The Held versions tab (#14129, spec §8.6): the versions this partner will not install,
  * with Release per row and Hold a version for the users who may manage partner-wide state.
@@ -123,6 +126,13 @@ export default function HeldVersionsTab() {
     if (done && mounted.current) setHoldOpen(false);
   };
 
+  const holdForAll = (row: HeldVersion) =>
+    run(
+      () => setVersionHold({ provider: row.provider, packageId: row.packageId, version: row.version }, 'held'),
+      t('heldVersions.toasts.heldForAll', { packageId: row.packageId, version: row.version }),
+      t('heldVersions.errors.holdFailed'),
+    );
+
   return <StateRegion label={t('patchesPage.tabs.heldVersions')}>{
     rows === null && failure ? (
       <LoadErrorState
@@ -182,6 +192,11 @@ export default function HeldVersionsTab() {
                     <td className="px-4 py-3 font-mono text-xs">{row.version}</td>
                     <td className="px-4 py-3" data-testid={`held-version-why-${key}`}>
                       <span>{why.text}</span>
+                      {limitedTo(row) && (
+                        <span className="block text-xs text-muted-foreground" data-testid={`held-version-reach-${key}`}>
+                          {t('heldVersions.onlyFor', { organization: limitedTo(row)!.name ?? t('heldVersions.oneOrganization') })}
+                        </span>
+                      )}
                       {why.note && <span className="block text-xs text-muted-foreground">{why.note}</span>}
                       {row.origin !== 'advisory' && row.fixesCves.length > 0 && (
                         <span className="block text-xs text-muted-foreground">{t('heldVersions.fixesCves', { cves: row.fixesCves.join(', ') })}</span>
@@ -192,6 +207,18 @@ export default function HeldVersionsTab() {
                     </td>
                     {canManage && (
                       <td className="px-4 py-3 text-right">
+                        {limitedTo(row) && (
+                          <button
+                            type="button"
+                            data-testid={`held-version-hold-all-${key}`}
+                            disabled={busy}
+                            aria-label={t('heldVersions.holdForAllRow', { packageId: row.packageId, version: row.version })}
+                            onClick={() => void holdForAll(row)}
+                            className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {t('heldVersions.holdForAll')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-testid={`held-version-release-${key}`}

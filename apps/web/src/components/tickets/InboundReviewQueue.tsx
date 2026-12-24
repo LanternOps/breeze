@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -12,6 +12,13 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import MaturityBadge from '../shared/MaturityBadge';
+import ReadFailed from '../shared/ReadFailed';
+import AccessDenied from '../shared/AccessDenied';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 // Inbound review queue: quarantined (unknown sender) and failed inbound emails.
 // Convert to a ticket or dismiss. Restricted surface — the backing routes need
@@ -55,11 +62,12 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
   const { t } = useTranslation('tickets');
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  const [orgsError, setOrgsError] = useState<LoadError | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [forbidden, setForbidden] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
+  const forbidden = error?.kind === 'forbidden';
   const [convertOpenId, setConvertOpenId] = useState<string | null>(null);
   const [convertOrgId, setConvertOrgId] = useState('');
   // The email the Dismiss question is about, and whether its request runs.
@@ -76,23 +84,30 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
     return friendlyCodes[code];
   }, [t]);
 
+  // Never throws: a failed read is a state of the queue. Only the newest read may land.
+  const queueTurn = useRef(0);
   const loadQueue = useCallback(
     async (p: number) => {
-      const res = await fetchWithAuth(`/ticket-config/email-inbound?page=${p}&limit=${PAGE_SIZE}`);
-      // The queue is an admin-only surface; a 403 must not break the page.
-      if (res.status === 403) {
-        setForbidden(true);
-        return;
+      const turn = ++queueTurn.current;
+      try {
+        const res = await fetchWithAuth(`/ticket-config/email-inbound?page=${p}&limit=${PAGE_SIZE}`);
+        if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
+        const body = (await res.json()) as { data: QueueRow[]; pagination: { total: number } };
+        if (turn !== queueTurn.current) return;
+        if (!Array.isArray(body.data)) throw new Error('inbound queue: malformed answer');
+        const pending = body.pagination.total;
+        setRows(body.data);
+        setTotal(pending);
+        setError(null);
+        onTotalChange?.(pending);
+      } catch (err) {
+        if (turn !== queueTurn.current) return;
+        const failure = loadErrorFromThrown(err);
+        // Null: the session ended and the auth redirect takes over.
+        if (!failure) return;
+        setError(failure);
       }
-      if (!res.ok) {
-        setError(true);
-        return;
-      }
-      setForbidden(false);
-      const body = (await res.json()) as { data: QueueRow[]; pagination: { total: number } };
-      setRows(body.data);
-      setTotal(body.pagination.total);
-      onTotalChange?.(body.pagination.total);
+      setLoading(false);
     },
     [onTotalChange],
   );
@@ -100,30 +115,17 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
   const loadOrgs = useCallback(async () => {
     try {
       setOrgs(await fetchAllOrganizationsFrom<OrgOption>('/orgs/organizations'));
-    } catch {
-      // The org picker is a filter convenience. Before #6412 a failed load was
-      // simply skipped (`if (res.ok)`); letting it throw into `loadAll`'s
-      // Promise.all would blank the whole queue over a cosmetic failure.
+      setOrgsError(null);
+    } catch (err) {
+      // Said beside the choice it is for: the queue itself, and Dismiss, work without it.
+      setOrgsError(loadErrorFromThrown(err));
     }
   }, []);
 
-  const loadAll = useCallback(
-    async (p: number) => {
-      setLoading(true);
-      setError(false);
-      try {
-        await Promise.all([loadQueue(p), loadOrgs()]);
-      } catch {
-        setError(true);
-      }
-      setLoading(false);
-    },
-    [loadQueue, loadOrgs],
-  );
-
   useEffect(() => {
-    void loadAll(1);
-  }, [loadAll]);
+    void loadQueue(1);
+    void loadOrgs();
+  }, [loadQueue, loadOrgs]);
 
   const convert = useCallback(
     async (id: string) => {
@@ -175,11 +177,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         }
       }
       // Read again in every case: a refused email may be handled already.
-      try {
-        await loadQueue(page);
-      } catch {
-        setError(true);
-      }
+      await loadQueue(page);
       setDismissBusy(false);
       setDismissing(null);
     },
@@ -195,28 +193,22 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
     [loadQueue],
   );
 
-  if (loading)
-    return (
-      <p className="mt-6 text-center text-sm text-muted-foreground" data-testid="inbound-review-loading">
-        {t('inboundReviewQueue.loading')}
-      </p>
+  let content: ReactNode;
+  if (loading) content = <LoadingState layout="rows" columns={2} label={t('inboundReviewQueue.loading')} testId="inbound-review-loading" />;
+  else if (error && !forbidden) {
+    content = (
+      <LoadErrorState
+        error={error}
+        title={t('inboundReviewQueue.loadFailed')}
+        // The page that failed; the organizations have a Retry of their own.
+        onRetry={() => {
+          setLoading(true);
+          void loadQueue(page);
+        }}
+        testId="inbound-review-error"
+      />
     );
-  if (error)
-    return (
-      <p className="mt-6 text-center text-sm text-muted-foreground" data-testid="inbound-review-error">
-        {t('inboundReviewQueue.loadFailed')}{' '}
-        <button
-          type="button"
-          onClick={() => void loadAll(1)}
-          className="underline hover:text-foreground"
-          data-testid="inbound-review-retry"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </p>
-    );
-
-  return (
+  } else content = (
     <section className="rounded-lg border p-4" data-testid="inbound-review-queue">
       <h2 className="mb-1 text-sm font-semibold">
         {t('inboundReviewQueue.title')}
@@ -226,13 +218,9 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         {t('inboundReviewQueue.description')}
       </p>
       {forbidden ? (
-        <p className="text-sm text-muted-foreground" data-testid="inbound-review-forbidden">
-          {t('inboundReviewQueue.adminsOnly')}
-        </p>
+        <AccessDenied message={t('inboundReviewQueue.adminsOnly')} testId="inbound-review-forbidden" />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground" data-testid="inbound-review-empty">
-          {t('inboundReviewQueue.empty')}
-        </p>
+        <EmptyState size="sm" variant="plain" title={t('inboundReviewQueue.empty')} testId="inbound-review-empty" />
       ) : (
         <table className="min-w-full divide-y text-sm">
           <tbody className="divide-y">
@@ -253,19 +241,35 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                       className="mt-2 flex items-center gap-2"
                       data-testid={`inbound-convert-form-${r.id}`}
                     >
-                      <select
-                        value={convertOrgId}
-                        onChange={(e) => setConvertOrgId(e.target.value)}
-                        className="rounded-md border bg-background px-2 py-1 text-sm"
-                        data-testid={`inbound-convert-org-${r.id}`}
-                      >
-                        <option value="">{t('inboundReviewQueue.selectOrganization')}</option>
-                        {orgs.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name}
-                          </option>
-                        ))}
-                      </select>
+                      <StateRegion label={t('common:labels.organization')}>
+                        {!orgsError ? (
+                          <select
+                            value={convertOrgId}
+                            onChange={(e) => setConvertOrgId(e.target.value)}
+                            className="rounded-md border bg-background px-2 py-1 text-sm"
+                            data-testid={`inbound-convert-org-${r.id}`}
+                          >
+                            <option value="">{t('inboundReviewQueue.selectOrganization')}</option>
+                            {orgs.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : orgsError.retryable ? (
+                          <ReadFailed
+                            message={t('inboundReviewQueue.orgsFailed')}
+                            onRetry={loadOrgs}
+                            testId={`inbound-convert-orgs-failed-${r.id}`}
+                            retryTestId={`inbound-convert-orgs-retry-${r.id}`}
+                          />
+                        ) : (
+                          <p role="alert" className="text-xs text-destructive" data-testid={`inbound-convert-orgs-failed-${r.id}`}>
+                            {t('inboundReviewQueue.orgsFailed')}
+                            {orgsError.kind === 'forbidden' && ` ${t('common:shared.accessDenied.message')}`}
+                          </p>
+                        )}
+                      </StateRegion>
                       <button
                         type="button"
                         onClick={() => void convert(r.id)}
@@ -355,4 +359,6 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
       />
     </section>
   );
+
+  return <StateRegion label={t('inboundReviewQueue.title')}>{content}</StateRegion>;
 }
