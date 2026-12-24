@@ -86,7 +86,6 @@ async function fixture() {
     const res = await send(method, path, body);
     const text = await res.text();
     expect(res.status, `${method} ${path}: ${text}`).toBeLessThan(300);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return JSON.parse(text) as any;
   };
   return { env, send, ok };

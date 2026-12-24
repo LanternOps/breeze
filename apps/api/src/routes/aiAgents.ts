@@ -2279,6 +2279,7 @@ aiAgentsRoutes.get(
         findingsToReview: findingsToReviewSql(aiAgentRuns.outcome),
         summary: aiAgentRuns.summary,
         queuedAt: aiAgentRuns.queuedAt,
+        startedAt: aiAgentRuns.startedAt,
         finishedAt: aiAgentRuns.finishedAt,
         costCents: aiAgentRuns.costCents,
       })

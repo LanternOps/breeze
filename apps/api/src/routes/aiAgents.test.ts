@@ -946,6 +946,13 @@ describe('GET /ai-agents/:id/runs (legacy per-agent list, review fix #3828)', ()
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  it('returns when a run started', async () => {
+    selectMock.mockReturnValueOnce(selectChain([runRow({ startedAt: new Date('2026-08-28T10:04:00.000Z') })]));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}/runs`);
+    expect((await res.json()).data[0].startedAt).toBe('2026-08-28T10:04:00.000Z');
+    expect(Object.keys(selectMock.mock.calls[0]![0])).toContain('startedAt');
+  });
+
   it('never carries the raw outcome payload — no args, proposedActions, session, or policy internals', async () => {
     selectMock.mockReturnValueOnce(selectChain([runRow({ orgName: 'Acme Corp' })]));
 

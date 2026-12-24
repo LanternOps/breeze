@@ -547,12 +547,13 @@ export async function linkPax8SubscriptionToContractLine(input: {
   // contract_line_id, so linking a *different* subscription to an
   // already-linked contract line raises a raw 23505. Map it to a clear message
   // instead of surfacing the opaque Postgres constraint error to the caller.
+  const { orgId } = snapshot;
   let link: typeof pax8ContractLineLinks.$inferSelect | undefined;
   try {
     [link] = await withDbTransactionIfHeld(() => db.insert(pax8ContractLineLinks).values({
       integrationId: input.integrationId,
       partnerId: input.partnerId,
-      orgId: snapshot.orgId,
+      orgId,
       subscriptionSnapshotId: input.subscriptionSnapshotId,
       contractLineId: input.contractLineId,
       syncEnabled: input.syncEnabled,
