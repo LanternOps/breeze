@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Failed to fetch activity",
-      "generic": "An error occurred"
+      "fetch": "Failed to fetch activity"
     },
     "allEvents": "All Events",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Failed to fetch policies",
-      "generic": "An error occurred"
+      "fetch": "Failed to fetch policies"
     },
     "allClasses": "All Classes",
     "classes": {
