@@ -132,7 +132,9 @@ it('keeps everything the ordinary rule keeps, and one complete backup per select
   const ordinary = new Set<string>();
   const newestComplete = new Map<string, Row>();
   const restorePoints = new Set<string>();
-  for (const group of Map.groupBy(rows, row => row.group).values()) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) groups.set(row.group, [...groups.get(row.group) ?? [], row]);
+  for (const group of groups.values()) {
     group.sort((a, b) => b.at - a.at);
     for (const id of ordinaryRetired(group)) ordinary.add(id);
     const keeper = restorePoint(group);

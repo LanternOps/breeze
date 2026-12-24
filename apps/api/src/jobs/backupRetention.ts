@@ -1011,7 +1011,8 @@ export async function snapshotsKeptPastExpiry(
   deviceIds: readonly string[],
   /**
    * The snapshot rows the caller lists. Given, only these are reported, and
-   * only the rows that can decide whether one of them is kept are read (see keptPastExpiryNarrowing); without it every snapshot of the
+   * only the rows that can decide whether one of them is kept are read (see
+   * keptPastExpiryNarrowing); without it every snapshot of the
    * devices is read.
    */
   listed?: readonly ListedRetentionSnapshot[],
