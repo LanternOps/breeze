@@ -660,7 +660,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Başarısız olan sürümleri beklet",
-        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu her yerde kurmayı bırakır."
+        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu o kuruluşta, ikinci bir kuruluş da bildirdiğinde tüm kuruluşlarda kurmayı bırakır."
       },
       "restorePrevious": {
         "label": "Bir güncelleme uygulamayı kaldırırsa önceki sürümü geri koy",
