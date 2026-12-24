@@ -201,3 +201,16 @@ describe('ContractWorkspace, a new contract', () => {
     expect(button).toBeDisabled();
   });
 });
+
+describe('ContractWorkspace on a narrow screen', () => {
+  it('lets the actions go under the name, and wrap among themselves', async () => {
+    state.permissions = [{ resource: '*', action: '*' }];
+    show('active');
+    render(<ContractWorkspace contractId="ct-1" />);
+    const actions = (await screen.findByTestId('contract-edit-toggle')).parentElement!;
+    expect(actions).toHaveClass('flex-wrap');
+    expect(actions).not.toHaveClass('shrink-0');
+    expect(actions.parentElement).toHaveClass('flex-wrap');
+    expect(screen.getByTestId('contract-workspace-title').parentElement).toHaveClass('flex-wrap');
+  });
+});

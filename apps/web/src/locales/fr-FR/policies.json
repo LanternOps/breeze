@@ -1465,7 +1465,8 @@
         "notInList": "Choix enregistré, absent de cette liste",
         "notInFirst": "Choix enregistré {{id}}, absent des {{shown}} premiers",
         "nameNotRead": "Choix enregistré, son nom n’a pas pu être lu"
-      }
+      },
+      "linkedPolicyFailed": "La stratégie liée n’a pas pu être chargée."
     },
     "featureNames": {
       "patch": {
@@ -2153,7 +2154,8 @@
       "deploymentCancelled": "Déploiement annulé",
       "pageOf": "Page {{page}} sur {{pages}}",
       "policyOwned": "Géré par une politique",
-      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle"
+      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle",
+      "waitingForWindow": "En attente de la fenêtre de maintenance"
     },
     "deploymentProgress": {
       "queued": "En file d’attente",
@@ -2203,7 +2205,8 @@
       "managerUnavailableSummary_other": "Le gestionnaire de paquets est absent sur {{count}} appareils. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS) ; d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "countedOnThisPage": "Compté sur cette page uniquement.",
       "managerUnavailableNoneOnPage": "Aucun appareil de cette page n’est sans gestionnaire de paquets. Les autres pages ne sont pas comptées.",
-      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
+      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)",
+      "object": "déploiement"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} appareil présélectionné a été exclu : il est en quarantaine.",
@@ -2357,7 +2360,9 @@
         "unnamedDevices_other": "Impossible de lire les noms de {{count}} appareils.",
         "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
         "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
-      }
+      },
+      "startInThePast": "Cette heure est déjà passée. Choisissez-en une plus tardive.",
+      "noFleetPackageOnPage": "Aucun paquet de cette page ne peut être utilisé dans un déploiement de flotte."
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
@@ -2724,7 +2729,15 @@
         "cancelled": "{{formatted}} annulées"
       },
       "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
-      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})",
+      "listInactive": "La liste de blocage par défaut n'est pas active : rien n'est supprimé tant qu'elle n'est pas de nouveau active.",
+      "givenUpRestarted_one": "La désinstallation automatique avait abandonné sur {{count}} appareil et y recommence.",
+      "givenUpRestarted_other": "La désinstallation automatique avait abandonné sur {{count}} appareils et y recommence.",
+      "keepRemovingNotEnforced": "Continuer à supprimer : activé, mais l'application des règles est désactivée : rien n'est supprimé",
+      "keepRemovingGaveUp_one": "Continuer à supprimer : activé, abandon sur {{formatted}} appareil",
+      "keepRemovingGaveUp_other": "Continuer à supprimer : activé, abandon sur {{formatted}} appareils",
+      "notKept": "« Continuer à supprimer » n'est pas activé",
+      "keepRemovingInactive": "Continuer à supprimer : activé, mais la liste de blocage par défaut n’est pas active, donc rien n’est supprimé"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2926,18 +2939,22 @@
       "stopFailed": "Impossible d'arrêter la suppression",
       "summaryFailed": "Impossible de lire la progression de la suppression.",
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
-      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "allSkipped": "Tous les appareils ayant cette application ont été ignorés. Les raisons figurent ci-dessous."
     },
     "cancelDeployment": {
       "title": "Annuler {{name}} ?",
-      "waiting_one": "{{count}} appareil n’a pas encore de résultat. Il sera affiché comme annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
-      "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
+      "waiting_one": "{{count}} appareil est encore en attente. Il est annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
+      "waiting_other": "{{count}} appareils sont encore en attente. Ils sont annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
       "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
       "confirm": "Annuler le déploiement",
       "keep": "Conserver le déploiement",
       "nothingEnded": "Rien n’a été annulé : le déploiement était déjà terminé.",
       "nothingAllStarted": "Rien n’a été annulé : toutes les installations restantes ont déjà commencé.",
-      "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
+      "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu.",
+      "running_one": "{{count}} appareil exécute déjà l’installation et n’est pas annulé.",
+      "running_other": "{{count}} appareils exécutent déjà l’installation et ne sont pas annulés.",
+      "nonePending": "Plus aucun appareil n’est en attente : il ne reste rien à annuler."
     },
     "switchOnPolicy": {
       "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
@@ -2956,11 +2973,28 @@
       "versionLimits": "Une version hors des limites de sa liste est considérée comme absente de la liste.",
       "approvesRequests": "Elle approuve automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste.",
       "deniesRequests": "Elle refuse automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste."
+    },
+    "installRefusal": {
+      "decommissioned": "L’appareil est mis hors service : rien ne lui a été envoyé.",
+      "quarantined": "L’appareil est en quarantaine : rien ne lui a été envoyé.",
+      "offline": "L’appareil était hors ligne : rien ne lui a été envoyé.",
+      "notFound": "L’appareil est introuvable : rien ne lui a été envoyé.",
+      "unassigned": "L’appareil n’est pas encore attribué à une organisation : rien ne lui a été envoyé.",
+      "tenantInactive": "L’organisation ou le partenaire de l’appareil n’est pas actif : rien ne lui a été envoyé.",
+      "trustDenied": "Le compte partenaire n’est pas autorisé à exécuter des commandes sur les appareils : rien n’a été envoyé à celui-ci.",
+      "deviceNotEligible": "L’appareil ne pouvait plus recevoir d’installation quand son tour est venu : rien ne lui a été envoyé.",
+      "movedOrganization": "L’appareil a été déplacé vers une autre organisation : rien ne lui a été envoyé.",
+      "requesterInactive": "L’utilisateur qui a créé le déploiement n’est plus actif : rien n’a été envoyé à l’appareil."
     }
   },
   "policyRecord": {
     "object": "politique de configuration",
     "changingState": "L’état de la politique est en cours de modification.",
     "unsavedKept": "Vos modifications non enregistrées sont conservées."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Impossible de lire la connexion Microsoft 365.",
+    "librariesFailed": "Impossible de lire les bibliothèques SharePoint.",
+    "label": "Bibliothèques SharePoint"
   }
 }

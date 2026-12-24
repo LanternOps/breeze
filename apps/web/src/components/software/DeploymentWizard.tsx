@@ -13,7 +13,16 @@ import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
-import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
+import {
+  ErrorState,
+  LoadErrorState,
+  LoadingState,
+  NoMatchState,
+  StateRegion,
+  loadErrorFromStatus,
+  loadErrorFromThrown,
+  type LoadError,
+} from "../shared/states";
 import ProgressBar from "../shared/ProgressBar";
 import { ERROR_CODES, type DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
@@ -46,36 +55,10 @@ import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine"
 import { AskedPackageNotice, type AskedPackageProblem } from "./deploymentWizard/AskedPackageNotice";
 import { ChosenTargets, type ChosenTarget } from "./deploymentWizard/ChosenTargets";
 import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
+import { readPackageOptions, totalOf, type SoftwareOption } from "./deploymentWizard/packageOptions";
+import { PACKAGE_PAGE_SIZE, usePackagePage } from "./deploymentWizard/usePackagePage";
+import { ListPager } from "../shared/list/ListPager";
 type WizardStep = "software" | "targets" | "configure" | "review";
-type SoftwareVersionOption = {
-  id: string;
-  version: string;
-  isLatest: boolean;
-};
-/** One row of GET /software/catalog/:id/install-methods. */
-type InstallMethodOption = {
-  id: string;
-  platform: string;
-  kind: string;
-  packageId: string;
-  enabled: boolean;
-};
-type SoftwareOption = {
-  id: string;
-  name: string;
-  vendor: string;
-  versions: SoftwareVersionOption[];
-  /** winget/Homebrew methods linked to this catalog item (Task 2 route). */
-  installMethods: InstallMethodOption[];
-  category: string;
-  /** Null for a partner-owned package; a fleet deployment takes only those (#13183). */
-  orgId: string | null;
-  /**
-   * The versions, or the install methods of a package without versions, could
-   * not be read: what can be deployed is unknown, so nothing is offered.
-   */
-  readFailed?: boolean;
-};
 const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
   (item?.versions.find((version) => version.isLatest) ?? item?.versions[0])?.id ?? "";
 /** A fleet deployment takes only the packages of the partner itself (#13183). */
@@ -160,6 +143,8 @@ export function extractDeployFailure(
   if (result?.status === "failed") return result.message ?? "Deployment failed";
   return null;
 }
+/** A chosen start time that is not ahead any more; the server refuses it. */
+const isPast = (localTime: string) => localTime !== "" && new Date(localTime).getTime() <= Date.now();
 const createSteps = (): {
   id: WizardStep;
   label: string;
@@ -212,45 +197,6 @@ const createScheduleOptions = () => [
     ),
   },
 ];
-function normalizeVersion(
-  raw: Record<string, unknown>,
-  index: number,
-): SoftwareVersionOption {
-  return {
-    id: String(raw.id ?? `version-${index}`),
-    version: String(raw.version ?? raw.name ?? ""),
-    isLatest: Boolean(raw.isLatest ?? raw.is_latest ?? false),
-  };
-}
-function normalizeInstallMethod(
-  raw: Record<string, unknown>,
-  index: number,
-): InstallMethodOption {
-  return {
-    id: String(raw.id ?? `method-${index}`),
-    platform: String(raw.platform ?? ""),
-    kind: String(raw.kind ?? ""),
-    packageId: String(raw.packageId ?? raw.package_id ?? ""),
-    // Rows are enabled by default server-side; only an explicit false disables.
-    enabled: raw.enabled !== false,
-  };
-}
-function normalizeSoftware(
-  raw: Record<string, unknown>,
-  versions: SoftwareVersionOption[],
-  installMethods: InstallMethodOption[],
-  index: number,
-): SoftwareOption {
-  return {
-    id: String(raw.id ?? `sw-${index}`),
-    name: String(raw.name ?? raw.softwareName ?? "Unknown"),
-    vendor: String(raw.vendor ?? raw.publisher ?? ""),
-    versions,
-    installMethods,
-    category: String(raw.category ?? raw.type ?? "Software"),
-    orgId: typeof raw.orgId === "string" && raw.orgId ? raw.orgId : null,
-  };
-}
 function getSelectedTargetSummary(
   targetMode: "tree" | "advanced",
   selectedDevices: Set<string>,
@@ -386,12 +332,16 @@ export default function DeploymentWizard({
   const [deploymentCount, setDeploymentCount] = useState(1);
   const [query, setQuery] = useState("");
   const [readOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+  // Packages of the whole library, not only of the page read; null when the server did not say.
+  const [libraryTotal, setLibraryTotal] = useState<number | null>(null);
+  const packagePage = usePackagePage(query, libraryTotal);
   // Laid over whatever was read: a list asked for before the change can answer after it.
-  const softwareOptions = useMemo(() => {
-    if (!changedPackage) return readOptions;
+  const withChange = useCallback((items: SoftwareOption[]) => {
+    if (!changedPackage) return items;
     const { id, name, vendor } = changedPackage;
-    return readOptions.map((item) => (item.id === id ? { ...item, name, vendor } : item));
-  }, [readOptions, changedPackage]);
+    return items.map((item) => (item.id === id ? { ...item, name, vendor } : item));
+  }, [changedPackage]);
+  const softwareOptions = useMemo(() => withChange(readOptions), [withChange, readOptions]);
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);
@@ -549,67 +499,9 @@ export default function DeploymentWizard({
             else keptMissing = kept.status;
           }
         }
-        // Versions and package-manager install methods are fetched in parallel:
-        // a manager-linked item has zero versions but is still deployable.
-        const [versionResults, methodResults] = await Promise.all([
-          Promise.allSettled(
-            catalogRows.map(async (row) => {
-              const catalogId = String(
-                (row as Record<string, unknown>).id ?? "",
-              );
-              if (!catalogId) return [] as SoftwareVersionOption[];
-              const response = await fetchWithAuth(
-                `/software/catalog/${catalogId}/versions`,
-              );
-              if (!response.ok) throw new Error(`versions: ${response.status}`);
-              const payload = await response.json();
-              const rawVersions =
-                asList(payload, 'versions');
-              if (!Array.isArray(rawVersions))
-                return [] as SoftwareVersionOption[];
-              return rawVersions
-                .map((version: Record<string, unknown>, index: number) =>
-                  normalizeVersion(version, index),
-                )
-                .filter((version) => version.version);
-            }),
-          ),
-          Promise.allSettled(
-            catalogRows.map(async (row) => {
-              const catalogId = String(
-                (row as Record<string, unknown>).id ?? "",
-              );
-              if (!catalogId) return [] as InstallMethodOption[];
-              const response = await fetchWithAuth(
-                `/software/catalog/${catalogId}/install-methods`,
-              );
-              if (!response.ok) throw new Error(`install methods: ${response.status}`);
-              const payload = await response.json();
-              const rawMethods = asList(payload, 'installMethods');
-              if (!Array.isArray(rawMethods)) return [] as InstallMethodOption[];
-              return rawMethods
-                .map((method: Record<string, unknown>, index: number) =>
-                  normalizeInstallMethod(method, index),
-                )
-                .filter((method) => method.kind && method.packageId);
-            }),
-          ),
-        ]);
+        normalizedCatalog = await readPackageOptions(catalogRows);
         if (outdated()) return;
-        normalizedCatalog = catalogRows.map((row, index) => {
-          const versions = versionResults[index];
-          const methods = methodResults[index];
-          const item = normalizeSoftware(
-            row as Record<string, unknown>,
-            versions?.status === "fulfilled" ? versions.value : [],
-            methods?.status === "fulfilled" ? methods.value : [],
-            index,
-          );
-          const readFailed =
-            versions?.status === "rejected" ||
-            (item.versions.length === 0 && methods?.status === "rejected");
-          return readFailed ? { ...item, readFailed } : item;
-        });
+        setLibraryTotal(totalOf(catalogPayload));
         setSoftwareOptions(normalizedCatalog);
         setAskedPackageMissing(missing);
       }
@@ -652,17 +544,25 @@ export default function DeploymentWizard({
     fetchData();
   }, [fetchData]);
   const activeStep = steps[activeStepIndex]?.id ?? "software";
+  const serverPage = packagePage.read;
+  const serverPageItems = serverPage?.data?.items;
   const filteredSoftware = useMemo(() => {
+    const offered = (item: SoftwareOption) => !(fleetActive && item.orgId !== null);
+    // What the server matched is shown as it is; it may have found the search in another field.
+    if (serverPage) return withChange(serverPageItems ?? []).filter(offered);
     const normalized = query.trim().toLowerCase();
-    return softwareOptions.filter((item) => {
-      if (fleetActive && item.orgId !== null) return false;
-      if (!normalized) return true;
-      return (
-        item.name.toLowerCase().includes(normalized) ||
-        item.vendor.toLowerCase().includes(normalized)
-      );
-    });
-  }, [query, softwareOptions, fleetActive]);
+    return softwareOptions.filter(
+      (item) =>
+        offered(item) &&
+        (!normalized || item.name.toLowerCase().includes(normalized) || item.vendor.toLowerCase().includes(normalized)),
+    );
+  }, [query, serverPage === null, serverPageItems, softwareOptions, fleetActive, withChange]);
+  const packageReadFailed = (serverPage ? filteredSoftware : softwareOptions).some(
+    (item) => item.readFailed && !(fleetActive && item.orgId !== null),
+  );
+  // The server has packages for this page, and a fleet deployment can use none of them.
+  const onlyOrgPackagesHere =
+    fleetActive && packagePage.total !== null && packagePage.total > (serverPage && query.trim() ? 0 : PACKAGE_PAGE_SIZE);
   // Leaving fleet mode (the header moved to one organization) drops what only
   // fleet mode offered: the partner groups, the request id and any result.
   useEffect(() => {
@@ -876,6 +776,8 @@ export default function DeploymentWizard({
     },
     [],
   );
+  // Read on every render: a time that was ahead can pass while the wizard is open.
+  const startIsPast = scheduleType === "scheduled" && isPast(scheduledAt);
   const canProceed = useMemo(() => {
     if (activeStep === "software") {
       if (!selectedSoftwareId) return false;
@@ -898,7 +800,7 @@ export default function DeploymentWizard({
       return deviceOptions.canSubmit && selectedDevices.size > 0;
     }
     if (activeStep === "configure") {
-      if (scheduleType === "scheduled") return Boolean(scheduledAt);
+      if (scheduleType === "scheduled") return Boolean(scheduledAt) && !startIsPast;
       if (scheduleType === "maintenance") return selectedWindow !== null;
       return true;
     }
@@ -917,15 +819,24 @@ export default function DeploymentWizard({
     selectedSoftwareId,
     selectedVersionId,
     selectedWindow,
+    startIsPast,
     targetConfig,
     targetMode,
     versionMode,
   ]);
+  /** The start time passed since it was chosen: back to its field, which says so. True when it did. */
+  const returnToPastStart = () => {
+    if (scheduleType !== "scheduled" || !isPast(scheduledAt)) return false;
+    setError(undefined);
+    setActiveStepIndex(CONFIGURE_STEP_INDEX);
+    return true;
+  };
   /** The advanced target's filter problem, or null; only read on the advanced targets path. */
   const advancedTargetFilterError = (action: "next" | "save") =>
     targetMode === "advanced" ? targetFilterError(targetConfig, null, { action }) : null;
   const handleNext = () => {
     if (activeStep === "software") pickedByPersonRef.current = true;
+    if (activeStep === "configure" && returnToPastStart()) return;
     if (activeStep === "targets") {
       const message = advancedTargetFilterError("next");
       setTargetFilterMessage(message);
@@ -1012,6 +923,9 @@ export default function DeploymentWizard({
   const handleFleetDeploy = async () => {
     // A second submit while one is in flight (about 20 s for 500 devices) is never offered.
     if (deploying || !fleetBody) return;
+    // A retry from the outcome is sent as it was, so that no organization gets a
+    // second request; the server says when its time has passed.
+    if (!fleetOutcome && returnToPastStart()) return;
     if (!fleetRequestRef.current || fleetRequestRef.current.key !== fleetBodyKey) {
       fleetRequestRef.current = { id: randomUuid(), key: fleetBodyKey };
     }
@@ -1101,6 +1015,7 @@ export default function DeploymentWizard({
       setError(targetMessage);
       return;
     }
+    if (returnToPastStart()) return;
     try {
       if (!selectedVersionId && !isManagerDeploy) {
         throw new Error(
@@ -1415,21 +1330,33 @@ export default function DeploymentWizard({
                 className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>
-            {softwareOptions.some((item) => item.readFailed && !(fleetActive && item.orgId !== null)) && (
+            {packageReadFailed && (
               <ErrorState
                 size="sm"
                 title={i18n.t("policies:software.deploymentWizard.packageReadFailed")}
-                onRetry={() => void fetchData()}
+                onRetry={() => (serverPage ? serverPage.reload() : void fetchData())}
                 testId="deployment-package-read-error"
                 retryTestId="deployment-package-read-retry"
               />
             )}
-            <div className="space-y-3">
-              {filteredSoftware.length === 0 ? (
+            <StateRegion label={i18n.t("policies:software.deploymentWizard.selectSoftware")} className="space-y-3">
+              {serverPage?.error ? (
+                <LoadErrorState
+                  size="sm"
+                  error={serverPage.error}
+                  title={i18n.t("policies:software.deploymentWizard.catalogFailed")}
+                  onRetry={serverPage.reload}
+                  testId="deployment-package-page-error"
+                />
+              ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
+                <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
+              ) : filteredSoftware.length === 0 && query.trim() && !onlyOrgPackagesHere ? (
+                <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
+              ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  {i18n.t(
-                    "policies:software.deploymentWizard.noSoftwarePackagesAvailable",
-                  )}
+                  {onlyOrgPackagesHere
+                    ? i18n.t("policies:software.deploymentWizard.noFleetPackageOnPage")
+                    : i18n.t("policies:software.deploymentWizard.noSoftwarePackagesAvailable")}
                 </p>
               ) : (
                 filteredSoftware.map((item) => {
@@ -1447,6 +1374,13 @@ export default function DeploymentWizard({
                         if (!isDeployable) return;
                         pickedByPersonRef.current = true;
                         setTakenOutPackage(null);
+                        // One of another page joins the packages known here, where the later steps look it
+                        // up; one read again takes the place of its earlier, maybe failed, read.
+                        setSoftwareOptions((known) =>
+                          known.some(({ id }) => id === item.id)
+                            ? known.map((one) => (one.id === item.id ? item : one))
+                            : [...known, item],
+                        );
                         setSelectedSoftwareId(item.id);
                         setSelectedVersionId(defaultVersion?.id ?? "");
                       }}
@@ -1483,7 +1417,22 @@ export default function DeploymentWizard({
                   );
                 })
               )}
-            </div>
+            </StateRegion>
+            {packagePage.total !== null && (packagePage.total > PACKAGE_PAGE_SIZE || packagePage.page > 1) && (
+              <div data-testid="deployment-package-pager">
+                <ListPager
+                  page={packagePage.page}
+                  pageSize={PACKAGE_PAGE_SIZE}
+                  pageSizes={[PACKAGE_PAGE_SIZE]}
+                  total={packagePage.total}
+                  pageRowCount={filteredSoftware.length}
+                  busy={serverPage?.loading ?? false}
+                  onPageChange={packagePage.setPage}
+                  onPageSizeChange={() => undefined}
+                  testId="deployment-package-pages"
+                />
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -1646,7 +1595,7 @@ export default function DeploymentWizard({
           />
           <p className="text-xs text-muted-foreground" data-testid="deployment-fleet-policy-hint">
             {i18n.t("policies:software.fleetDeployment.policyHint.text")}{" "}
-            <a href="/software#policies" className="underline underline-offset-4">
+            <a href="/software-policies" className="underline underline-offset-4">
               {i18n.t("policies:software.fleetDeployment.policyHint.link")}
             </a>
           </p>
@@ -1819,15 +1768,30 @@ export default function DeploymentWizard({
           </div>
           {scheduleType === "scheduled" && (
             <div className="mt-4">
-              <label className="text-xs font-semibold uppercase text-muted-foreground">
+              <label
+                htmlFor="deployment-scheduled-at"
+                className="text-xs font-semibold uppercase text-muted-foreground"
+              >
                 {i18n.t("policies:software.deploymentWizard.scheduledDateTime")}
               </label>
               <input
+                id="deployment-scheduled-at"
                 type="datetime-local"
                 value={scheduledAt}
-                onChange={(event) => setScheduledAt(event.target.value)}
+                aria-invalid={startIsPast ? true : undefined}
+                aria-describedby={startIsPast ? "deployment-scheduled-at-error" : undefined}
+                onChange={(event) => {
+                  // An error about the earlier time no longer applies.
+                  setError(undefined);
+                  setScheduledAt(event.target.value);
+                }}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
+              {startIsPast && (
+                <p id="deployment-scheduled-at-error" role="alert" className="mt-1 text-xs text-destructive">
+                  {i18n.t("policies:software.deploymentWizard.startInThePast")}
+                </p>
+              )}
             </div>
           )}
           {scheduleType === "maintenance" && maintenanceWindows.state.status === "ready" && (

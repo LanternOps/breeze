@@ -123,3 +123,11 @@ describe('Dialog', () => {
     expect(screen.getByTestId('last')).toHaveFocus();
   });
 });
+
+it('moves the toasts away from its buttons while it is open', () => {
+  const marked = () => document.documentElement.hasAttribute('data-toast-drawer');
+  const { rerender } = render(<Dialog open onClose={vi.fn()} title="Run"><button type="button">Execute</button></Dialog>);
+  expect(marked()).toBe(true);
+  rerender(<Dialog open={false} onClose={vi.fn()} title="Run"><button type="button">Execute</button></Dialog>);
+  expect(marked()).toBe(false);
+});

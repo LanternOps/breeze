@@ -1,3 +1,4 @@
+import type { UserOption } from './ticketWorkbenchTypes';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
@@ -201,7 +202,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [categories, setCategories] = useState<Array<{ id: string; name: string; isActive?: boolean }>>([]);
   const activeCategories = useMemo(() => categories.filter((cat) => cat.isActive !== false), [categories]);
   // null = assignee select hidden (e.g. caller lacks USERS_READ); graceful degradation, no error UI.
-  const [assignees, setAssignees] = useState<Array<{ id: string; name: string | null; email: string }> | null>(null);
+  const [assignees, setAssignees] = useState<UserOption[] | null>(null);
   // Bulk selection (UI brief §6): checkbox column + slide-up action bar.
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(new Set());
   // The board's active row (roving focus): j/k move it, Enter opens it.
@@ -247,7 +248,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setCategories(body.data ?? []);
       }
       if (userRes.status === 'fulfilled' && userRes.value) {
-        const body = userRes.value as { data?: Array<{ id: string; name: string | null; email: string }> };
+        const body = userRes.value as { data?: UserOption[] };
         const rows = Array.isArray(body) ? body : body.data;
         if (Array.isArray(rows)) setAssignees(rows.filter((u) => u.id));
       }

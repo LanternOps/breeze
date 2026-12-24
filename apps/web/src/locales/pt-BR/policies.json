@@ -1465,7 +1465,8 @@
         "notInList": "Escolha salva, fora desta lista",
         "notInFirst": "Escolha salva {{id}}, fora dos primeiros {{shown}}",
         "nameNotRead": "Escolha salva, não foi possível ler o nome"
-      }
+      },
+      "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
     },
     "featureNames": {
       "patch": {
@@ -2153,7 +2154,8 @@
       "deploymentCancelled": "Implantação cancelada",
       "pageOf": "Página {{page}} de {{pages}}",
       "policyOwned": "Gerenciado por política",
-      "policyOwnedTooltip": "Criado automaticamente pela remediação de instalação automática de uma política de software"
+      "policyOwnedTooltip": "Criado automaticamente pela remediação de instalação automática de uma política de software",
+      "waitingForWindow": "Aguardando a janela de manutenção"
     },
     "deploymentProgress": {
       "queued": "Na fila",
@@ -2203,7 +2205,8 @@
       "managerUnavailableSummary_other": "Falta o gerenciador de pacotes em {{count}} dispositivos. É uma configuração única dos dispositivos: instale o winget (Windows) ou o Homebrew (macOS) neles; até lá, toda implantação por gerenciador de pacotes vai falhar.",
       "countedOnThisPage": "Contagem somente desta página.",
       "managerUnavailableNoneOnPage": "Nenhum dispositivo desta página está sem o gerenciador de pacotes. As outras páginas não são contadas.",
-      "deviceOutputTail": "Saída do dispositivo (últimas linhas)"
+      "deviceOutputTail": "Saída do dispositivo (últimas linhas)",
+      "object": "implantação"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo pré-selecionado foi deixado de fora: está em quarentena.",
@@ -2357,7 +2360,9 @@
         "unnamedDevices_other": "Não foi possível ler os nomes de {{count}} dispositivos.",
         "unnamedGroups_one": "Não foi possível ler o nome de {{count}} grupo.",
         "unnamedGroups_other": "Não foi possível ler os nomes de {{count}} grupos."
-      }
+      },
+      "startInThePast": "Este horário já passou. Escolha um posterior.",
+      "noFleetPackageOnPage": "Nenhum pacote desta página pode ser usado em uma implantação de frota."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",
@@ -2724,7 +2729,15 @@
         "cancelled": "{{formatted}} cancelados"
       },
       "waitingForWindow": "{{formatted}} aguardando uma janela de manutenção",
-      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})"
+      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})",
+      "listInactive": "A lista de bloqueio padrão não está ativa: nada é removido até que ela volte a ficar ativa.",
+      "givenUpRestarted_one": "A desinstalação automática havia desistido em {{count}} dispositivo e recomeça nele.",
+      "givenUpRestarted_other": "A desinstalação automática havia desistido em {{count}} dispositivos e recomeça neles.",
+      "keepRemovingNotEnforced": "Continuar removendo: ativado, mas a aplicação forçada está desativada, então nada é removido",
+      "keepRemovingGaveUp_one": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivo",
+      "keepRemovingGaveUp_other": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivos",
+      "notKept": "\"Continuar removendo\" não está ativado",
+      "keepRemovingInactive": "Continuar removendo: ativado, mas a lista de bloqueio padrão não está ativa, então nada é removido"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2926,18 +2939,22 @@
       "stopFailed": "Não foi possível interromper a remoção",
       "summaryFailed": "Não foi possível ler o progresso da remoção.",
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
-      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
+      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
+      "allSkipped": "Todos os dispositivos com este aplicativo foram ignorados. Os motivos estão abaixo."
     },
     "cancelDeployment": {
       "title": "Cancelar {{name}}?",
-      "waiting_one": "{{count}} dispositivo ainda não tem resultado. Ele será mostrado como cancelado, e uma instalação que ainda não foi enviada não será enviada.",
-      "waiting_other": "{{count}} dispositivos ainda não têm resultado. Eles serão mostrados como cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",
+      "waiting_one": "{{count}} dispositivo ainda está pendente. Ele é cancelado, e uma instalação que ainda não foi enviada não será enviada.",
+      "waiting_other": "{{count}} dispositivos ainda estão pendentes. Eles são cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",
       "started": "Uma instalação que já foi enviada a um dispositivo ou que já começou nele não é interrompida: ela vai até o fim, e o resultado não é registrado aqui.",
       "confirm": "Cancelar implantação",
       "keep": "Manter implantação",
       "nothingEnded": "Nada foi cancelado: a implantação já havia terminado.",
       "nothingAllStarted": "Nada foi cancelado: todas as instalações restantes já começaram.",
-      "notKnown": "O servidor não respondeu, portanto não se sabe se a implantação foi cancelada. O status dela é lido novamente."
+      "notKnown": "O servidor não respondeu, portanto não se sabe se a implantação foi cancelada. O status dela é lido novamente.",
+      "running_one": "{{count}} dispositivo já está executando a instalação e não é cancelado.",
+      "running_other": "{{count}} dispositivos já estão executando a instalação e não são cancelados.",
+      "nonePending": "Não há mais nenhum dispositivo pendente, então não resta nada para cancelar."
     },
     "switchOnPolicy": {
       "forAll": "Ela se aplica aos dispositivos de todas as organizações do seu parceiro aos quais uma política de configuração a atribui, a menos que outra política de software prevaleça neles.",
@@ -2956,11 +2973,28 @@
       "versionLimits": "Uma versão fora dos limites da sua lista conta como ausente da lista.",
       "approvesRequests": "Ela aprova automaticamente as solicitações para executar como administrador os programas da sua lista.",
       "deniesRequests": "Ela recusa automaticamente as solicitações para executar como administrador os programas da sua lista."
+    },
+    "installRefusal": {
+      "decommissioned": "O dispositivo está desativado, então nada foi enviado a ele.",
+      "quarantined": "O dispositivo está em quarentena, então nada foi enviado a ele.",
+      "offline": "O dispositivo estava offline, então nada foi enviado a ele.",
+      "notFound": "O dispositivo não foi encontrado, então nada foi enviado a ele.",
+      "unassigned": "O dispositivo ainda não está atribuído a uma organização, então nada foi enviado a ele.",
+      "tenantInactive": "A organização ou o parceiro do dispositivo não está ativo, então nada foi enviado a ele.",
+      "trustDenied": "A conta do parceiro não tem permissão para executar comandos em dispositivos, então nada foi enviado a este.",
+      "deviceNotEligible": "O dispositivo não podia mais receber instalações quando chegou a vez dele, então nada foi enviado a ele.",
+      "movedOrganization": "O dispositivo foi movido para outra organização, então nada foi enviado a ele.",
+      "requesterInactive": "O usuário que criou a implantação não está mais ativo, então nada foi enviado ao dispositivo."
     }
   },
   "policyRecord": {
     "object": "política de configuração",
     "changingState": "O estado da política está sendo alterado.",
     "unsavedKept": "As alterações não salvas foram mantidas."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Não foi possível ler a conexão do Microsoft 365.",
+    "librariesFailed": "Não foi possível ler as bibliotecas do SharePoint.",
+    "label": "Bibliotecas do SharePoint"
   }
 }

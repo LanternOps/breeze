@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} başarısız oldu",
     "failedFilesTooltip": "Bu yedekleme sırasında başarısız olan dosyalar",
     "filesNotBackedUp_one": "{{count}} dosya yedeklenmedi",
-    "filesNotBackedUp_other": "{{count}} dosya yedeklenmedi"
+    "filesNotBackedUp_other": "{{count}} dosya yedeklenmedi",
+    "linkedJobNotFound": "Bu bağlantıdaki yedekleme işi bulunamadı. Silinmiş veya başka bir kuruluşa ait olabilir."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",

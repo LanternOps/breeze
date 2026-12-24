@@ -74,7 +74,7 @@ export default function FleetDeploymentOutcome({
       ))}
       <p className="text-xs text-muted-foreground">
         {t('software.fleetDeployment.policyHint.text')}{' '}
-        <a href="/software#policies" className="underline underline-offset-4" data-testid="deployment-fleet-policy-link">
+        <a href="/software-policies" className="underline underline-offset-4" data-testid="deployment-fleet-policy-link">
           {t('software.fleetDeployment.policyHint.link')}
         </a>
       </p>

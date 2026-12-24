@@ -56,7 +56,7 @@
       "binding_drift": "En pausa porque cambió un script o destino preaprobado.",
       "delegator_inactive": "En pausa porque la persona en cuyo nombre se ejecuta ya no está activa.",
       "org_merged": "En pausa porque la organización se fusionó.",
-      "event_dispatch_not_durable": "En pausa porque la entrega de eventos no es duradera en este servidor."
+      "event_dispatch_not_durable": "En pausa porque este servidor no está configurado para entregar todos los eventos de forma fiable."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Dispositivos sin conexión: en cola",
       "offlineSkip": "Dispositivos sin conexión: omitidos",
-      "alert": "Gravedad {{severity}}"
+      "alert": "Gravedad {{severity}}",
+      "scriptUnknown": "Un script que se eliminó o que usted no puede ver"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Los flujos por evento reaccionan a los eventos de la plataforma sin importar qué los causó, incluidas acciones de personas, de otros flujos o de automatizaciones. Revise el filtro del disparador antes de habilitar.",
     "missingPermissions": "Le faltan permisos que necesitan los pasos de este flujo:",
-    "eventNotDurable": "La entrega de eventos no es duradera en este servidor, por lo que los flujos por evento no se pueden habilitar por ahora.",
+    "eventNotDurable": "Este servidor no está configurado para entregar todos los eventos de forma fiable, por lo que un flujo que se inicia con un evento no se puede habilitar por ahora.",
     "confirm": "Habilitar flujo",
     "tier3Heading": "Pasos que requieren aprobación",
     "noTier3": "Ningún paso de este flujo requiere aprobación.",
@@ -393,7 +394,8 @@
     "runStarted": "Ejecución iniciada",
     "runCancelled": "Ejecución cancelada",
     "draftSaved": "Borrador guardado",
-    "draftDeleted": "Borrador eliminado"
+    "draftDeleted": "Borrador eliminado",
+    "saved": "Flujo guardado"
   },
   "disable": {
     "title_one": "Desactivar flujo",
@@ -954,7 +956,8 @@
         "notify": "Notificar",
         "notifyHelp": "Envía un aviso a los canales de abajo por cada dispositivo al que no se pudo enviar el script. Se envían como máximo 20 avisos por ejecución.",
         "notifySummaryHelp": "Envía un aviso a los canales de abajo por cada script que no se pudo enviar a todos los dispositivos, con cuántos dispositivos tuvieron éxito y cuántos fallaron.",
-        "noChannels": "Agrega un canal de notificación para usar Notificar."
+        "noChannels": "Agrega un canal de notificación para usar Notificar.",
+        "channelsFailed": "No se pudieron cargar los canales de notificación."
       },
       "triggers": {
         "triggers": "Desencadenadores",

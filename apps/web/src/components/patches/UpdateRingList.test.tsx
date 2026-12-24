@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import '@/lib/i18n';
 
@@ -75,12 +75,33 @@ describe('UpdateRingList auto-approve column', () => {
     expect(screen.getByTestId(`ring-badge-third-party-${ringC.id}`)).toBeTruthy();
   });
 
-  it('renders the auto-approve header column', () => {
-    render(<UpdateRingList rings={[]} />);
+  const plainRing = makeRing({ id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', name: 'Ring D' });
 
+  it('renders the auto-approve header column', () => {
+    render(<UpdateRingList rings={[plainRing]} />);
     expect(screen.getByRole('columnheader', { name: 'Auto-approve' })).toBeTruthy();
-    // Empty state must span every column, including the new one.
-    expect(screen.getByText('No update rings found.').getAttribute('colspan')).toBe('10');
+  });
+
+  it('says that there are no rings', () => {
+    render(<UpdateRingList rings={[]} />);
+    expect(screen.getByTestId('update-rings-empty')).toHaveTextContent('No update rings found.');
+  });
+
+  it('a search without a match is not "no rings", and can be cleared', () => {
+    render(<UpdateRingList rings={[plainRing]} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
+    expect(screen.queryByTestId('update-rings-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('update-rings-no-match-clear-filters'));
+    expect(screen.getByText(plainRing.name)).toBeTruthy();
+  });
+
+  it('shows the last page when the one on screen is gone', () => {
+    const rings = Array.from({ length: 3 }, (_, i) => ({ ...plainRing, id: `r${i}`, name: `Ring ${i}` }));
+    const { rerender } = render(<UpdateRingList rings={rings} pageSize={2} />);
+    fireEvent.click(screen.getAllByRole('button').at(-1)!);
+    expect(screen.getByText('Ring 2')).toBeTruthy();
+    rerender(<UpdateRingList rings={rings.slice(0, 2)} pageSize={2} />);
+    expect(screen.getByText('Ring 0')).toBeTruthy();
   });
 });
 

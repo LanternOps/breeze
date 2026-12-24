@@ -861,6 +861,26 @@ describe('mssql routes', () => {
     expect(markedIn).not.toBeNull();
   });
 
+  it.each([
+    ['without output', undefined],
+    ['with output that is not a result', 'Msg 3201, Level 16, State 1'],
+  ])('answers with the text of the SQL error of a backup that failed %s', async (_name, stdout) => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    queueDestinationConfigSelect();
+    const error = 'Msg 3201, Level 16, State 1: Cannot open backup device.';
+    executeCommandMock.mockResolvedValueOnce({ status: 'failed', error, stdout });
+
+    const res = await app.request('/backup/mssql/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, instance: 'MSSQLSERVER', database: 'AppDb' }),
+    });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error });
+  });
+
   it('records the destination storage identity on the on-demand job it creates', async () => {
     const jobInsert = chainMock([{ id: 'job-1' }]);
     insertMock.mockReturnValueOnce(jobInsert);

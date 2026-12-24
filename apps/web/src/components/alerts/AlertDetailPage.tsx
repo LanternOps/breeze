@@ -471,7 +471,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                 type="button"
                 onClick={() => actions.requestDismiss(alert)}
                 disabled={actionInProgress}
-                title={t('alertDetails.dismissPermanentlyHidesThisAlertForGood')}
+                title={t('alertDetails.dismissHint')}
                 className={SECONDARY_BUTTON}
               >
                 {t('alertDetails.dismiss')}

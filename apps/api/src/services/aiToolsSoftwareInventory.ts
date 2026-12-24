@@ -163,11 +163,11 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
     if (managed) return jsonError(managed.error, managed.code);
     keepRemoving = async () => {
       const outcome = await keepRemovingTitles({
-        auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, actor: 'ai', audit,
+        auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, actor: 'ai', audit, deferFinish: true,
       });
       if (!outcome.ok) return outcome;
       if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
-      return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras } };
+      return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras }, finish: outcome.finish };
     };
   }
 

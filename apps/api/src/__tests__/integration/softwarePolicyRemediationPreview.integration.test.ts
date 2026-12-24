@@ -18,6 +18,7 @@
  *   bravo   (org A, site 1): missing only                                       → NOT a target
  *   charlie (org A, site 2): unauthorized Zoom 6                                → target, 1 uninstall
  *   delta   (org B):         unauthorized Zoom 5 under P                        → never visible to org A
+ *   foxtrot (org A, site 1): unauthorized Breeze Agent + Breeze Helper only     → NOT a target (the job leaves them out)
  *   echo    (org A, site 3): unauthorized Zoom 5, but P covers sites 1 and 2 only → NOT a target (#13950)
  */
 import './setup';
@@ -109,6 +110,7 @@ async function seed() {
         { ...base, orgId: orgAId, siteId: site2!.id, agentId: `rc-${sfx}`, hostname: `charlie-${sfx}` },
         { ...base, orgId: orgBId, siteId: siteB!.id, agentId: `rd-${sfx}`, hostname: `delta-${sfx}` },
         { ...base, orgId: orgAId, siteId: site3!.id, agentId: `re-${sfx}`, hostname: `echo-${sfx}` },
+        { ...base, orgId: orgAId, siteId: site1!.id, agentId: `rf-${sfx}`, hostname: `foxtrot-${sfx}` },
       ])
       .returning({ id: devices.id, hostname: devices.hostname });
     const id = (prefix: string) => inserted.find((d) => d.hostname!.startsWith(prefix))!.id;
@@ -134,11 +136,12 @@ async function seed() {
     await db.insert(softwareComplianceStatus).values([
       {
         deviceId: id('alpha'), policyId, status: 'violation', lastChecked: now,
-        violations: [missing('Chrome'), unauthorized('Zoom', '5'), unauthorized('zoom', '5'), unauthorized('Steam')],
+        violations: [missing('Chrome'), unauthorized('Zoom', '5'), unauthorized('zoom', '5'), unauthorized('Steam'), unauthorized('Breeze Agent', '1.0.0')],
       },
       { deviceId: id('bravo'), policyId, status: 'violation', lastChecked: now, violations: [missing('Chrome')] },
       { deviceId: id('charlie'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '6')] },
       { deviceId: id('delta'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '5')] },
+      { deviceId: id('foxtrot'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized(' BREEZE Agent\t', '1.0.0'), unauthorized('Breeze Helper')] },
       { deviceId: id('echo'), policyId, status: 'violation', lastChecked: now, violations: [unauthorized('Zoom', '5')] },
     ]);
 
@@ -159,7 +162,7 @@ async function seed() {
 
     return {
       partnerId, orgAId, policyId,
-      alpha: id('alpha'), bravo: id('bravo'), charlie: id('charlie'), delta: id('delta'), echo: id('echo'),
+      alpha: id('alpha'), bravo: id('bravo'), charlie: id('charlie'), delta: id('delta'), echo: id('echo'), foxtrot: id('foxtrot'),
     };
   });
 }
@@ -209,6 +212,20 @@ describe('queryRemediationPreview — live Postgres (#3616)', () => {
 
     expect(preview.deviceIds).not.toContain(f.echo);
     expect(preview.totalTargetDevices).toBe(2);
+  });
+
+  it('does not count a device whose only titles are the Breeze agent and Breeze Assist', async () => {
+    const f = await seed();
+
+    const preview = await withDbAccessContext(orgContext(f.orgAId, f.partnerId), () =>
+      queryRemediationPreview({ policyId: f.policyId, orgCondition: eq(devices.orgId, f.orgAId), siteAllowedDeviceIds: null }),
+    );
+
+    expect(preview.deviceIds).not.toContain(f.foxtrot);
+    // The uncapped count agrees with the list, so the dialog does not call the run capped.
+    expect(preview.totalTargetDevices).toBe(preview.deviceCount);
+    expect(preview.capped).toBe(false);
+    expect(preview.software.map((s) => s.name.toLowerCase())).not.toContain('breeze agent');
   });
 
   it('narrows to the site ceiling', async () => {

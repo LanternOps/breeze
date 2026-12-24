@@ -17,7 +17,7 @@ import { CHANNEL, CHANNEL_2, MockDeviceTargetSelector, SCRIPT } from './formTest
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth }));
 
 import { FlowFormView } from './FlowFormView';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';

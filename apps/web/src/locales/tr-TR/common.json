@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
       "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
       "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
-      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
+      "selectedGroups_one": "{{count}} grup seçildi",
+      "selectedGroups_other": "{{count}} grup seçildi",
+      "selectedDevices_one": "{{count}} cihaz seçildi",
+      "selectedDevices_other": "{{count}} cihaz seçildi"
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -3412,7 +3416,28 @@
       "failed_other": "{{formatted}} değiştirilemedi",
       "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
-      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı",
+      "done": {
+        "deleted_one": "{{formatted}} silindi",
+        "deleted_other": "{{formatted}} silindi",
+        "enabled_one": "{{formatted}} etkinleştirildi",
+        "enabled_other": "{{formatted}} etkinleştirildi",
+        "disabled_one": "{{formatted}} devre dışı bırakıldı",
+        "disabled_other": "{{formatted}} devre dışı bırakıldı",
+        "moved_one": "{{formatted}} kategoriye taşındı",
+        "moved_other": "{{formatted}} kategoriye taşındı",
+        "deleted": "{{formatted}} silindi",
+        "enabled": "{{formatted}} etkinleştirildi",
+        "disabled": "{{formatted}} devre dışı bırakıldı",
+        "moved": "{{formatted}} kategoriye taşındı"
+      },
+      "partialDone": {
+        "deleted": "{{total}} öğeden {{changed}} tanesi silindi",
+        "enabled": "{{total}} öğeden {{changed}} tanesi etkinleştirildi",
+        "disabled": "{{total}} öğeden {{changed}} tanesi devre dışı bırakıldı",
+        "moved": "{{total}} öğeden {{changed}} tanesi kategoriye taşındı"
+      },
+      "namesMore": "{{names}} ve {{more}} tane daha"
     }
   },
   "stateParts": {
@@ -3421,7 +3446,8 @@
       "title": "Bu içerik yüklenemedi",
       "timeoutTitle": "Yükleme çok uzun sürdü",
       "timeoutHint": "Birazdan yeniden deneyin.",
-      "retry": "Yeniden dene"
+      "retry": "Yeniden dene",
+      "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
     },
     "noMatch": {
       "title": "Eşleşen sonuç yok",

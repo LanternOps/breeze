@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorsListPage from './MonitorsListPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -7,10 +7,13 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 
 const auth = vi.hoisted(() => ({
-  permissions: [{ resource: 'alerts', action: 'write' }] as Array<{ resource: string; action: string }>,
+  permissions: [] as Array<{ resource: string; action: string }>,
+  canManagePartnerWide: true,
 }));
+const org = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null }));
+const EDITOR = [{ resource: 'alerts', action: 'write' }, { resource: 'devices', action: 'write' }];
 vi.mock('../../stores/auth', () => {
-  const state = () => ({ user: { permissions: auth.permissions } });
+  const state = () => ({ user: { permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
   const useAuthStore = Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state });
   return { fetchWithAuth: vi.fn(), useAuthStore };
 });
@@ -27,6 +30,8 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const navMock = vi.mocked(navigateTo);
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+const isList = (url: unknown) => String(url).split('?')[0] === '/monitor-definitions';
 
 const rows = [
   {
@@ -56,7 +61,9 @@ describe('MonitorsListPage (#5289)', () => {
     vi.clearAllMocks();
     window.location.hash = '';
     window.localStorage.clear();
-    auth.permissions = [{ resource: 'alerts', action: 'write' }];
+    auth.permissions = EDITOR;
+    auth.canManagePartnerWide = true;
+    org.currentOrgId = 'org-1';
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input.startsWith('/monitor-definitions') && (!init || init.method === undefined)) {
         return json({ data: rows });
@@ -165,7 +172,7 @@ describe('MonitorsListPage (#5289)', () => {
 
   it('shows the Recommended strip for an undeployed built-in from the actual library response', async () => {
     fetchMock.mockImplementation(async (input: string) =>
-      input === '/monitor-definitions'
+      isList(input)
         ? json({ data: [{ ...rows[1], builtinKey: 'shipped-key', attachmentCount: 0 }] })
         : json({ data: [] }),
     );
@@ -192,7 +199,7 @@ describe('MonitorsListPage (#5289)', () => {
       if (input === '/monitor-definitions/bulk') {
         return json({ batchId: 'b', total: 2, succeeded: 2, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [], ...result });
       }
-      return input === '/monitor-definitions' ? json({ data: rows }) : json({ data: [] });
+      return isList(input) ? json({ data: rows }) : json({ data: [] });
     });
 
   it('draws the monitors on the shared list from one read, sorted in the browser', async () => {
@@ -207,7 +214,7 @@ describe('MonitorsListPage (#5289)', () => {
     fireEvent.click(sortButton); // ascending: high before critical
     fireEvent.click(sortButton);
     expect(order()).toEqual(['monitors-list-table-row-m-partner', 'monitors-list-table-row-m-org']);
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions')).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => isList(url))).toHaveLength(1);
   });
 
   it.each([['enable'], ['disable']])('bulk %s posts the ticked ids once and refetches', async (action) => {
@@ -215,15 +222,22 @@ describe('MonitorsListPage (#5289)', () => {
     render(<MonitorsListPage />);
     await tick('m-org', 'm-partner');
     fireEvent.click(screen.getByTestId(`monitors-list-bulk-action-${action}`));
+    if (action === 'disable') fireEvent.click(await screen.findByTestId('monitors-list-disable-confirm'));
     await waitFor(() => expect(bulkBody()).toEqual({ action, ids: ['m-org', 'm-partner'] }));
     await waitFor(() =>
-      expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions')).toHaveLength(2),
+      expect(fetchMock.mock.calls.filter(([url]) => isList(url))).toHaveLength(2),
     );
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: action === 'enable' ? '2 enabled' : '2 disabled' });
   });
 
   it('bulk Delete confirms as destructive before it writes, and names each skip', async () => {
-    answerBulk({ succeeded: 0, skipped: 2, skippedReasons: { OWNERSHIP_FORBIDDEN: 1, MONITOR_HAS_DEPENDENTS: 1 } });
+    answerBulk({
+      succeeded: 0, skipped: 2, skippedReasons: { OWNERSHIP_FORBIDDEN: 1, MONITOR_HAS_DEPENDENTS: 1 },
+      results: [
+        { id: 'm-org', outcome: 'skipped', code: 'MONITOR_HAS_DEPENDENTS' },
+        { id: 'm-partner', outcome: 'skipped', code: 'OWNERSHIP_FORBIDDEN' },
+      ],
+    });
     render(<MonitorsListPage />);
     await tick('m-org', 'm-partner');
     fireEvent.click(screen.getByTestId('monitors-list-bulk-action-delete'));
@@ -234,7 +248,11 @@ describe('MonitorsListPage (#5289)', () => {
     await waitFor(() => expect(bulkBody()).toEqual({ action: 'delete', ids: ['m-org', 'm-partner'] }));
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'warning', detail: expect.stringMatching(/not allowed.*still in use/i) }),
+        expect.objectContaining({
+          type: 'warning',
+          message: '0 of 2 deleted',
+          detail: expect.stringMatching(/not allowed.*\(Offline device\).*still in use \(Disk usage\)/i),
+        }),
       ),
     );
   });
@@ -249,17 +267,22 @@ describe('MonitorsListPage (#5289)', () => {
     );
   });
 
-  it('bulk Disable does not confirm, and a failed request reports an error without refetching', async () => {
+  it('bulk Disable asks, naming how many are attached, and a failed request reports an error without refetching', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input === '/monitor-definitions/bulk') return json({ error: 'denied' }, false, 403);
-      return input === '/monitor-definitions' ? json({ data: rows }) : json({ data: [] });
+      return isList(input) ? json({ data: rows }) : json({ data: [] });
     });
     render(<MonitorsListPage />);
     await tick('m-org', 'm-partner');
     fireEvent.click(screen.getByTestId('monitors-list-bulk-action-disable'));
+    expect(await screen.findByTestId('monitors-list-disable-dialog')).toHaveTextContent(
+      'Disable 2 monitors?A disabled monitor raises no alerts until it is enabled again. 1 of them is attached to policies',
+    );
+    expect(fetchMock.mock.calls.some(([url]) => url === '/monitor-definitions/bulk')).toBe(false);
+    fireEvent.click(screen.getByTestId('monitors-list-disable-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.queryByTestId('monitors-list-delete-confirm')).toBeNull();
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions')).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => isList(url))).toHaveLength(1);
   });
 
   it('offers no selection and no delete to a viewer without alerts:write', async () => {
@@ -268,6 +291,85 @@ describe('MonitorsListPage (#5289)', () => {
     await screen.findByTestId('monitors-list-table-row-m-org');
     expect(screen.queryByTestId('monitors-list-table-select-m-org')).toBeNull();
     expect(screen.queryByTestId('monitors-list-menu-m-org')).toBeNull();
+  });
+
+  it('the Delete question says that a monitor is attached to policies', async () => {
+    render(<MonitorsListPage />);
+    await tick('m-org');
+    fireEvent.click(screen.getByTestId('monitors-list-bulk-action-delete'));
+    expect(await screen.findByTestId('monitors-list-delete-dialog')).toHaveTextContent(/attached to 2 policies: its alerts stop/);
+  });
+
+  it('asks for the monitors of the organization at the top, again on a change, and drops a tick that left the list', async () => {
+    const other = { ...rows[0]!, id: 'm-other', name: 'Other org', orgId: 'org-2' };
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/monitor-definitions?orgId=org-1') return json({ data: rows });
+      if (input === '/monitor-definitions?orgId=org-2') return json({ data: [other, rows[1]] });
+      return json({ data: [] });
+    });
+    const view = render(<MonitorsListPage />);
+    await tick('m-org');
+    expect(screen.getByTestId('monitors-list-bulk-action-delete')).toBeInTheDocument();
+    org.currentOrgId = 'org-2';
+    view.rerender(<MonitorsListPage />);
+    expect(screen.queryByTestId('monitors-list-table-row-m-org')).toBeNull();
+    await screen.findByTestId('monitors-list-table-row-m-other');
+    expect(screen.queryByTestId('monitors-list-table-row-m-org')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('monitors-list-bulk-action-delete')).toBeNull());
+  });
+
+  it('a late answer for the organization chosen before does not replace the list', async () => {
+    let answerFirst = (_: Response) => {};
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/monitor-definitions?orgId=org-1') return new Promise<Response>((resolve) => { answerFirst = resolve; });
+      if (input === '/monitor-definitions?orgId=org-2') return json({ data: [rows[1]] });
+      return json({ data: [] });
+    });
+    const view = render(<MonitorsListPage />);
+    org.currentOrgId = 'org-2';
+    view.rerender(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-partner');
+    await act(async () => { answerFirst(json({ data: rows })); });
+    expect(screen.queryByTestId('monitors-list-table-row-m-org')).toBeNull();
+  });
+
+  it('with all organizations chosen, asks for all and names the owner', async () => {
+    org.currentOrgId = null;
+    render(<MonitorsListPage />);
+    const row = await screen.findByTestId('monitors-list-table-row-m-org');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/monitor-definitions')).toBe(true);
+    expect(within(row).getByText('Northwind')).toBeInTheDocument();
+  });
+
+  it('a viewer gets no New monitor, no Attach strip and a switch that cannot be used', async () => {
+    auth.permissions = [{ resource: 'alerts', action: 'read' }];
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline' }] : [] }));
+    render(<MonitorsListPage />);
+    const row = within(await screen.findByTestId('monitors-list-table-row-m-org'));
+    expect(screen.queryByTestId('monitors-list-new')).toBeNull();
+    expect(screen.queryByTestId('library-recommended')).toBeNull();
+    expect(row.getByTestId('monitors-list-enabled-m-org')).toBeDisabled();
+    expect(row.getByTestId('monitors-list-enabled-m-org')).toHaveAttribute('title', expect.stringMatching(/permission/));
+  });
+
+  it('attaching the recommended monitors follows devices:write, the permission its route asks for', async () => {
+    auth.permissions = [{ resource: 'alerts', action: 'write' }];
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: isList(input) ? [rows[0], { ...rows[1]!, builtinKey: 'offline' }] : [] }));
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    expect(screen.getByTestId('monitors-list-new')).toBeInTheDocument();
+    expect(screen.queryByTestId('library-recommended')).toBeNull();
+  });
+
+  it('without partner-wide access only the switch of a monitor for all organizations is locked', async () => {
+    auth.canManagePartnerWide = false;
+    render(<MonitorsListPage />);
+    await screen.findByTestId('monitors-list-table-row-m-org');
+    const table = within(screen.getByTestId('monitors-list-table'));
+    expect(table.getByTestId('monitors-list-enabled-m-org')).toBeEnabled();
+    expect(table.getByTestId('monitors-list-enabled-m-partner')).toBeDisabled();
   });
 
   it('does not recommend anything when the library read fails', async () => {
@@ -292,10 +394,14 @@ vi.mock('./conversion/PendingPoliciesList', () => ({
 vi.mock('./LegacyRulesTable', () => ({
   default: (p: { onConverted?: () => void }) => <button data-testid="legacy-rules-table" onClick={() => p.onConverted?.()} />,
 }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel: (s: { currentOrgId: string | null }) => unknown) => sel({ currentOrgId: 'org-1' }) }));
+const ORGS = [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }];
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (sel: (s: { currentOrgId: string | null; organizations: typeof ORGS }) => unknown) =>
+    sel({ currentOrgId: org.currentOrgId, organizations: ORGS }),
+}));
 
 describe('MonitorsListPage — Needs-conversion view (W05c2)', () => {
-  beforeEach(() => { window.location.hash = ''; fetchMock.mockResolvedValue(json({ data: rows })); });
+  beforeEach(() => { window.location.hash = ''; auth.permissions = EDITOR; org.currentOrgId = 'org-1'; fetchMock.mockResolvedValue(json({ data: rows })); });
   it('shows the monitors table by default and the pending banner above it', async () => {
     render(<MonitorsListPage />);
     expect(await screen.findByTestId('monitors-list-page')).toBeInTheDocument();

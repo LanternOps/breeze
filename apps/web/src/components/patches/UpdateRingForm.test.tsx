@@ -4,6 +4,7 @@ import '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({ data: [] }) })),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 import UpdateRingForm, { type UpdateRingFormValues } from './UpdateRingForm';
@@ -760,17 +761,41 @@ describe('UpdateRingForm indefinitely held warning (#13079)', () => {
     expect(warning()).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['nothing is held', () => Promise.resolve({ patchCount: 0, deviceCount: 0 })],
-    ['the count is not known', () => Promise.resolve(null)],
-    ['the count failed', () => Promise.reject(new Error('offline'))],
-  ])('shows no warning when %s', async (_label, answer) => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const previewHeld = vi.fn(answer);
+  it('shows no warning and no notice when nothing is held', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 0, deviceCount: 0 });
     render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
     await waitFor(() => expect(previewHeld).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(warning()).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull();
+  });
+
+  it('says that the count failed, and Retry asks again', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const previewHeld = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ patchCount: 3, deviceCount: 1 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    expect(await screen.findByTestId('ring-held-preview-failed', undefined, { timeout: 2000 })).toBeInTheDocument();
+    expect(warning()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ring-held-preview-retry'));
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+    expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  it('a refused count says that access is missing, without Retry', async () => {
+    const previewHeld = vi.fn().mockRejectedValue({ kind: 'forbidden', retryable: false });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    expect(await screen.findByTestId('ring-held-preview-denied', undefined, { timeout: 2000 })).toHaveTextContent(/permission/i);
+    expect(screen.queryByTestId('ring-held-preview-retry')).toBeNull();
+  });
+
+  it('other settings take the notice away', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const previewHeld = vi.fn().mockRejectedValue(new Error('offline'));
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    await screen.findByTestId('ring-held-preview-failed', undefined, { timeout: 2000 });
+    fireEvent.change(screen.getByTestId('ring-auto-approve-deferral'), { target: { value: '0' } });
+    await waitFor(() => expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull());
     errSpy.mockRestore();
   });
 });

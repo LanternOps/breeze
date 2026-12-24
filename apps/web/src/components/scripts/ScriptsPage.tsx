@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
-import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { useRunSites } from './useRunSites';
 import ExecutionDetails from './ExecutionDetails';
 import type { ScriptExecution } from './ExecutionHistory';
 import type { ScriptParameter } from './ScriptForm';
@@ -65,12 +66,12 @@ export default function ScriptsPage() {
   const { can } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
+  const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
   const library = useRead(modalMode === 'import-library' ? '/scripts/system-library' : null, loadLibrary);
   const systemScripts = library.data ?? NO_SCRIPTS;
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -126,22 +127,9 @@ export default function ScriptsPage() {
     }
   }, []);
 
-  const fetchSites = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/orgs/sites');
-      if (response.ok) {
-        const data = await response.json();
-        setSites(asList(data, 'sites'));
-      }
-    } catch {
-      // Silently fail - sites will be empty
-    }
-  }, []);
-
   useEffect(() => {
     fetchScripts();
-    fetchSites();
-  }, [fetchScripts, fetchSites]);
+  }, [fetchScripts]);
 
   const handleRun = async (script: Script) => {
     // Fetch full script details including parameters
@@ -405,7 +393,7 @@ export default function ScriptsPage() {
       ) : (
         <ScriptList
           scripts={scripts}
-          onRun={handleRun}
+          onRun={can('scripts', 'execute') ? handleRun : undefined}
           onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllScripts } from '../../lib/scriptsFetch';
 import { registerLogoutHook } from '../../stores/logoutHooks';
@@ -95,19 +95,22 @@ export interface FlowLookupState<K extends FlowLookupKind> {
   rows: Rows[K];
   /** The list could not be loaded (as opposed to being empty). A failed refresh of a loaded list keeps the rows and is not a failure. */
   failed: boolean;
+  /** `failed` because access is missing: the same read would be refused again. */
+  denied: boolean;
   loaded: boolean;
 }
 
 const NO_ROWS: never[] = [];
-const none = <K extends FlowLookupKind>(): FlowLookupState<K> => ({ rows: NO_ROWS as unknown as Rows[K], failed: false, loaded: false });
+const none = <K extends FlowLookupKind>(): FlowLookupState<K> => ({ rows: NO_ROWS as unknown as Rows[K], failed: false, denied: false, loaded: false });
 
 /**
  * Subscribes to a shared lookup. Loads on mount and again when the tab regains focus;
  * the TTL keeps that from refetching every time. A failed refresh keeps the last rows.
  * `onError` must be a stable reference. Rows of another `orgId` than the current one are never answered.
  */
-export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolean, onError: (reason: unknown) => void, orgId?: FlowLookupOrg): FlowLookupState<K> {
+export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolean, onError: (reason: unknown) => void, orgId?: FlowLookupOrg): FlowLookupState<K> & { reload(): Promise<void> } {
   const [state, setState] = useState<FlowLookupState<K> & { orgId: FlowLookupOrg }>({ ...none<K>(), orgId });
+  const loadRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -116,22 +119,25 @@ export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolea
     const load = () => {
       const mine = ++latest;
       return loadFlowLookup(kind, orgId).then(
-        (rows) => { if (!cancelled && mine === latest) setState({ rows, failed: false, loaded: true, orgId }); },
+        (rows) => { if (!cancelled && mine === latest) setState({ rows, failed: false, denied: false, loaded: true, orgId }); },
         (reason) => {
           if (cancelled || mine !== latest) return;
           onError(reason);
-          setState((s) => (s.loaded && s.orgId === orgId ? s : { ...none<K>(), failed: true, orgId }));
+          setState((s) => (s.loaded && s.orgId === orgId ? s : { ...none<K>(), failed: true, denied: isDenied(reason), orgId }));
         },
       );
     };
+    loadRef.current = load;
     void load();
     const onVisible = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
+      loadRef.current = null;
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [kind, enabled, onError, orgId]);
 
-  return state.orgId === orgId ? state : none<K>();
+  const reload = useCallback(async () => { await loadRef.current?.(); }, []);
+  return { ...(state.orgId === orgId ? state : none<K>()), reload };
 }

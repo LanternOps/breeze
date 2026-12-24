@@ -44,6 +44,7 @@ import ActionsEditor, {
   type NotificationChannel,
   type SoftwareCatalogItem,
 } from '../automations/ActionsEditor';
+import { actionParameterProblems, withActionAnswers } from '../automations/actionParameters';
 import MonitorConditionFields from './MonitorConditionFields';
 import NetworkCheckAssetBinding, { bindNetworkAsset, type NetworkAsset } from './NetworkCheckAssetBinding';
 import { RestartResponseFields } from './MonitorAuthoringFields';
@@ -65,7 +66,10 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import { i18n } from '../../lib/i18n';
+import { formatNumber } from '../../lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -300,6 +304,7 @@ export async function attachAfterCreate(
 
 export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const { t } = useTranslation(['monitoring', 'common']);
+  const { t: tScripts } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const isNew = !monitorId;
   const jwt = useJwtClaims();
@@ -374,6 +379,15 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     reset,
     formState: { errors, isSubmitting, isDirty },
   } = methods;
+
+  // A finished save or delete leaves the page: through an effect, so the guard has let go first.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  useUnsavedGuard(isDirty && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  useEffect(() => {
+    if (leaveTo !== null) void navigateTo(leaveTo);
+  }, [leaveTo]);
+  const { can } = usePermissions();
+  const canWrite = can('alerts', 'write');
 
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
@@ -682,14 +696,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         autoResolve: values.autoResolve,
         rearmMode: values.rearmMode,
         rearmDelayMinutes: values.rearmMode === 'after_delay' ? values.rearmDelayMinutes : null,
-        responses: values.responses,
+        responses: withActionAnswers(values.responses, scripts.data),
         deliveryMode: values.deliveryMode,
         deliveryChannelIds: values.deliveryMode === 'channels' ? values.deliveryChannelIds : [],
         escalationPolicyId: values.escalationPolicyId || null,
         recurrenceThreshold: values.recurrenceThreshold || null,
         recurrenceWindowHours:
           values.recurrenceThreshold && values.recurrenceWindowDays ? values.recurrenceWindowDays * 24 : null,
-        recurrenceActions: values.recurrenceActions,
+        recurrenceActions: withActionAnswers(values.recurrenceActions, scripts.data),
         pauseResponsesOnEscalation: values.pauseResponsesOnEscalation,
         aiAgentId: values.aiAgentId || null,
       };
@@ -729,11 +743,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         const hash = window.location.hash;
         createdEditorUrl.current = `/alerts/monitors/${savedId}${hash}`;
         try {
-          void navigateTo(await attachAfterCreate(savedId, hash));
+          setLeaveTo(await attachAfterCreate(savedId, hash));
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) return;
           handleActionError(err, `${t('monitoring:editor.saved')}. ${t('monitoring:deploy.errors.attach')}`);
-          void navigateTo(createdEditorUrl.current);
+          setLeaveTo(createdEditorUrl.current);
         }
       } else {
         // What was submitted is stored now, so "unsaved" means edits after this.
@@ -759,7 +773,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         successMessage: t('monitoring:editor.deleted'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void navigateTo('/alerts/monitors');
+      setLeaveTo('/alerts/monitors');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:editor.errors.delete'));
@@ -1188,6 +1202,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <p className="text-xs text-muted-foreground">{t('monitoring:editor.responsesHint')}</p>
             <ActionsEditor
               name="responses"
+              parameterProblems={actionParameterProblems(watch('responses') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
@@ -1405,6 +1420,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
             <ActionsEditor
               name="recurrenceActions"
+              parameterProblems={actionParameterProblems(watch('recurrenceActions') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
@@ -1426,14 +1442,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <section className="space-y-3" data-testid="monitor-editor-deployed-card">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">{t('monitoring:editor.sections.deployed')}</h2>
-                <button
+                {canWrite && <button
                   type="button"
                   data-testid="monitor-editor-deploy"
                   onClick={() => setDeployOpen(true)}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
                 >
                   {t('monitoring:editor.actions.deploy')}
-                </button>
+                </button>}
               </div>
               {attachmentsFailed && (
                 <p role="alert" className="text-sm text-destructive">
@@ -1461,14 +1477,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                       <a href={`/configuration-policies/${attachment.configPolicyId}`} className="text-primary hover:underline">
                         {attachment.policyName}
                       </a>
-                      <button
+                      {canWrite && <button
                         type="button"
                         data-testid={`monitor-editor-detach-${attachment.id}`}
                         onClick={() => void handleDetach(attachment.id)}
                         className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button>}
                     </li>
                   ))}
                 </ul>
@@ -1478,7 +1494,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           )}
 
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-            {!isNew ? (
+            {!isNew && canWrite ? (
               <button
                 type="button"
                 data-testid="monitor-editor-delete"
@@ -1493,7 +1509,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <button
               type="submit"
               data-testid="monitor-editor-save"
-              disabled={isLoading}
+              disabled={isLoading || !canWrite}
+              title={canWrite ? undefined : t('monitoring:list.readOnly')}
               className="flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
@@ -1523,7 +1540,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           onClose={() => setConfirmingDelete(false)}
           onConfirm={() => void handleDelete()}
           title={t('monitoring:editor.actions.delete')}
-          message={t('monitoring:list.deleteConfirm', { name: watch('name') })}
+          message={
+            <>
+              {t('monitoring:list.deleteConfirm', { name: watch('name') })}
+              {attachments.length > 0 && (
+                <> {t('monitoring:list.attachedOne', { count: attachments.length, formatted: formatNumber(attachments.length) })}</>
+              )}
+            </>
+          }
           confirmLabel={t('monitoring:editor.actions.delete')}
           isLoading={deleting}
           confirmTestId="monitor-editor-delete-confirm"

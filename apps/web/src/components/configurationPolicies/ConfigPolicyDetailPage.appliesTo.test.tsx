@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The Applies-to strip and drawer on the policy page (#12306). Split from
@@ -181,6 +181,17 @@ describe('ConfigPolicyDetailPage — Applies-to strip and drawer (#12306)', () =
       summary: { assignmentCount: 1 },
     });
     await waitFor(() => expect(panelProps.current?.reach).toEqual({ direct: 12, throughChildren: 0, organizations: 1 }));
+  });
+
+  // The panel scrolls between the drawer's title and its own Apply row. Without a
+  // limited height above it, Apply lands below the window and cannot be reached.
+  it.each(['edit', 'activate'])('the panel gets the height of the drawer (%s)', async (mode) => {
+    mockPolicy(mode === 'activate' ? { status: 'inactive', appliesTo: { ...appliesTo, assignmentCount: 0, targets: [] } } : {});
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId(mode === 'edit' ? 'config-policy-applies-to-edit' : 'config-policy-activate'));
+    const drawer = await screen.findByTestId('config-policy-applies-to-drawer');
+    const region = within(drawer).getByTestId('applies-to-panel').parentElement!;
+    expect(region).toHaveClass('flex', 'min-h-0', 'flex-1', 'flex-col');
   });
 
   it('an MSP-managed policy opens the panel as MSP-managed', async () => {

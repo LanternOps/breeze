@@ -381,10 +381,27 @@ describe('POST /incidents/:id/close', () => {
 
   it('refuses a time of resolution that is still to come, and takes one that has passed', async () => {
     const resolvedAt = (ms: number) => new Date(Date.now() + ms).toISOString();
-    expect((await post('/close', { summary: 'Rebuilt', resolvedAt: resolvedAt(60_000) })).status).toBe(400);
+    expect((await post('/close', { summary: 'Rebuilt', resolvedAt: resolvedAt(6 * 60_000) })).status).toBe(400);
     expect(db.transaction).not.toHaveBeenCalled();
     transaction(stored({ status: 'contained' }));
     expect((await post('/close', { summary: 'Rebuilt', resolvedAt: resolvedAt(-60_000) })).status).toBe(200);
+  });
+
+  it('takes "now" from a clock that is a little ahead, and stores the time of the server', async () => {
+    const before = Date.now();
+    const tx = transaction(stored({ status: 'contained' }));
+    expect((await post('/close', { summary: 'Rebuilt', resolvedAt: new Date(before + 4 * 60_000).toISOString() })).status).toBe(200);
+    const set = tx.set.mock.calls[0]![0];
+    expect(set.resolvedAt).toEqual(set.closedAt);
+    expect(set.resolvedAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(set.resolvedAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('stores a time of resolution that has passed as it is', async () => {
+    const at = new Date(Date.now() - 60 * 60_000);
+    const tx = transaction(stored({ status: 'contained' }));
+    await post('/close', { summary: 'Rebuilt', resolvedAt: at.toISOString() });
+    expect(tx.set.mock.calls[0]![0].resolvedAt).toEqual(at);
   });
 
   it('records who closed it', async () => {

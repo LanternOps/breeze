@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
 const scopeState = vi.hoisted(() => ({ scope: 'org' as 'org' | 'all', orgId: 'org-1' as string | null }));
@@ -238,6 +239,7 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText('SERVER FALLBACK TITLE')).toBeNull();
     expect(screen.getByText(/refused the request/)).toBeTruthy();
     expect(screen.getByTestId('backup-destination-attention-link').getAttribute('href')).toBe('/backup#profiles');
+    await expectSamePageClick(screen.getByTestId('backup-destination-attention-link'));
   });
 
   it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
@@ -443,6 +445,11 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(screen.getByText('Show recent'));
     expect(screen.queryByTestId('backup-job-details')).toBeNull();
     expect(screen.getByText('View all')).toBeTruthy();
+    // The address names the job no longer, and the same link opens it again.
+    expect(window.location.hash).toMatch(/^#overview/);
+    expect(window.location.hash).not.toContain('job=');
+    act(() => { window.location.hash = 'overview&job=job-7'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
   });
 
   it('mounts VM restore and instant boot status within the Hyper-V tab', async () => {

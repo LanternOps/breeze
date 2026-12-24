@@ -129,7 +129,7 @@ describe('FlowDraftCard — a document with several triggers (#13824)', () => {
     render(<FlowDraftCard {...parsed} />);
     const card = screen.getByTestId('flow-draft-card');
     expect(card).toHaveTextContent('daily 06:15');
-    expect(card).toHaveTextContent('device.online');
+    expect(card).toHaveTextContent('Device Online');
   });
 
   it('a malformed triggers list falls back to the default card', () => {

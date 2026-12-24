@@ -34,6 +34,8 @@ type Props = {
    * "connect Huntress" to a partner who already has it.
    */
   providersInCatalog?: readonly IntegrationProvider[];
+  /** The signed-in user may add to the library here (`devices.write` and `devices.execute`); otherwise what is on offer is only shown. */
+  canAdd?: boolean;
   /** Called with the new/restored catalog id after a successful provision, so the catalog list refreshes. */
   onProvisioned?: (catalogId: string) => void;
   /** Hands the loaded rows to the parent (the catalog detail shows requiredVars / uninstallCommand). */
@@ -94,7 +96,7 @@ function AvailableRow({
  * partner access, devices.execute and MFA; the button always renders and a
  * denial is toasted. Permissions are not pre-computed client-side.
  */
-export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned, onPackagesLoaded }: Props) {
+export default function BuiltinPackagesPanel({ providersInCatalog, canAdd = true, onProvisioned, onPackagesLoaded }: Props) {
   useTranslation("policies");
   const [rows, setRows] = useState<BuiltinPackageRow[]>([]);
   const [failure, setFailure] = useState<LoadError | null>(null);
@@ -238,6 +240,7 @@ export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned
                 {row.archived && (
                   <span>{i18n.t("policies:software.builtinPackagesPanel.archived")}</span>
                 )}
+                {canAdd && (
                 <button
                   type="button"
                   disabled={busyKey === row.key}
@@ -251,6 +254,7 @@ export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned
                       ? i18n.t("policies:software.builtinPackagesPanel.restoreToCatalog")
                       : i18n.t("policies:software.builtinPackagesPanel.addToCatalog")}
                 </button>
+                )}
               </>
             }
           />

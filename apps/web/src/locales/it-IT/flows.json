@@ -56,7 +56,7 @@
       "binding_drift": "In pausa perché uno script o una destinazione pre-approvati sono cambiati.",
       "delegator_inactive": "In pausa perché la persona per conto della quale viene eseguito non è più attiva.",
       "org_merged": "In pausa perché l'organizzazione è stata unita.",
-      "event_dispatch_not_durable": "In pausa perché la consegna degli eventi non è durevole su questo server."
+      "event_dispatch_not_durable": "In pausa perché questo server non è configurato per consegnare ogni evento in modo affidabile."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Dispositivi offline: in coda",
       "offlineSkip": "Dispositivi offline: saltati",
-      "alert": "Gravità {{severity}}"
+      "alert": "Gravità {{severity}}",
+      "scriptUnknown": "Uno script eliminato o che non puoi vedere"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "I flussi a evento reagiscono agli eventi della piattaforma qualunque ne sia la causa, comprese le azioni di persone, di altri flussi o di automazioni. Controlla il filtro del trigger prima di abilitare.",
     "missingPermissions": "Ti mancano permessi necessari ai passaggi di questo flusso:",
-    "eventNotDurable": "La consegna degli eventi non è durevole su questo server, quindi al momento i flussi a evento non possono essere abilitati.",
+    "eventNotDurable": "Questo server non è configurato per consegnare ogni evento in modo affidabile, quindi al momento un flusso che parte da un evento non può essere abilitato.",
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",
@@ -393,7 +394,8 @@
     "runStarted": "Esecuzione avviata",
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
-    "draftDeleted": "Bozza eliminata"
+    "draftDeleted": "Bozza eliminata",
+    "saved": "Flusso salvato"
   },
   "disable": {
     "title_one": "Disattiva flusso",
@@ -954,7 +956,8 @@
         "notify": "Notifica",
         "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
         "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
-        "noChannels": "Aggiungi un canale di notifica per usare Notifica."
+        "noChannels": "Aggiungi un canale di notifica per usare Notifica.",
+        "channelsFailed": "Impossibile caricare i canali di notifica."
       },
       "triggers": {
         "triggers": "Trigger",

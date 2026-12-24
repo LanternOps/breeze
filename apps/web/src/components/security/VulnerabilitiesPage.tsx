@@ -38,6 +38,7 @@ import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
 import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
 import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 type Threat = {
   id: string;
   deviceId: string;
@@ -330,6 +331,7 @@ export default function VulnerabilitiesPage() {
   const renderName = (threat: Threat) => (
     <a
       href={threatHref(threat.id, filters)}
+      onClick={(event) => claimSamePageHashClick(event)}
       className="font-medium text-primary hover:underline"
       data-testid={`security-threat-link-${threat.id}`}
     >

@@ -117,7 +117,7 @@ export default function ThreatList({ timezone, onSelectThreat, filters: keptFilt
   const read = useRead(threatsUrl(filters), async (url, signal) => {
     const { data } = await readBody<{ data?: Threat[] }>(await fetchWithAuth(url, { signal }));
     return rowsIn(data);
-  });
+  }, { keepOnFailure: (rows) => rows.length > 0 });
   const loaded = read.data ?? NO_THREATS;
   const threats = useMemo(
     () => (filters.device === "all" ? loaded : loaded.filter((threat) => threat.deviceId === filters.device)),
@@ -198,6 +198,8 @@ export default function ThreatList({ timezone, onSelectThreat, filters: keptFilt
           type: "success",
         });
       }
+      // The rows can stay when this read fails, and their ticks were for the batch that is done.
+      setSelectedIds(new Set());
       reloadRef.current();
     } finally {
       releaseThreatRequests(held);

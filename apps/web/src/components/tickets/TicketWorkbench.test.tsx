@@ -484,6 +484,18 @@ describe('TicketWorkbench assignee picker', () => {
     vi.clearAllMocks();
   });
 
+  it('offers only people who can sign in, and keeps the name of an assignee who no longer can', async () => {
+    const person = (id: string, name: string, status: string) => ({ id, name, email: `${id}@test.com`, status });
+    mockTicketApiWithUsers(
+      { 'tk-1': makeTicket({ assignedTo: 'u-off', assigneeName: null }) },
+      [person('u-on', 'Active Ann', 'active'), person('u-off', 'Disabled Dan', 'disabled'), person('u-gone', 'Disabled Eve', 'disabled'), person('u-inv', 'Invited Ivy', 'invited')],
+    );
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-assignee') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Disabled Dan', 'Active Ann']);
+    expect(select.value).toBe('u-off');
+  });
+
   it('shows an assignee select when /users succeeds; changing value POSTs /assign', async () => {
     const users = [{ id: 'u-9', name: 'Alice', email: 'alice@test.com' }];
     mockTicketApiWithUsers({ 'tk-1': makeTicket() }, users);

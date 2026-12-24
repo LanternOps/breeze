@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} fehlgeschlagen",
     "failedFilesTooltip": "Dateien, die bei dieser Sicherung fehlgeschlagen sind",
     "filesNotBackedUp_one": "{{count}} Datei nicht gesichert",
-    "filesNotBackedUp_other": "{{count}} Dateien nicht gesichert"
+    "filesNotBackedUp_other": "{{count}} Dateien nicht gesichert",
+    "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
@@ -1184,7 +1185,7 @@
     "duration": "Dauer",
     "initiatedBy": "Initiiert von",
     "started": "Begonnen",
-    "noDrExecutionsHaveBeenLaunchedYet": "Es wurden noch keine DR-Hinrichtungen eingeleitet.",
+    "noDrExecutionsHaveBeenLaunchedYet": "Es wurden noch keine DR-Ausführungen gestartet.",
     "view": "Ansicht",
     "executeRecoveryPlan": "Wiederherstellungsplan ausführen",
     "launchExecution": "Ausführung starten",

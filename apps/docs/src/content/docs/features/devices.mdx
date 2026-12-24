@@ -59,7 +59,7 @@ Since v0.117.0 an **Updates withheld** badge appears next to the version when th
 The bar above the list has a search box, quick filters and the **Add filter**, **Groups** and **Advanced** buttons. Every filter you apply shows as a chip below them, where you can change or remove it.
 
 - **Search** by display name, hostname, IP address, serial number, asset tag, or last logged-in user. Typing a user's name (for example `harry`) finds the PC they last signed in to.
-- **Quick filters** apply one common condition with a click: **Online**, **Offline**, **Servers**, **Needs Patches**, **Critical**, **Reboot Needed**, **Log Shipping Failing**, **Not seen 7d**, **Low Disk** and **Untagged**.
+- **Quick filters** apply one common condition with a click: **Online**, **Offline**, **Servers**, **Needs Patches**, **Critical**, **Reboot Needed**, **Log Shipping Failing**, **Not seen 7d**, **Low Disk** and **Untagged**. **Critical** finds every device whose **Attention** column shows a critical alert, acknowledged ones included.
 - **Add filter** lists the fields you can filter on, grouped by kind: status, OS, role, organization, site, group, hardware, network, software, patches, custom fields and more.
 - **Advanced** opens the whole filter as rules, where you can combine conditions with AND and OR and nest them in groups.
 - **Groups** shows the devices of a saved [device group](/features/device-groups/) (see [Saving a filter as a group](#saving-a-filter-as-a-group)).
@@ -72,6 +72,19 @@ The **class facet** switches between All, Agent (endpoints running the Breeze ag
 **Warranty Status** (v0.126.0, under Hardware in **Add filter**) offers Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
 
 Conditions that need no value (**is empty**, **is not empty**, **is null**, **is not null**) apply as soon as you choose them, and a condition you haven't given a value yet is left out of the search until you do (v0.133.0).
+
+### Devices in maintenance
+
+While a technician's maintenance on a device is running, the list shows it as **Maintenance**, also when its agent is connected (from the release after v0.133.0). The **Status** filter, the quick filters, sorting by status, the bulk actions and the CSV export read the same status, so **Online** and **Offline** leave these devices out. When the maintenance ends, the next refresh shows the device's own status again.
+
+A device group's rule on **Status** keeps reading the status stored for the device, which a connected agent sets back to **Online** while the maintenance is still running. A group can therefore hold other devices than the same filter on the list.
+
+### Showing removed devices
+
+[Removed devices](#removing-and-restoring-devices) are left out of the list. To see them (from the release after v0.133.0):
+
+- Open **More actions** (**⋮**) above the list and choose **Show removed devices**. They are added to the other devices, marked **Removed**. The choice is kept in the page address, so a link or a bookmark keeps it. An organization's **Devices** tab has the same item.
+- Or filter **Status** is **Removed** to see only them.
 
 ### Saving a filter as a group
 
@@ -101,7 +114,7 @@ From the release after v0.133.0, a link whose filter can't be read, or can't be 
 
 Rows are in the sort order shown. One export holds up to 10,000 rows. Narrow the filter if more devices match.
 
-The file has the device name first, then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers use the English column names from the **Columns** chooser, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
+The file has the device name first and the hostname beside it (from the release after v0.133.0), then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers use the English column names from the **Columns** chooser, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
 
 ### Selecting every matching device
 
@@ -119,7 +132,7 @@ When you choose an action on an all-matching selection, Breeze resolves the devi
 
 ### Bulk power and lock actions
 
-Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
+Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). When **Lock** can't run on some of the devices you ticked, the dialog says how many it skips and why. On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
 
 For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
 
@@ -243,7 +256,7 @@ API callers get `409` with `code: "UNINSTALL_NOT_CONFIRMED"` and an `uninstallSt
 
 Bulk **Delete permanently** and the automatic purge below never delete anyway. They skip these devices and report how many were skipped, and the devices stay until you delete them one at a time.
 
-Selecting several removed devices at once in the device list adds bulk equivalents: **Restore** applies immediately, while **Delete permanently** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
+Selecting several removed devices at once in the device list (see [Showing removed devices](#showing-removed-devices)) adds bulk equivalents. They act on the removed devices in the selection only: **Restore** applies immediately, while **Delete permanently** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
 
 <Aside type="tip">
   To purge removed devices automatically after a retention window instead of deleting them by hand, add the **Device Lifecycle** feature to a configuration policy (**Fleet Management → Config Policies**). It defaults to off; turning it on and setting a number of days (1-3650) permanently deletes any device still removed after that many days, on a daily schedule. See [Configuration Policies](/features/configuration-policies/).

@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} con errores",
     "failedFilesTooltip": "Archivos que fallaron durante esta copia de seguridad",
     "filesNotBackedUp_one": "{{count}} archivo no respaldado",
-    "filesNotBackedUp_other": "{{count}} archivos no respaldados"
+    "filesNotBackedUp_other": "{{count}} archivos no respaldados",
+    "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",

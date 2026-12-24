@@ -47,6 +47,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, useActivePushProvider } from '../../lib/accountingProviders';
 import { useCreateIntent } from '../../lib/keyboard/createIntent';
 import { localDateInputValue } from '../../lib/localDate';
+import { MissingValue } from '../shared/states/MissingValue';
 
 interface Organization {
   id: string;
@@ -734,7 +735,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums">{formatMoney(inv.total, inv.currencyCode)}</td>
                         <td className={`px-3 py-3 text-right tabular-nums ${hasBalance ? 'font-medium' : 'text-muted-foreground'}`}>
-                          {formatMoney(inv.balance, inv.currencyCode)}
+                          {inv.status === 'void' ? <MissingValue reason="notApplicable" /> : formatMoney(inv.balance, inv.currencyCode)}
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -827,7 +828,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                       </CardField>
                       <CardField label={t('invoicesPage.table.total')}><span className="tabular-nums">{formatMoney(inv.total, inv.currencyCode)}</span></CardField>
                       <CardField label={t('invoicesPage.table.balance')}>
-                        <span className={`tabular-nums ${hasBalance ? 'font-medium' : 'text-muted-foreground'}`}>{formatMoney(inv.balance, inv.currencyCode)}</span>
+                        <span className={`tabular-nums ${hasBalance ? 'font-medium' : 'text-muted-foreground'}`}>
+                          {inv.status === 'void' ? <MissingValue reason="notApplicable" /> : formatMoney(inv.balance, inv.currencyCode)}
+                        </span>
                       </CardField>
                     </div>
                   </DataCard>
@@ -859,6 +862,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             <h2 id="invoices-bulk-void-title" className="text-lg font-semibold">{t('invoicesPage.bulkVoid.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {t('invoicesPage.bulkVoid.description')}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t('invoicesPage.bulkVoid.contractNote', { reissue: t('invoiceDetail.void.reissue') })}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

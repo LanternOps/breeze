@@ -56,7 +56,7 @@
       "binding_drift": "En pause car un script ou une cible préapprouvé a changé.",
       "delegator_inactive": "En pause car la personne au nom de qui il s'exécute n'est plus active.",
       "org_merged": "En pause car l'organisation a été fusionnée.",
-      "event_dispatch_not_durable": "En pause car la remise des événements n'est pas durable sur ce serveur."
+      "event_dispatch_not_durable": "En pause car ce serveur n’est pas configuré pour remettre chaque événement de façon fiable."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Appareils hors ligne : mis en file",
       "offlineSkip": "Appareils hors ligne : ignorés",
-      "alert": "Gravité {{severity}}"
+      "alert": "Gravité {{severity}}",
+      "scriptUnknown": "Un script supprimé ou que vous ne pouvez pas voir"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Les flux par événement réagissent aux événements de la plateforme, quelle qu'en soit la cause : actions de personnes, d'autres flux ou d'automatisations. Vérifiez le filtre du déclencheur avant d'activer.",
     "missingPermissions": "Il vous manque des autorisations dont les étapes de ce flux ont besoin :",
-    "eventNotDurable": "La remise des événements n'est pas durable sur ce serveur : les flux par événement ne peuvent pas être activés pour le moment.",
+    "eventNotDurable": "Ce serveur n’est pas configuré pour remettre chaque événement de façon fiable : un flux qui démarre sur un événement ne peut pas être activé pour le moment.",
     "confirm": "Activer le flux",
     "tier3Heading": "Étapes qui nécessitent une approbation",
     "noTier3": "Aucune étape de ce flux ne nécessite d’approbation.",
@@ -393,7 +394,8 @@
     "runStarted": "Exécution démarrée",
     "runCancelled": "Exécution annulée",
     "draftSaved": "Brouillon enregistré",
-    "draftDeleted": "Brouillon supprimé"
+    "draftDeleted": "Brouillon supprimé",
+    "saved": "Flux enregistré"
   },
   "disable": {
     "title_one": "Désactiver le flux",
@@ -954,7 +956,8 @@
         "notify": "Notifier",
         "notifyHelp": "Envoyer un avis aux canaux ci-dessous pour chaque appareil auquel le script n'a pas pu être envoyé. Au plus 20 avis sont envoyés par exécution.",
         "notifySummaryHelp": "Envoyer un avis aux canaux ci-dessous pour chaque script qui n'a pas pu être envoyé à tous les appareils, avec le nombre d'appareils réussis et en échec.",
-        "noChannels": "Ajoutez un canal de notification pour utiliser Notifier."
+        "noChannels": "Ajoutez un canal de notification pour utiliser Notifier.",
+        "channelsFailed": "Les canaux de notification n’ont pas pu être chargés."
       },
       "triggers": {
         "triggers": "Déclencheurs",

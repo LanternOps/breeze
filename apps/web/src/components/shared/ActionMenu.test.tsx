@@ -453,7 +453,8 @@ describe('ActionMenu: the rest of a double press', () => {
       </>,
     );
     open();
-    expect(fireEvent.click(screen.getByRole('menuitem'), { detail: 1 })).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 1 });
+    expect(window.location.hash).toBe('#there');
     pressAt(screen.getByText('under'), 2);
     expect(under).not.toHaveBeenCalled();
   });

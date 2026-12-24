@@ -15,15 +15,17 @@
  * One request per page: each row asks for its title and the requests made
  * in the same turn go out as one `POST /software-inventory/removals/summary`
  * per organization and site (chunks of SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES).
- * While the answer loads, and when it fails, the line is absent: a missing
+ * While the first answer loads, and when it fails, the line is absent: a missing
  * answer is never drawn as zero counts, and the list works without it. A failure
- * is said once, above the list (`TitleRemovalNotice`).
+ * is said once, above the list (`TitleRemovalNotice`). While something is under
+ * way the lines are read again every 15 seconds (`useTitleRemovalPolling`); the
+ * last counts stay until the next answer.
  *
  * Under a site (the inventory's site scope chip, `TitleRemovalSiteContext`,
  * #14786) the counts cover only that site's devices, and Stop is offered only
  * for a removal wholly inside it (`services/softwareRemoval/summary.ts`).
  */
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_AUTOMATIC_STATES,
@@ -46,6 +48,7 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import ReadFailed from '../../shared/ReadFailed';
 import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../../shared/states';
+import { keepRemovingState } from './keepRemovingResult';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
@@ -115,6 +118,41 @@ function setRowFailure(row: object, failure: { error: LoadError; read(): Promise
   for (const listener of failedListeners) listener();
 }
 
+/** The rows on screen: whether the last read found something under way, and how to read again. */
+const shownRows = new Map<object, { busy: boolean; read(): Promise<void> }>();
+
+const POLL_MS = 15_000;
+
+/** A removal of the title is not settled: a person's or an automatic one. */
+function underWay(summary: SoftwareRemovalTitleSummary): boolean {
+  const { counts, stoppedCounts, finishedCounts, automatic } = summary;
+  return [
+    counts.queued, counts.running, counts.uninstalled,
+    ...Object.values(stoppedCounts ?? {}), ...Object.values(finishedCounts ?? {}),
+    automatic?.queued, automatic?.running, automatic?.waiting,
+  ].some((n) => (n ?? 0) > 0);
+}
+
+/**
+ * While a title on screen has a removal under way, reads every status line
+ * again each 15 seconds and calls `refreshList` for the rows. Not in a hidden
+ * tab, and not while a dialog is open.
+ */
+export function useTitleRemovalPolling(refreshList: () => void): void {
+  const latest = useRef(refreshList);
+  latest.current = refreshList;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.hidden || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const rows = [...shownRows.values()];
+      if (!rows.some((row) => row.busy)) return;
+      latest.current();
+      for (const row of rows) void row.read();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+}
+
 /** Requests made this turn, by `scopeKey(organization, site)`. */
 let queued = new Map<string, Waiter[]>();
 let flushScheduled = false;
@@ -147,6 +185,7 @@ export function resetTitleRemovalSummaryForTests(): void {
   keepAllowed.clear();
   newest.clear();
   failedRows.clear();
+  shownRows.clear();
   queued = new Map();
   flushScheduled = false;
 }
@@ -193,8 +232,9 @@ function flush(): void {
           const summary = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
           const key = knownKey(orgId, w.title, siteId);
           if (newest.get(key) === w.seq) {
+            // A failed read says nothing about the title: the last answer stays.
             if (summary) known.set(key, summary);
-            else known.delete(key);
+            else if (!answer.error) known.delete(key);
             changed = true;
           }
           w.resolve({ summary, error: answer.error });
@@ -335,7 +375,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const siteId = useContext(TitleRemovalSiteContext);
   const { can } = usePermissions();
   const [summary, setSummary] = useState<Answer>(null);
-  const [reads, setReads] = useState(0);
+  const readAgain = useRef<() => Promise<void>>(async () => {});
   const [stopOpen, setStopOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const { name, vendor } = row;
@@ -346,16 +386,23 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
     const read = async () => {
       const answer = await requestTitleRemovalSummary(orgId, siteId, { name, vendor });
       if (!live) return;
-      setSummary(answer.summary);
+      // A failed re-read keeps the last counts; the notice above the list says it failed.
+      if (!answer.error) {
+        setSummary(answer.summary);
+        shownRows.set(self, { busy: answer.summary !== null && underWay(answer.summary), read });
+      }
       setRowFailure(self, answer.error && { error: answer.error, read });
     };
+    shownRows.set(self, { busy: false, read });
+    readAgain.current = read;
     setSummary(null);
     void read();
     return () => {
       live = false;
+      shownRows.delete(self);
       setRowFailure(self, null);
     };
-  }, [orgId, siteId, name, vendor, reads]);
+  }, [orgId, siteId, name, vendor]);
 
   if (!summary) return null;
   const title = { name, vendor };
@@ -410,7 +457,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
       setStopping(false);
     }
     // Read the line again either way: a refused request after an earlier chunk was stopped still changed it.
-    setReads((n) => n + 1);
+    void readAgain.current();
   };
 
   return (
@@ -461,7 +508,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
       )}
       {summary.keepRemoving && (
         <p className="text-muted-foreground" data-testid="software-title-removal-keep">
-          {t('software.titleRemoval.keepRemovingOn')}
+          {keepRemovingState(summary)}
         </p>
       )}
       {canStop && (

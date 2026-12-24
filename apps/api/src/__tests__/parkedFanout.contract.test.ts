@@ -577,6 +577,7 @@ const EXEMPT: Record<string, string> = {
   'services/softwareInventoryObservations.ts': 'agent self-service: Agent\'s own inventory-ingest route; acts only on the calling device\'s own row',
   'services/softwareProtectedTitles.ts': 'Pure name check; never reads the devices table (its refusal message says "removed from devices", which the raw-SQL pattern matches)',
   'services/softwarePolicyExecutableRulesAuthorization.ts': 'Pure permission/authorization helper; never reads the devices table',
+  'services/softwareKeepRemoving.ts': 'request path: reads devices only to leave removed ones out of the number of existing compliance rows it reset; it selects no device to act on and sends no command',
   'services/softwareRemoval/outcomes.ts': 'derived (#8959 W3b): reads devices only to check that an existing removal target\'s device is still in its run\'s organization; it selects no device to act on and sends no command',
   'services/softwarePolicyRemovalArming.ts': 'Pure removal-arming decision (#8959 W4a); never reads the devices table (its message says "removing software from devices", which the raw-SQL pattern matches)',
   'services/softwarePolicyUninstallCancel.ts': 'request path (#8959 W4a): reads devices only to keep the cancel inside the one organization the caller resolved; it selects no device to act on, and only cancels that policy\'s pending automatic uninstalls',

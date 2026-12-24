@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} com falha",
     "failedFilesTooltip": "Arquivos que falharam durante este backup",
     "filesNotBackedUp_one": "{{count}} arquivo não copiado",
-    "filesNotBackedUp_other": "{{count}} arquivos não copiados"
+    "filesNotBackedUp_other": "{{count}} arquivos não copiados",
+    "linkedJobNotFound": "O trabalho de backup deste link não foi encontrado. Ele pode ter sido excluído ou pertencer a outra organização."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nenhuma linha do tempo de provedor disponível ainda.",

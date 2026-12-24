@@ -56,7 +56,7 @@
       "binding_drift": "Pausiert, weil sich ein vorab freigegebenes Skript oder Ziel geändert hat.",
       "delegator_inactive": "Pausiert, weil die Person, in deren Namen er läuft, nicht mehr aktiv ist.",
       "org_merged": "Pausiert, weil die Organisation zusammengeführt wurde.",
-      "event_dispatch_not_durable": "Pausiert, weil die Ereigniszustellung auf diesem Server nicht dauerhaft ist."
+      "event_dispatch_not_durable": "Pausiert, weil dieser Server nicht dafür eingerichtet ist, jedes Ereignis zuverlässig zuzustellen."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Offline-Geräte: eingereiht",
       "offlineSkip": "Offline-Geräte: übersprungen",
-      "alert": "Schweregrad {{severity}}"
+      "alert": "Schweregrad {{severity}}",
+      "scriptUnknown": "Ein Skript, das gelöscht wurde oder das Sie nicht sehen können"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Ereignisabläufe reagieren auf Plattformereignisse, ganz gleich, was sie ausgelöst hat, auch Aktionen von Personen, anderen Abläufen oder Automatisierungen. Prüfen Sie den Auslöserfilter, bevor Sie aktivieren.",
     "missingPermissions": "Ihnen fehlen Berechtigungen, die die Schritte dieses Ablaufs brauchen:",
-    "eventNotDurable": "Die Ereigniszustellung ist auf diesem Server nicht dauerhaft, daher können Ereignisabläufe derzeit nicht aktiviert werden.",
+    "eventNotDurable": "Dieser Server ist nicht dafür eingerichtet, jedes Ereignis zuverlässig zuzustellen. Ein Ablauf, der mit einem Ereignis startet, kann daher derzeit nicht aktiviert werden.",
     "confirm": "Ablauf aktivieren",
     "tier3Heading": "Schritte, die eine Genehmigung benötigen",
     "noTier3": "Kein Schritt dieses Flows benötigt eine Genehmigung.",
@@ -393,7 +394,8 @@
     "runStarted": "Ausführung gestartet",
     "runCancelled": "Ausführung abgebrochen",
     "draftSaved": "Entwurf gespeichert",
-    "draftDeleted": "Entwurf gelöscht"
+    "draftDeleted": "Entwurf gelöscht",
+    "saved": "Ablauf gespeichert"
   },
   "disable": {
     "title_one": "Flow deaktivieren",
@@ -954,7 +956,8 @@
         "notify": "Benachrichtigen",
         "notifyHelp": "Für jedes Gerät, an das das Skript nicht gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden. Pro Ausführung werden höchstens 20 Mitteilungen gesendet.",
         "notifySummaryHelp": "Für jedes Skript, das nicht an alle Geräte gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden, mit der Anzahl erfolgreicher und fehlgeschlagener Geräte.",
-        "noChannels": "Fügen Sie einen Benachrichtigungskanal hinzu, um „Benachrichtigen“ zu verwenden."
+        "noChannels": "Fügen Sie einen Benachrichtigungskanal hinzu, um „Benachrichtigen“ zu verwenden.",
+        "channelsFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
       },
       "triggers": {
         "triggers": "Auslöser",
