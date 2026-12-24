@@ -56,6 +56,7 @@
  * children are re-homed onto the surviving definition (after recipient
  * collisions are deduplicated).
  */
+import type { FoldedAlertRule } from './foldedAlertRules';
 import { foldedAlertRuleCount, mergeAlertRules, resolveAlertRules } from './orgMergeAlertRules';
 import { autopayMergeExecutors } from './autopay/merge';
 import { sql, type SQL } from 'drizzle-orm';
@@ -72,8 +73,8 @@ export interface MergeTableOutcome {
   moved: number;
   dropped: number;
   notes: string[];
-  /** alert_rules only: whose cooldowns to carry over once the merge has committed. */
-  foldedAlertRules?: Array<{ folded: string; kept: string }>;
+  /** alert_rules only: recorded on the merge event for what follows after the commit. */
+  foldedAlertRules?: FoldedAlertRule[];
 }
 
 export type CustomMergeExecutor = (loserOrgId: string, survivorOrgId: string) => Promise<MergeTableOutcome>;

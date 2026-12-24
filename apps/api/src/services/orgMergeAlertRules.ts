@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { extractRowCount } from '../db/rowCount';
 import { rekeyRuleCooldowns } from './alertCooldown';
-import { BUILT_IN_ALERT_RULE_SOURCES } from './builtInAlertRules';
+import { ALERT_RULE_ID_FILTERS, isLiveBuiltIn, type FoldedAlertRule } from './foldedAlertRules';
 import { buildRepoint } from './orgMergeExecutors';
 import type { CustomMergeExecutor } from './orgMergeCustomExecutors';
 
@@ -36,22 +36,6 @@ export const ALERT_RULE_REFERENCES = [
   ['monitor_conversion_outputs', 'source_rule_id'],
 ] as const;
 
-/**
- * Settings that may list alert rules by id. One left on the old id would match
- * nothing any more: an agent, a watch, ticketing or an automation would stop
- * reacting without a word.
- *
- * A partner-wide automation is left as it is and named to the operator: writing
- * one takes the partner's exclusive export lock, which a merge cannot have (see
- * stampTerminalShell in orgMerge.ts).
- */
-export const ALERT_RULE_ID_FILTERS = [
-  ['ai_agents', 'triggers'],
-  ['automations', 'trigger'],
-  ['psa_connections', 'alert_ticketing'],
-  ['wisp_watches', 'params'],
-] as const;
-
 /** Columns that name an alert rule and stay as they are, with the reason. */
 export const ALERT_RULE_REFERENCES_KEPT: Readonly<Record<string, string>> = {
   'ai_agent_op_evidence.rule_id': 'a copy kept as evidence; nothing looks a rule up by it',
@@ -62,12 +46,6 @@ export const ALERT_RULE_REFERENCES_KEPT: Readonly<Record<string, string>> = {
 const uuid = (value: string) => sql`${value}::uuid`;
 const run = async (statement: SQL) => extractRowCount(await dbModule.db.execute(statement));
 
-/** The predicate of `alert_rules_builtin_anchor_uidx`. */
-const isLiveBuiltIn = (alias: string) => {
-  const rule = sql.raw(alias);
-  return sql`${rule}.retired_at IS NULL AND ${rule}.managed_by_monitor_id IS NULL
-    AND ${rule}.override_settings->>'source' IN (${sql.join(BUILT_IN_ALERT_RULE_SOURCES.map((source) => sql`${source}`), sql`, `)})`;
-};
 const bothHave = (loser: string, survivor: string) => sql`
   FROM alert_rules t JOIN alert_rules s ON s.org_id = ${uuid(survivor)} AND s.name = t.name AND ${isLiveBuiltIn('s')}
  WHERE t.org_id = ${uuid(loser)} AND ${isLiveBuiltIn('t')}`;
@@ -81,12 +59,11 @@ export const switchedOffAlertRuleCount = (loser: string, survivor: string) =>
 export const automationNamesFoldedRule = (loser: string, survivor: string) =>
   sql`EXISTS (SELECT 1 ${bothHave(loser, survivor)} AND automations.trigger::text LIKE '%' || t.id::text || '%')`;
 
-type Pair = { folded: string; kept: string };
-const mapOf = (pairs: Pair[]) =>
+const mapOf = (pairs: FoldedAlertRule[]) =>
   sql`(VALUES ${sql.join(pairs.map((p) => sql`(${uuid(p.folded)}, ${uuid(p.kept)})`), sql`, `)}) AS m(folded, kept)`;
 
 /** Points everything that names a folded rule by column at the kept one; returns how many open alerts it closed. */
-async function followKeptRule(pairs: Pair[]): Promise<number> {
+async function followKeptRule(pairs: FoldedAlertRule[]): Promise<number> {
   const map = mapOf(pairs);
   // alerts_open_rule_device_subject_uidx: the survivor's own open alert stays.
   // This happens when a device was in both organizations.
@@ -112,11 +89,16 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
   // The kept rule is locked, so it is still there and still live in the move half.
   const pairs = (await dbModule.db.execute(sql`
     SELECT t.id AS folded, s.id AS kept, t.name, t.is_active IS DISTINCT FROM s.is_active AS differs
-    ${bothHave(loser, survivor)} ORDER BY t.name FOR NO KEY UPDATE OF s`)) as unknown as Array<Pair & { name: string; differs: boolean }>;
+    ${bothHave(loser, survivor)} ORDER BY t.name FOR NO KEY UPDATE OF s`)) as unknown as Array<FoldedAlertRule & { differs: boolean }>;
   if (pairs.length === 0) return { moved: 0, dropped: 0, notes: [] };
   const map = mapOf(pairs);
   const closed = await followKeptRule(pairs);
   const partnerWide = sql`(SELECT partner_id FROM organizations WHERE id = ${uuid(survivor)})`;
+  // One left on the old id would match nothing any more: an agent, a watch,
+  // ticketing or an automation would stop reacting without a word. A
+  // partner-wide automation needs the partner's exclusive export lock, which a
+  // merge cannot have (see stampTerminalShell in orgMerge.ts): it follows after
+  // the commit (followFoldedAlertRules).
   for (const [table, column] of ALERT_RULE_ID_FILTERS) {
     const col = sql.identifier(column);
     const named = (await dbModule.db.execute(sql`
@@ -140,14 +122,13 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
   const off = pairs.filter((p) => p.differs).map((p) => p.name);
   // A flow's published version cannot be changed, so the operator has to; the
   // draft and the version that runs may each name the rule.
-  const [left] = (await dbModule.db.execute(sql`
-    SELECT (SELECT count(DISTINCT f.id)::int FROM flows f
-              LEFT JOIN flow_versions v ON v.flow_id = f.id AND v.publication_seq = f.enabled_publication_seq
-              JOIN ${map} ON f.definition::text LIKE '%' || m.folded::text || '%' OR v.definition::text LIKE '%' || m.folded::text || '%'
-             WHERE f.org_id IN (${uuid(loser)}, ${uuid(survivor)}) OR f.partner_id = ${partnerWide}) AS flows,
-           (SELECT count(DISTINCT a.id)::int FROM automations a JOIN ${map} ON a.trigger::text LIKE '%' || m.folded::text || '%'
-             WHERE a.partner_id = ${partnerWide}) AS automations`,
-  )) as unknown as Array<{ flows: number; automations: number }>;
+  const flows = (await dbModule.db.execute(sql`
+    SELECT DISTINCT f.name, m.kept FROM flows f
+      LEFT JOIN flow_versions v ON v.flow_id = f.id AND v.publication_seq = f.enabled_publication_seq
+      JOIN ${map} ON f.definition::text LIKE '%' || m.folded::text || '%' OR v.definition::text LIKE '%' || m.folded::text || '%'
+     WHERE f.org_id IN (${uuid(loser)}, ${uuid(survivor)}) OR f.partner_id = ${partnerWide} ORDER BY f.name`,
+  )) as unknown as Array<{ name: string; kept: string }>;
+  const ruleName = new Map(pairs.map((p) => [p.kept, p.name]));
   return {
     moved: 0,
     dropped: 0,
@@ -157,11 +138,8 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
       ...(off.length > 0
         ? [`alert_rules: one organization had these built-in alert rules on and the other off; they are now switched off in the surviving organization: ${off.join(', ')} — switch them on again if you want these alerts`]
         : []),
-      ...((left?.automations ?? 0) > 0
-        ? [`automations: ${left!.automations} partner-wide automation(s) filter on a combined alert rule and no longer match — choose the survivor's rule in them`]
-        : []),
-      ...((left?.flows ?? 0) > 0
-        ? [`flows: ${left!.flows} flow(s) filter on a combined alert rule and no longer match — choose the survivor's rule in them and publish again`]
+      ...(flows.length > 0
+        ? [`flows: these filter on an alert rule that was combined and no longer match it: ${flows.map((f) => `${f.name} (set the alert rule to ${ruleName.get(f.kept)}, ${f.kept})`).join('; ')} — change them and publish again`]
         : []),
     ],
   };
@@ -170,9 +148,9 @@ export const resolveAlertRules: CustomMergeExecutor = async (loser, survivor) =>
 export const mergeAlertRules: CustomMergeExecutor = async (loser, survivor) => {
   const moved = await run(buildRepoint('alert_rules', loser, survivor));
   const pairs = (await dbModule.db.execute(sql`
-    SELECT t.id AS folded, s.id AS kept
+    SELECT t.id AS folded, s.id AS kept, t.name
       FROM alert_rules t JOIN alert_rules s ON s.org_id = t.org_id AND s.name = t.name AND ${isLiveBuiltIn('s')}
-     WHERE t.org_id = ${uuid(survivor)} AND t.retired_reason = ${FOLDED_REASON} ORDER BY t.id FOR UPDATE OF t`)) as unknown as Pair[];
+     WHERE t.org_id = ${uuid(survivor)} AND t.retired_reason = ${FOLDED_REASON} ORDER BY t.id FOR UPDATE OF t`)) as unknown as FoldedAlertRule[];
   if (pairs.length === 0) return { moved, dropped: 0, notes: [] };
   const closed = await followKeptRule(pairs);
   await run(sql`
@@ -189,7 +167,7 @@ export const mergeAlertRules: CustomMergeExecutor = async (loser, survivor) => {
 };
 
 /** After the commit: alerts the folded rules held back stay held back. Never throws. */
-export async function carryFoldedRuleCooldowns(pairs: Pair[]): Promise<void> {
+export async function carryFoldedRuleCooldowns(pairs: FoldedAlertRule[]): Promise<void> {
   try {
     for (const { folded, kept } of pairs) await rekeyRuleCooldowns(folded, kept);
   } catch (err) {

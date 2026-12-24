@@ -121,6 +121,9 @@ suite alert sources apps/api/src/services/flows/flowExecutionContext.ts
 suite alert sources apps/api/src/services/metricAnomalyPromotion.ts
 suite alert sources apps/api/src/services/orgMerge.ts
 suite alert sources apps/api/src/services/patchAlerts.ts
+# alertOrgMergeOnly.integration holds every writer of device alerts at its insert.
+suite alert sources apps/api/src/services/aiAgents/actVerify.ts
+suite alert sources apps/api/src/services/networkBaseline.ts
 
 # ── automation ──
 suite automation tests apps/api/src/__tests__/integration/automation[!a-z0-9]*
