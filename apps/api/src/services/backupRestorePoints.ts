@@ -11,10 +11,10 @@ export async function readRestorePoints(orgId: string, deviceScope?: SQL): Promi
   const [row] = await db
     .select({
       count: sql<number>`count(*)::int`,
-      deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where exists (
-        select 1 from ${devices} where ${devices.id} = ${backupSnapshots.deviceId} and ${devices.status} <> 'decommissioned'))`,
+      deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where ${devices.status} <> 'decommissioned')`,
     })
     .from(backupSnapshots)
+    .leftJoin(devices, eq(devices.id, backupSnapshots.deviceId))
     .where(and(eq(backupSnapshots.orgId, orgId), deviceScope, sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`));
   return { count: row?.count ?? 0, deviceIds: row?.deviceIds ?? [] };
 }
