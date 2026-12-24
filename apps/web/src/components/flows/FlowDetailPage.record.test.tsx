@@ -5,7 +5,7 @@
  */
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
   getFlow: vi.fn(), disableFlow: vi.fn(), enableFlow: vi.fn(), startFlowRun: vi.fn(), deleteFlowDraft: vi.fn(),
@@ -37,6 +37,8 @@ const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), ...toast }));
 
 import { ActionError } from '@/lib/runAction';
+import { useAiStore } from '../../stores/aiStore';
+import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import FlowDetailPage from './FlowDetailPage';
 
@@ -91,6 +93,46 @@ beforeEach(() => {
   api.getFlow.mockResolvedValue(flow());
   api.listFlowRuns.mockResolvedValue({ runs: [], total: 0 });
   api.listWebhookDeliveries.mockResolvedValue({ deliveries: [], identifiersHidden: false });
+});
+
+describe('Created in Breeze AI', () => {
+  const chatFlow = () => api.getFlow.mockResolvedValue(flow({ aiSessionId: 's-1', createdByUserId: 'u-1' }));
+  const signIn = (id: string) => useAuthStore.setState({ user: { id } as never });
+  const ai = { switchSession: vi.fn(), open: vi.fn() };
+  beforeEach(() => {
+    ai.switchSession.mockImplementation(async (id: string) => { useAiStore.setState({ sessionId: id }); });
+    useAiStore.setState({ sessionId: null, ...ai });
+    perms.list = [{ resource: 'automations', action: '*' }, { resource: 'ai_sessions', action: 'use' }];
+    signIn('u-1');
+    chatFlow();
+  });
+  afterEach(() => useAuthStore.setState({ user: null }));
+
+  it('opens the chat for the person who created the flow in it', async () => {
+    await open();
+    await userEvent.click(screen.getByTestId('flow-open-chat'));
+    expect(ai.switchSession).toHaveBeenCalledWith('s-1');
+    await waitFor(() => expect(ai.open).toHaveBeenCalled());
+    expect(toast.showToast).not.toHaveBeenCalled();
+  });
+
+  it('says so when the chat is gone, and opens no empty panel', async () => {
+    ai.switchSession.mockResolvedValue(undefined);
+    await open();
+    await userEvent.click(screen.getByTestId('flow-open-chat'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(ai.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another person', () => signIn('u-2')],
+    ['a role without Breeze AI', () => { perms.list = [{ resource: 'automations', action: '*' }]; }],
+  ])('stays text for %s', async (_who, arrange) => {
+    arrange();
+    await open();
+    expect(screen.getByText('Created in Breeze AI')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-open-chat')).toBeNull();
+  });
 });
 
 describe('states', () => {

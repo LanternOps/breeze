@@ -73,6 +73,7 @@
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
     "createdInChat": "Breeze AI'da oluşturuldu",
+    "chatUnavailable": "Bu sohbet artık açılamıyor.",
     "movedFromJob": "İşten taşındı",
     "movedFromJobReverted": "(geri taşındı)",
     "shadowingNotice": "Bu akış {{name}} işinin gölgesinde çalışıyor. İşten geçiş yaptığınızda canlıya alınır.",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Henüz çalıştırma yok.",
     "emptyFiltered": "Bu filtreyle eşleşen çalıştırma yok.",
+    "newer_one": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "newer_other": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "showNewest": "En yeni çalıştırmaları göster",
     "status": {
       "queued": "Sırada",
       "running": "Çalışıyor",
@@ -283,9 +287,17 @@
     },
     "filter": {
       "label": "Durum",
-      "all": "Tüm durumlar"
+      "all": "Tüm durumlar",
+      "unknown": "Bilinmeyen durum"
     },
-    "loadFailed": "Çalıştırmalar yüklenemedi."
+    "scope": {
+      "limited": "Yalnızca {{org}} çalıştırmaları gösteriliyor.",
+      "all": "Tüm kuruluşların çalıştırmaları gösteriliyor.",
+      "showAll": "Tüm kuruluşları göster",
+      "showOne": "Yalnızca {{org}} göster"
+    },
+    "loadFailed": "Çalıştırmalar yüklenemedi.",
+    "refreshFailed": "Liste güncellenemedi. Son okunan çalıştırmaları gösteriyor."
   },
   "runDetail": {
     "title": "Akış çalıştırması",
@@ -447,7 +459,6 @@
     "title": "Son teslimatlar",
     "empty": "Henüz teslimat yok.",
     "loadFailed": "Teslimatlar yüklenemedi.",
-    "loadMore": "Daha fazla yükle",
     "hidden": "Teslimat kimlikleri ve kuruluş değerleri erişiminizle gizlenir.",
     "columns": {
       "received": "Alındı",

@@ -73,6 +73,7 @@
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
     "createdInChat": "Créé dans Breeze AI",
+    "chatUnavailable": "Cette conversation ne peut plus être ouverte.",
     "movedFromJob": "Déplacé depuis une tâche",
     "movedFromJobReverted": "(remis en tâche)",
     "shadowingNotice": "Ce flux est en mode miroir de la tâche {{name}}. Il passe en production quand vous basculez depuis la tâche.",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Aucune exécution pour l'instant.",
     "emptyFiltered": "Aucune exécution ne correspond à ce filtre.",
+    "newer_one": "{{count}} exécution plus récente n'est pas affichée.",
+    "newer_other": "{{count}} exécutions plus récentes ne sont pas affichées.",
+    "showNewest": "Afficher les exécutions les plus récentes",
     "status": {
       "queued": "En file d'attente",
       "running": "En cours",
@@ -283,9 +287,17 @@
     },
     "filter": {
       "label": "Statut",
-      "all": "Tous les statuts"
+      "all": "Tous les statuts",
+      "unknown": "Statut inconnu"
     },
-    "loadFailed": "Impossible de charger les exécutions."
+    "scope": {
+      "limited": "Seules les exécutions de {{org}} sont affichées.",
+      "all": "Les exécutions de toutes les organisations sont affichées.",
+      "showAll": "Afficher toutes les organisations",
+      "showOne": "Afficher uniquement {{org}}"
+    },
+    "loadFailed": "Impossible de charger les exécutions.",
+    "refreshFailed": "La liste n'a pas pu être actualisée. Elle montre les exécutions de la dernière lecture."
   },
   "runDetail": {
     "title": "Exécution du flux",
@@ -447,7 +459,6 @@
     "title": "Livraisons récentes",
     "empty": "Aucune livraison pour le moment.",
     "loadFailed": "Impossible de charger les livraisons.",
-    "loadMore": "Charger plus",
     "hidden": "Les ID de livraison et les valeurs d’organisation sont masqués avec votre niveau d’accès.",
     "columns": {
       "received": "Reçue",

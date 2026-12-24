@@ -108,26 +108,47 @@ export interface ListFlowRunsParams {
   orgId?: string;
   limit?: number;
   offset?: number;
+  /** A `startCursor` or `nextCursor` of an earlier answer. */
+  cursor?: string;
+  /** Every organization the viewer can see, not only the one selected in the header. */
+  allOrgs?: boolean;
 }
 
-export async function listFlowRuns(
-  flowId: string,
-  params: ListFlowRunsParams = {},
-): Promise<{ runs: FlowRunSummaryDto[]; total: number }> {
+export interface FlowRunsPage {
+  runs: FlowRunSummaryDto[];
+  /** Every run the filter matches, on whichever page. */
+  total: number;
+  /** How many of them stand before this page. */
+  newer: number;
+  /** Reads this page again from its own first run. */
+  startCursor: string | null;
+  /** Null on the last page. */
+  nextCursor: string | null;
+}
+
+export async function listFlowRuns(flowId: string, params: ListFlowRunsParams = {}): Promise<FlowRunsPage> {
   const qs = new URLSearchParams();
   if (params.status) qs.set('status', params.status);
   if (params.orgId) qs.set('orgId', params.orgId);
   if (params.limit !== undefined) qs.set('limit', String(params.limit));
   if (params.offset !== undefined) qs.set('offset', String(params.offset));
+  if (params.cursor) qs.set('cursor', params.cursor);
   const query = qs.toString();
   const path = `${BASE}/${encodeURIComponent(flowId)}/runs`;
-  const body = await readJson<{ runs?: FlowRunSummaryDto[]; total?: number }>(
-    await fetchWithAuth(query ? `${path}?${query}` : path),
+  const url = query ? `${path}?${query}` : path;
+  const body = await readJson<Partial<FlowRunsPage>>(
+    await (params.allOrgs ? fetchWithAuth(url, { orgIdOverride: null }) : fetchWithAuth(url)),
   );
   if (!Array.isArray(body?.runs)) {
     throw new ActionError('Unexpected response shape: missing runs', 200);
   }
-  return { runs: body.runs, total: typeof body.total === 'number' ? body.total : body.runs.length };
+  return {
+    runs: body.runs,
+    total: typeof body.total === 'number' ? body.total : body.runs.length,
+    newer: body.newer ?? 0,
+    startCursor: body.startCursor ?? null,
+    nextCursor: body.nextCursor ?? null,
+  };
 }
 
 /** The polled endpoint: step bodies (`renderedInput` / `output`) are omitted. */

@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
 
 const STEP_HASH_PREFIX = 'step-';
@@ -87,6 +88,19 @@ function topLevelFields(schema: unknown): string[] {
   return props && typeof props === 'object' && !Array.isArray(props) ? Object.keys(props) : [];
 }
 
+const SLOT = '\u0000';
+
+/**
+ * A line that names a script or a channel, with the name as a link. The name is
+ * known only when the server listed the object to this viewer, who can then open
+ * it; without one the id stays as text.
+ */
+function Named({ text, kind, id, name }: { text: (value: string) => string; kind: 'script' | 'notificationChannel'; id: string; name: string | undefined }) {
+  if (name === undefined) return <>{text(id)}</>;
+  const [before, after] = text(SLOT).split(SLOT);
+  return <>{before}<EntityLink kind={kind} id={id} name={name} />{after}</>;
+}
+
 /** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
 function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
@@ -98,7 +112,12 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
       <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
-          {t('step.notify.channel', { channel: names.channels.get(data.channelId) ?? data.channelId, interpolation: { escapeValue: false } })}
+          <Named
+            text={(channel) => t('step.notify.channel', { channel })}
+            kind="notificationChannel"
+            id={data.channelId}
+            name={names.channels.get(data.channelId)}
+          />
         </div>
       )}
       {tool === 'http_request' && (
@@ -112,7 +131,12 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
       {tool === 'run_script_on_targets' && (
         <>
           <div className="font-mono" title={String(data.scriptId ?? '')}>
-            {t('step.fleet.script', { scriptId: names.scripts.get(String(data.scriptId ?? '')) ?? String(data.scriptId ?? ''), interpolation: { escapeValue: false } })}
+            <Named
+              text={(scriptId) => t('step.fleet.script', { scriptId })}
+              kind="script"
+              id={String(data.scriptId ?? '')}
+              name={names.scripts.get(String(data.scriptId ?? ''))}
+            />
           </div>
           <SelectorLine selector={fleetSelector(data)} />
           <div className="text-muted-foreground">

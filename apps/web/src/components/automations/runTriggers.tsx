@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Info } from 'lucide-react';
 import type { AutomationRun } from './AutomationRunHistory';
+import { dailyCronTime } from './describeCron';
 import type { RunHistoryTrigger, TriggerCounter } from './useRunHistory';
 
 type ScriptsT = TFunction<'scripts'>;
@@ -14,20 +15,10 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
   'alert.resolved': 'alertResolved',
 };
 
-const DAILY_CRON = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
-
 /** "daily 06:15" for a plain `M H * * *` cron; the expression itself otherwise. */
 function describeCron(cron: string, t: ScriptsT): string {
-  const match = DAILY_CRON.exec(cron.trim());
-  if (match) {
-    const minute = Number(match[1]);
-    const hour = Number(match[2]);
-    if (minute < 60 && hour < 24) {
-      const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-      return t('automationRunHistory.trigger.daily', { time });
-    }
-  }
-  return cron.trim();
+  const time = dailyCronTime(cron);
+  return time ? t('automationRunHistory.trigger.daily', { time }) : cron.trim();
 }
 
 function describeTrigger(kind: string, trigger: RunHistoryTrigger | undefined, t: ScriptsT): string {

@@ -73,6 +73,7 @@
     "version": "Revisión {{version}}",
     "quietPeriod": "Período de espera: {{duration}}",
     "createdInChat": "Creado en Breeze AI",
+    "chatUnavailable": "Este chat ya no se puede abrir.",
     "movedFromJob": "Movido desde un trabajo",
     "movedFromJobReverted": "(devuelto)",
     "shadowingNotice": "Este flujo está en modo sombra del trabajo {{name}}. Se activa cuando cambia desde el trabajo.",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Aún no hay ejecuciones.",
     "emptyFiltered": "Ninguna ejecución coincide con este filtro.",
+    "newer_one": "{{count}} ejecución más reciente no se muestra.",
+    "newer_other": "{{count}} ejecuciones más recientes no se muestran.",
+    "showNewest": "Mostrar las ejecuciones más recientes",
     "status": {
       "queued": "En cola",
       "running": "En ejecución",
@@ -283,9 +287,17 @@
     },
     "filter": {
       "label": "Estado",
-      "all": "Todos los estados"
+      "all": "Todos los estados",
+      "unknown": "Estado desconocido"
     },
-    "loadFailed": "No se pudieron cargar las ejecuciones."
+    "scope": {
+      "limited": "Solo se muestran las ejecuciones de {{org}}.",
+      "all": "Se muestran las ejecuciones de todas las organizaciones.",
+      "showAll": "Mostrar todas las organizaciones",
+      "showOne": "Mostrar solo {{org}}"
+    },
+    "loadFailed": "No se pudieron cargar las ejecuciones.",
+    "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones de la última lectura."
   },
   "runDetail": {
     "title": "Ejecución del flujo",
@@ -447,7 +459,6 @@
     "title": "Entregas recientes",
     "empty": "Aún no hay entregas.",
     "loadFailed": "No se pudieron cargar las entregas.",
-    "loadMore": "Cargar más",
     "hidden": "Los ID de entrega y los valores de organización están ocultos con tu nivel de acceso.",
     "columns": {
       "received": "Recibida",

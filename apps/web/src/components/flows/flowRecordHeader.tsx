@@ -4,6 +4,7 @@ import { flowWebhookTriggerOf, type FlowDetailDto, type FlowStatus, type FlowSum
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { BreadcrumbItem } from '../layout/Breadcrumbs';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
 import type { ObjectAction } from '../shared/list/types';
 import { recordAction, type RecordAction, type RecordHeaderSpec } from '../shared/record';
 import { FlowRefusalBanner } from './FlowUsageMeter';
@@ -37,6 +38,8 @@ export interface FlowHeaderOptions {
   /** The enable that just ran cleared the webhook secret (#10270). */
   secretInvalidated: boolean;
   onOpenWebhook(): void;
+  /** Opens the chat the flow was created in; null when it is not the viewer's to open. */
+  onOpenChat: (() => void) | null;
   deleteHistory: DeleteHistory | null;
 }
 
@@ -48,7 +51,7 @@ export function flowHeader(t: TFunction<'flows'>, flow: FlowRecord, options: Flo
     identity: [{ label: t('flows:flowRecord.slug'), value: flow.slug, mono: true, testId: 'flow-slug' }],
     status: { label: t(/* i18n-dynamic */ `flows:status.${flow.status}`), role: STATUS_ROLE[flow.status] },
     scope: { orgId: flow.orgId, partnerWide: flow.ownerScope === 'partner' },
-    facts: flowFacts(t, flow),
+    facts: flowFacts(t, flow, options.onOpenChat),
     banners: flowBanners(t, flow, options),
     aside:
       options.canWrite && options.ownerAllowsChange ? (
@@ -123,17 +126,28 @@ function flowActions(t: TFunction<'flows'>, options: FlowHeaderOptions): RecordA
   ];
 }
 
-function flowFacts(t: TFunction<'flows'>, flow: FlowRecord): ReactNode[] {
+function flowFacts(t: TFunction<'flows'>, flow: FlowRecord, onOpenChat: (() => void) | null): ReactNode[] {
   // A moved flow's description ends with the generated "Moved from Job X"
   // line; the banner says it with a link, so drop the duplicate.
   const description = flow.convertedFrom
     ? flow.description?.replace(/(?:^|\n+)Moved from Job [^\n]*$/, '').trim() ?? null
     : flow.description;
-  const facts = [
+  const createdInChat = t('flows:detail.createdInChat');
+  const facts: ReactNode[] = [
     t('flows:detail.version', { version: flow.definitionVersion }),
     t('flows:step.tier', { tier: flow.effectiveTier }),
     formatDateTime(flow.updatedAt),
-    ...(flow.aiSessionId ? [t('flows:detail.createdInChat')] : []),
+    ...(flow.aiSessionId
+      ? [
+          onOpenChat ? (
+            <button type="button" className={ENTITY_LINK_CLASS} onClick={onOpenChat} data-testid="flow-open-chat">
+              {createdInChat}
+            </button>
+          ) : (
+            createdInChat
+          ),
+        ]
+      : []),
   ];
   return [
     // Two elements: a width limit on the `basis-full` one would let the facts stand beside it.

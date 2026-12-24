@@ -65,6 +65,15 @@ beforeEach(() => {
 });
 
 describe('flow run reads', () => {
+  it('listFlowRuns pages by cursor and can leave the header organization out', async () => {
+    const page = { runs: [], total: 7, newer: 2, startCursor: 'a', nextCursor: 'b' };
+    mocks.fetchWithAuth.mockImplementation(async () => json(200, page));
+    expect(await listFlowRuns('f1', { limit: 50, cursor: 'c' })).toEqual(page);
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs?limit=50&cursor=c');
+    await listFlowRuns('f1', { allOrgs: true });
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs', { orgIdOverride: null });
+  });
+
   it('listFlowRuns builds the query string against /flows/:id/runs', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(200, { runs: [], total: 0 }));
     await listFlowRuns('f1', { status: 'running', orgId: 'o1', limit: 25, offset: 50 });
