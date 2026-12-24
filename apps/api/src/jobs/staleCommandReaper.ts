@@ -1807,10 +1807,11 @@ function inventoryOnlyTimeout(cutoff: Date) {
 }
 
 /**
- * A SQL Server or Hyper-V backup whose helper has reported no bytes or files. That is the normal course for these: the helper says "executing"
- * every 15 seconds and never a counter, so "nothing transferred" is no
- * evidence of a wedge and only the total duration bounds the run. Once a
- * counter has advanced, the no-transfer rule applies as for any other backup.
+ * A SQL Server or Hyper-V backup whose helper has reported no bytes or files.
+ * That is the normal course for these: the helper says "executing" every 15
+ * seconds and never a counter, so "nothing transferred" is no evidence of a
+ * wedge and only the total duration bounds the run. Once a counter has
+ * advanced, the no-transfer rule applies as for any other backup.
  */
 function reportsNoCounters(job: { backupType: string | null; lastProgressAt: Date | null }): boolean {
   return (job.backupType === 'database' || job.backupType === 'application')
