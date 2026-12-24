@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Politiques actives",
     "emptyEvents": "Aucun événement périphérique enregistré pour cet appareil.",
+    "eventsLoadFailed": "Impossible de charger les événements des périphériques",
     "emptyPolicies": "Aucune politique périphérique active.",
+    "policiesLoadFailed": "Impossible de charger les politiques des périphériques",
     "eventTypes": {
       "blocked": "Bloqué",
       "connected": "Connecté",
@@ -2349,6 +2351,7 @@
     "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
     "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de remédiation.",
     "loading": "Chargement de l’historique du playbook...",
+    "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat de pas enregistré.",
     "rollbackExecuted": "Le retour en arrière a été exécuté",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "Aucune vulnérabilité {{status}} sur cet appareil.",
     "errors": {
       "acceptRisk": "Acceptez le risque",
-      "load": "Charge",
+      "load": "Impossible de charger les vulnérabilités",
       "mitigate": "Atténuer",
       "reopen": "Réouverture",
       "scheduleRemediation": "Échec de la planification de la correction"
@@ -2791,6 +2794,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
+    "filterChoices": {
+      "failed": "Impossible de charger ces choix de filtre : {{names}}.",
+      "denied": "Vous n’avez pas l’autorisation de voir ces choix de filtre : {{names}}.",
+      "orgs": "organisations",
+      "sites": "sites",
+      "groups": "groupes d’appareils"
+    },
     "gridView": "Vue en grille",
     "listView": "Vue de liste",
     "maintenanceVerb": {
@@ -3748,7 +3758,6 @@
     "empty": "Aucun script disponible",
     "emptySearch": "Aucun script ne correspond à votre recherche",
     "errors": {
-      "fetch": "Impossible de récupérer les scripts",
       "load": "Impossible de charger des scripts"
     },
     "generalCategory": "Généralités",
@@ -4348,6 +4357,7 @@
     "targetSitePlaceholder": "Choisissez un site",
     "loadingSites": "Chargement des sites…",
     "noSites": "Cette organisation n'a aucun site.",
+    "sitesFailed": "Impossible de charger les sites de cette organisation.",
     "noOrgs": "Aucune organisation ne peut recevoir d'appareils.",
     "possession": "J'ai confirmé par un autre moyen que cet ordinateur appartient à ce client",
     "collisionHeading": "Un appareil portant ce nom d'hôte existe déjà sur ce site.",

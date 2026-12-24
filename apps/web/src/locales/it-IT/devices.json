@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Criteri attivi",
     "emptyEvents": "Nessun evento di periferica registrato per questo dispositivo.",
+    "eventsLoadFailed": "Impossibile caricare gli eventi delle periferiche",
     "emptyPolicies": "Nessun criterio periferiche attivo.",
+    "policiesLoadFailed": "Impossibile caricare i criteri delle periferiche",
     "eventTypes": {
       "blocked": "Bloccato",
       "connected": "Connesso",
@@ -2349,6 +2351,7 @@
     "empty": "Nessuna esecuzione di playbook trovata per questo dispositivo.",
     "emptyHelp": "I playbook possono essere avviati tramite Breeze AI per automatizzare gli interventi di correzione.",
     "loading": "Caricamento della cronologia dei playbook...",
+    "loadFailed": "Impossibile caricare la cronologia dei playbook",
     "noStepResults": "Nessun risultato dei passaggi registrato.",
     "rollbackExecuted": "Rollback eseguito",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "Nessuna vulnerabilità {{status}} su questo dispositivo.",
     "errors": {
       "acceptRisk": "Accetta il rischio",
-      "load": "Carica",
+      "load": "Impossibile caricare le vulnerabilità",
       "mitigate": "Mitiga",
       "reopen": "Riapri",
       "scheduleRemediation": "Impossibile pianificare la correzione"
@@ -2796,6 +2799,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Numero di dispositivi: {{total}}. L’elenco non li ha mostrati tutti, quindi possono appartenere a più organizzazioni.",
     "confirmScriptRun": "Conferma esecuzione script",
     "emptyDescription": "Inizia aggiungendo il primo dispositivo. Il programma di installazione e la chiave di registrazione vengono generati automaticamente.",
+    "filterChoices": {
+      "failed": "Impossibile caricare queste opzioni di filtro: {{names}}.",
+      "denied": "Non hai l’autorizzazione per visualizzare queste opzioni di filtro: {{names}}.",
+      "orgs": "organizzazioni",
+      "sites": "siti",
+      "groups": "gruppi di dispositivi"
+    },
     "gridView": "Vista griglia",
     "listView": "Vista elenco",
     "maintenanceVerb": {
@@ -3748,7 +3758,6 @@
     "empty": "Nessun script disponibile",
     "emptySearch": "Nessun script corrisponde alla tua ricerca",
     "errors": {
-      "fetch": "Impossibile recuperare gli script",
       "load": "Impossibile caricare gli script"
     },
     "generalCategory": "Generale",
@@ -4348,6 +4357,7 @@
     "targetSitePlaceholder": "Scegli un sito",
     "loadingSites": "Caricamento dei siti…",
     "noSites": "Questa organizzazione non ha siti.",
+    "sitesFailed": "Impossibile caricare i siti di questa organizzazione.",
     "noOrgs": "Nessuna organizzazione può ricevere dispositivi.",
     "possession": "Ho confermato tramite un altro canale che questa macchina appartiene a questo cliente",
     "collisionHeading": "In quel sito esiste già un dispositivo con questo nome host.",

@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Aktif Politikalar",
     "emptyEvents": "Bu cihaz için kayıtlı çevre birimi olayı yok.",
+    "eventsLoadFailed": "Çevre birimi olayları yüklenemedi",
     "emptyPolicies": "Etkin çevre birimi politikası yok.",
+    "policiesLoadFailed": "Çevre birimi politikaları yüklenemedi",
     "eventTypes": {
       "blocked": "Engellendi",
       "connected": "Bağlandı",
@@ -2349,6 +2351,7 @@
     "empty": "Bu cihaz için oynatma kitabı yürütmesi bulunamadı.",
     "emptyHelp": "Başucu Kitapları, iyileştirme görevlerini otomatikleştirmek için Breeze AI aracılığıyla tetiklenebilir.",
     "loading": "Başucu kitabı geçmişi yükleniyor...",
+    "loadFailed": "Playbook geçmişi yüklenemedi",
     "noStepResults": "Adım sonucu kaydedilmedi.",
     "rollbackExecuted": "Geri alma gerçekleştirildi",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "Bu cihazda {{status}} güvenlik açığı yok.",
     "errors": {
       "acceptRisk": "Riski Kabul Et",
-      "load": "Yükle",
+      "load": "Güvenlik açıkları yüklenemedi",
       "mitigate": "Azaltma",
       "reopen": "Yeniden aç",
       "scheduleRemediation": "Düzeltme planlanamadı"
@@ -2796,6 +2799,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Cihaz sayısı: {{total}}. Liste hepsini göstermedi, bu nedenle birden fazla kuruluşa ait olabilirler.",
     "confirmScriptRun": "Komut dosyasının çalıştırılmasını onaylayın",
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
+    "filterChoices": {
+      "failed": "Şu filtre seçenekleri yüklenemedi: {{names}}.",
+      "denied": "Şu filtre seçeneklerini görüntüleme izniniz yok: {{names}}.",
+      "orgs": "kuruluşlar",
+      "sites": "konumlar",
+      "groups": "cihaz grupları"
+    },
     "gridView": "Tablo görünümü",
     "listView": "Liste görünümü",
     "maintenanceVerb": {
@@ -3748,7 +3758,6 @@
     "empty": "Kullanılabilir komut dosyası yok",
     "emptySearch": "Aramanızla eşleşen komut dosyası yok",
     "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
       "load": "Komut dosyaları yüklenemedi"
     },
     "generalCategory": "Genel",
@@ -4348,6 +4357,7 @@
     "targetSitePlaceholder": "Bir konum seçin",
     "loadingSites": "Konumlar yükleniyor…",
     "noSites": "Bu kuruluşun konumu yok.",
+    "sitesFailed": "Bu kuruluşun konumları yüklenemedi.",
     "noOrgs": "Cihaz alabilecek kuruluş yok.",
     "possession": "Bu makinenin bu müşteriye ait olduğunu başka bir kanaldan doğruladım",
     "collisionHeading": "Bu konumda aynı ana bilgisayar adına sahip bir cihaz zaten var.",

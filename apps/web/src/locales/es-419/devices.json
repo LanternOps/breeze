@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Políticas activas",
     "emptyEvents": "No se registraron eventos periféricos para este dispositivo.",
+    "eventsLoadFailed": "No se pudieron cargar los eventos de periféricos",
     "emptyPolicies": "No hay políticas periféricas activas.",
+    "policiesLoadFailed": "No se pudieron cargar las políticas de periféricos",
     "eventTypes": {
       "blocked": "Bloqueado",
       "connected": "Conectado",
@@ -2349,6 +2351,7 @@
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "emptyHelp": "Los playbooks se pueden activar mediante Breeze AI para automatizar tareas de remediación.",
     "loading": "Cargando el historial del libro de jugadas...",
+    "loadFailed": "No se pudo cargar el historial de playbooks",
     "noStepResults": "No se registraron resultados de pasos.",
     "rollbackExecuted": "Se ejecutó la reversión",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "No hay vulnerabilidades {{status}} en este dispositivo.",
     "errors": {
       "acceptRisk": "Aceptar el riesgo",
-      "load": "Cargar",
+      "load": "No se pudieron cargar las vulnerabilidades",
       "mitigate": "Mitigar",
       "reopen": "Reabrir",
       "scheduleRemediation": "No se pudo programar la corrección"
@@ -2791,6 +2794,13 @@
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
+    "filterChoices": {
+      "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
+      "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",
+      "orgs": "organizaciones",
+      "sites": "sitios",
+      "groups": "grupos de dispositivos"
+    },
     "gridView": "Vista de cuadrícula",
     "listView": "Vista de lista",
     "maintenanceVerb": {
@@ -3748,7 +3758,6 @@
     "empty": "No hay scripts disponibles",
     "emptySearch": "Ningún script coincide con su búsqueda",
     "errors": {
-      "fetch": "No se pudieron recuperar los scripts",
       "load": "No se pudieron cargar los scripts"
     },
     "generalCategory": "General",
@@ -4348,6 +4357,7 @@
     "targetSitePlaceholder": "Elija un sitio",
     "loadingSites": "Cargando sitios…",
     "noSites": "Esta organización no tiene sitios.",
+    "sitesFailed": "No se pudieron cargar los sitios de esta organización.",
     "noOrgs": "Ninguna organización puede recibir dispositivos.",
     "possession": "Confirmé por otro medio que este equipo pertenece a este cliente",
     "collisionHeading": "Ya existe un dispositivo con este nombre de host en ese sitio.",

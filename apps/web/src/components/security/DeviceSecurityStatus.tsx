@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useState, type JSX } from "react";
 import {
   CheckCircle2,
   CircleHelp,
@@ -13,8 +13,11 @@ import {
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { throwIfNotOk } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { readBody, useRead } from "../shared/states/useRead";
 import { deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import { encryptionStatusLabel } from "./encryptionLabels";
 // Provider 'unknown' = collection failed (#8538): render the localized
@@ -51,54 +54,98 @@ type DeviceSecurityStatusProps = {
   deviceId?: string;
   showAvActions?: boolean;
 };
+async function readDeviceSecurity(
+  deviceId: string | undefined,
+  signal: AbortSignal,
+): Promise<{ device: DeviceSecurity | null }> {
+  let resolvedDeviceId = deviceId;
+  if (!resolvedDeviceId) {
+    const list = await readBody<{ data?: { deviceId: string }[] }>(
+      await fetchWithAuth("/security/status?limit=1", { signal }),
+    );
+    resolvedDeviceId = list.data?.[0]?.deviceId;
+  }
+  if (!resolvedDeviceId) return { device: null };
+  const status = await readBody<{ data?: DeviceSecurity | null }>(
+    await fetchWithAuth(`/security/status/${resolvedDeviceId}`, { signal }),
+  );
+  return { device: status.data ?? null };
+}
+
+/**
+ * "No device security data" is said only after a read that worked: a refusal
+ * and a failure each have their own state, never the empty text. (#2472)
+ */
 export default function DeviceSecurityStatus({
   deviceId,
   showAvActions = false,
 }: DeviceSecurityStatusProps) {
   const { t } = useTranslation("security");
-  const [data, setData] = useState<DeviceSecurity | null>(null);
-  const [loading, setLoading] = useState(true);
+  const read = useRead(deviceId ?? "first", (_key, signal) =>
+    readDeviceSecurity(deviceId, signal),
+  );
+  let content: JSX.Element;
+  if (read.data?.device) {
+    content = (
+      <SecurityStatusDetails
+        key={read.data.device.deviceId}
+        data={read.data.device}
+        onChanged={read.reload}
+        showAvActions={showAvActions}
+      />
+    );
+  } else if (read.data) {
+    content = (
+      <p className="text-sm text-muted-foreground">
+        {t("securityDeviceSecurityStatus.noDeviceSecurityDataAvailable")}
+      </p>
+    );
+  } else if (read.error?.kind === "forbidden") {
+    content = <AccessDenied testId="device-security-status-denied" />;
+  } else if (read.error) {
+    content = (
+      <LoadErrorState
+        error={read.error}
+        title={t("securityDeviceSecurityStatus.loadFailed")}
+        onRetry={read.reload}
+        testId="device-security-status-error"
+      />
+    );
+  } else {
+    content = (
+      <div
+        role="status"
+        data-state-loading=""
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <Loader2 className="h-4 w-4 animate-spin" />
+        {t("securityDeviceSecurityStatus.loadingSecurityStatus")}
+      </div>
+    );
+  }
+  return (
+    <StateRegion
+      label={t("securityDeviceSecurityStatus.deviceSecurityStatus")}
+      className="rounded-lg border bg-card p-6 shadow-xs"
+    >
+      {content}
+    </StateRegion>
+  );
+}
+
+function SecurityStatusDetails({
+  data,
+  onChanged,
+  showAvActions,
+}: {
+  data: DeviceSecurity;
+  onChanged: () => void;
+  showAvActions: boolean;
+}) {
+  const { t } = useTranslation("security");
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const fetchStatus = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    setErrorKind("none");
-    try {
-      let resolvedDeviceId = deviceId;
-      if (!resolvedDeviceId) {
-        const listRes = await fetchWithAuth("/security/status?limit=1");
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(listRes);
-        const listJson = await listRes.json();
-        resolvedDeviceId = listJson.data?.[0]?.deviceId;
-      }
-      if (!resolvedDeviceId) {
-        setData(null);
-        return;
-      }
-      const statusRes = await fetchWithAuth(
-        `/security/status/${resolvedDeviceId}`,
-      );
-      throwIfNotOk(statusRes);
-      const statusJson = await statusRes.json();
-      setData(statusJson.data ?? null);
-    } catch (err) {
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      // 'denied' renders AccessDenied, which supplies its own copy.
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
-  useEffect(() => {
-    fetchStatus();
-  }, [fetchStatus]);
   const runQuickScan = async () => {
-    if (!data) return;
     setScanning(true);
     setError(undefined);
     try {
@@ -113,7 +160,7 @@ export default function DeviceSecurityStatus({
         return;
       }
       throwIfNotOk(response);
-      await fetchStatus();
+      onChanged();
     } catch (err) {
       setError(friendlyFetchError(err));
     } finally {
@@ -124,36 +171,6 @@ export default function DeviceSecurityStatus({
     if (!value) return "-";
     return formatDateTime(value, { fallback: "-" });
   };
-  if (loading) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("securityDeviceSecurityStatus.loadingSecurityStatus")}
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the protection panels: falling through would paint the "no device
-  // security data" empty state and tell someone who may not see the data that
-  // there's nothing to show. Fabricated emptiness is worse than an error. (#2472)
-  if (errorKind === "denied") {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <AccessDenied testId="device-security-status-denied" />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <p className="text-sm text-muted-foreground">
-          {t("securityDeviceSecurityStatus.noDeviceSecurityDataAvailable")}
-        </p>
-      </div>
-    );
-  }
   const encryptionLabel =
     data.reported === false
       ? t("securityDeviceList.notReported")
@@ -207,7 +224,7 @@ export default function DeviceSecurityStatus({
     : baseProtectionItems;
   if (!showAvActions) {
     return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div>
         {error && (
           <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
             {error}
@@ -279,7 +296,7 @@ export default function DeviceSecurityStatus({
     );
   }
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div>
       {error && (
         <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
