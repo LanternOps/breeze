@@ -7,20 +7,21 @@ import {
   getSecurityPostureTrend
 } from '../../services/securityPosture';
 import { siteAllowlistOf } from '../../services/aiToolsSiteScope';
-import { dashboardQuerySchema, providerCatalog, postureComponentModel } from './schemas';
+import { dashboardQuerySchema, providerCatalog } from './schemas';
 import {
   resolveScopedOrgIds,
   listStatusRows,
   listThreatRows,
   toStatusResponse,
   normalizeProvider,
-  normalizeEncryption,
-  computeSecurityScore,
-  averageFactorScore,
-  countFactorBelow,
-  parseLocalAdminSummary,
-  buildBe9Recommendations
+  parseLocalAdminSummary
 } from './helpers';
+import {
+  listOpenRecommendations,
+  overallSecurityScore,
+  passwordPolicyAverage,
+  scoreBreakdown
+} from './scoreAnswers';
 
 export const dashboardRoutes = new Hono();
 
@@ -38,7 +39,7 @@ dashboardRoutes.get(
     }
     const siteIds = siteAllowlistOf(auth);
 
-    const [statusRows, threats, posture, recommendationsResult, trendPoints] = await Promise.all([
+    const [statusRows, threats, posture, recommendations, trendPoints] = await Promise.all([
       listStatusRows(auth, query.orgId),
       listThreatRows(auth, undefined, query.orgId),
       listLatestSecurityPosture({
@@ -46,7 +47,7 @@ dashboardRoutes.get(
         siteIds,
         limit: 2000
       }),
-      buildBe9Recommendations(auth, query.orgId),
+      listOpenRecommendations(auth, query.orgId),
       getSecurityPostureTrend({
         orgIds: scope.orgIds,
         siteIds,
@@ -79,18 +80,16 @@ dashboardRoutes.get(
       : statuses.filter((status) => status.status === 'protected').length;
     const atRiskDevices = posture.length > 0
       ? posture.filter((item) => item.riskLevel === 'medium' || item.riskLevel === 'high').length
-      : statuses.filter((status) => status.status === 'at_risk').length;
+      : statuses.filter((status) => status.reported && status.status === 'at_risk').length;
     const unprotectedDevices = posture.length > 0
       ? posture.filter((item) => item.riskLevel === 'critical').length
       : statuses.filter((status) => status.status === 'unprotected').length;
     const offlineDevices = posture.length > 0
       ? posture.filter((item) => item.deviceStatus !== 'online').length
       : statuses.filter((status) => status.status === 'offline').length;
-    const securityScore = posture.length > 0
-      ? Math.round(posture.reduce((sum, item) => sum + item.overallScore, 0) / posture.length)
-      : computeSecurityScore(statuses, threats);
-
-    const passwordPolicyCompliance = averageFactorScore(posture, 'password_policy');
+    // Null: no device was measured, which is not a score of 0.
+    const securityScore = overallSecurityScore(posture, statuses, threats);
+    const passwordPolicyCompliance = passwordPolicyAverage(posture);
 
     const parsedAdmins = statusRows.map((row) => parseLocalAdminSummary(row.localAdminSummary));
     const defaultAccounts = parsedAdmins.reduce((sum, admin) => sum + admin.issueCounts.defaultAccounts, 0);
@@ -187,7 +186,7 @@ dashboardRoutes.get(
             .filter((row): row is { id: string; name: string; displayName: string | null; issue: 'default_account' | 'weak_password' | 'stale_account' } => row !== null)
             .slice(0, 10)
         },
-        recommendations: (recommendationsResult.error ? [] : recommendationsResult.recommendations).map((rec) => ({
+        recommendations: recommendations.map((rec) => ({
           id: rec.id,
           title: rec.title,
           description: rec.description,
@@ -220,44 +219,7 @@ dashboardRoutes.get(
       siteIds: siteAllowlistOf(auth),
       limit: 2000
     });
-    const total = posture.length;
-    const stateOf = (score: number) => (score >= 90 ? 'good' : score >= 75 ? 'warning' : 'critical');
 
-    const components = postureComponentModel.map((component) => {
-      const score = averageFactorScore(posture, component.category);
-      return {
-        category: component.category,
-        label: component.label,
-        score,
-        weight: component.weight,
-        status: stateOf(score),
-        affectedDevices: countFactorBelow(posture, component.category, 80),
-        totalDevices: total
-      };
-    });
-
-    const overallScore = total === 0
-      ? 0
-      : Math.round(posture.reduce((sum, item) => sum + item.overallScore, 0) / total);
-
-    const grade =
-      overallScore >= 90
-        ? 'A'
-        : overallScore >= 80
-          ? 'B'
-          : overallScore >= 70
-            ? 'C'
-            : overallScore >= 60
-              ? 'D'
-              : 'F';
-
-    return c.json({
-      data: {
-        overallScore,
-        grade,
-        devicesAudited: total,
-        components
-      }
-    });
+    return c.json({ data: scoreBreakdown(posture) });
   }
 );

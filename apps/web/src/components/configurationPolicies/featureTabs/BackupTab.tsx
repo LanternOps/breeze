@@ -1458,14 +1458,14 @@ export default function BackupTab({
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 

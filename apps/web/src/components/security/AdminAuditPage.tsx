@@ -12,7 +12,6 @@ import {
 import {
   cn,
   formatNumber,
-  formatSafeDate,
 } from "@/lib/utils";
 import { FilterSelect } from "../shared/FilterSelect";
 import { fetchWithAuth } from "@/stores/auth";
@@ -27,6 +26,8 @@ import { readListBody } from "./readListBody";
 import { NotReported } from "./securityDeviceList";
 import { useListPaging } from "./useListPaging";
 import { useListRead } from "./useListRead";
+import { adminIssueLabel, osLabel } from "./securityLabels";
+import { formatDate } from "../../lib/dateTimeFormat";
 import { MissingValue } from "../shared/states/MissingValue";
 type AdminAccount = {
   username: string;
@@ -82,11 +83,6 @@ export default function AdminAuditPage() {
   const [osFilter, setOsFilter] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
-  const issueLabels: Record<string, string> = {
-    default_account: t("securityAdminAuditPage.default"),
-    weak_password: t("securityAdminAuditPage.weakPassword"),
-    stale_account: t("securityAdminAuditPage.stale"),
-  };
   useEffect(() => {
     const timer = setTimeout(() => {
       if (search === debouncedSearch) return;
@@ -165,7 +161,7 @@ export default function AdminAuditPage() {
         onRefresh={read.reload}
       />
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.totalDevices")}
@@ -310,8 +306,8 @@ export default function AdminAuditPage() {
                             showOrg={false}
                           />
                         </div>
-                        <div className="px-4 py-3 text-sm capitalize text-muted-foreground">
-                          {d.os}
+                        <div className="px-4 py-3 text-sm text-muted-foreground" data-testid={`admin-audit-os-${d.deviceId}`}>
+                          {osLabel(d.os, t)}
                         </div>
                         <div className="px-4 py-3 text-center text-sm" data-testid={`admin-audit-admins-${d.deviceId}`}>
                           {d.reported === false ? <MissingValue reason="notReported" /> : d.totalAdmins}
@@ -329,7 +325,7 @@ export default function AdminAuditPage() {
                                     issueBadge[issue] ?? "",
                                   )}
                                 >
-                                  {issueLabels[issue] ?? issue}
+                                  {adminIssueLabel(issue, t)}
                                 </span>
                               ))}
                             </div>
@@ -399,11 +395,11 @@ export default function AdminAuditPage() {
                                     )}
                                   </td>
                                   <td className="py-1 text-muted-foreground">
-                                    {formatSafeDate(a.lastLogin)}
+                                    {formatDate(a.lastLogin, { fallback: "" }) || <MissingValue reason="notReported" filterable />}
                                   </td>
                                   <td className="py-1 text-muted-foreground">
                                     {/* No agent sends the age yet, and the server fills in 0: that is not a password set today. */}
-                                    {a.passwordAgeDays > 0 ? `${a.passwordAgeDays}d` : <MissingValue reason="notReported" />}
+                                    {a.passwordAgeDays > 0 ? `${a.passwordAgeDays}d` : <MissingValue reason="notReported" filterable />}
                                   </td>
                                   <td className="py-1">
                                     {a.issues.length > 0 ? (
@@ -416,13 +412,13 @@ export default function AdminAuditPage() {
                                               issueBadge[issue] ?? "",
                                             )}
                                           >
-                                            {issueLabels[issue] ?? issue}
+                                            {adminIssueLabel(issue, t)}
                                           </span>
                                         ))}
                                       </div>
                                     ) : (
                                       <span className="text-xs text-muted-foreground">
-                                        -
+                                        {t("securityAdminAuditPage.none")}
                                       </span>
                                     )}
                                   </td>

@@ -612,7 +612,9 @@
     "notMeasuredTitle": "Henüz hiçbir cihaz ölçülmedi",
     "notMeasuredDescription": "Puan, bir cihaz güvenlik verilerini gönderdikten sonra görünür.",
     "weight": "Ağırlık",
-    "weighted": "Ağırlıklı"
+    "weighted": "Ağırlıklı",
+    "noData_one": "{{countLabel}} cihaz veri göndermedi",
+    "noData_other": "{{countLabel}} cihaz veri göndermedi"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Tüm varlıklarda",
@@ -791,7 +793,9 @@
     "startedColumn": "Başlatıldı",
     "status": "Durum: {{status}}",
     "status2": "Durum",
-    "type": "Tür"
+    "type": "Tür",
+    "submittingScans_one": "Tarama {{count}} cihaza gönderiliyor...",
+    "submittingScans_other": "Taramalar {{count}} cihaza gönderiliyor..."
   },
   "threatActionDialog": {
     "kill": {
@@ -1035,7 +1039,7 @@
     "noThreatsFound": "Tehdit bulunamadı.",
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
-    "pup": "YAVRU",
+    "pup": "PUP",
     "quarantined": "Karantinaya alındı",
     "ransomware": "Fidye yazılımı",
     "refreshFailed": "Tehditler yenilenemedi. Liste son yanıtı gösteriyor.",
@@ -1350,7 +1354,8 @@
       "none": "— yok —",
       "daysNoneEveryDay": "Günler (yok = her gün)",
       "timezoneOptional": "Saat Dilimi (isteğe bağlı)",
-      "enabled": "Etkin"
+      "enabled": "Etkin",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "fields": {
       "signer": "İmzalayan",
@@ -2066,7 +2071,9 @@
     "activeBaselines": "Aktif Temel Hatlar",
     "pendingRemediations": "Bekleyen Düzeltmeler",
     "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir.",
-    "notScannedYet": "Henüz tarama yapılmadı"
+    "notScannedYet": "Henüz tarama yapılmadı",
+    "scanFailed_one": "Tarama {{count}} cihazda başarısız oldu",
+    "scanFailed_other": "Tarama {{count}} cihazda başarısız oldu"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Ana bilgisayar adını veya taban çizgisini arayın...",
@@ -2095,7 +2102,10 @@
       "high": "yüksek",
       "critical": "kritik"
     },
-    "noFailedFindings": "Başarısız bulgu yok."
+    "noFailedFindings": "Başarısız bulgu yok.",
+    "scanFailed": "Tarama başarısız oldu",
+    "nothingEvaluated": "Tarama hiçbir denetimi değerlendirmedi.",
+    "noReason": "Cihaz bir neden bildirmedi."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Temel Çizgiler",
@@ -2521,7 +2531,8 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler"
+      "actions": "Eylemler",
+      "requestedBy": "İsteyen"
     },
     "baselineState": {
       "changed": "Bu istek yapıldıktan sonra temel yapılandırma değişti. Geçerli ayarları uygulamak için yeni bir istek gönderin.",
@@ -2530,6 +2541,20 @@
     "recordedSettings": {
       "summary": "Kaydedilen ayarlar ({{count}})",
       "target": "İşletim sistemi: {{osType}} · Profil: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "İsteyen: {{name}}",
+      "you": "Siz",
+      "requesterLoading": "Ad yükleniyor...",
+      "requesterUnnamed": "Başka bir kullanıcı (ad yok)",
+      "namesLoading": "Cihaz adları yükleniyor...",
+      "unnamedDevices_one": "Adı gösterilemeyen {{count}} cihaz daha",
+      "unnamedDevices_other": "Adı gösterilemeyen {{count}} cihaz daha"
+    },
+    "executeQuestion": {
+      "title_one": "{{count}} cihazın güvenlik ayarları değiştirilsin mi?",
+      "title_other": "{{count}} cihazın güvenlik ayarları değiştirilsin mi?",
+      "message": "Breeze “{{baseline}}” temelini şimdi bu cihazlara uygular:"
     }
   },
   "securityScansPage": {
@@ -2994,5 +3019,40 @@
     "secretHidden": "gizli",
     "variableWithheld": "kiracı değişkeninden gelir",
     "stale": "Bu istek artık öneriyle, betiğiyle veya okuduğu bir değerle eşleşmiyor. Onaylamak çalışmasını sağlamaz; yeni bir istek isteyin."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Açık bağlantı noktaları",
+      "osCurrency": "İşletim sistemi sürümü"
+    },
+    "threatStatus": {
+      "restored": "Geri yüklendi"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Reklam yazılımı"
+    },
+    "scoreStatus": {
+      "good": "İyi",
+      "warning": "Uyarı",
+      "critical": "Kritik",
+      "noData": "Veri yok"
+    },
+    "trend": {
+      "improving": "İyileşiyor",
+      "stable": "Sabit",
+      "declining": "Kötüleşiyor"
+    },
+    "scanStatus": {
+      "queued": "Sırada",
+      "waitingForDevice": "Cihaz bekleniyor"
+    }
+  },
+  "securityPromotion": {
+    "title": "Güvenlik olayı oluşturulsun mu?",
+    "message": "Breeze bu bulgudan Güvenlik Müdahalesi içinde bir güvenlik olayı oluşturur. Cihazda hiçbir şey değişmez.",
+    "confirm": "Olay oluştur",
+    "created": "Güvenlik olayı oluşturuldu.",
+    "open": "Olayı aç"
   }
 }

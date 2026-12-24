@@ -1,12 +1,13 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { enqueuePatchJob } from '../../jobs/patchJobExecutor';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { PERMISSIONS } from '../../services/permissions';
 import {
   insertBulkPatchInstallJobs,
+  loadBulkInstallHeldPatches,
   planBulkPatchInstall,
   type BulkInstallDevice,
   type BulkInstallSkipReason,
@@ -19,6 +20,40 @@ export const installRoutes = new Hono();
 type DeviceResult =
   | { deviceId: string; outcome: 'queued'; jobId: string; patchCount: number; enqueued: boolean }
   | { deviceId: string; outcome: 'skipped'; reason: BulkInstallSkipReason };
+
+/** The requested devices the caller reaches, and why the others are left out. */
+async function reachDevices(c: Context, auth: AuthContext, requested: string[]) {
+  const access = await getDevicesWithOrgAndSiteCheck(c, requested, auth);
+  const accessSkips = new Map<string, BulkInstallSkipReason>();
+  const reachable: BulkInstallDevice[] = [];
+  for (const id of requested) {
+    const device = access.get(id);
+    if (device === SITE_ACCESS_DENIED) accessSkips.set(id, 'siteDenied');
+    else if (!device) accessSkips.set(id, 'notFound');
+    else reachable.push({ id: device.id, orgId: device.orgId, status: device.status });
+  }
+  return { accessSkips, reachable };
+}
+
+const uniqueIds = (ids: string[]) => [...new Set(ids.map((id) => id.toLowerCase()))];
+
+/** How many held patches the confirmation names; the rest is a number. */
+const PREVIEW_HELD_LIMIT = 5;
+
+// POST /patches/install/preview - What the install below would leave out for a
+// version hold, for its confirmation. Reads only; POST because the device ids
+// do not fit a query string.
+installRoutes.post(
+  '/install/preview',
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
+  zValidator('json', bulkInstallSchema),
+  async (c) => {
+    const { reachable } = await reachDevices(c, c.get('auth'), uniqueIds(c.req.valid('json').deviceIds));
+    const held = await loadBulkInstallHeldPatches(await planBulkPatchInstall(reachable));
+    return c.json({ data: { heldTotal: held.length, held: held.slice(0, PREVIEW_HELD_LIMIT) } });
+  }
+);
 
 // POST /patches/install - Install the approved pending patches on several
 // devices through one patch job per organization (services/patchBulkInstall.ts).
@@ -35,18 +70,10 @@ installRoutes.post(
   zValidator('json', bulkInstallSchema),
   async (c) => {
     const auth = c.get('auth');
-    const requested = [...new Set(c.req.valid('json').deviceIds.map((id) => id.toLowerCase()))];
+    const requested = uniqueIds(c.req.valid('json').deviceIds);
 
     const { plan, jobIds, results } = await withAuthDbAccessContext(auth, async () => {
-      const access = await getDevicesWithOrgAndSiteCheck(c, requested, auth);
-      const accessSkips = new Map<string, BulkInstallSkipReason>();
-      const reachable: BulkInstallDevice[] = [];
-      for (const id of requested) {
-        const device = access.get(id);
-        if (device === SITE_ACCESS_DENIED) accessSkips.set(id, 'siteDenied');
-        else if (!device) accessSkips.set(id, 'notFound');
-        else reachable.push({ id: device.id, orgId: device.orgId, status: device.status });
-      }
+      const { accessSkips, reachable } = await reachDevices(c, auth, requested);
       const plan = await planBulkPatchInstall(reachable);
       const jobIds = await insertBulkPatchInstallJobs(plan.jobs, auth.user.id);
 

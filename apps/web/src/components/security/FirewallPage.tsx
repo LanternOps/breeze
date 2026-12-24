@@ -160,7 +160,7 @@ export default function FirewallPage() {
       {header(true)}
 
       <SummaryTiles label={t("securityFirewallPage.firewallStatus")} read={tiles} testId="firewall-summary-error">
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.totalDevices")}

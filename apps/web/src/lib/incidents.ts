@@ -87,7 +87,10 @@ export function edrDetectionToIncident(d: EdrDetectionDto): CreateIncidentInput 
 
 export async function promoteToIncident(
   input: CreateIncidentInput,
-  opts: { suppressErrorToast?: (status: number, code: string | undefined) => boolean } = {},
+  opts: {
+    errorFallback?: string;
+    suppressErrorToast?: (status: number, code: string | undefined) => boolean;
+  } = {},
 ): Promise<{ id: string }> {
   return runAction<{ id: string }>({
     suppressErrorToast: opts.suppressErrorToast,
@@ -97,11 +100,11 @@ export async function promoteToIncident(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       }),
-    errorFallback: 'Failed to create incident',
-    // No successMessage: the caller navigates to /incidents/{id} on success,
-    // and that view transition unmounts the ToastContainer before a toast
-    // would render (it would be silently dropped). The navigation is the
-    // confirmation.
+    errorFallback: opts.errorFallback ?? 'Failed to create incident',
+    // No successMessage: the caller tells. One that navigates to
+    // /incidents/{id} cannot toast, for that view transition unmounts the
+    // ToastContainer before the toast would render; the navigation is its
+    // confirmation. One that stays links to the incident.
     parseSuccess: (data) => data as { id: string },
   });
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Save, Search } from 'lucide-react';
 
@@ -97,6 +97,11 @@ export default function LogSearch() {
   const [savedQueriesError, setSavedQueriesError] = useState(false);
   const [savedQueriesVersion, setSavedQueriesVersion] = useState(0);
   const searchRequest = useRef<AbortController | null>(null);
+  // Typed text waits for Search or Enter, so that a search is sent once. `asked`
+  // is the text of the search on screen, which its other pages use.
+  const typed = useRef({ query, source });
+  typed.current = { query: query.trim(), source: source.trim() };
+  const asked = useRef(typed.current);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [times, setTimes] = useState<TimeChoice>({ lastHours: 24 });
@@ -146,6 +151,7 @@ export default function LogSearch() {
     setSearchError(null);
     const resolved = resolveTimes(times, new Date());
     if (nextOffset === 0) {
+      asked.current = typed.current;
       setResults([]);
       setTotal(null);
       setAnswered(false);
@@ -169,10 +175,13 @@ export default function LogSearch() {
     setError(null);
 
     try {
+      // Without one the search covers every organization of the user.
+      const orgId = currentOrgId ?? undefined;
       // The saved query can contain scope and filter fields this form does not expose.
-      const payload = savedQueryId ? { savedQueryId, offset: nextOffset, timeRange: pageRange.current } : {
-        query: query.trim() || undefined,
-        source: source.trim() || undefined,
+      const payload = savedQueryId ? { savedQueryId, orgId, offset: nextOffset, timeRange: pageRange.current } : {
+        orgId,
+        query: asked.current.query || undefined,
+        source: asked.current.source || undefined,
         level: selectedLevels.length > 0 ? selectedLevels : undefined,
         timeRange: pageRange.current,
         limit,
@@ -217,12 +226,16 @@ export default function LogSearch() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [savedQueryId, query, source, selectedLevels, times, limit, stableT]);
+  }, [currentOrgId, savedQueryId, selectedLevels, times, limit, stableT]);
 
   useEffect(() => {
     void fetchLogs(0);
     return () => searchRequest.current?.abort();
   }, [fetchLogs]);
+
+  const searchOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) void fetchLogs(0);
+  };
 
   const toggleLevel = (level: EventLogRow['log']['level']) => {
     setSelectedLevels((prev) => prev.includes(level)
@@ -369,7 +382,7 @@ export default function LogSearch() {
             id="log-search-saved"
             value={savedQueryId}
             onChange={(event) => setSavedQueryId(event.target.value)}
-            className="w-full rounded-md border px-3 py-2 text-sm sm:w-auto"
+            className="w-full rounded-md border bg-background px-3 py-2 text-sm sm:w-auto"
           >
             <option value="">{t('longTail.logs.LogSearch.customSearch')}</option>
             {savedQueries.map((saved) => <option key={saved.id} value={saved.id}>{saved.name}</option>)}
@@ -388,8 +401,9 @@ export default function LogSearch() {
               id="log-search-query"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={searchOnEnter}
               placeholder={t('longTail.logs.LogSearch.searchPlaceholder')}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
 
@@ -399,8 +413,9 @@ export default function LogSearch() {
               id="log-search-source"
               value={source}
               onChange={(event) => setSource(event.target.value)}
+              onKeyDown={searchOnEnter}
               placeholder={t('longTail.logs.LogSearch.sourcePlaceholder')}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
 
@@ -411,7 +426,7 @@ export default function LogSearch() {
               data-testid="log-search-range"
               value={times.lastHours ?? 'custom'}
               onChange={(event) => changeRange(event.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
               {LAST_HOURS.map((hours) => <option key={hours} value={hours}>{lastHoursLabels[hours]}</option>)}
               <option value="custom">{t('longTail.logs.LogSearch.ranges.custom')}</option>
@@ -425,7 +440,7 @@ export default function LogSearch() {
               type="datetime-local"
               value={startTime}
               onChange={(event) => changeStart(event.target.value)}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
           </div>
 
@@ -437,7 +452,7 @@ export default function LogSearch() {
               value={endTime}
               onChange={(event) => changeEnd(event.target.value)}
               aria-describedby={endIsNow ? 'log-search-end-now' : undefined}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             />
             {endIsNow && (
               <p id="log-search-end-now" className="mt-1 text-xs text-muted-foreground">{t('longTail.logs.LogSearch.endIsNow')}</p>
@@ -450,7 +465,7 @@ export default function LogSearch() {
               id="log-search-rows"
               value={limit}
               onChange={(event) => setLimit(Number(event.target.value))}
-              className="w-full rounded-md border px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
               <option value={50}>50</option>
               <option value={100}>100</option>

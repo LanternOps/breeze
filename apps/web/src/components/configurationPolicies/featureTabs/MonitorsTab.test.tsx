@@ -323,7 +323,7 @@ describe('MonitorsTab — check interval on monitors (W05d)', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-1', {
       featureType: 'monitors', featurePolicyId: null,
       inlineSettings: { items: [], inheritance: 'cumulative' },
-    }));
+    }, { successMessage: 'Removed from this policy' }));
     expect(saveMock).toHaveBeenCalledTimes(1);
     expect(removeMock).not.toHaveBeenCalled();
     expect(baseProps.onLinkChanged).toHaveBeenCalledWith({ id: 'link-1' }, 'monitors');
@@ -590,8 +590,10 @@ describe('MonitorsTab — partner-owned policy (#8372)', () => {
     await waitFor(() => expect(optionValues(select)).toEqual(['wide-mon']));
   });
 
-  it('still offers org-owned monitors on an org policy', async () => {
-    useRows();
+  it('offers an org policy its own monitors, not those of another organization', async () => {
+    fetchWithAuthMock.mockImplementation((async () => ({ ok: true, json: async () => ({ data: [
+      ...rows, { ...rows[0], id: 'other-mon', name: 'Other CPU', orgId: 'org-2' },
+    ] }) })) as never);
     render(<MonitorsTab {...baseProps} orgId="org-1" />);
     const select = await screen.findByTestId('monitors-tab-attach-select');
     await waitFor(() => expect(optionValues(select)).toEqual(['org-mon', 'wide-mon']));

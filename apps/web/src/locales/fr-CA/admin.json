@@ -1453,7 +1453,9 @@
         "identity": "Identité",
         "automation": "Automatisation",
         "asset": "Actif"
-      }
+      },
+      "userNotPicked": "Choisissez l’utilisateur dans la liste. Le filtre n’est pas appliqué.",
+      "result": "Résultat"
     },
     "auditLogDetail": {
       "title": "Détails du journal d’audit",
@@ -1517,7 +1519,8 @@
       "results": {
         "success": "Réussie",
         "failure": "Échouée",
-        "denied": "Refusée"
+        "denied": "Refusée",
+        "dispatched": "Envoyée"
       },
       "object": "journaux d’audit",
       "exportCut": "{{total}} lignes correspondent. L’exportation n’écrit que les {{limit}} plus récentes et l’indique dans le fichier. Filtrez sur une période plus courte pour obtenir le reste.",

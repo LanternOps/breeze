@@ -33,6 +33,7 @@ import {
   patchApprovals,
   patchPolicies,
   devicePatches,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patchJobs,
   patchJobResults,
 } from '../db/schema/patches';
@@ -173,6 +174,7 @@ import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrgScope } from './aiToolWriteOrg';
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
+import { countPatchScannedDevices } from './patchScanEvidence';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -1319,7 +1321,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           resultStatus: { type: 'string', enum: ['pending', 'running', 'queued', 'completed', 'failed', 'skipped'], description: 'device_history only: filter by patch job result status.' },
           since: { type: 'string', description: 'device_history only: ISO timestamp, start of the window. Default: 14 days ago.' },
           until: { type: 'string', description: 'device_history only: ISO timestamp, end of the window. Default: now.' },
-          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer)' },
+          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer). Scheduled runs skip the patch until then; the ring rules apply after it. No date: waits until somebody decides.' },
           notes: { type: 'string', description: 'Approval/decline notes' },
           configPolicyId: { type: 'string', description: 'Configuration policy UUID to attach patch settings to (for setup_auto_approval). If omitted, creates a new policy.' },
           scheduleFrequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Patch scan frequency (for setup_auto_approval, default: weekly)' },
@@ -1505,12 +1507,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // under the partner. Narrow to patches actually present on the in-scope
         // orgs' fleets (an EXISTS over device_patches, so the count stays one
         // query and the site/device narrowing below keeps its own call order).
+        // A deferral whose date has come no longer decides anything: it counts as pending.
         const approvalStats = await db.select({
           total: sql<number>`count(*)`,
-          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending')`,
+          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending' or (${patchApprovals.status} = 'deferred' and not (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC'))))`,
           approved: sql<number>`count(*) filter (where ${patchApprovals.status} = 'approved')`,
           rejected: sql<number>`count(*) filter (where ${patchApprovals.status} = 'rejected')`,
-          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred')`,
+          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred' and (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC')))`,
         }).from(patchApprovals)
           .where(and(
             eq(patchApprovals.partnerId, compliancePartnerId),
@@ -1532,7 +1535,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const siteScoped = allowed !== null;
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
-            snapshot: { totalDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1551,20 +1554,21 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           installed: sql<number>`count(*) filter (where ${devicePatches.status} = 'installed')`,
           failed: sql<number>`count(*) filter (where ${devicePatches.status} = 'failed')`,
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
-          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${devicePatches.status} in ('pending','missing','failed'))`,
+          // As on the Patches page: 'missing' is a tombstone, not an outstanding patch.
+          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES])})`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
           .where(and(orgIdIn(devicePatches.orgId, complianceOrgIds), ...populationConds));
 
-        const [deviceTotals] = await db.select({ deviceCount: sql<number>`count(*)` })
-          .from(devices)
-          .where(and(...populationConds));
-        const totalDevices = Number(deviceTotals?.deviceCount ?? 0);
+        // A device that was never scanned is neither compliant nor not.
+        const { scanned: scannedDevices, notScanned } = await countPatchScannedDevices(populationConds);
         const nonCompliant = Number(patchStats?.devicesNeedingPatches ?? 0);
         return JSON.stringify({
           snapshot: {
-            totalDevices,
-            compliantDevices: Math.max(0, totalDevices - nonCompliant),
+            totalDevices: scannedDevices + notScanned,
+            scannedDevices,
+            notScannedDevices: notScanned,
+            compliantDevices: Math.max(0, scannedDevices - nonCompliant),
             nonCompliantDevices: nonCompliant,
             pendingPatches: Number(patchStats?.pending ?? 0),
             installedPatches: Number(patchStats?.installed ?? 0),
@@ -1725,7 +1729,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           notes: (input.notes as string) ?? null,
         }, auth);
 
-        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ''}`, patchId });
+        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ' until somebody decides'}`, patchId });
       }
 
       if (action === 'bulk_approve') {

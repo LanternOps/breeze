@@ -26,6 +26,7 @@ import {
 import ReadFailed from "../shared/ReadFailed";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { trendLabel } from "./securityLabels";
 type TrendSummary = {
   current: number;
   previous: number;
@@ -199,7 +200,7 @@ export default function TrendsPage() {
         <SecurityStatCard
           icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
           label={t("securityTrendsPage.trend")}
-          value={data.summary.trend}
+          value={trendLabel(data.summary.trend, t)}
           variant={
             data.summary.trend === "improving"
               ? "success"

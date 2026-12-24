@@ -24,7 +24,8 @@ type PatchApprovalModalProps = {
    * "Unapprove" row action to open straight into 'decline' (#5585). */
   initialAction?: PatchApprovalAction;
   onClose: () => void;
-  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
+  /** `deferUntil` (ISO) comes with a deferral only. */
+  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string, deferUntil?: string) => void | Promise<void>;
   loading?: boolean;
   /** Set when the viewer is a partner user the API refuses approvals for
    *  (org access is not "all", #14047; or a role without devices:execute,
@@ -36,19 +37,19 @@ const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionK
   approve: {
     labelKey: 'patchApprovalModal.actions.approve.label',
     descriptionKey: 'patchApprovalModal.actions.approve.description',
-    color: 'border-success/30 bg-success/10 text-success',
+    color: 'border-success/30 bg-success/10 text-success-ink',
     icon: CheckCircle
   },
   decline: {
     labelKey: 'patchApprovalModal.actions.decline.label',
     descriptionKey: 'patchApprovalModal.actions.decline.description',
-    color: 'border-destructive/30 bg-destructive/10 text-destructive',
+    color: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
     icon: XCircle
   },
   defer: {
     labelKey: 'patchApprovalModal.actions.defer.label',
     descriptionKey: 'patchApprovalModal.actions.defer.description',
-    color: 'border-warning/30 bg-warning/10 text-warning',
+    color: 'border-warning/30 bg-warning/10 text-warning-ink',
     icon: Clock
   }
 };
@@ -57,7 +58,9 @@ function getDefaultDeferUntil(): string {
   const date = new Date();
   date.setDate(date.getDate() + 7);
   date.setHours(9, 0, 0, 0);
-  return date.toISOString().slice(0, 16);
+  // The field speaks the user's own time, not UTC.
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 export default function PatchApprovalModal({
@@ -172,6 +175,7 @@ export default function PatchApprovalModal({
       // Map actions to API endpoints: approve, decline, or defer
       const endpoint = action === 'approve' ? 'approve' : action === 'decline' ? 'decline' : 'defer';
       const declineAllRings = action === 'decline' && allRings;
+      let deferUntilIso: string | undefined;
       const body: Record<string, unknown> = { note: notes };
       // allRings and ringId are mutually exclusive on the API — clearing every
       // ring approval supersedes whatever scope this modal opened in (#5585).
@@ -186,16 +190,24 @@ export default function PatchApprovalModal({
         if (!deferUntil.trim()) {
           throw new Error(t('patchApprovalModal.errors.chooseDeferUntil'));
         }
-        body.deferUntil = new Date(deferUntil).toISOString();
+        const until = new Date(deferUntil);
+        // A deferral that is over the moment it is made does nothing.
+        if (!(until.getTime() > Date.now())) throw new Error(t('patchApprovalModal.errors.deferUntilPast'));
+        deferUntilIso = until.toISOString();
+        body.deferUntil = deferUntilIso;
       }
 
       const successMessage =
         action === 'approve'
           ? t('patchApprovalModal.toast.approved')
           : action === 'decline'
-            ? declineAllRings
-              ? t('patchApprovalModal.toast.declinedAllRings')
-              : t('patchApprovalModal.toast.declined')
+            ? isUnapprove
+              ? declineAllRings
+                ? t('patchApprovalModal.toast.unapprovedAllRings')
+                : t('patchApprovalModal.toast.unapproved')
+              : declineAllRings
+                ? t('patchApprovalModal.toast.declinedAllRings')
+                : t('patchApprovalModal.toast.declined')
             : t('patchApprovalModal.toast.deferred');
 
       // Surface success/failure via runAction (toast + HTTP-200 {success:false}
@@ -212,7 +224,7 @@ export default function PatchApprovalModal({
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
 
-      await onSubmit?.(patch.id, action, notes);
+      await (deferUntilIso ? onSubmit?.(patch.id, action, notes, deferUntilIso) : onSubmit?.(patch.id, action, notes));
     } catch (err) {
       // 401 already redirected; ActionError was already toasted by runAction —
       // mirror it inline so it's visible in the modal. A pre-request throw (e.g.
@@ -252,7 +264,7 @@ export default function PatchApprovalModal({
         {isUnapprove ? (
           <p
             data-testid="patch-unapprove-summary"
-            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
           >
             {t('patchApprovalModal.unapproveSummary')}
           </p>
@@ -344,7 +356,7 @@ export default function PatchApprovalModal({
         {approvalAccess !== 'allowed' && !submitError && (
           <div
             data-testid="patch-approval-scope-notice"
-            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
           >
             {approvalAccess === 'denied'
               ? deniedReason
@@ -353,7 +365,7 @@ export default function PatchApprovalModal({
         )}
 
         {submitError && (
-          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
             {submitError}
           </div>
         )}

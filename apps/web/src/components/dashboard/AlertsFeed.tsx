@@ -10,6 +10,7 @@ import { EntityLink, entityHref } from '@/components/shared/EntityLink';
 import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
+import { metricHref } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
@@ -59,8 +60,8 @@ export default function AlertsFeed({
   const total = alerts.data?.total ?? null;
 
   const header = (
-    <div className="mb-3 flex items-center justify-between gap-3">
-      <div className="flex items-baseline gap-3">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 data-testid="dashboard-recent-alerts-heading" className="text-sm font-semibold">
           {t('dashboard.attention.title')}
         </h3>
@@ -84,7 +85,7 @@ export default function AlertsFeed({
             </DashboardMetric>
           </span>
         )}
-        <a href="/alerts" className="font-medium text-primary transition-colors hover:text-primary/80">
+        <a href={metricHref('alerts.shownOfTotal') ?? '/alerts'} className="font-medium text-primary transition-colors hover:text-primary/80">
           {t('dashboard.alerts.viewAll')}
         </a>
       </div>

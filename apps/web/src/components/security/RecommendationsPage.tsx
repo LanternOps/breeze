@@ -28,6 +28,8 @@ import {
 } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { usePermissions } from "../../lib/permissions";
+import { recommendationStatusLabel, severityLabel } from "./securityLabels";
 import { useListPaging } from "./useListPaging";
 type Recommendation = {
   id: string;
@@ -139,6 +141,9 @@ export default function RecommendationsPage() {
     : loading && lastSummary.current.orgId === currentOrgId
       ? lastSummary.current.summary
       : null;
+  const { can } = usePermissions();
+  // What POST /security/recommendations/:id/{complete,dismiss,reopen} asks for.
+  const canAct = can("devices", "write");
   const organizations = useOrgStore((s) => s.organizations);
   const orgName = (orgId: string) =>
     organizations.find((o) => o.id === orgId)?.name ?? orgId.slice(0, 8);
@@ -375,7 +380,7 @@ export default function RecommendationsPage() {
                           priorityBadge[rec.priority],
                         )}
                       >
-                        {rec.priority}
+                        {severityLabel(rec.priority, t)}
                       </span>
                       <span
                         className={cn(
@@ -383,7 +388,7 @@ export default function RecommendationsPage() {
                           statusBadge[rec.status],
                         )}
                       >
-                        {rec.status}
+                        {recommendationStatusLabel(rec.status, t)}
                       </span>
                       <span className="rounded-full bg-muted px-2 py-0.5 chart-legend-xs font-medium text-muted-foreground">
                         {categoryLabels[rec.category] ?? rec.category}
@@ -398,15 +403,15 @@ export default function RecommendationsPage() {
 
                 <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                   <span
-                    className={cn("capitalize", impactColor[rec.impact])}
+                    className={impactColor[rec.impact]}
                   >
                     {t("securityRecommendationsPage.impact", {
-                      value: rec.impact,
+                      value: severityLabel(rec.impact, t),
                     })}
                   </span>
-                  <span className="capitalize">
+                  <span>
                     {t("securityRecommendationsPage.effort", {
-                      value: rec.effort,
+                      value: severityLabel(rec.effort, t),
                     })}
                   </span>
                   <span>
@@ -465,10 +470,10 @@ export default function RecommendationsPage() {
                   >
                     {(rec.orgs ?? []).length > 1 && (
                       <span className="text-xs font-medium">
-                        {orgName(o.orgId)} · {t(/* i18n-dynamic */ `securityRecommendationsPage.${o.status}`)}
+                        {orgName(o.orgId)} · {recommendationStatusLabel(o.status, t)}
                       </span>
                     )}
-                    {o.status !== "open" ? (
+                    {!canAct ? null : o.status !== "open" ? (
                       <button
                         type="button"
                         onClick={() => handleAction(rec.id, o.orgId, "reopen")}

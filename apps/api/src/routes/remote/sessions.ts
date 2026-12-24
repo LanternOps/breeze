@@ -602,6 +602,13 @@ sessionRoutes.get(
     conditions.push(inArray(devices.orgId, orgIds));
     }
 
+    if (query.orgId) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return jsonError(c, 403, ERROR_CODES.ACCESS_DENIED, 'Access to this organization denied');
+      }
+      conditions.push(eq(devices.orgId, query.orgId));
+    }
+
     if (auth.scope !== 'system') {
       conditions.push(eq(remoteSessions.userId, auth.user.id));
     }

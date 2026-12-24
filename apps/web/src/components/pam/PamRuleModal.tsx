@@ -6,6 +6,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead, type Read } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { fetchAllSites } from '../../lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -184,9 +185,13 @@ export default function PamRuleModal({
     fetchAllOrganizationsFrom<NamedOption>(url, { signal }, { strictShape: true }));
   const orgs = orgsRead.data ?? [];
   // The org of the originating request wins, so a rule-from-request keeps it;
-  // otherwise the first of several.
+  // otherwise the one that the header names when the dialog opens. With "All
+  // organizations" there, the user picks one: no organization is assumed.
   const [chosenOrgId, setSelectedOrgId] = useState(seed?.orgId ?? '');
-  const selectedOrgId = chosenOrgId || (orgs.length > 1 ? orgs[0]!.id : '');
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const [headerOrgId] = useState(currentOrgId ?? '');
+  const headerOrgListed = orgsRead.data === null || orgs.some((o) => o.id === headerOrgId);
+  const selectedOrgId = chosenOrgId || (headerOrgListed ? headerOrgId : '');
   const [siteId, setSiteId] = useState(rule?.siteId ?? seed?.siteId ?? '');
   // Surfaced when a seeded site can't survive the selected org (cross-org
   // request → org-wide fallback), so the scope change isn't silent.
@@ -218,8 +223,9 @@ export default function PamRuleModal({
   // Sites and signer groups must belong to the rule's org. Explicit
   // `organizationId` wins over the ambient orgId fetchWithAuth may inject (see
   // routes/orgs.ts, #723). A new rule has no org before the organizations were
-  // read, unless the request it starts from names it; after a refusal the server decides, as it does for a single org.
-  const orgKnown = isEdit || chosenOrgId !== '' || orgsRead.data !== null || orgsRead.error?.kind === 'forbidden';
+  // read (and, of several, one was picked), unless the request it starts from names it; after a refusal the server decides, as it does for a single org.
+  const orgsAnswered = orgsRead.data !== null || orgsRead.error?.kind === 'forbidden';
+  const orgKnown = isEdit || chosenOrgId !== '' || (orgsAnswered && (orgs.length <= 1 || selectedOrgId !== ''));
   const optionsOrgId = rule ? rule.orgId : selectedOrgId;
   const orgQuery = (name: string) => (optionsOrgId ? `?${name}=${encodeURIComponent(optionsOrgId)}` : '');
   const sitesRead = useRead(orgKnown ? `/orgs/sites${orgQuery('organizationId')}` : null, (url, signal) =>
@@ -610,8 +616,10 @@ export default function PamRuleModal({
                     setSiteScopeNotice(null);
                   }}
                   data-testid="pam-rule-org"
+                  required
                   className={inputClass}
                 >
+                  {!selectedOrgId && <option value="" disabled>{t('pamPamRuleModal.form.chooseOrganization')}</option>}
                   {orgs.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name}
@@ -639,7 +647,7 @@ export default function PamRuleModal({
             >
               <option value="">
                 {waitsForSites
-                  ? sitesRead.error ? '—' : t('common:states.loading')
+                  ? sitesRead.error || waitsForOrgs ? '—' : t('common:states.loading')
                   : t('pamPamRuleModal.form.orgWideAllSites', { defaultValue: 'Org-wide (all sites)' })}
               </option>
               {siteId && !sites?.some((s) => s.id === siteId) && <option value={siteId}>{siteId}</option>}

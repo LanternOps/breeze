@@ -14,16 +14,18 @@ import {
 import {
   cn,
   formatNumber,
-  formatSafeDate,
 } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
+import { formatDate } from "@/lib/dateTimeFormat";
 import { FilterSelect } from "../shared/FilterSelect";
 import AccessDenied from "../shared/AccessDenied";
 import { EmptyState } from "../shared/EmptyState";
 import ReadFailed from "../shared/ReadFailed";
-import { LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
+import { LoadErrorState, LoadingState, MissingValue, NoMatchState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import ThreatsPager from "./ThreatsPager";
+import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
 import {
   ResponsiveTable,
   DataCard,
@@ -338,25 +340,27 @@ export default function VulnerabilitiesPage() {
       {threat.name}
     </a>
   );
-  const renderSeverity = (t: Threat) => (
+  const renderDetected = (threat: Threat) =>
+    formatDate(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />;
+  const renderSeverity = (threat: Threat) => (
     <span
       className={cn(
-        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
-        severityBadge[t.severity],
+        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
+        severityBadge[threat.severity],
       )}
     >
-      {t.severity}
+      {severityLabel(threat.severity, t)}
     </span>
   );
   const renderStatus = (threat: Threat) => (
     <>
       <span
         className={cn(
-          "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
+          "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
           statusBadge[threat.status],
         )}
       >
-        {threat.status}
+        {threatStatusLabel(threat.status, t)}
       </span>
       {sent[threat.id] && (
         <span
@@ -649,13 +653,13 @@ export default function VulnerabilitiesPage() {
                       <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
                     </td>
                     <td className="px-4 py-3 text-sm">{renderName(threat)}</td>
-                    <td className="px-4 py-3 text-sm capitalize text-muted-foreground">
-                      {threat.category}
+                    <td className="px-4 py-3 text-sm text-muted-foreground">
+                      {threatCategoryLabel(threat.category, t)}
                     </td>
                     <td className="px-4 py-3">{renderSeverity(threat)}</td>
                     <td className="px-4 py-3">{renderStatus(threat)}</td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatSafeDate(threat.detectedAt)}
+                      {renderDetected(threat)}
                     </td>
                   </tr>
                 ))}
@@ -700,8 +704,8 @@ export default function VulnerabilitiesPage() {
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <CardField label={t("securityVulnerabilitiesPage.category")}>
-                    <span className="text-sm capitalize text-muted-foreground">
-                      {threat.category}
+                    <span className="text-sm text-muted-foreground">
+                      {threatCategoryLabel(threat.category, t)}
                     </span>
                   </CardField>
                   <CardField label={t("securityVulnerabilitiesPage.status")}>
@@ -709,7 +713,7 @@ export default function VulnerabilitiesPage() {
                   </CardField>
                   <CardField label={t("securityVulnerabilitiesPage.detected")}>
                     <span className="text-sm text-muted-foreground">
-                      {formatSafeDate(threat.detectedAt)}
+                      {renderDetected(threat)}
                     </span>
                   </CardField>
                 </div>
@@ -721,34 +725,14 @@ export default function VulnerabilitiesPage() {
       )}
       </StateRegion>
 
-      {pagination.totalPages > 1 && (threats.length > 0 || (error && shownListKey === listKey)) && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t("securityVulnerabilitiesPage.pageOfTotal", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
-              total: pagination.total,
-            })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityVulnerabilitiesPage.previous")}
-            </button>
-            <button
-              type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityVulnerabilitiesPage.next")}
-            </button>
-          </div>
-        </div>
+      {(threats.length > 0 || (error && shownListKey === listKey)) && (
+        <ThreatsPager
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          onPageChange={(page) => void fetchData(page)}
+          testId="security-vulnerabilities-pager"
+        />
       )}
 
       {question && (

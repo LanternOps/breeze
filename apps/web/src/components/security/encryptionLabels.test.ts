@@ -28,6 +28,6 @@ describe('encryption labels', () => {
     expect(encryptionStatusLabel('encrypted', t)).toBe('Encrypted');
     expect(encryptionStatusLabel('encryption_in_progress', t)).toBe('Encryption in progress');
     expect(encryptionStatusLabel('unknown', t)).toBe('Unknown (t)');
-    expect(encryptionStatusLabel(null, t)).toBe('-');
+    expect(encryptionStatusLabel(null, t)).toBe('security:securityDeviceList.notReported');
   });
 });

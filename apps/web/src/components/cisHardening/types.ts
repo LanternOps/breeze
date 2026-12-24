@@ -2,8 +2,11 @@ export type CisSummary = {
   devicesAudited: number;
   /** Null when there are no scan results: nothing was measured. */
   averageScore: number | null;
+  /** Devices, over the active baselines and the scans that measured something. */
   failingDevices: number;
   compliantDevices: number;
+  /** Devices with a latest scan that failed or evaluated nothing. */
+  scanFailedDevices?: number;
 };
 
 export type CisFinding = {
@@ -24,7 +27,9 @@ export type ComplianceEntry = {
     totalChecks: number;
     passedChecks: number;
     failedChecks: number;
-    score: number;
+    /** Null when the scan measured nothing; `scanFailure` says why. */
+    score: number | null;
+    scanFailure?: { kind: 'failed' | 'nothing_evaluated'; reason: string | null } | null;
     findings: CisFinding[];
   };
   baseline: {

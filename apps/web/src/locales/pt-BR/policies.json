@@ -225,7 +225,9 @@
         "continueHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes ainda serão executadas nesse dispositivo.",
         "stopAndNotify": "Parar e notificar",
         "stopAndNotifyHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo e os canais das etapas “Enviar notificação” desta automação serão avisados. Sem uma etapa desse tipo, ninguém é notificado.",
-        "failedStepMeaning": "Só conta como falha uma etapa que não pode ser iniciada ou enviada; uma etapa ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma etapa faz depois no dispositivo não interrompe nada e não notifica ninguém."
+        "failedStepMeaning": "Só conta como falha uma etapa que não pode ser iniciada ou enviada; uma etapa ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma etapa faz depois no dispositivo não interrompe nada e não notifica ninguém.",
+        "quietPeriodSkipsRuns": "Entre duas execuções do agendamento pode haver apenas {{distance}}. Um dispositivo ignora cada execução que chega antes do fim do período de silêncio.",
+        "quietPeriodSetZero": "Definir o período de silêncio como 0"
       },
       "backupTab": {
         "daily": "Diário",
@@ -576,7 +578,6 @@
         "addComplianceRule": "Adicionar regra de conformidade",
         "noComplianceRuleSetsConfiguredYet": "Nenhum conjunto de regras de conformidade configurado ainda.",
         "addComplianceRule2": "Adicionar regra de conformidade",
-        "rule": "regra",
         "ruleSetName": "Nome do conjunto de regras",
         "eGRequiredSecuritySoftware": "ex.: Software de segurança obrigatório",
         "complianceRules": "Regras de conformidade",
@@ -613,7 +614,6 @@
         "checkIntervalMinutes": "Intervalo de verificação (minutos)",
         "untitledRuleSet": "Conjunto de regras sem título",
         "duplicateRuleSetName": "Mais de um conjunto de regras se chama \"{{name}}\". Dê a cada conjunto de regras um nome próprio.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -629,7 +629,9 @@
         "ruleVersionRequired": "Insira uma versão ou escolha “Qualquer versão”.",
         "ruleNumberRequired": "Insira um número. Sem ele, esta regra falha em todos os dispositivos.",
         "rulesIncomplete": "Falta um dado necessário em uma regra de “{{name}}”, que só poderia falhar. Preencha os campos marcados.",
-        "ruleSetIncomplete": "Incompleto"
+        "ruleSetIncomplete": "Incompleto",
+        "ruleCount_one": "{{count}} regra",
+        "ruleCount_other": "{{count}} regras"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Excluir permanentemente os dispositivos removidos",
@@ -968,7 +970,8 @@
         "rebootPreviewPostponeUntil": "Adiar até as {{time}}",
         "rebootPreviewDeadline": "Adiar nunca leva a reinicialização para depois das {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "O anel vinculado a esta política é mantido."
+        "linkedRingKept": "O anel vinculado a esta política é mantido.",
+        "updateRingsDenied": "Você não tem acesso aos anéis de atualização. Seu provedor de serviços os gerencia."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Vincular política de periféricos",
@@ -997,10 +1000,11 @@
         "chooseAScriptToRunWhenThis": "Escolha um script para executar quando esta regra falhar na conformidade",
         "searchScripts": "Pesquisar scripts...",
         "allCategories": "Todas as categorias",
-        "scriptSAvailable": "script(s) disponível(is)",
         "noScriptsAvailable": "Nenhum script disponível",
         "noScriptsMatchYourSearch": "Nenhum script corresponde à sua pesquisa",
-        "partial": "Mostra os primeiros {{shown}} scripts. Os demais não podem ser escolhidos aqui."
+        "partial": "Mostra os primeiros {{shown}} scripts. Os demais não podem ser escolhidos aqui.",
+        "scriptsAvailable_one": "{{count}} script disponível",
+        "scriptsAvailable_other": "{{count}} scripts disponíveis"
       },
       "remoteAccessTab": {
         "desktopAccess": "Acesso ao desktop",
@@ -1466,65 +1470,86 @@
         "notInFirst": "Escolha salva {{id}}, fora dos primeiros {{shown}}",
         "nameNotRead": "Escolha salva, não foi possível ler o nome"
       },
+      "removedDone": "Removido desta política",
+      "resetToParentDone": "Redefinido: as configurações da política principal voltam a valer",
       "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
     },
     "featureNames": {
       "patch": {
-        "label": "Correções"
+        "label": "Correções",
+        "description": "Configurações de gerenciamento de patches"
       },
       "monitors": {
-        "label": "Monitores"
+        "label": "Monitores",
+        "description": "Monitores desta política: condição, resposta, entrega e escalonamento em um só objeto"
       },
       "backup": {
-        "label": "Backup"
+        "label": "Backup",
+        "description": "Agendamento e retenção de backups"
       },
       "security": {
-        "label": "Segurança"
+        "label": "Segurança",
+        "description": "Configurações de segurança"
       },
       "maintenance": {
-        "label": "Manutenção"
+        "label": "Manutenção",
+        "description": "Configurações da janela de manutenção"
       },
       "compliance": {
-        "label": "Conformidade"
+        "label": "Conformidade",
+        "description": "Regras de conformidade e sua aplicação"
       },
       "automation": {
-        "label": "Automações"
+        "label": "Automações",
+        "description": "Tarefas e respostas automatizadas"
       },
       "event_log": {
-        "label": "Logs de eventos"
+        "label": "Logs de eventos",
+        "description": "Coleta e retenção de logs de eventos"
       },
       "software_policy": {
-        "label": "Política de software"
+        "label": "Política de software",
+        "description": "Regras de software permitido e bloqueado"
       },
       "sensitive_data": {
-        "label": "Descoberta de dados"
+        "label": "Descoberta de dados",
+        "description": "Busca de dados confidenciais"
       },
       "peripheral_control": {
-        "label": "Controle de periféricos"
+        "label": "Controle de periféricos",
+        "description": "Políticas de dispositivos USB, Bluetooth e Thunderbolt"
       },
       "warranty": {
-        "label": "Garantia"
+        "label": "Garantia",
+        "description": "Limites de alerta de vencimento da garantia"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Aplicativo Breeze Assist na bandeja do usuário"
       },
       "remote_access": {
-        "label": "Acesso remoto"
+        "label": "Acesso remoto",
+        "description": "Área de trabalho remota, túneis de proxy e limites de sessão"
       },
       "pam": {
-        "label": "Acesso privilegiado"
+        "label": "Acesso privilegiado",
+        "description": "Captura de solicitações de elevação do UAC do Windows (PAM)"
       },
       "vulnerability": {
-        "label": "Verificação de vulnerabilidades"
+        "label": "Verificação de vulnerabilidades",
+        "description": "Correlação de CVE por dispositivo (detecção de vulnerabilidades)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Entrar no OneDrive silenciosamente, exigir Arquivos sob demanda e a movimentação de pastas conhecidas e montar bibliotecas do SharePoint por usuário."
       },
       "device_lifecycle": {
-        "label": "Ciclo de vida do dispositivo"
+        "label": "Ciclo de vida do dispositivo",
+        "description": "Excluir definitivamente os dispositivos removidos após um prazo de retenção"
       },
       "hardware_monitoring": {
-        "label": "Monitoramento de hardware"
+        "label": "Monitoramento de hardware",
+        "description": "Intervalos de coleta da integridade de RAID e discos"
       }
     },
     "levelNames": {

@@ -102,7 +102,7 @@ describe('the device record speaks the operator language', () => {
         inlineSettings: { windowStart: '18:00', durationHours: 3, recurrence: 'weekly', dayOfWeek: 'sat', timezone: 'UTC' } } },
     } });
     const text = await shown(<DeviceEffectiveConfigTab deviceId="d1" />, /18:00/);
-    expect(text).toContain('Dauer in Stunden: 3');
+    expect(text).toContain('Dauer (Stunden): 3');
     expect(text).toContain('Wiederholung: wöchentlich, Sa');
     expect(text).toContain('Aus 1 zugewiesenen Richtlinie ermittelt');
     expect(text).toContain('1 durchgesetzte Funktion');

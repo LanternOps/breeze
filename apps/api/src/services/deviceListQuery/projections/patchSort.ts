@@ -26,7 +26,7 @@ import {
   type RowBucket,
 } from './patchRows';
 
-/** `patch.attention` packing: critical, then pending, then non-compliant first, all descending. */
+/** `patch.attention` packing: critical, then pending, then non-compliant first, all descending. A device that was not scanned ties with a compliant one. */
 const ATTENTION_CRITICAL_MAX = 999_999;
 const ATTENTION_PENDING_MAX = 999_999_999;
 

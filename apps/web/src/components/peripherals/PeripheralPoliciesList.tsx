@@ -6,6 +6,7 @@ import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
 import { rowsIn } from "../security/readListBody";
+import { usePermissions } from "../../lib/permissions";
 import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
 
 type PeripheralPolicy = {
@@ -42,6 +43,9 @@ const actionBadge: Record<string, string> = {
 
 export default function PeripheralPoliciesList() {
   const { t } = useTranslation("peripherals");
+  const { can } = usePermissions();
+  // What POST /peripherals/policies asks for: it creates and updates.
+  const canWrite = can("organizations", "write");
   const [showForm, setShowForm] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<PeripheralPolicy | null>(
     null,
@@ -144,14 +148,17 @@ export default function PeripheralPoliciesList() {
           >
             <RefreshCw className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t("peripheralPoliciesList.createPolicy")}
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={openCreate}
+              data-testid="peripheral-policies-create"
+              className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" />
+              {t("peripheralPoliciesList.createPolicy")}
+            </button>
+          )}
         </div>
       </div>
 
@@ -170,7 +177,7 @@ export default function PeripheralPoliciesList() {
             <EmptyState
               title={t("peripheralPoliciesList.empty")}
               testId="peripheral-policies-none"
-              action={
+              action={canWrite && (
                 <button
                   type="button"
                   onClick={openCreate}
@@ -179,7 +186,7 @@ export default function PeripheralPoliciesList() {
                 >
                   {t("peripheralPoliciesList.createPolicy")}
                 </button>
-              }
+              )}
             />
           )
         ) : (
@@ -208,8 +215,8 @@ export default function PeripheralPoliciesList() {
                 {policies.map((policy) => (
                   <tr
                     key={policy.id}
-                    className="cursor-pointer text-sm hover:bg-muted/30 transition"
-                    onClick={() => handleRowClick(policy)}
+                    className={`text-sm hover:bg-muted/30 transition ${canWrite ? "cursor-pointer" : ""}`}
+                    onClick={canWrite ? () => handleRowClick(policy) : undefined}
                   >
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2">

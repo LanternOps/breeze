@@ -459,7 +459,7 @@
       "title": "Cumplimiento de parches",
       "installed": "Instalados",
       "failed": "Fallidos",
-      "devicesCompliant": "{{compliant}} de {{total}} dispositivos totalmente parchados",
+      "devicesCompliant": "{{compliant}} de {{total}} dispositivos escaneados totalmente parchados",
       "criticalPending": "{{count}} parches críticos pendientes",
       "criticalPending_one": "{{count}} parche crítico pendiente",
       "criticalPending_other": "{{count}} parches críticos pendientes",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} dispositivos necesitan parches",
       "viewPendingDevices": "Ver dispositivos con parches pendientes",
       "viewFailedDevices": "Ver dispositivos con parches fallidos",
-      "viewCriticalDevices": "Ver dispositivos con parches críticos"
+      "viewCriticalDevices": "Ver dispositivos con parches críticos",
+      "noneScanned": "Aún no se ha escaneado ningún dispositivo en busca de parches",
+      "devicesNotScanned_one": "{{count}} dispositivo sin escanear",
+      "devicesNotScanned_other": "{{count}} dispositivos sin escanear"
     },
     "vuln": {
       "title": "Vulnerabilidades",

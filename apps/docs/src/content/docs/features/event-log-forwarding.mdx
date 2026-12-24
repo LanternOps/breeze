@@ -148,6 +148,8 @@ curl -X POST /api/v1/logs/search \
 
 `level` accepts `info`, `warning`, `error`, `critical`; `category` accepts `security`, `application`, `system`, `hardware` -- the same values as the event log fields above.
 
+`orgId` limits the search to one of your organizations; without it the search covers all of them, and one that you cannot access is refused with `403`. `GET /logs/aggregation`, `/logs/trends` and `/logs/correlation` take the same `orgId`. The **Event Logs** page sends the organization chosen in the header, and runs a text search when you press Enter or **Search Fleet Logs**.
+
 Instead of `timeRange` you can send `lastHours` (1 to 8760) for the last hours up to now. The answer then carries the `timeRange` it covered; send that range with the next page, so that every page covers the same time. Sending both is refused with `400`.
 
 ### Additional Fleet Log Features

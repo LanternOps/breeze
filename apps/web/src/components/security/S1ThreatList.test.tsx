@@ -12,8 +12,12 @@ vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
 import { i18n, loadLocale } from '@/lib/i18n';
+import { useAuthStore } from '../../stores/auth';
 import S1ThreatList from './S1ThreatList';
 import { hasThreatRequest } from './threatRequests';
+
+const signIn = (...permissions: Array<[string, string]>) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
 
 function ok(body: unknown) {
   return { ok: true, status: 200, statusText: 'OK', json: async () => body } as Response;
@@ -54,6 +58,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
   showToast.mockReset();
+  signIn(['*', '*']);
 });
 
 describe('S1ThreatList filter selects accessible name (#7156)', () => {
@@ -186,7 +191,7 @@ describe('S1ThreatList', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('promotes a threat to an incident and navigates', async () => {
+  it('asks before it promotes a threat, then stays on the list and links to the incident', async () => {
     let body: unknown;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith('/s1/threats')) {
@@ -196,7 +201,9 @@ describe('S1ThreatList', () => {
               id: 't1',
               orgId: 'org-7',
               deviceId: 'dev-9',
-              threatName: 'X',
+              deviceName: 'WS-9',
+              deviceDisplayName: 'Front desk',
+              threatName: 'Emotet',
               severity: 'high',
               status: 'active',
               detectedAt: '2026-06-20T00:00:00Z',
@@ -217,10 +224,23 @@ describe('S1ThreatList', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('s1-promote-t1'));
 
-    await waitFor(() => expect((body as any).orgId).toBe('org-7'));
+    expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('Front desk');
+    expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('Emotet');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('promotion-dialog')).toBeNull();
+    expect(body).toBeUndefined();
+
+    fireEvent.click(desktop.getByTestId('s1-promote-t1'));
+    fireEvent.click(screen.getByTestId('promotion-confirm'));
+
+    expect(await desktop.findByTestId('s1-promoted-t1')).toHaveAttribute('href', '/incidents/inc-2');
+    expect(desktop.queryByTestId('s1-promote-t1')).toBeNull();
+    expect((body as any).orgId).toBe('org-7');
     expect((body as any).classification).toBe('sentinelone-threat');
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    showToast.mock.calls[0]![0].action.onClick();
     expect(navigateTo).toHaveBeenCalledWith('/incidents/inc-2');
-    expect(navigateTo).not.toHaveBeenCalledWith('/devices/dev-9');
   });
 
   it('renders no remediation buttons for non-active threats', async () => {
@@ -344,7 +364,8 @@ describe('S1ThreatList device display name (#14589)', () => {
     expect(view.getByRole('link', { name: 'Workstation 2' })).toHaveAttribute('href', '/devices/dev-2');
     expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
     expect(view.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
-    expect(view.getAllByText('-').length).toBeGreaterThan(0);
+    expect(view.queryByText('-')).toBeNull();
+    expect(within(view.getByTestId('s1-row-t3')).getAllByText('Not reported').length).toBeGreaterThan(0);
   });
 });
 
@@ -516,5 +537,45 @@ describe('S1ThreatList in another language', () => {
     for (const url of getS1ThreatUrls()) expect(url).not.toMatch(/severity=|status=/);
     expect(screen.getByTestId('s1-filter-severity')).toHaveValue('all');
     expect(screen.getByTestId('s1-filter-status')).toHaveValue('all');
+  });
+});
+
+describe('S1ThreatList shows only the actions the user may take', () => {
+  const threat = { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'WS-1', threatName: 'Emotet', severity: 'high', status: 'active' };
+  const ACTIONS = ['s1-threat-kill-t1', 's1-threat-quarantine-t1', 's1-threat-rollback-t1'];
+
+  it.each([
+    ['a viewer: none', [['devices', 'read'], ['alerts', 'read']], []],
+    ['devices:execute: Kill, Quarantine and Roll back', [['devices', 'execute']], ACTIONS],
+    ['alerts:write: Promote', [['alerts', 'write']], ['s1-promote-t1']],
+  ] as Array<[string, Array<[string, string]>, string[]]>)('%s', async (_name, permissions, offered) => {
+    signIn(...permissions);
+    routeFetch([threat]);
+    render(<S1ThreatList />);
+    const row = within(await within(await screen.findByTestId('responsive-table-desktop')).findByTestId('s1-row-t1'));
+    for (const id of [...ACTIONS, 's1-promote-t1']) {
+      if (offered.includes(id)) expect(row.getByTestId(id)).toBeInTheDocument();
+      else expect(row.queryByTestId(id)).toBeNull();
+    }
+  });
+});
+
+describe('S1ThreatList words', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('shows the severity and the status in the language of the console', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    routeFetch([
+      { id: 't1', orgId: 'org-1', deviceId: 'dev-1', threatName: 'Emotet', severity: 'high', status: 'in_progress' },
+      { id: 't2', orgId: 'org-1', deviceId: 'dev-1', threatName: 'Other', severity: null, status: 'active' },
+    ]);
+    render(<S1ThreatList />);
+    const view = within(await screen.findByTestId('responsive-table-desktop'));
+    const first = await view.findByTestId('s1-row-t1');
+    expect(first).toHaveTextContent('Hoch');
+    expect(first).toHaveTextContent('In Bearbeitung');
+    expect(first).not.toHaveTextContent('in_progress');
+    expect(view.getByTestId('s1-row-t2')).toHaveTextContent('Unbekannt');
   });
 });

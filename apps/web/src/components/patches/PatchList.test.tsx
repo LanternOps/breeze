@@ -46,6 +46,41 @@ function renderedTitles(): string[] {
   return bodyRows().map(rowTitle);
 }
 
+describe('PatchList decisions', () => {
+  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
+
+  it('names the date a deferral ends, and says when it has none', () => {
+    render(<PatchList patches={[
+      makePatch({ id: 'dated', approvalStatus: 'deferred', deferUntil: '2099-03-04T12:00:00.000Z' }),
+      makePatch({ id: 'undated', title: 'Other', approvalStatus: 'deferred', deferUntil: null }),
+    ]} />);
+    expect(desktop().getByTestId('patch-row-dated-approval')).toHaveTextContent(/^Deferred until .*2099/);
+    expect(desktop().getByTestId('patch-row-undated-approval')).toHaveTextContent('Deferred until somebody decides');
+  });
+
+  it('a patch the ring approves by itself is not pending: nobody has to review it', () => {
+    const onReview = vi.fn();
+    const patch = makePatch({ id: 'by-ring', approvedByRing: true });
+    render(<PatchList patches={[patch, makePatch({ id: 'waits', title: 'Waits' })]} onDeploy={vi.fn()} onReview={onReview} />);
+    expect(desktop().getByTestId('patch-row-by-ring-approval')).toHaveTextContent('Approved by the ring');
+    // The bulk install takes only what a person approved.
+    expect(desktop().queryByTestId('patch-row-by-ring-deploy')).toBeNull();
+    // Nothing to review, but the ring can still be overruled.
+    expect(desktop().getByTestId('patch-row-by-ring-review')).toHaveTextContent('Change');
+    expect(desktop().getByTestId('patch-row-waits-review')).toHaveTextContent('Review');
+    fireEvent.click(desktop().getByTestId('patch-row-by-ring-review'));
+    expect(onReview).toHaveBeenCalledWith(patch);
+
+    fireEvent.change(screen.getByLabelText('Approval status'), { target: { value: 'pending' } });
+    expect(renderedTitles()).toEqual(['Waits']);
+  });
+
+  it('shows the failure and the ring\'s approval together', () => {
+    render(<PatchList patches={[makePatch({ id: 'f', approvedByRing: true, installFailure: { deviceCount: 1, error: 'x', failedAt: '2026-01-01T00:00:00Z' } })]} />);
+    expect(desktop().getByTestId('patch-row-f-approval')).toHaveTextContent('Approved by the ring');
+  });
+});
+
 describe('PatchList CVE chips', () => {
   it('renders one chip per cveId (up to 3)', () => {
     const patch = makePatch({
