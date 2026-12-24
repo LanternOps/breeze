@@ -1,7 +1,9 @@
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useHashState } from '@/lib/useHashState';
 import type { Patch } from './PatchList';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
+import { parsePatchesHash } from './patchesHash';
 
 type Props = {
   /** The approved patches Deploy was pressed on. Never empty. */
@@ -14,13 +16,16 @@ type Props = {
 /**
  * Keeps the patches chosen with Deploy in view above the Compliance tab's
  * device list. The bulk install (POST /patches/install) takes devices only and
- * installs every approved patch each one is missing, and the list has no filter
- * for one patch, so both limits are said here in words.
+ * installs every approved patch each one is missing, which is said here in
+ * words. The list below shows every device until a patch's number of devices is
+ * opened as a list.
  */
 export function PatchInstallChoice({ patches, loadDevices, onDismiss }: Props) {
   const { t } = useTranslation('patches');
   const single = patches.length === 1;
   // A single patch is named in the heading, so its line is there for the count alone.
+  const narrowed = useHashState(false, (hash) => parsePatchesHash(hash).missingPatch !== null)[0];
+  const canNarrow = loadDevices !== undefined && patches.some((patch) => (patch.outstandingDeviceCount ?? 0) > 0);
   const rows = single ? patches.filter((patch) => loadDevices && (patch.outstandingDeviceCount ?? 0) > 0) : patches;
   return (
     <section
@@ -55,7 +60,11 @@ export function PatchInstallChoice({ patches, loadDevices, onDismiss }: Props) {
         )}
         <p>{t('patchesPage.installChoice.howTo', { action: t('patchComplianceView.confirm.installAction') })}</p>
         <p className="text-muted-foreground">{t('patchesPage.installChoice.installsAllApproved')}</p>
-        <p className="text-muted-foreground">{t('patchesPage.installChoice.listNotNarrowed')}</p>
+        {!narrowed && canNarrow && (
+          <p className="text-muted-foreground">
+            {t('patchesPage.installChoice.listShowsAll', { action: t('patchList.outstandingDevices.openAsList') })}
+          </p>
+        )}
       </div>
       <button
         type="button"

@@ -366,7 +366,8 @@
       "error": "Impossibile caricare l’elenco dei dispositivi.",
       "showing": "{{shown}} di {{total}} visualizzati",
       "loadMore": "Carica altri",
-      "lastChecked": "Ultimo controllo: {{when}}"
+      "lastChecked": "Ultimo controllo: {{when}}",
+      "openAsList": "Apri come elenco"
     },
     "disambiguator": {
       "version": "Versione del pacchetto {{version}}",
@@ -483,7 +484,7 @@
       "neededBy": "Ancora necessaria per",
       "howTo": "Seleziona i dispositivi nell'elenco qui sotto, poi scegli «{{action}}».",
       "installsAllApproved": "Ogni dispositivo riceve tutte le patch approvate previste per esso, non solo questa scelta.",
-      "listNotNarrowed": "L'elenco non può essere filtrato per patch, quindi mostra anche dispositivi che non hanno bisogno di questa scelta.",
+      "listShowsAll": "L’elenco qui sotto mostra tutti i dispositivi. Per vedere solo quelli che hanno bisogno di una patch, apri il relativo numero di dispositivi e scegli «{{action}}».",
       "dismiss": "Dimentica le patch scelte"
     },
     "heldNotice": {
@@ -819,7 +820,43 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} app",
-    "appCount_other": "{{count}} app"
+    "appCount_other": "{{count}} app",
+    "actions": {
+      "reinstall": "Reinstalla"
+    },
+    "confirm": {
+      "reinstall_one": "Reinstallare {{apps}} su {{count}} dispositivo?",
+      "reinstall_other": "Reinstallare {{apps}} su {{count}} dispositivi?",
+      "recheck_one": "Ricontrollare {{apps}} su {{count}} dispositivo?",
+      "recheck_other": "Ricontrollare {{apps}} su {{count}} dispositivi?",
+      "dismiss_one": "Ignorare l’avviso su {{apps}} per {{count}} dispositivo?",
+      "dismiss_other": "Ignorare gli avvisi su {{apps}} per {{count}} dispositivi?",
+      "reinstallNote": "Ogni dispositivo riottiene la versione che aveva prima dell’aggiornamento.",
+      "choose": "A un dispositivo selezionato manca più di un’app. Scegli le app:",
+      "chooseFirst": "Scegli almeno un’app.",
+      "reading": "Lettura delle app mancanti…",
+      "nothing": "Non c’è nulla da fare sui dispositivi selezionati."
+    },
+    "leftOut": {
+      "unread_one": "Impossibile leggere {{count}} dispositivo, che viene escluso: {{names}}.",
+      "unread_other": "Impossibile leggere {{count}} dispositivi, che vengono esclusi: {{names}}.",
+      "closed_one": "A {{count}} dispositivo non manca più alcuna app.",
+      "closed_other": "A {{count}} dispositivi non manca più alcuna app.",
+      "noPrevious": "Esclusa perché la versione precedente all’aggiornamento non è nota: {{names}}. Apri il dispositivo per installare l’ultima versione.",
+      "sent": "Esclusa perché già inviata da questa pagina: {{names}}. Il dispositivo segnalerà il risultato."
+    },
+    "result": {
+      "reinstall_one": "Reinstallazione in coda su {{count}} dispositivo. Il dispositivo segnalerà il risultato.",
+      "reinstall_other": "Reinstallazione in coda su {{count}} dispositivi. I dispositivi segnaleranno i risultati.",
+      "recheck_one": "Ricontrollo in coda su {{count}} dispositivo. Il dispositivo segnalerà il risultato.",
+      "recheck_other": "Ricontrollo in coda su {{count}} dispositivi. I dispositivi segnaleranno i risultati.",
+      "dismiss_one": "Ignorato su {{count}} dispositivo.",
+      "dismiss_other": "Ignorati su {{count}} dispositivi.",
+      "failed": "Non eseguito su: {{names}}",
+      "unknown": "Per questi non è arrivata alcuna risposta. L’azione potrebbe essere già stata eseguita, quindi non è stato inviato di nuovo nulla. Controlla prima i dispositivi:",
+      "item": "{{device}} ({{app}})",
+      "busy": "L’ultima azione è ancora in fase di invio. Attendi che termini."
+    }
   },
   "brokenInstall": {
     "title": "{{name}} manca dopo un aggiornamento a {{failedVersion}} (era {{fromVersion}}).",
@@ -847,7 +884,8 @@
       "mfaRequired": "Reinstallare o ricontrollare richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
       "notOpen": "Questo avviso è già chiuso.",
       "previousVersionUnknown": "La versione che il dispositivo aveva prima dell'aggiornamento non è nota. Installa invece l'ultima versione.",
-      "failed": "Azione non riuscita. Riprova."
+      "failed": "Azione non riuscita. Riprova.",
+      "unknown": "Non è arrivata alcuna risposta, quindi l’azione potrebbe essere già stata eseguita. Controlla il dispositivo prima di riprovare."
     },
     "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
   },
@@ -912,5 +950,20 @@
       "submit": "Blocca versione"
     },
     "releaseRow": "Sblocca {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Dispositivi a cui manca {{patch}}",
+    "headingUnnamed": "Dispositivi a cui manca una patch",
+    "chip": "Manca: {{patch}}",
+    "chipUnnamed": "Manca una patch",
+    "scopeAll": "Sono elencati solo i dispositivi a cui manca questa patch, di tutte le organizzazioni.",
+    "scopeOrg": "Sono elencati solo i dispositivi di {{org}}. Per vederne altri, cambia organizzazione nell’intestazione.",
+    "installNote": "«{{action}}» installa tutte le patch approvate previste per un dispositivo, non solo questa.",
+    "showAll": "Mostra tutti i dispositivi",
+    "empty": "Questa patch non manca più a nessun dispositivo.",
+    "emptyOrg": "Questa patch non manca a nessun dispositivo di {{org}}.",
+    "notFound": "Questa patch non esiste più oppure nessuno dei tuoi dispositivi l’ha segnalata.",
+    "unreadable": "Il link non indica una patch, quindi non è elencato alcun dispositivo.",
+    "nameFailed": "Impossibile caricare il nome della patch. L’elenco mostra comunque solo i dispositivi a cui manca."
   }
 }

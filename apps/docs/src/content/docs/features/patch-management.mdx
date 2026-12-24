@@ -307,6 +307,10 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 From v0.133.0, **Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
+To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one.
+
+On **Patches → Missing apps**, **Reinstall**, **Re-check** and **Dismiss** work on one row or on up to 100 ticked rows. They are the same actions as on the device's own **Patches** tab.
+
 | Action | Devices at a time | What it does |
 |---|---|---|
 | **Scan for patches** | Up to 500 | Queues a patch scan on each device, as `POST /patches/scan` does. |

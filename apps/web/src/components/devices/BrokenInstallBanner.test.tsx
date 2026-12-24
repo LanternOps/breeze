@@ -263,3 +263,23 @@ describe('BrokenInstallBanner stale state', () => {
     );
   });
 });
+
+describe('BrokenInstallBanner without an answer', () => {
+  it.each([
+    ['the connection was lost', async () => { throw new TypeError('Failed to fetch'); }],
+    ['a gateway answered', async () => refuse(504, null)],
+  ])('says the action may have been done and does not offer it again (%s)', async (_name, lost) => {
+    api.repair.mockImplementation(lost);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-reinstall-r1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('may have been done already') })),
+    );
+    expect(toast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId('broken-install-dismiss-r1')).toBeEnabled());
+    expect(screen.getByTestId('broken-install-reinstall-r1')).toBeDisabled();
+    expect(screen.getByTestId('broken-install-recheck-r1')).toBeDisabled();
+    // What the device shows now is read again.
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+});

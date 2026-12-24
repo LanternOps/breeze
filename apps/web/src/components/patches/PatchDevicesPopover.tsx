@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { encodeMissingPatchHash, parsePatchesHash } from './patchesHash';
 
 export type PatchDevice = {
   deviceId: string;
@@ -29,7 +30,8 @@ type Props = {
 /**
  * The approval list's device count (#8728) and, on click, the hostnames
  * behind it. Hostnames are fetched on demand — never in the list payload — one
- * page at a time.
+ * page at a time. "Open as a list" leads to the same devices on the Compliance
+ * tab's device list, where they can be selected and patched.
  *
  * Portalled into `document.body` with `position: fixed` for the same reason as
  * `ActionMenu`: the row lives inside `ResponsiveTable`'s `overflow-x-auto`
@@ -224,6 +226,15 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
               )}
             </>
           )}
+          <a
+            href={`/patches${encodeMissingPatchHash({ patchId, ringId: parsePatchesHash(window.location.hash).ringId })}`}
+            // The link may lead to the tab it is on; a new tab leaves the popover's page as it was.
+            onClick={() => { requestRef.current++; setOpen(false); }}
+            data-testid="patch-devices-open-list"
+            className="mt-2 inline-flex min-h-6 items-center text-sm font-medium text-primary hover:underline"
+          >
+            {t('patchList.outstandingDevices.openAsList')}
+          </a>
         </div>,
         document.body
       )}

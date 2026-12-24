@@ -696,6 +696,27 @@ describe('PatchList outstanding devices column (#8728)', () => {
     expect(within(popover).queryByTestId('patch-devices-load-more')).toBeNull();
   });
 
+  it('leads to the devices as a list, in the ring the page is narrowed to', async () => {
+    const id = '22222222-2222-4222-8222-222222222222';
+    const ring = '11111111-1111-4111-8111-111111111111';
+    window.history.replaceState(null, '', `/patches#patches&ring=${ring}`);
+    render(
+      <PatchList
+        patches={[makePatch({ id, outstandingDeviceCount: 1 })]}
+        loadPatchDevices={vi.fn().mockRejectedValue(new Error('boom'))}
+      />
+    );
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`patch-row-${id}-devices`));
+    const popover = await screen.findByTestId('patch-devices-popover');
+    // Also when the names could not be loaded: the list reads them itself.
+    await within(popover).findByTestId('patch-devices-retry');
+    const link = within(popover).getByRole('link', { name: 'Open as a list' });
+    expect(link.getAttribute('href')).toBe(`/patches#compliance&ring=${ring}&patch=${id}`);
+    fireEvent.click(link);
+    await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
+    window.history.replaceState(null, '', '/patches');
+  });
+
   it('shows an error with a retry when loading fails', async () => {
     const loadPatchDevices = vi.fn()
       .mockRejectedValueOnce(new Error('boom'))

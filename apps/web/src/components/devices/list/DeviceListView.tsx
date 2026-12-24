@@ -174,6 +174,8 @@ export interface DeviceListViewProps {
      * Null when the catalog has no equivalent: the list then offers no link.
      */
     openInDevicesFilter?: FilterConditionGroup | null;
+    /** Set by a page that can drop the filter: its chip then has a remove button. */
+    onRemove?(): void;
   };
   /**
    * The rows themselves, for a list bounded by construction and below one page
@@ -1035,7 +1037,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           listKey={contextKey}
           supports={supports}
           rowsCurrent={api.rowsCurrent && !api.held}
-          presetChip={preset ? { label: preset.label, testId: `${testId}-preset` } : undefined}
+          presetChip={preset ? { label: preset.label, testId: `${testId}-preset`, onRemove: preset.onRemove } : undefined}
           {...toolbarOptions}
         />
       </div>

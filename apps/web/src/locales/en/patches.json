@@ -366,7 +366,8 @@
       "error": "Couldn't load the device list.",
       "showing": "Showing {{shown}} of {{total}}",
       "loadMore": "Load more",
-      "lastChecked": "Last checked: {{when}}"
+      "lastChecked": "Last checked: {{when}}",
+      "openAsList": "Open as a list"
     },
     "disambiguator": {
       "version": "Package version {{version}}",
@@ -483,7 +484,7 @@
       "neededBy": "Still needed by",
       "howTo": "Select the devices in the list below, then choose “{{action}}”.",
       "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
-      "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
+      "listShowsAll": "The list below shows all devices. To see only the devices that need a patch, open its number of devices and choose “{{action}}”.",
       "dismiss": "Forget the chosen patches"
     },
     "heldNotice": {
@@ -819,7 +820,43 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} app",
-    "appCount_other": "{{count}} apps"
+    "appCount_other": "{{count}} apps",
+    "actions": {
+      "reinstall": "Reinstall"
+    },
+    "confirm": {
+      "reinstall_one": "Reinstall {{apps}} on {{count}} device?",
+      "reinstall_other": "Reinstall {{apps}} on {{count}} devices?",
+      "recheck_one": "Re-check {{apps}} on {{count}} device?",
+      "recheck_other": "Re-check {{apps}} on {{count}} devices?",
+      "dismiss_one": "Dismiss the alert about {{apps}} on {{count}} device?",
+      "dismiss_other": "Dismiss the alerts about {{apps}} on {{count}} devices?",
+      "reinstallNote": "Each device gets back the version it had before the update.",
+      "choose": "A selected device is missing more than one app. Choose the apps:",
+      "chooseFirst": "Choose at least one app.",
+      "reading": "Reading which apps are missing…",
+      "nothing": "There is nothing to do on the selected devices."
+    },
+    "leftOut": {
+      "unread_one": "{{count}} device could not be read and is left out: {{names}}.",
+      "unread_other": "{{count}} devices could not be read and are left out: {{names}}.",
+      "closed_one": "{{count}} device is no longer missing an app.",
+      "closed_other": "{{count}} devices are no longer missing an app.",
+      "noPrevious": "Left out because the version before the update is not known: {{names}}. Open the device to install the latest version.",
+      "sent": "Left out because it was already sent from this page: {{names}}. The device will report the result."
+    },
+    "result": {
+      "reinstall_one": "Reinstall queued on {{count}} device. The device will report the result.",
+      "reinstall_other": "Reinstall queued on {{count}} devices. The devices will report the results.",
+      "recheck_one": "Re-check queued on {{count}} device. The device will report the result.",
+      "recheck_other": "Re-check queued on {{count}} devices. The devices will report the results.",
+      "dismiss_one": "Dismissed on {{count}} device.",
+      "dismiss_other": "Dismissed on {{count}} devices.",
+      "failed": "Not done on: {{names}}",
+      "unknown": "No answer came back for these. They may have been done already, so nothing was sent again. Check the devices first:",
+      "item": "{{device}} ({{app}})",
+      "busy": "The last action is still being sent. Wait until it is finished."
+    }
   },
   "brokenInstall": {
     "title": "{{name}} is missing after an update to {{failedVersion}} (was {{fromVersion}}).",
@@ -847,7 +884,8 @@
       "mfaRequired": "Reinstalling or re-checking needs a session signed in with two-factor authentication. Sign in again with your second factor.",
       "notOpen": "This alert is already closed.",
       "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
-      "failed": "The action failed. Try again."
+      "failed": "The action failed. Try again.",
+      "unknown": "No answer came back, so this may have been done already. Check the device before you try again."
     },
     "refreshFailed": "Could not refresh this list. What is shown may be out of date."
   },
@@ -912,5 +950,20 @@
       "submit": "Hold version"
     },
     "releaseRow": "Release {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Devices missing {{patch}}",
+    "headingUnnamed": "Devices missing one patch",
+    "chip": "Missing: {{patch}}",
+    "chipUnnamed": "Missing one patch",
+    "scopeAll": "Only the devices missing this patch are listed, from all organizations.",
+    "scopeOrg": "Only devices of {{org}} are listed. To see others, change the organization in the header.",
+    "installNote": "“{{action}}” installs all approved patches a device is due, not only this one.",
+    "showAll": "Show all devices",
+    "empty": "No device is missing this patch any more.",
+    "emptyOrg": "No device of {{org}} is missing this patch.",
+    "notFound": "This patch no longer exists, or none of your devices has reported it.",
+    "unreadable": "The link does not name a patch, so no devices are listed.",
+    "nameFailed": "The patch's name could not be loaded. The list still shows only the devices missing it."
   }
 }

@@ -366,7 +366,8 @@
       "error": "Cihaz listesi yüklenemedi.",
       "showing": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
       "loadMore": "Daha fazla yükle",
-      "lastChecked": "Son denetim: {{when}}"
+      "lastChecked": "Son denetim: {{when}}",
+      "openAsList": "Liste olarak aç"
     },
     "disambiguator": {
       "version": "Paket sürümü {{version}}",
@@ -483,7 +484,7 @@
       "neededBy": "Hâlâ ihtiyaç duyan",
       "howTo": "Aşağıdaki listeden cihazları, ardından “{{action}}” seçeneğini belirleyin.",
       "installsAllApproved": "Her cihaz yalnızca bu seçimi değil, sırası gelen tüm onaylı yamaları alır.",
-      "listNotNarrowed": "Liste yamaya göre filtrelenemediği için bu seçime ihtiyaç duymayan cihazları da gösterir.",
+      "listShowsAll": "Aşağıdaki liste tüm cihazları gösterir. Yalnızca bir yamaya ihtiyaç duyan cihazları görmek için yamanın cihaz sayısını açın ve “{{action}}” seçeneğini belirleyin.",
       "dismiss": "Seçilen yamaları bırak"
     },
     "heldNotice": {
@@ -819,7 +820,43 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} uygulama",
-    "appCount_other": "{{count}} uygulama"
+    "appCount_other": "{{count}} uygulama",
+    "actions": {
+      "reinstall": "Yeniden yükle"
+    },
+    "confirm": {
+      "reinstall_one": "{{apps}}, {{count}} cihazda yeniden yüklensin mi?",
+      "reinstall_other": "{{apps}}, {{count}} cihazda yeniden yüklensin mi?",
+      "recheck_one": "{{apps}}, {{count}} cihazda yeniden denetlensin mi?",
+      "recheck_other": "{{apps}}, {{count}} cihazda yeniden denetlensin mi?",
+      "dismiss_one": "{{count}} cihazdaki {{apps}} uyarısı yoksayılsın mı?",
+      "dismiss_other": "{{count}} cihazdaki {{apps}} uyarıları yoksayılsın mı?",
+      "reinstallNote": "Her cihaz, güncellemeden önceki sürümünü geri alır.",
+      "choose": "Seçilen bir cihazda birden fazla uygulama eksik. Uygulamaları seçin:",
+      "chooseFirst": "En az bir uygulama seçin.",
+      "reading": "Eksik uygulamalar okunuyor…",
+      "nothing": "Seçilen cihazlarda yapılacak bir şey yok."
+    },
+    "leftOut": {
+      "unread_one": "{{count}} cihaz okunamadı ve dışarıda bırakıldı: {{names}}.",
+      "unread_other": "{{count}} cihaz okunamadı ve dışarıda bırakıldı: {{names}}.",
+      "closed_one": "{{count}} cihazda artık eksik uygulama yok.",
+      "closed_other": "{{count}} cihazda artık eksik uygulama yok.",
+      "noPrevious": "Güncellemeden önceki sürüm bilinmediği için dışarıda bırakıldı: {{names}}. En son sürümü yüklemek için cihazı açın.",
+      "sent": "Bu sayfadan zaten gönderildiği için dışarıda bırakıldı: {{names}}. Cihaz sonucu bildirecek."
+    },
+    "result": {
+      "reinstall_one": "Yeniden yükleme {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
+      "reinstall_other": "Yeniden yükleme {{count}} cihazda sıraya alındı. Cihazlar sonuçları bildirecek.",
+      "recheck_one": "Yeniden denetleme {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
+      "recheck_other": "Yeniden denetleme {{count}} cihazda sıraya alındı. Cihazlar sonuçları bildirecek.",
+      "dismiss_one": "{{count}} cihazda yoksayıldı.",
+      "dismiss_other": "{{count}} cihazda yoksayıldı.",
+      "failed": "Şunlarda yapılmadı: {{names}}",
+      "unknown": "Bunlar için yanıt gelmedi. İşlem zaten yapılmış olabilir, bu nedenle hiçbir şey yeniden gönderilmedi. Önce cihazları denetleyin:",
+      "item": "{{device}} ({{app}})",
+      "busy": "Son işlem hâlâ gönderiliyor. Bitmesini bekleyin."
+    }
   },
   "brokenInstall": {
     "title": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik (önceki sürüm {{fromVersion}}).",
@@ -847,7 +884,8 @@
       "mfaRequired": "Yeniden yükleme veya yeniden denetleme, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
       "notOpen": "Bu uyarı zaten kapatıldı.",
       "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
-      "failed": "İşlem başarısız oldu. Yeniden deneyin."
+      "failed": "İşlem başarısız oldu. Yeniden deneyin.",
+      "unknown": "Yanıt gelmedi; işlem zaten yapılmış olabilir. Yeniden denemeden önce cihazı denetleyin."
     },
     "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
   },
@@ -912,5 +950,20 @@
       "submit": "Sürümü beklet"
     },
     "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak"
+  },
+  "missingPatch": {
+    "heading": "{{patch}} yaması eksik cihazlar",
+    "headingUnnamed": "Bir yaması eksik cihazlar",
+    "chip": "Eksik: {{patch}}",
+    "chipUnnamed": "Bir yama eksik",
+    "scopeAll": "Yalnızca bu yaması eksik olan cihazlar, tüm kuruluşlardan listelenir.",
+    "scopeOrg": "Yalnızca {{org}} cihazları listelenir. Diğerlerini görmek için üst bölümdeki kuruluşu değiştirin.",
+    "installNote": "“{{action}}” yalnızca bu yamayı değil, cihazın sırası gelen tüm onaylı yamalarını yükler.",
+    "showAll": "Tüm cihazları göster",
+    "empty": "Bu yama artık hiçbir cihazda eksik değil.",
+    "emptyOrg": "Bu yama {{org}} cihazlarının hiçbirinde eksik değil.",
+    "notFound": "Bu yama artık yok veya cihazlarınızın hiçbiri onu bildirmedi.",
+    "unreadable": "Bağlantı bir yama belirtmiyor, bu nedenle cihaz listelenmiyor.",
+    "nameFailed": "Yamanın adı yüklenemedi. Liste yine de yalnızca bu yaması eksik olan cihazları gösterir."
   }
 }
