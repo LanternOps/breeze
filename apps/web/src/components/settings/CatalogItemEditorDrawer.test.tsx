@@ -29,7 +29,7 @@ vi.mock('../../lib/api/catalog', async (importActual) => {
   };
 });
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-// Raw fetches the drawer makes outside the catalog client: GET /orgs/partners/me
+// Raw fetches the drawer makes outside the catalog client: GET /catalog?limit=1 for the partner currency
 // (partner currency, via usePartnerCurrency) and the product-image preview.
 vi.mock('../../stores/auth', async (importActual) => {
   const actual = await importActual<typeof import('../../stores/auth')>();
@@ -75,7 +75,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 const seedPartner = (currencyCode: string | null = 'EUR') => {
   rawFetchMock.mockImplementation(async (url) => {
     const u = String(url);
-    if (u === '/orgs/partners/me') return currencyCode ? json({ id: 'p-1', currencyCode }) : json(null, false);
+    if (u === '/catalog?limit=1') return currencyCode ? json({ data: [], partnerCurrencyCode: currencyCode }) : json(null, false);
     return json(null, false, 404);
   });
 };
@@ -379,7 +379,7 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
 });
 
 // Multi-currency wave 3 (#3775): sell prices live in a per-currency price book.
-// The partner currency comes ONLY from GET /orgs/partners/me — no USD fallback.
+// The partner currency comes ONLY from the catalog's own answer (a billing role may not read the partner) — no USD fallback.
 describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   const createMock = vi.mocked(catalogApi.createCatalogItem);
   const updateMock = vi.mocked(catalogApi.updateCatalogItem);
@@ -416,7 +416,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   it('seeds a new item with a single row in the partner currency (EUR, never USD) and disables Create until it resolves', async () => {
     let resolvePartner!: (r: Response) => void;
     rawFetchMock.mockImplementation((url) => {
-      if (String(url) === '/orgs/partners/me') return new Promise<Response>((res) => { resolvePartner = res; });
+      if (String(url) === '/catalog?limit=1') return new Promise<Response>((res) => { resolvePartner = res; });
       return Promise.resolve(json(null, false, 404));
     });
     renderDrawer({ item: null });
@@ -425,7 +425,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
     expect(screen.getByTestId('catalog-form-save')).toBeDisabled();
     expect(screen.queryByTestId('catalog-form-price-row-USD')).not.toBeInTheDocument();
 
-    resolvePartner(json({ id: 'p-1', currencyCode: 'EUR' }));
+    resolvePartner(json({ data: [], partnerCurrencyCode: 'EUR' }));
     await screen.findByTestId('catalog-form-price-row-EUR');
     expect(screen.queryByTestId('catalog-form-price-row-USD')).not.toBeInTheDocument();
     expect(screen.getByTestId('catalog-form-cost-currency')).toHaveValue('EUR');

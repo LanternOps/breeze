@@ -388,3 +388,14 @@ describe('invoice validators derive from the enum SSOT', () => {
     expect(() => listInvoicesQuerySchema.parse({ status: 'archived' })).toThrow();
   });
 });
+
+describe('an amount with too many decimals is explained in words', () => {
+  it.each([
+    ['a line price', manualLineSchema, { name: 'A', quantity: 1, unitPrice: 1.005, taxable: false }],
+    ['a line quantity', manualLineSchema, { name: 'A', quantity: 1.005, unitPrice: 1, taxable: false }],
+    ['a payment', recordPaymentSchema, { amount: 1.005, method: 'cash', receivedAt: '2026-06-01' }],
+  ])('%s', (_what, schema, value) => {
+    const result = schema.safeParse(value);
+    expect(result.error?.issues.map((i) => i.message)).toEqual(['must have at most 2 decimals']);
+  });
+});

@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Il prezzo in {{currency}} salvato per questo articolo non è valido in {{currency}}: correggilo nel catalogo oppure rimuovi il collegamento al catalogo e inserisci una riga manuale.",
         "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}",
         "catalogUnread": "Non è stato possibile leggere il catalogo.",
-        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura."
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "priceInvalid": "Inserisci un prezzo pari o superiore a 0, con al massimo 2 decimali (ad esempio 12.50) e al massimo 10 cifre prima."
       },
       "editLine": {
         "save": "Salva riga",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Impossibile salvare i termini.",
       "updateLine": "Impossibile aggiornare la riga.",
       "noPriceForCurrency": "Nessun prezzo in {{currency}} per questo elemento. Aggiungine uno nel catalogo o inserisci una riga manuale.",
-      "saveLineDetail": "Impossibile aggiornare la stampa dei tempi registrati"
+      "saveLineDetail": "Impossibile aggiornare la stampa dei tempi registrati",
+      "atMostTwoDecimals": "Usa al massimo 2 decimali."
     },
     "fields": {
       "descriptionOptional": "Descrizione (facoltativa)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Acconto ({{amount}})",
       "fillBalance": "Saldo totale ({{amount}})",
       "refreshFailed": "Non è stato possibile rileggere i pagamenti. Questo elenco potrebbe non essere aggiornato.",
-      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato."
+      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato.",
+      "amountInvalid": "Inserisci un importo maggiore di 0, con al massimo 2 decimali."
     },
     "requestPayment": {
       "invoiceSent": "Fattura inviata",
@@ -2385,6 +2388,7 @@
     "terms": "Termini e condizioni",
     "void": {
       "button": "Storna fattura",
+      "contractDescription": "Questa fattura riguarda un contratto. Lo storno libera il tempo e i ricambi che contiene, ma il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare di nuovo il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "error": "Impossibile stornare la fattura.",
       "reason": "Motivo",
@@ -2485,6 +2489,7 @@
       "confirm": "Emetti fatture"
     },
     "bulkVoid": {
+      "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "reason": "Motivo",
       "submit": "Storna fatture",
