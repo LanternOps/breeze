@@ -2081,6 +2081,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",
+    "searchPlaceholder": "Name der Baseline suchen...",
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten",
@@ -2181,6 +2182,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
+    "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
     "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",
@@ -2983,9 +2985,5 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
-  },
-  "cisHardeningListCap": {
-    "notice": "Es werden {{shown}} von {{total}} Zeilen angezeigt.",
-    "searchHint": "Suche und Reihenfolge erfassen nur diese Zeilen."
   }
 }

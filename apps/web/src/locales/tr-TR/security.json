@@ -2081,6 +2081,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Temel Çizgiler",
+    "searchPlaceholder": "Taban çizgisi adı arayın...",
     "actions": {
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle",
@@ -2181,6 +2182,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
+    "searchPlaceholder": "Kontrol, cihaz veya taban çizgisi arayın...",
     "tooltip": "Başarısız CIS kontrolleri için otomatik düzeltmeler. Hedef cihazda yürütülmeden önce her birinin onaylanması gerekir.",
     "filters": {
       "allStatuses": "Tüm durumlar",
@@ -2983,9 +2985,5 @@
     "secretHidden": "gizli",
     "variableWithheld": "kiracı değişkeninden gelir",
     "stale": "Bu istek artık öneriyle, betiğiyle veya okuduğu bir değerle eşleşmiyor. Onaylamak çalışmasını sağlamaz; yeni bir istek isteyin."
-  },
-  "cisHardeningListCap": {
-    "notice": "{{total}} satırdan {{shown}} tanesi gösteriliyor.",
-    "searchHint": "Arama ve sıralama yalnızca bu satırları kapsar."
   }
 }

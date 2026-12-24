@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisBaselinesTab from './CisBaselinesTab';
@@ -6,7 +7,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn()
 }));
 
 // runAction's feedback channel. Same resolved module the component's
@@ -37,7 +39,9 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('./CisBaselineForm', () => ({
-  default: () => null
+  default: ({ baseline: edited, onSaved }: { baseline: Baseline | null; onSaved: () => void }) => (
+    <button type="button" data-testid="form-save" onClick={onSaved}>{edited?.name ?? 'new'}</button>
+  )
 }));
 
 // The shared partner-wide capability gate (#2135). Mocked rather than driven
@@ -87,7 +91,7 @@ function mockList(rows: Baseline[]): void {
   fetchWithAuthMock.mockResolvedValue({
     ok: true,
     status: 200,
-    json: async () => ({ data: rows })
+    json: async () => ({ data: rows, pagination: { total: rows.length } })
   } as unknown as Response);
 }
 
@@ -102,7 +106,7 @@ function mockScanFlow(scan: { ok: boolean; status: number; body: unknown } = {
     Promise.resolve(
       url.startsWith('/cis/scan')
         ? ({ ok: scan.ok, status: scan.status, json: async () => scan.body } as unknown as Response)
-        : ({ ok: true, status: 200, json: async () => ({ data: [baseline] }) } as unknown as Response)
+        : ({ ok: true, status: 200, json: async () => ({ data: [baseline], pagination: { total: 1 } }) } as unknown as Response)
     )
   );
 }
@@ -120,7 +124,7 @@ describe('CisBaselinesTab org scoping', () => {
     fetchWithAuthMock.mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ data: [] })
+      json: async () => ({ data: [], pagination: { total: 0 } })
     } as unknown as Response);
   });
 
@@ -171,7 +175,7 @@ describe('CisBaselinesTab org scoping', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     expect(screen.queryByText('No baselines configured.')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading baselines...')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading baselines...' })).toBeInTheDocument();
   });
 
   // Negative control for the test above: pins the refetch to the org CHANGING,
@@ -305,6 +309,45 @@ describe('CisBaselinesTab org scoping', () => {
 
     await waitFor(() => expect(screen.getByText('Baseline is inactive')).toBeInTheDocument());
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  // The refresh of the page is what reads the list again after a save, and the
+  // rows of before stay on screen until its answer.
+  it('reads the list again after a save, and opens no form and no scan from the rows of before', async () => {
+    const answers: ((rows: Baseline[]) => void)[] = [];
+    fetchWithAuthMock.mockImplementation(() => new Promise((resolve) => {
+      answers.push((rows) => resolve({ ok: true, status: 200, json: async () => ({ data: rows, pagination: { total: rows.length } }) } as unknown as Response));
+    }));
+    function Page() {
+      const [refresh, setRefresh] = useState(0);
+      return <CisBaselinesTab refreshKey={refresh} onMutate={() => setRefresh((n) => n + 1)} />;
+    }
+    render(<Page />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!([baseline]));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByTestId('form-save'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /trigger scan/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByTestId('form-save')).toBeNull();
+
+    await act(async () => answers[1]!([{ ...baseline, name: 'Renamed' }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByTestId('form-save')).toHaveTextContent('Renamed');
+  });
+
+  it('drops the error of a scan when the organization changes', async () => {
+    mockScanFlow({ ok: false, status: 400, body: { error: 'Baseline is inactive' } });
+    const { rerender } = render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await screen.findByText('Baseline is inactive');
+    orgStoreState.currentOrgId = 'org-2';
+    rerender(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByText('Baseline is inactive')).toBeNull());
   });
 
   it('disables New Baseline without an org-required hint while context loads', async () => {
@@ -478,7 +521,7 @@ describe('CisBaselinesTab scan scope (#9606)', () => {
       Promise.resolve(
         url.startsWith('/cis/scan')
           ? ({ ok: true, status: 202, json: async () => ({ message: 'CIS scan queued' }) } as unknown as Response)
-          : ({ ok: true, status: 200, json: async () => ({ data: [partnerWideBaseline] }) } as unknown as Response)
+          : ({ ok: true, status: 200, json: async () => ({ data: [partnerWideBaseline], pagination: { total: 1 } }) } as unknown as Response)
       )
     );
   }

@@ -2081,6 +2081,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Linhas de base",
+    "searchPlaceholder": "Pesquisar nome da linha de base...",
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar",
@@ -2181,6 +2182,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediações",
+    "searchPlaceholder": "Pesquisar verificação, dispositivo ou linha de base...",
     "tooltip": "Correções automatizadas para verificações CIS com falha. Cada uma deve ser aprovada antes da execução no dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos os status",
@@ -2983,9 +2985,5 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
-  },
-  "cisHardeningListCap": {
-    "notice": "Mostrando {{shown}} de {{total}} linhas.",
-    "searchHint": "A pesquisa e a ordem abrangem apenas estas linhas."
   }
 }
