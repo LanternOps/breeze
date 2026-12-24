@@ -710,7 +710,12 @@ async function drainQueue(send: (write: QueuedWrite) => Promise<void>): Promise<
       const siteAccessRevoked = write.kind === 'create'
         && getStatus(error) === 403
         && (getStringField(error, 'code') === 'ORG_DENIED' || getStringField(error, 'code') === 'SITE_DENIED');
-      if (isPermanentRejection(error) || billingOverrideDenied || siteAccessRevoked) {
+      // The entry was approved, or is no longer this technician's: no later
+      // attempt can move its end, and every write behind it would wait.
+      const entryClosedToChanges = write.kind === 'closeEntry'
+        && getStatus(error) === 403
+        && (getStringField(error, 'code') === 'APPROVED_IMMUTABLE' || getStringField(error, 'code') === 'NOT_OWN_ENTRY');
+      if (isPermanentRejection(error) || billingOverrideDenied || siteAccessRevoked || entryClosedToChanges) {
         const landed = await parkNeedsAttention({
           write,
           status: getStatus(error) as number,

@@ -214,13 +214,26 @@ Authorization: Bearer <token>
   If `deviceIds` is provided, every device must belong to the baseline's organization and match the baseline's `osType`. The API validates this before enqueuing the scan. The scan is dispatched through BullMQ and runs asynchronously on each target device.
 </Aside>
 
-The response includes the BullMQ job ID for tracking:
+The response includes the BullMQ job ID for tracking and the number of devices the scan was queued for:
 
 ```json
 {
   "message": "CIS scan queued",
   "jobId": "bullmq-job-id",
-  "baselineId": "baseline-uuid"
+  "baselineId": "baseline-uuid",
+  "deviceCount": 12
+}
+```
+
+When no device can be scanned, nothing is queued. The response is still `202`, with `jobId: null` and a reason:
+
+```json
+{
+  "message": "No CIS scan was queued: no device can be scanned with this baseline",
+  "reason": "no_eligible_devices",
+  "jobId": null,
+  "baselineId": "baseline-uuid",
+  "deviceCount": 0
 }
 ```
 

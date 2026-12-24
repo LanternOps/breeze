@@ -23,8 +23,8 @@ function ClosedMark({ ticket }: { ticket: ChosenTicket }) {
   return <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">{ticket.statusName || t(/* i18n-dynamic */ `ticketQueueList.status.${ticket.status}`)}</span>;
 }
 
-/** Find one ticket by number or subject, across the organizations the person can reach. */
-export default function TicketChoice({ value, onChange, testId, labelId, describedBy }: {
+/** Find one ticket by number or subject: in one organization, or across those the person can reach. */
+export default function TicketChoice({ value, onChange, testId, labelId, describedBy, orgId = null }: {
   value: ChosenTicket | null;
   onChange: (ticket: ChosenTicket | null) => void;
   /** `<testId>-search`, `-result-<id>`, `-picked`, `-change`. */
@@ -32,6 +32,8 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
   labelId: string;
   /** Id of the message that says the choice is missing; set only while it shows. */
   describedBy?: string;
+  /** Only this organization's tickets can be chosen. */
+  orgId?: string | null;
 }) {
   const { t } = useTranslation('tickets');
   const [query, setQuery] = useState('');
@@ -46,7 +48,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
     let cancelled = false;
     setState('searching');
     const timer = setTimeout(() => {
-      void fetchWithAuth(`/tickets?${new URLSearchParams({ search: q, limit: String(RESULT_LIMIT) })}`, { skipOrgIdInjection: true })
+      void fetchWithAuth(`/tickets?${new URLSearchParams({ search: q, limit: String(RESULT_LIMIT), ...(orgId ? { orgId } : {}) })}`, { skipOrgIdInjection: true })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
         .then((body: { data?: ChosenTicket[]; pagination?: { total?: number } } | null) => {
@@ -58,7 +60,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [query, value]);
+  }, [query, value, orgId]);
 
   if (value) {
     return (

@@ -15,7 +15,8 @@ import { readOrgStampingDefaults } from './orgCurrencyCore';
 import { laborAmountSql, minorUnitScaleSql } from './currencySql';
 import { isMissingRateGap } from './invoiceAssembly';
 import { isRepresentableInCurrency, minorUnitExponent, roundToCurrency, multiplyToCurrency, toMinorUnits, fromMinorUnits, laborAmount, laborHours, billedLaborMinutes } from '@breeze/shared';
-import type { CreateTimeEntryInput, UpdateTimeEntryInput, TicketPartInput, BillingStatus, TimeEntrySource } from '@breeze/shared';
+import { timeEntryChangeProblem, timeEntryLengthProblem, timeEntryStartProblem } from '@breeze/shared';
+import type { CreateTimeEntryInput, UpdateTimeEntryInput, TicketPartInput, BillingStatus, TimeEntrySource, TimeEntryLimitCode, TimeEntryLimitProblem } from '@breeze/shared';
 import { emitTicketEvent } from './ticketEvents';
 import { lockTicketForWrite, lockTicketsForWrite } from './ticketRowLock';
 import { assertTicketNotMerged, assertTicketsNotMerged } from './ticketMerge/errors';
@@ -40,6 +41,8 @@ export type TimeEntryServiceErrorCode =
   | 'ENTRY_RUNNING'
   | 'PARTNER_UNRESOLVABLE'
   | 'INVALID_RANGE'
+  /** 400 — the limits on start, end and length (`TIME_ENTRY_*`, @breeze/shared timeEntryLimits). */
+  | TimeEntryLimitCode
   | 'CURRENCY_MISMATCH'
   /** 409 — `billed` is written only by the locked invoice-issue transition. */
   | 'BILLING_STATUS_RESERVED'
@@ -841,12 +844,33 @@ function gateMinutes(durationMinutes: number | null, billableMinutes: number | n
 const heldSuffix = (row: { billingStatus: string }) =>
   row.billingStatus === 'awaiting_approval' ? ' — held for customer approval' : '';
 
+function assertRealDates(times: { startedAt?: Date | null; endedAt?: Date | null }): void {
+  for (const field of ['startedAt', 'endedAt'] as const) {
+    const value = times[field];
+    if (value && Number.isNaN(value.getTime())) {
+      throw new TimeEntryServiceError(`${field} must be a valid date`, 400, 'INVALID_RANGE');
+    }
+  }
+}
+
+/** The limits live here because every way of writing an entry passes here: web,
+ *  phone, Office add-in, assistant and suggestions. Stopping a timer has none:
+ *  it records what the clock says. */
+function assertWithinLimits(problem: TimeEntryLimitProblem | null): void {
+  if (problem) throw new TimeEntryServiceError(problem.message, 400, problem.code);
+}
+
 export async function createTimeEntry(
   input: CreateTimeEntryInput,
   actor: TimeEntryActor,
   provenance: TimeEntryProvenance = { source: 'manual' },
 ) {
   assertRoutineBillingStatus(input.billingStatus);
+  assertRealDates(input);
+  if (input.endedAt.getTime() <= input.startedAt.getTime()) {
+    throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
+  }
+  assertWithinLimits(timeEntryStartProblem(input.startedAt) ?? timeEntryLengthProblem(input.startedAt, input.endedAt));
   let partnerId = actor.partnerId;
   let orgId: string | null = null;
   let billing: BillingStamp | null = null;
@@ -888,9 +912,6 @@ export async function createTimeEntry(
     throw new TimeEntryServiceError('Partner is unresolvable for this entry', 400, 'PARTNER_UNRESOLVABLE');
   }
 
-  if (input.endedAt.getTime() <= input.startedAt.getTime()) {
-    throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
-  }
   if (!input.ticketId && currencyCode == null && input.hourlyRate != null) {
     // Standalone money is entered in the technician's partner currency. An
     // org-linked suggestion (W06) already carries the ORG's locked currency —
@@ -1450,9 +1471,11 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
 
   const startedAt = input.startedAt ?? entry.startedAt;
   const endedAt = input.endedAt !== undefined ? input.endedAt : entry.endedAt;
+  assertRealDates({ startedAt, endedAt });
   if (endedAt && endedAt.getTime() <= startedAt.getTime()) {
     throw new TimeEntryServiceError('endedAt must be after startedAt', 400, 'INVALID_RANGE');
   }
+  assertWithinLimits(timeEntryChangeProblem(entry, { startedAt, endedAt }));
 
   const set: Record<string, unknown> = {};
   const changed: string[] = [];

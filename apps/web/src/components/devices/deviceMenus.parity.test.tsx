@@ -67,7 +67,7 @@ const ALL = () => true;
 const READ_ONLY = (r: string, a: string) => r === 'devices' && a === 'read';
 
 /** Registry actions the device page leaves to its own live-session controls (Connect, Remote tools). */
-const ROW_ONLY = ['terminal'];
+const ROW_ONLY = ['terminal', 'connect-with'];
 
 function actionIds(root: ParentNode): string[] {
   const ids = new Set<string>();
@@ -159,7 +159,7 @@ afterEach(cleanup);
 
 describe('one registry for the device menus (#14030)', () => {
   it('offers the same actions in the row menu and the card menu for an online device', async () => {
-    const expected = ['decommission', 'edit-details', 'maintenance-on', 'move-site', 'reboot', 'run-script', 'start-chat', 'terminal'];
+    const expected = ['connect-with', 'decommission', 'edit-details', 'maintenance-on', 'move-site', 'reboot', 'run-script', 'start-chat', 'terminal'];
     expect(await rowActions(base)).toEqual(expected);
     expect(cardActions(base)).toEqual(expected);
   });
