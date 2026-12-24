@@ -72,7 +72,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% uyumlu",
-      "devices": "{{compliant}} / {{total}} cihaz",
+      "devices": "Taranan {{total}} cihazdan {{compliant}}",
       "pendingDevices": "{{count}} bekleyen yamalar var",
       "approved": "{{count}} onaylandı",
       "pendingApproval": "{{count}} onay bekleniyor",
@@ -81,7 +81,10 @@
       "critical": "{{count}} kritik",
       "reboot": "{{count}} yeniden başlat",
       "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
-      "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi"
+      "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi",
+      "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
+      "notScanned_one": "{{count}} cihaz taranmadı",
+      "notScanned_other": "{{count}} cihaz taranmadı"
     },
     "table": {
       "status": "Durum",
@@ -98,7 +101,8 @@
       "ok": "Tamam",
       "outstanding": "{{count}} olağanüstü",
       "imagesBehind_one": "{{count}} güncel olmayan imaj",
-      "imagesBehind_other": "{{count}} güncel olmayan imaj"
+      "imagesBehind_other": "{{count}} güncel olmayan imaj",
+      "notScanned": "Taranmadı"
     },
     "reboot": {
       "offlineTitle": "Cihaz çevrimdışı — bu, son check-in sırasındaki işletim sistemi durumunu yansıtır ve eski olabilir.",
@@ -135,7 +139,8 @@
       "failed": "Başarısız Kurulumlar",
       "reboot": "Yeniden Başlatma Bekleniyor",
       "thirdParty": "3. Taraf Beklemede",
-      "compliant": "Uyumlu"
+      "compliant": "Uyumlu",
+      "notScanned": "Taranmadı"
     },
     "fields": {
       "compliant": "Yama uyumlu",

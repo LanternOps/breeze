@@ -63,6 +63,27 @@ describe('the address of a threat', () => {
     expect(reads(fetchWithAuth, DETAILS)).toBe(1);
   });
 
+  it('Back from a threat of page 2 shows page 2, and so does a reload', async () => {
+    const paged: Handler = (url) => {
+      const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);
+      return answer({ data: [{ ...threat, name: `On page ${page}` }], pagination: { page, limit: 100, total: 135, totalPages: 2 } });
+    };
+    serve(fetchWithAuth, { [DETAILS]: details, '/security/threats': paged });
+    window.location.hash = '#threats';
+    const first = render(<SecurityScansPage />);
+    fireEvent.click(await screen.findByTestId('security-threat-list-pager-next'));
+    await screen.findAllByText('On page 2');
+    expect(window.location.hash).toBe('#threats&page=2');
+    fireEvent.click(screen.getAllByTestId(`threat-open-${ID}`)[0]!);
+    fireEvent.click(await screen.findByTestId('security-threat-detail-close'));
+    expect((await screen.findAllByText('On page 2')).length).toBeGreaterThan(0);
+    expect(window.location.hash).toBe('#threats&page=2');
+
+    first.unmount();
+    render(<SecurityScansPage />);
+    expect((await screen.findAllByText('On page 2')).length).toBeGreaterThan(0);
+  });
+
   it('says so when the threat is gone', async () => {
     serve(fetchWithAuth, { [DETAILS]: () => answer({ error: 'Threat not found' }, 404), '/security/threats': list });
     window.location.hash = `#threats&threat=${ID}`;

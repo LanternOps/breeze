@@ -337,6 +337,7 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/contracts/ContractsList.tsx': 'the new-contract page',
   'components/contracts/DeviceCoverageNotice.tsx': 'a contract links to the Devices list',
   'components/contracts/contractLinks.tsx': 'a contract line links to the Devices list',
+  'components/dashboard/AlertsFeed.tsx': 'the dashboard card links to the alert list it shows the first rows of, on another page',
   'components/dashboard/DashboardMetric.tsx': 'a dashboard number links to the list it counts, on another page',
   'components/dashboard/RecentlyViewedCard.tsx': 'the dashboard links to records',
   'components/devices/DeviceGroupReportUsage.tsx': 'a device group links to reports',

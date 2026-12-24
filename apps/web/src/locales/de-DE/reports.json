@@ -69,7 +69,8 @@
       "nothingToMeasure": "Kein registriertes Gerät zum Messen"
     },
     "chartWidget": {
-      "noData": "Keine Daten verfügbar"
+      "noData": "Keine Daten verfügbar",
+      "readFailed": "Diese Daten konnten nicht geladen werden"
     },
     "dashboardGrid": {
       "drag": "Ziehen",
@@ -1648,6 +1649,9 @@
       "ownerIneligible": "Sie können keinen Bericht für diese Organisationen besitzen: {{list}}",
       "ccTooMany": "Zu viele interne CC-Adressen (maximal {{max}}).",
       "otherOrgs": "weitere Organisationen"
+    },
+    "reportExport": {
+      "deviceGroups": "Gerätegruppen: {{names}}"
     }
   }
 }

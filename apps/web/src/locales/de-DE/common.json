@@ -459,7 +459,7 @@
       "title": "Patch-Compliance",
       "installed": "Installiert",
       "failed": "Fehlgeschlagen",
-      "devicesCompliant": "{{compliant}} von {{total}} Geräten vollständig gepatcht",
+      "devicesCompliant": "{{compliant}} von {{total}} gescannten Geräten vollständig gepatcht",
       "criticalPending": "{{count}} kritische Patches ausstehend",
       "criticalPending_one": "{{count}} kritischer Patch ausstehend",
       "criticalPending_other": "{{count}} kritische Patches ausstehend",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} Geräte benötigen Patches",
       "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
       "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
-      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen"
+      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen",
+      "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
+      "devicesNotScanned_one": "{{count}} Gerät nicht gescannt",
+      "devicesNotScanned_other": "{{count}} Geräte nicht gescannt"
     },
     "vuln": {
       "title": "Schwachstellen",

@@ -105,6 +105,30 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('1 devices reviewed')).toBeNull();
   });
 
+  it('says that no device was measured instead of 0/100 High risk', async () => {
+    routeSecurity({ ...overviewPayload, securityScore: null, passwordPolicyCompliance: null }, threatsPayload);
+    render(<SecurityDashboard />);
+
+    expect(await screen.findByTestId('security-overview-score-not-measured')).toHaveTextContent('No device was measured yet');
+    expect(screen.getByTestId('security-overview-password-not-measured')).toHaveTextContent('No device was measured yet');
+    const score = screen.getByTestId('security-overview-score-card');
+    expect(score).not.toHaveTextContent('100');
+    expect(score).not.toHaveTextContent('High risk');
+    expect(screen.getByTestId('security-overview-password-card')).not.toHaveTextContent('0');
+  });
+
+  it('writes an administrator issue and a priority in words', async () => {
+    routeSecurity({
+      ...overviewPayload,
+      recommendations: [{ id: 'r1', title: 'Turn on the firewall', description: '', priority: 'critical', category: 'firewall' }],
+    }, threatsPayload);
+    render(<SecurityDashboard />);
+
+    expect(await screen.findByTestId('security-overview-admin-card')).toHaveTextContent('Weak Password');
+    expect(screen.queryByText(/default_account|weak_password/)).toBeNull();
+    expect(screen.getByTestId('security-overview-recommendations-card')).toHaveTextContent('Critical');
+  });
+
   it('names a flagged device by its display name with the hostname under it (#14760)', async () => {
     routeSecurity({
       ...overviewPayload,

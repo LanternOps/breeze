@@ -18,6 +18,7 @@ const findingRowWithLink = { ...findingRow, linkOut: 'https://huntress.io/portal
 beforeEach(() => {
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
+  window.history.replaceState(null, '', '/incidents');
 });
 
 describe('IncidentsPage kind-filter select accessible name (#7156)', () => {

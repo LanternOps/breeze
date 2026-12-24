@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
       "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft",
       "imagesBehind_one": "{{count}} Container-Image veraltet",
-      "imagesBehind_other": "{{count}} Container-Images veraltet"
+      "imagesBehind_other": "{{count}} Container-Images veraltet",
+      "notScanned": "Nicht gescannt"
     },
     "confirm": {
       "install": "Installieren",

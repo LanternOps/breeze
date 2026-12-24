@@ -209,7 +209,7 @@ describe('CIS hardening — site-scope enforcement', () => {
       expect(conditionText(rankedWhere)).toContain(DEVICE_SITE_ID);
       // No results means no score, never a perfect one.
       expect((await res.json()).summary).toEqual({
-        devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0,
+        devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0,
       });
     });
 

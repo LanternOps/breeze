@@ -21,6 +21,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { scheduleCisRemediationWithResult } from '../jobs/cisJobs';
 import { extractFailedCheckIds } from './cisHardening';
+import { cisDeviceScore, cisMeasuredSql, cisScanFailure } from './cisScore';
 import {
   deviceScopeCondition,
   resolveSiteAllowedDeviceIds,
@@ -127,7 +128,7 @@ registerTool({
     const emptyResult = JSON.stringify({
       count: 0,
       totalMatched: 0,
-      summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+      summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0 },
       ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       scopeNote: SITE_SCOPE_EMPTY_NOTE,
     });
@@ -168,6 +169,7 @@ registerTool({
         failedChecks: cisBaselineResults.failedChecks,
         score: cisBaselineResults.score,
         summary: cisBaselineResults.summary,
+        measured: cisMeasuredSql(cisBaselineResults).as('measured'),
         // Joined columns MUST carry explicit aliases. Drizzle names a subquery's
         // output columns after the underlying DB column, so selecting both
         // cis_baselines.os_type and devices.os_type emitted two columns named
@@ -191,15 +193,21 @@ registerTool({
       .as('ranked_cis_tool_results');
 
     const latestConditions: SQL[] = [eq(rankedResults.rn, 1)];
+    // A result that measured nothing has no score to compare.
+    if (typeof input.minScore === 'number' || typeof input.maxScore === 'number') latestConditions.push(eq(rankedResults.measured, true));
     if (typeof input.minScore === 'number') latestConditions.push(gte(rankedResults.score, input.minScore));
     if (typeof input.maxScore === 'number') latestConditions.push(lte(rankedResults.score, input.maxScore));
 
+    // As GET /cis/compliance: devices, not pairs of device and baseline, over the
+    // active baselines and the scans that measured something.
+    const counted = and(eq(rankedResults.baselineIsActive, true), eq(rankedResults.measured, true));
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        // As `cisDeviceScore`: a scan that evaluated no checks is stored with 100, which is not a score.
-        averageScore: sql<number | null>`round(avg(${rankedResults.score}) filter (where ${rankedResults.totalChecks} > 0))`,
-        failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
+        averageScore: sql<number | null>`round(avg(${rankedResults.score}) filter (where ${counted}))`,
+        devicesAudited: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted})`,
+        failingDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted} and ${rankedResults.failedChecks} > 0)`,
+        scanFailedDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${rankedResults.baselineIsActive} and not ${rankedResults.measured})`,
       })
       .from(rankedResults)
       .where(and(...latestConditions));
@@ -245,7 +253,8 @@ registerTool({
       osType: row.deviceOsType,
       deviceStatus: row.deviceStatus,
       checkedAt: row.checkedAt.toISOString(),
-      score: row.score,
+      score: cisDeviceScore(row),
+      scanFailure: cisScanFailure(row),
       totalChecks: row.totalChecks,
       passedChecks: row.passedChecks,
       failedChecks: row.failedChecks,
@@ -255,6 +264,7 @@ registerTool({
     const totalMatched = Number(summaryRow?.total ?? 0);
     // Null when no matching scan evaluated anything: no score, never a perfect one.
     const averageScore = summaryRow?.averageScore == null ? null : Number(summaryRow.averageScore);
+    const devicesAudited = Number(summaryRow?.devicesAudited ?? 0);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 
     // Graceful empty result, matching sibling tools (e.g. manage_patches) rather
@@ -264,7 +274,7 @@ registerTool({
         message: 'No CIS compliance data available yet',
         count: 0,
         totalMatched: 0,
-        summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+        summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0, scanFailedDevices: 0 },
         ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       });
     }
@@ -274,9 +284,10 @@ registerTool({
       totalMatched,
       summary: {
         averageScore,
-        devicesAudited: totalMatched,
+        devicesAudited,
         failingDevices,
-        compliantDevices: Math.max(0, totalMatched - failingDevices),
+        compliantDevices: Math.max(0, devicesAudited - failingDevices),
+        scanFailedDevices: Number(summaryRow?.scanFailedDevices ?? 0),
       },
       ...pageEnvelope({ key: 'results', items, limit, offset, fingerprint, total: totalMatched }),
     });
@@ -351,7 +362,8 @@ registerTool({
         benchmarkVersion: row.baseline.benchmarkVersion,
         level: row.baseline.level,
         checkedAt: row.result.checkedAt.toISOString(),
-        score: row.result.score,
+        score: cisDeviceScore(row.result),
+        scanFailure: cisScanFailure(row.result),
         totalChecks: row.result.totalChecks,
         passedChecks: row.result.passedChecks,
         failedChecks: row.result.failedChecks,

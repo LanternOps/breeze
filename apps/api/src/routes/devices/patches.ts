@@ -35,6 +35,7 @@ import {
 import { compliancePercentWithImageTerm, providerVersionSchema, type DevicePatchApprovalEvaluation } from '@breeze/shared';
 import { patchProviderKey } from '../../services/patchOutcomes/providerKey';
 import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
+import { loadPatchScannedDevices } from '../../services/patchScanEvidence';
 
 export const patchesRoutes = new Hono();
 
@@ -593,7 +594,13 @@ patchesRoutes.get(
     // and no `containerImages` key.
     const imageTerms = (await containerImageComplianceTerms({ deviceIds: [deviceId] })).get(deviceId) ?? null;
     const total = pending.length + installed.length;
-    const compliancePercent = compliancePercentWithImageTerm(installed.length, total, imageTerms);
+    // Neither a patch row, a scan that proves something (the rule of the fleet
+    // pages) nor an image that was compared: nothing was measured, so there is
+    // no percentage.
+    const measured = devicePatchList.length > 0
+      || (imageTerms !== null && imageTerms.stale + imageTerms.current > 0)
+      || (await loadPatchScannedDevices([deviceId])).has(deviceId);
+    const compliancePercent = measured ? compliancePercentWithImageTerm(installed.length, total, imageTerms) : null;
 
     return c.json({
       data: {

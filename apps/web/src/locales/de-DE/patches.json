@@ -72,7 +72,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}} % konform",
-      "devices": "{{compliant}} von {{total}} Geräten",
+      "devices": "{{compliant}} von {{total}} gescannten Geräten",
       "pendingDevices": "Bei {{count}} Geräten stehen Patches aus",
       "approved": "{{count}} freigegeben",
       "pendingApproval": "{{count}} Freigaben ausstehend",
@@ -81,7 +81,10 @@
       "critical": "{{count}} kritisch",
       "reboot": "{{count}} mit ausstehendem Neustart",
       "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
-      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft"
+      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft",
+      "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
+      "notScanned_one": "{{count}} Gerät nicht gescannt",
+      "notScanned_other": "{{count}} Geräte nicht gescannt"
     },
     "table": {
       "status": "Status",
@@ -98,7 +101,8 @@
       "ok": "Okay",
       "outstanding": "{{count}} ausstehend",
       "imagesBehind_one": "{{count}} veraltetes Image",
-      "imagesBehind_other": "{{count}} veraltete Images"
+      "imagesBehind_other": "{{count}} veraltete Images",
+      "notScanned": "Nicht gescannt"
     },
     "reboot": {
       "offlineTitle": "Das Gerät ist offline – dies entspricht dem Betriebssystemstatus bei der letzten Rückmeldung und ist möglicherweise veraltet.",
@@ -135,7 +139,8 @@
       "failed": "Fehlgeschlagene Installationen",
       "reboot": "Ausstehender Neustart",
       "thirdParty": "Ausstehende Drittanbieter-Patches",
-      "compliant": "Konform"
+      "compliant": "Konform",
+      "notScanned": "Nicht gescannt"
     },
     "fields": {
       "compliant": "Patch-konform",

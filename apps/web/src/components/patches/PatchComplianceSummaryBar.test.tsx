@@ -11,7 +11,7 @@ describe('PatchComplianceSummaryBar', () => {
   it('shows the device percentage of the API, for every device in scope (#9791 C)', () => {
     show({ totalDevices: 450, compliantDevices: 300, devicePercent: 67 });
     expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent('67% compliant');
-    expect(screen.getByText('300 of 450 devices')).toBeInTheDocument();
+    expect(screen.getByText('300 of 450 scanned devices')).toBeInTheDocument();
   });
 
   it('derives the percentage from the counts when devicePercent is absent', () => {
@@ -22,6 +22,20 @@ describe('PatchComplianceSummaryBar', () => {
   it('claims no percentage of an empty fleet', () => {
     show({ totalDevices: 0, compliantDevices: 0, devicePercent: 0 });
     expect(screen.queryByTestId('patch-compliance-device-percent')).toBeNull();
+  });
+
+  it('gives the devices that were never scanned beside the percentage, not in it', () => {
+    show({ totalDevices: 9, compliantDevices: 3, notScannedDevices: 5, devicePercent: 75 });
+    expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent('75% compliant');
+    expect(screen.getByText('3 of 4 scanned devices')).toBeInTheDocument();
+    expect(screen.getByTestId('patch-compliance-not-scanned')).toHaveTextContent('5 devices not scanned');
+  });
+
+  it('claims no percentage when no device was scanned', () => {
+    show({ totalDevices: 9, compliantDevices: 0, notScannedDevices: 9, devicePercent: null });
+    expect(screen.queryByTestId('patch-compliance-device-percent')).toBeNull();
+    expect(screen.getByTestId('patch-compliance-none-scanned')).toBeInTheDocument();
+    expect(screen.getByTestId('patch-compliance-not-scanned')).toHaveTextContent('9 devices not scanned');
   });
 
   it('says how many container images were not checked (W06), and nothing without any', () => {

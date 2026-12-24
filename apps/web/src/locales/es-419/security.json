@@ -612,7 +612,9 @@
     "notMeasuredTitle": "Aún no se ha medido ningún dispositivo",
     "notMeasuredDescription": "La puntuación aparece cuando un dispositivo ha enviado sus datos de seguridad.",
     "weight": "Peso",
-    "weighted": "Ponderado"
+    "weighted": "Ponderado",
+    "noData_one": "{{countLabel}} dispositivo no envió datos",
+    "noData_other": "{{countLabel}} dispositivos no enviaron datos"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "En todos los activos",
@@ -791,7 +793,9 @@
     "startedColumn": "Iniciado",
     "status": "Estado: {{status}}",
     "status2": "Estado",
-    "type": "Tipo"
+    "type": "Tipo",
+    "submittingScans_one": "Enviando el análisis a {{count}} dispositivo...",
+    "submittingScans_other": "Enviando análisis a {{count}} dispositivos..."
   },
   "threatActionDialog": {
     "kill": {
@@ -1350,7 +1354,8 @@
       "none": "- ninguno -",
       "daysNoneEveryDay": "Días (ninguno = todos los días)",
       "timezoneOptional": "Zona horaria (opcional)",
-      "enabled": "Activado"
+      "enabled": "Activado",
+      "chooseOrganization": "Elija una organización"
     },
     "fields": {
       "signer": "Firmante",
@@ -2066,7 +2071,9 @@
     "activeBaselines": "Líneas de base activas",
     "pendingRemediations": "Remediaciones pendientes",
     "pendingRemediationsTooltip": "Correcciones automatizadas en espera de aprobación. Revise antes de aplicar: algunos cambios pueden afectar el comportamiento del sistema.",
-    "notScannedYet": "Aún no se ha escaneado nada"
+    "notScannedYet": "Aún no se ha escaneado nada",
+    "scanFailed_one": "El análisis falló en {{count}} dispositivo",
+    "scanFailed_other": "El análisis falló en {{count}} dispositivos"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Buscar nombre de host o línea de base...",
@@ -2095,7 +2102,10 @@
       "high": "alto",
       "critical": "crítico"
     },
-    "noFailedFindings": "No hay resultados fallidos."
+    "noFailedFindings": "No hay resultados fallidos.",
+    "scanFailed": "El análisis falló",
+    "nothingEvaluated": "El análisis no evaluó ninguna comprobación.",
+    "noReason": "El dispositivo no indicó ningún motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Líneas de base",
@@ -2521,7 +2531,8 @@
       "devices": "Dispositivos",
       "created": "Creado",
       "expires": "Vence",
-      "actions": "Acciones"
+      "actions": "Acciones",
+      "requestedBy": "Solicitado por"
     },
     "baselineState": {
       "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",
@@ -2530,6 +2541,20 @@
     "recordedSettings": {
       "summary": "Configuración registrada ({{count}})",
       "target": "Sistema operativo: {{osType}} · Perfil: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Solicitado por: {{name}}",
+      "you": "Usted",
+      "requesterLoading": "Cargando el nombre...",
+      "requesterUnnamed": "Otro usuario (nombre no disponible)",
+      "namesLoading": "Cargando los nombres de los dispositivos...",
+      "unnamedDevices_one": "{{count}} dispositivo más cuyo nombre no se puede mostrar",
+      "unnamedDevices_other": "{{count}} dispositivos más cuyos nombres no se pueden mostrar"
+    },
+    "executeQuestion": {
+      "title_one": "¿Cambiar la configuración de seguridad de {{count}} dispositivo?",
+      "title_other": "¿Cambiar la configuración de seguridad de {{count}} dispositivos?",
+      "message": "Breeze aplica ahora la línea base “{{baseline}}” a estos dispositivos:"
     }
   },
   "securityScansPage": {
@@ -2994,5 +3019,40 @@
     "secretHidden": "oculto (secreto)",
     "variableWithheld": "definido por su variable del inquilino",
     "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Puertos abiertos",
+      "osCurrency": "Versión del sistema operativo"
+    },
+    "threatStatus": {
+      "restored": "Restaurada"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Bueno",
+      "warning": "Advertencia",
+      "critical": "Crítico",
+      "noData": "Sin datos"
+    },
+    "trend": {
+      "improving": "En mejora",
+      "stable": "Estable",
+      "declining": "En descenso"
+    },
+    "scanStatus": {
+      "queued": "En cola",
+      "waitingForDevice": "Esperando al dispositivo"
+    }
+  },
+  "securityPromotion": {
+    "title": "¿Crear un incidente de seguridad?",
+    "message": "Breeze crea un incidente de seguridad en Respuesta de seguridad a partir de este hallazgo. Nada cambia en el dispositivo.",
+    "confirm": "Crear incidente",
+    "created": "Se creó el incidente de seguridad.",
+    "open": "Abrir incidente"
   }
 }

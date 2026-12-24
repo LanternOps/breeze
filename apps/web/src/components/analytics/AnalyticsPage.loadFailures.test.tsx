@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AnalyticsPage from './AnalyticsPage';
@@ -134,6 +134,50 @@ describe('AnalyticsPage load failures', () => {
     await waitForLoadedPage();
 
     expect(screen.getByText('Unable to load: alerts')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['performance', '/metrics/trends'],
+    ['os', '/analytics/os-distribution'],
+    ['alerts', '/alerts/summary'],
+    ['analytics', '/analytics/executive-summary'],
+  ])('a failed read of %s is said in its card, not as "No data available", and Retry reads again', async (source, url) => {
+    routeFetch({ [url]: () => jsonResponse({}, { status: 500 }) });
+    render(<AnalyticsPage />);
+    await screen.findByText(/^Updated /);
+    const said = screen.getByTestId(`analytics-${source}-error`);
+    expect(said).toHaveTextContent('This data could not be loaded');
+    expect(within(said.closest('.shadow-xs') as HTMLElement).queryByText('No data available')).toBeNull();
+
+    routeFetch();
+    fireEvent.click(screen.getByTestId(`analytics-${source}-error-retry`));
+    await waitFor(() => expect(screen.queryByTestId(`analytics-${source}-error`)).toBeNull());
+  });
+
+  it('a refused read is "Access denied" in its card, and nothing offers Retry', async () => {
+    routeFetch({ '/analytics/os-distribution': () => jsonResponse({ error: 'Forbidden' }, { status: 403 }) });
+    render(<AnalyticsPage />);
+    await waitForLoadedPage();
+    expect(screen.getByTestId('analytics-os-error')).toHaveTextContent('Access denied');
+    expect(screen.getByText('Unable to load: os')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('is one "Access denied" when every read is refused', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'Forbidden' }, { status: 403 }));
+    render(<AnalyticsPage />);
+    expect(await screen.findByTestId('analytics-no-access')).toHaveTextContent('Access denied');
+    expect(screen.getAllByText('Access denied')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByText('No data available')).toBeNull();
+  });
+
+  it('a failed list of agreements is said on the SLA tab', async () => {
+    routeFetch({ '/analytics/sla': () => jsonResponse({}, { status: 500 }) });
+    render(<AnalyticsPage />);
+    await waitForLoadedPage();
+    openSlaTab();
+    expect(screen.getByTestId('analytics-sla-error')).toHaveTextContent('This data could not be loaded');
   });
 
   it('reports a failed device list instead of silently reading as an empty fleet', async () => {

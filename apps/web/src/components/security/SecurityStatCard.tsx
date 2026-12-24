@@ -47,11 +47,11 @@ export default function SecurityStatCard({
       data-testid={testId}
     >
       <div className="flex items-center gap-3">
-        <div className="rounded-full border bg-muted/30 p-2">
+        <div className="shrink-0 rounded-full border bg-muted/30 p-2">
           <Icon className="h-4 w-4 text-muted-foreground" />
         </div>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{label}</p>
+        <div className="min-w-0 flex-1">
+          <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">{label}</p>
           {loading ? (
             <div
               className="py-1.5"

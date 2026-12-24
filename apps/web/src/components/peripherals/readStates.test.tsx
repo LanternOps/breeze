@@ -8,12 +8,16 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore } from '../../stores/auth';
 import PeripheralActivityLog from './PeripheralActivityLog';
 import PeripheralPoliciesList from './PeripheralPoliciesList';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, FAULTS, serve, type Handler } from '../security/readStatesTestKit';
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'write' }] } } as never);
+});
 
 const POLICIES = '/peripherals/policies';
 const ACTIVITY = '/peripherals/activity';

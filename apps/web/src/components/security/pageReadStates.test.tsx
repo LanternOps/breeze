@@ -74,7 +74,7 @@ describe('Admin audit', () => {
     fireEvent.click(await screen.findByTestId('admin-audit-admins-WS-1'));
     expect(await screen.findByText('12d')).toBeInTheDocument();
     expect(screen.queryByText('0d')).toBeNull();
-    expect(screen.getByText('root').closest('tr')).toHaveTextContent('—');
+    expect(screen.getByText('root').closest('tr')).toHaveTextContent('Not reported');
   });
 
   it('keeps the rows, busy, until the next page answers, and drops them when it fails', async () => {

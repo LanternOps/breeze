@@ -72,7 +72,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}} % conforme",
-      "devices": "{{compliant}} de {{total}} dispositifs",
+      "devices": "{{compliant}} appareils analysés sur {{total}}",
       "pendingDevices": "{{count}} ont des correctifs en attente",
       "approved": "{{count}} approuvé",
       "pendingApproval": "{{count}} en attente d’approbation",
@@ -81,7 +81,10 @@
       "critical": "{{count}} critique",
       "reboot": "{{count}} redémarrage",
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
-      "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées"
+      "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
+      "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
+      "notScanned_one": "{{count}} appareil non analysé",
+      "notScanned_other": "{{count}} appareils non analysés"
     },
     "table": {
       "status": "Statut",
@@ -98,7 +101,8 @@
       "ok": "OK",
       "outstanding": "{{count}} exceptionnel",
       "imagesBehind_one": "{{count}} image en retard",
-      "imagesBehind_other": "{{count}} images en retard"
+      "imagesBehind_other": "{{count}} images en retard",
+      "notScanned": "Non analysé"
     },
     "reboot": {
       "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de son dernier check-in et peut être obsolète.",
@@ -135,7 +139,8 @@
       "failed": "Installations échouées",
       "reboot": "Redémarrage en attente",
       "thirdParty": "En attente de tiers",
-      "compliant": "Conforme"
+      "compliant": "Conforme",
+      "notScanned": "Non analysé"
     },
     "fields": {
       "compliant": "Conforme aux correctifs",

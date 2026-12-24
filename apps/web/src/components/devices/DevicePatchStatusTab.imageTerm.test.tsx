@@ -46,6 +46,13 @@ describe('DevicePatchStatusTab container image term (W06)', () => {
     expect(screen.getByTestId('patch-compliance-images-behind').textContent).toBe('1 container image behind');
   });
 
+  it.each(['windows', 'linux'] as const)('a %s device that was never scanned has no percentage and no green check', async (osType) => {
+    serve({ compliancePercent: null, pending: [], installed: [] });
+    render(<DevicePatchStatusTab deviceId={deviceId} osType={osType} />);
+    expect(await screen.findByTestId('patch-compliance-not-scanned')).toHaveTextContent('Not scanned');
+    expect(screen.queryByText(/% compliant/)).toBeNull();
+  });
+
   it('a Windows device keeps the API percentage and shows the coverage text', async () => {
     serve({
       compliancePercent: 64,

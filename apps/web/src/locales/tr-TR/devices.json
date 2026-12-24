@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
       "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi",
       "imagesBehind_one": "{{count}} kapsayıcı imajı güncel değil",
-      "imagesBehind_other": "{{count}} kapsayıcı imajı güncel değil"
+      "imagesBehind_other": "{{count}} kapsayıcı imajı güncel değil",
+      "notScanned": "Taranmadı"
     },
     "confirm": {
       "install": "Yükle",

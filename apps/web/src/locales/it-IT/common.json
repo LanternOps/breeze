@@ -459,7 +459,7 @@
       "title": "Conformità patch",
       "installed": "Installato",
       "failed": "Non riuscito",
-      "devicesCompliant": "{{compliant}} di {{total}} dispositivi completamente aggiornati",
+      "devicesCompliant": "{{compliant}} di {{total}} dispositivi analizzati completamente aggiornati",
       "criticalPending": "{{count}} patch critiche in sospeso",
       "criticalPending_one": "{{count}} patch critica in sospeso",
       "criticalPending_other": "{{count}} patch critiche in sospeso",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} dispositivi necessitano di patch",
       "viewPendingDevices": "Visualizza i dispositivi con patch in sospeso",
       "viewFailedDevices": "Visualizza i dispositivi con patch non riuscite",
-      "viewCriticalDevices": "Visualizza i dispositivi con patch critiche"
+      "viewCriticalDevices": "Visualizza i dispositivi con patch critiche",
+      "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
+      "devicesNotScanned_one": "{{count}} dispositivo non analizzato",
+      "devicesNotScanned_other": "{{count}} dispositivi non analizzati"
     },
     "vuln": {
       "title": "Vulnerabilità",

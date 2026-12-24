@@ -25,7 +25,7 @@ import {
   withoutCisBaselineAuthority,
 } from '../services/cisBaselineScheduleAuthority';
 import { extractFailedCheckIds, normalizeCisSchedule } from '../services/cisHardening';
-import { averageCisScore, cisDeviceScore } from '../services/cisScore';
+import { averageCisScore, cisDeviceScore, cisMeasuredSql, cisScanFailure } from '../services/cisScore';
 import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { resolveOrgId } from './networkShared';
@@ -261,6 +261,8 @@ const CIS_SCHEDULE_AUTHORITY_DENIED =
 function mapResultRow(row: typeof cisBaselineResults.$inferSelect) {
   return {
     ...row,
+    score: cisDeviceScore(row),
+    scanFailure: cisScanFailure(row),
     checkedAt: row.checkedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
   };
@@ -698,6 +700,7 @@ cisHardeningRoutes.get(
             averageScore: null,
             failingDevices: 0,
             compliantDevices: 0,
+            scanFailedDevices: 0,
           },
           pagination: {
             limit: query.limit ?? 200,
@@ -722,6 +725,7 @@ cisHardeningRoutes.get(
         score: cisBaselineResults.score,
         findings: cisBaselineResults.findings,
         summary: cisBaselineResults.summary,
+        measured: cisMeasuredSql(cisBaselineResults).as('measured'),
         resultCreatedAt: sql<Date>`${cisBaselineResults.createdAt}`.as('result_created_at'),
         baselineName: cisBaselines.name,
         baselineOsType: sql<string>`${cisBaselines.osType}`.as('baseline_os_type'),
@@ -745,6 +749,8 @@ cisHardeningRoutes.get(
       .as('ranked_cis_results');
 
     const latestConditions: SQL[] = [eq(rankedResults.rn, 1)];
+    // A result that measured nothing has no score to compare.
+    if (query.minScore !== undefined || query.maxScore !== undefined) latestConditions.push(eq(rankedResults.measured, true));
     if (typeof query.minScore === 'number') {
       latestConditions.push(gte(rankedResults.score, query.minScore));
     }
@@ -755,17 +761,21 @@ cisHardeningRoutes.get(
     const limit = query.limit ?? 200;
     const offset = query.offset ?? 0;
 
+    // The rows are pairs of device and baseline; the summary counts devices, over
+    // the active baselines and the scans that measured something.
+    const counted = and(eq(rankedResults.baselineIsActive, true), eq(rankedResults.measured, true));
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
+        devicesAudited: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted})`,
+        failingDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${counted} and ${rankedResults.failedChecks} > 0)`,
+        scanFailedDevices: sql<number>`count(distinct ${rankedResults.deviceId}) filter (where ${rankedResults.baselineIsActive} and not ${rankedResults.measured})`,
       })
       .from(rankedResults)
       .where(and(...latestConditions));
 
     // Shared with the posture report (#9606): average the latest per-device scores.
-    // A scan that evaluated no checks has no score (it is stored as 100). Null
-    // when nothing is left: nothing was measured, so there is no average.
+    // Null when nothing is left: nothing was measured, so there is no average.
     const scoreRows = await db
       .select({
         score: rankedResults.score,
@@ -773,7 +783,7 @@ cisHardeningRoutes.get(
         totalChecks: rankedResults.totalChecks,
       })
       .from(rankedResults)
-      .where(and(...latestConditions));
+      .where(and(...latestConditions, counted));
     const averageScore = averageCisScore(scoreRows.map(cisDeviceScore).filter((score) => score !== null));
 
     const rows = await db
@@ -815,6 +825,7 @@ cisHardeningRoutes.get(
       .offset(offset);
 
     const total = Number(summaryRow?.total ?? 0);
+    const devicesAudited = Number(summaryRow?.devicesAudited ?? 0);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 
     const toISO = (v: unknown): string =>
@@ -831,7 +842,9 @@ cisHardeningRoutes.get(
           totalChecks: row.totalChecks,
           passedChecks: row.passedChecks,
           failedChecks: row.failedChecks,
-          score: row.score,
+          // Null, with the failure, when the scan measured nothing.
+          score: cisDeviceScore(row),
+          scanFailure: cisScanFailure(row),
           findings: row.findings ?? [],
           summary: row.summary ?? {},
           createdAt: toISO(row.resultCreatedAt),
@@ -858,10 +871,11 @@ cisHardeningRoutes.get(
         },
       })),
       summary: {
-        devicesAudited: total,
+        devicesAudited,
         averageScore,
         failingDevices,
-        compliantDevices: Math.max(0, total - failingDevices),
+        compliantDevices: Math.max(0, devicesAudited - failingDevices),
+        scanFailedDevices: Number(summaryRow?.scanFailedDevices ?? 0),
       },
       pagination: {
         limit,

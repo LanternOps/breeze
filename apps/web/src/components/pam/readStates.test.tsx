@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -12,6 +12,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import PamAuditTab from './PamAuditTab';
 import PamRequestsTab from './PamRequestsTab';
 import PamRuleModal from './PamRuleModal';
+import { useOrgStore } from '../../stores/orgStore';
 import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
 import type { PamRule, PamRuleDraft } from './types';
@@ -169,6 +170,10 @@ describe('Filters of requests', () => {
 });
 
 describe('The rule form', () => {
+  // A new rule starts with the organization that the header names.
+  beforeEach(() => useOrgStore.setState({ currentOrgId: 'o' }));
+  afterEach(() => useOrgStore.setState({ currentOrgId: null }));
+
   const options = (over: Record<string, Handler> = {}): Record<string, Handler> =>
     ({ [ORGS]: named('o'), [SITES]: named('site-1'), [GROUPS]: groups, ...over });
   const create = () => {
