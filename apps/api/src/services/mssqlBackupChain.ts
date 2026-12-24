@@ -13,23 +13,24 @@ import { backupChains } from '../db/schema/applicationBackup';
  * last, and can be restored on top of an earlier one.
  *
  * A chain holds its full backup back from retention (`chainHoldsSnapshot`)
- * until the next full backup has taken its place, also when it is broken: the
- * differentials and logs already stored still need it. Results can arrive in
- * any order, so a full backup that is not the newest is held beside the one the
- * chain points at (`heldFullSnapshotIds`) and released with it.
+ * until the next full backup has taken its place, also when it is broken.
+ * Results can arrive in any order, so a full backup that is not the newest is
+ * held beside the one the chain points at (`heldFullSnapshotIds`) and released
+ * with it. What the backups already stored need after that is held for them
+ * one by one (services/mssqlNeededBackups.ts).
  */
 
-type Metadata = Record<string, unknown>;
+export type Metadata = Record<string, unknown>;
 
 const LSN_KEYS = ['firstLsn', 'lastLsn', 'checkpointLsn', 'baseCheckpointLsn'] as const;
 
 /** A numeric(25,0) in canonical form, kept as text: it does not fit a JS number. */
-function parseLsn(value: unknown): string | null {
+export function parseLsn(value: unknown): string | null {
   return typeof value === 'string' && /^\d{1,25}$/.test(value) ? BigInt(value).toString() : null;
 }
 
 /** The position a chain can be compared on. 0 is what SQL Server reports for "none". */
-function parseBaseLsn(value: unknown): string | null {
+export function parseBaseLsn(value: unknown): string | null {
   const lsn = parseLsn(value);
   return lsn === '0' ? null : lsn;
 }
@@ -48,8 +49,21 @@ function firstString(metadata: Metadata, keys: string[]): string | null {
   return null;
 }
 
-const isMssql = (metadata: Metadata) =>
+export const isMssql = (metadata: Metadata) =>
   metadata.backupKind === 'mssql_database' || metadata.backupKind === 'mssql_backup';
+
+/** The database a backup is of, and its type; null when it does not name the database. */
+export function mssqlBackupTarget(metadata: Metadata): { instance: string; database: string; type: string } | null {
+  const instance = firstString(metadata, ['instance', 'instanceName']);
+  const database = firstString(metadata, ['database', 'databaseName']);
+  const type = firstString(metadata, ['backupSubtype', 'mssqlBackupType']) ?? 'full';
+  return instance && database ? { instance, database, type } : null;
+}
+
+/** What the advisory lock is taken on under which the backups of one database are applied to its chain. */
+export function mssqlChainLockKey(of: { orgId: string; deviceId: string; configId: string; instance: string; database: string }): string {
+  return JSON.stringify(['mssql-chain', of.orgId, of.deviceId, of.configId, of.instance, of.database]);
+}
 
 /** When the server knows a backup to have been requested and stored. */
 interface BackupBounds {
@@ -64,7 +78,7 @@ const CLOCK_SKEW_MS = 5 * 60 * 1000;
  * the job existed comes from a clock that was set back; one after the snapshot
  * was not converted correctly.
  */
-function plausibleFinish(value: unknown, { jobCreatedAt, snapshotAt }: BackupBounds): Date | null {
+export function plausibleFinish(value: unknown, { jobCreatedAt, snapshotAt }: BackupBounds): Date | null {
   const finished = parseDate(value);
   if (!finished) return null;
   if (snapshotAt && finished.getTime() > snapshotAt.getTime() + CLOCK_SKEW_MS) return null;
@@ -98,13 +112,13 @@ export function withVerifiedMssqlMetadata(metadata: Metadata, bounds: BackupBoun
  * is stamped after the upload, so two backups whose uploads overlap can carry
  * it in the wrong order, but every agent reports it.
  */
-interface BackupTime {
+export interface BackupTime {
   finishedAt: Date | null;
   snapshotAt: Date | null;
 }
 
 /** Compares like with like; an unknown time is never "older". */
-function isOlder(a: BackupTime, b: BackupTime): boolean {
+export function isOlder(a: BackupTime, b: BackupTime): boolean {
   if (a.finishedAt && b.finishedAt && a.finishedAt.getTime() !== b.finishedAt.getTime()) {
     return a.finishedAt < b.finishedAt;
   }
@@ -175,7 +189,7 @@ async function loadFulls(orgId: string, deviceId: string, ids: string[]): Promis
     .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
 }
 
-const newestOf = (fulls: FullBackup[]): FullBackup | undefined =>
+export const newestOf = <T extends { time: BackupTime }>(fulls: T[]): T | undefined =>
   fulls.length === 0 ? undefined : fulls.reduce((a, b) => (isOlder(b.time, a.time) ? a : b));
 
 /**
@@ -232,18 +246,18 @@ export async function reconcileMssqlBackupChain(params: {
   const { orgId, deviceId, configId, snapshotDbId, timestamp, metadata } = params;
   if (!isMssql(metadata) || !configId) return;
 
-  const instance = firstString(metadata, ['instance', 'instanceName']);
-  const database = firstString(metadata, ['database', 'databaseName']);
-  const type = firstString(metadata, ['backupSubtype', 'mssqlBackupType']) ?? 'full';
-  if (!instance || !database) return;
+  const target = mssqlBackupTarget(metadata);
+  if (!target) return;
+  const { instance, database, type } = target;
 
   const isFull = type === 'full';
   // A copy-only full backup is outside the chain: nothing ever builds on it.
   if (isFull && metadata.isCopyOnly === true) return;
 
   // Two results of one database can be applied at the same time. Whichever
-  // comes second has to see the row the first one wrote.
-  const lockKey = JSON.stringify(['mssql-chain', orgId, deviceId, configId, instance, database]);
+  // comes second has to see the row the first one wrote. Retention takes the
+  // same lock before it removes a backup of the database.
+  const lockKey = mssqlChainLockKey({ orgId, deviceId, configId, instance, database });
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
 
   const [existing] = await db
@@ -363,6 +377,6 @@ export async function reconcileMssqlBackupChain(params: {
   await db.insert(backupChains).values({ ...values, createdAt: new Date() });
 }
 
-function asMetadata(value: unknown): Metadata {
+export function asMetadata(value: unknown): Metadata {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Metadata) : {};
 }

@@ -37,6 +37,7 @@ import {
 } from '../services/backupGcKnobs';
 import { checkpointRetentionReason, type SeedRetentionReason } from '../services/backupSeedRetention';
 import { chainHoldsSnapshot } from '../services/mssqlBackupChain';
+import { mssqlBackupIsNeeded } from '../services/mssqlNeededBackups';
 import {
   keptAsNewestCompleteSql, markedAsNewestCompleteSql, selectionKey, snapshotSelection, snapshotSelectionColumns,
   type SnapshotSelection, type SnapshotSelectionRow,
@@ -255,6 +256,11 @@ export type RetentionCleanupResult = {
   // runs) apart from "held by an in-flight job/restore/recovery" (releases in
   // minutes). Like every other pin, it is a retry, never a permanent skip.
   skippedChainBase: number;
+  // A SQL Server backup that another stored one, not expired itself, cannot be
+  // restored without (services/mssqlNeededBackups.ts). Releases once the last
+  // such backup has expired. Also counts one left for a later run because a
+  // backup of the same database was being recorded.
+  skippedNeededBackup: number;
   prunedByMaxVersions: number;
   // D17: a row whose DELETE was rejected by the DB (most commonly a
   // NO-ACTION FK still pointing at it from a history table -- restore_jobs,
@@ -299,7 +305,7 @@ export async function findBackupBasePin(snapshotId: string, storageIdentity: str
 }
 
 type DeleteSnapshotOutcome =
-  | 'deleted' | 'pinned' | 'chainBase' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable' | 'newestComplete' | 'notExpired' | SeedRetentionReason;
+  | 'deleted' | 'pinned' | 'chainBase' | 'neededBackup' | 'legalHold' | 'immutable' | 'unresolved' | 'lastRestorable' | 'newestComplete' | 'notExpired' | SeedRetentionReason;
 
 /**
  * Whether the snapshot row can still be restored, by the restore gate's own
@@ -514,6 +520,7 @@ async function deleteSnapshotRow(params: {
       legalHold: backupSnapshots.legalHold,
       isImmutable: backupSnapshots.isImmutable,
       immutableUntil: backupSnapshots.immutableUntil,
+      metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .innerJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
@@ -645,6 +652,11 @@ async function deleteSnapshotRow(params: {
     .limit(1);
   if (chainPin) return 'chainBase';
 
+  // The next full backup releases the one before it from the chain, but the
+  // differentials and logs stored on that one still need it, and each other.
+  // Bounded: a hold ends with the expiry of the last backup that needs it.
+  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId)) return 'neededBackup';
+
   // Last, so that this answers only for a row the ordinary rule retires now:
   // from here on that rule decides everything else as if the row were gone.
   if (!usesSeedRetention(locked) && !(await retirementLeavesCompleteBackup(params.id, params.newestCompleteId))) {
@@ -757,6 +769,7 @@ function applyDeleteOutcome(result: RetentionCleanupResult, outcome: DeleteSnaps
     }
     case 'pinned': result.skippedPinned++; break;
     case 'chainBase': result.skippedChainBase++; break;
+    case 'neededBackup': result.skippedNeededBackup++; break;
     case 'legalHold': result.skippedLegalHold++; break;
     case 'immutable': result.skippedImmutable++; break;
     case 'unresolved': result.skippedUnresolved++; break;
@@ -1155,6 +1168,7 @@ export async function cleanupExpiredSnapshots(
     skippedPinned: 0,
     skippedUnresolved: 0,
     skippedChainBase: 0,
+    skippedNeededBackup: 0,
     prunedByMaxVersions: 0,
     failed: 0,
     skippedUnsupportedLayout: 0,
@@ -1200,7 +1214,9 @@ export async function cleanupExpiredSnapshots(
           )
         )
       )
-      .orderBy(backupSnapshots.seedSeriesId, backupSnapshots.seedOrdinal)
+      // Oldest first: a SQL Server log backup goes before the differential that
+      // takes over from it, which is then kept in the place of all those logs.
+      .orderBy(backupSnapshots.seedSeriesId, backupSnapshots.seedOrdinal, backupSnapshots.timestamp, backupSnapshots.id)
   );
 
   // Read only when something has expired: each group's keeper.
@@ -1293,7 +1309,7 @@ export async function cleanupExpiredSnapshots(
 
   if (
     result.deleted > 0 || result.skippedLegalHold > 0 || result.skippedImmutable > 0 ||
-    result.skippedPinned > 0 || result.skippedUnresolved > 0 || result.skippedChainBase > 0 ||
+    result.skippedPinned > 0 || result.skippedUnresolved > 0 || result.skippedChainBase > 0 || result.skippedNeededBackup > 0 ||
     result.prunedByMaxVersions > 0 || result.failed > 0 || result.skippedUnsupportedLayout > 0 ||
     result.skippedLastRestorable > 0 || result.skippedNewestComplete > 0 || result.seedRetained
   ) {
@@ -1302,6 +1318,7 @@ export async function cleanupExpiredSnapshots(
       `skipped ${result.skippedLegalHold} (legal hold), ${result.skippedImmutable} (immutable), ` +
       `${result.skippedPinned} (pinned), ${result.skippedUnresolved} (unresolved identity), ` +
       `${result.skippedChainBase} (active chain base), ` +
+      `${result.skippedNeededBackup} (needed by another SQL Server backup), ` +
       `${result.skippedLastRestorable} (kept restore point), ` +
       `${result.skippedNewestComplete} (newest complete backup), ` +
       `pruned ${result.prunedByMaxVersions} by maxVersions` +
