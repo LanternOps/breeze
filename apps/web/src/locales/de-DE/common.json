@@ -2578,8 +2578,6 @@
         "errors": {
           "fetchFailed": "Vorfälle konnten nicht abgerufen werden"
         },
-        "loading": "Vorfälle werden geladen...",
-        "tryAgain": "Versuchen Sie es erneut",
         "title": "Sicherheitsreaktion",
         "description": "Verfolgen Sie Vorfälle und EDR-Befunde in all Ihren Organisationen.",
         "filters": {
@@ -2588,7 +2586,6 @@
           "kindLabel": "Art"
         },
         "emptyTitle": "Keine Vorfälle gefunden",
-        "emptyFiltered": "Keine Vorfälle entsprechen den aktuellen Filtern.",
         "emptyDescription": "Es wurden noch keine verfolgten Vorfälle oder EDR-Befunde erfasst.",
         "table": {
           "title": "Titel",

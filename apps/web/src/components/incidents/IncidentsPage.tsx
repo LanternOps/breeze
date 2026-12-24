@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
@@ -9,7 +9,10 @@ import { edrProviderLabel } from '@/lib/edrProviders';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { EmptyState } from '../shared/EmptyState';
+import { NoMatchState, ReadRegion } from '../shared/states';
+import { readListBody } from '../security/readListBody';
+import { useListRead } from '../security/useListRead';
 import { MissingValue } from '../shared/states/MissingValue';
 import { IncidentDeviceLink } from './IncidentDeviceLink';
 import { useDeviceNames } from './useDeviceNames';
@@ -85,95 +88,39 @@ const statusColors: Record<IncidentStatus, string> = {
 
 const fallbackStatusBadge = 'bg-gray-100 text-gray-800 dark:bg-gray-700/40 dark:text-gray-200';
 
+const NO_ROWS: IncidentFeedRow[] = [];
+
 export default function IncidentsPage() {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Known built-in, else the EDR framework's provider label, else a translated generic.
   const sourceLabel = (source: IncidentSource): string =>
     (hasOwn(sourceLabels, source) ? sourceLabels[source] : null) ??
     edrProviderLabel(source) ??
     t('longTail.incidents.IncidentsPage.genericEdrProvider');
-  const [rows, setRows] = useState<IncidentFeedRow[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 25, total: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [kindFilter, setKindFilter] = useState<FeedFilter>('');
+  const [page, setPage] = useState(1);
+  const chooseKind = (kind: FeedFilter) => {
+    setPage(1);
+    setKindFilter(kind);
+  };
+
+  const params = new URLSearchParams({ page: String(page), limit: '25' });
+  if (kindFilter) params.set('kind', kindFilter);
+  const read = useListRead(`/incidents/feed?${params.toString()}`, async (url, signal) => {
+    const body = await readListBody<{ data?: IncidentFeedRow[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
+    return { rows: body.data ?? NO_ROWS, pagination: body.pagination ?? { page: 1, limit: 25, total: 0 } };
+  });
+  const rows = read.data?.rows ?? NO_ROWS;
 
   // The feed does not say which organization a row belongs to, so the names are
   // asked for across every organization the caller can see.
   const deviceNameOf = useDeviceNames(rows.flatMap((row) => (row.deviceId ? [row.deviceId] : [])), null, rows);
-
-  const fetchFeed = useCallback(async (page = 1) => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams({ page: String(page), limit: '25' });
-      if (kindFilter) params.set('kind', kindFilter);
-
-      const response = await fetchWithAuth(`/incidents/feed?${params.toString()}`);
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(stableT('longTail.incidents.IncidentsPage.errors.fetchFailed'));
-      }
-      const data = await response.json();
-      setRows(data.data ?? []);
-      setPagination(data.pagination ?? { page: 1, limit: 25, total: 0 });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('common:states.error'));
-    } finally {
-      setLoading(false);
-    }
-  }, [kindFilter, stableT]);
-
-  useEffect(() => {
-    fetchFeed();
-  }, [fetchFeed]);
 
   const handleRowClick = (row: IncidentFeedRow) => {
     if (row.kind === 'tracked' && row.trackedIncidentId) {
       void navigateTo(`/incidents/${row.trackedIncidentId}`);
     }
   };
-
-  const handlePrevious = () => {
-    if (pagination.page > 1) fetchFeed(pagination.page - 1);
-  };
-
-  const handleNext = () => {
-    const totalPages = Math.ceil(pagination.total / pagination.limit);
-    if (pagination.page < totalPages) fetchFeed(pagination.page + 1);
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('longTail.incidents.IncidentsPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && rows.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchFeed()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('longTail.incidents.IncidentsPage.tryAgain')}
-        </button>
-      </div>
-    );
-  }
-
-  const totalPages = Math.ceil(pagination.total / pagination.limit);
 
   return (
     <div className="space-y-6">
@@ -188,12 +135,6 @@ export default function IncidentsPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {/* Filters */}
       <div className="flex gap-3">
         <label htmlFor="incidents-kind-filter" className="sr-only">
@@ -202,7 +143,7 @@ export default function IncidentsPage() {
         <select
           id="incidents-kind-filter"
           value={kindFilter}
-          onChange={(e) => setKindFilter(e.target.value as FeedFilter)}
+          onChange={(e) => chooseKind(e.target.value as FeedFilter)}
           className="rounded-md border bg-background px-3 py-2 text-sm text-foreground"
         >
           <option value="">{t('common:labels.all')}</option>
@@ -211,18 +152,29 @@ export default function IncidentsPage() {
         </select>
       </div>
 
-      {rows.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('longTail.incidents.IncidentsPage.emptyTitle')}</h2>
-          <p className="text-sm text-muted-foreground max-w-md">
-            {kindFilter
-              ? t('longTail.incidents.IncidentsPage.emptyFiltered')
-              : t('longTail.incidents.IncidentsPage.emptyDescription')}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="overflow-x-auto rounded-lg border">
+      <ReadRegion
+        read={read}
+        label={t('longTail.incidents.IncidentsPage.title')}
+        errorTitle={t('longTail.incidents.IncidentsPage.errors.fetchFailed')}
+        layout="rows"
+        testId="incidents"
+      >
+        {({ pagination }) => {
+          const totalPages = Math.ceil(pagination.total / pagination.limit);
+          if (rows.length === 0) {
+            return kindFilter ? (
+              <NoMatchState onClearFilters={() => chooseKind('')} testId="incidents-no-match" />
+            ) : (
+              <EmptyState
+                title={t('longTail.incidents.IncidentsPage.emptyTitle')}
+                description={t('longTail.incidents.IncidentsPage.emptyDescription')}
+                testId="incidents-none"
+              />
+            );
+          }
+          return (
+        <div className="space-y-6">
+          <div className="overflow-x-auto rounded-lg border" aria-busy={read.busy || undefined}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
@@ -336,7 +288,7 @@ export default function IncidentsPage() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={handlePrevious}
+                  onClick={() => setPage(pagination.page - 1)}
                   disabled={pagination.page <= 1}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
                 >
@@ -344,7 +296,7 @@ export default function IncidentsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleNext}
+                  onClick={() => setPage(pagination.page + 1)}
                   disabled={pagination.page >= totalPages}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
                 >
@@ -353,8 +305,10 @@ export default function IncidentsPage() {
               </div>
             </div>
           )}
-        </>
-      )}
+        </div>
+          );
+        }}
+      </ReadRegion>
     </div>
   );
 }

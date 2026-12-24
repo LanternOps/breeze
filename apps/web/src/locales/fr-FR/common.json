@@ -2578,8 +2578,6 @@
         "errors": {
           "fetchFailed": "Impossible de récupérer des incidents"
         },
-        "loading": "Incidents de chargement...",
-        "tryAgain": "Réessayer",
         "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
@@ -2588,7 +2586,6 @@
           "kindLabel": "Genre"
         },
         "emptyTitle": "Aucun incident trouvé",
-        "emptyFiltered": "Aucun incident ne correspond aux filtres actuels.",
         "emptyDescription": "Aucun incident suivi ni constat EDR n’a encore été enregistré.",
         "table": {
           "title": "Titre",

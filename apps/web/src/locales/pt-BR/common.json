@@ -2578,8 +2578,6 @@
         "errors": {
           "fetchFailed": "Falha ao buscar incidentes"
         },
-        "loading": "Carregando incidentes...",
-        "tryAgain": "Tentar novamente",
         "title": "Resposta de segurança",
         "description": "Incidentes acompanhados e achados de EDR em todas as suas organizações.",
         "filters": {
@@ -2588,7 +2586,6 @@
           "kindLabel": "Tipo"
         },
         "emptyTitle": "Nenhum incidente encontrado",
-        "emptyFiltered": "Nenhum incidente corresponde aos filtros atuais.",
         "emptyDescription": "Nenhum incidente acompanhado ou achado de EDR foi registrado ainda.",
         "table": {
           "title": "Título",

@@ -2578,8 +2578,6 @@
         "errors": {
           "fetchFailed": "Olaylar getirilemedi"
         },
-        "loading": "Olaylar yükleniyor...",
-        "tryAgain": "Tekrar deneyin",
         "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
         "filters": {
@@ -2588,7 +2586,6 @@
           "kindLabel": "Tür"
         },
         "emptyTitle": "Hiçbir olay bulunamadı",
-        "emptyFiltered": "Mevcut filtrelerle eşleşen olay yok.",
         "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
