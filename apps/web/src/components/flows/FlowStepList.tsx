@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import { EntityLink } from '../shared/EntityLink';
 import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
 
 const STEP_HASH_PREFIX = 'step-';
@@ -87,18 +88,41 @@ function topLevelFields(schema: unknown): string[] {
   return props && typeof props === 'object' && !Array.isArray(props) ? Object.keys(props) : [];
 }
 
+const SLOT = '\u0000';
+
+/**
+ * The script a step runs, as a link once its name is known: the server listed it
+ * to this viewer, who can then open it. Without a name the id stays as text.
+ */
+function ScriptLine({ id, names }: { id: string; names: FlowStepNames }) {
+  const { t } = useTranslation('flows');
+  const text = (scriptId: string) => t('step.fleet.script', { scriptId });
+  const name = names.scripts.get(id);
+  const [before, after] = text(SLOT).split(SLOT);
+  return <>{name === undefined ? text(id) : <>{before}<EntityLink kind="script" id={id} name={name} />{after}</>}</>;
+}
+
 /** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
 function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
   const data = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const tools = Array.isArray(data.tools) ? data.tools.filter((x): x is string => typeof x === 'string') : [];
   const fields = topLevelFields(data.output);
+  // Known only when the server listed the channel to this viewer.
+  const channelName = names.channels.get(String(data.channelId));
   return (
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
       <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
-          {t('step.notify.channel', { channel: names.channels.get(data.channelId) ?? data.channelId, interpolation: { escapeValue: false } })}
+          {t('step.notify.channel', { channel: channelName ?? data.channelId })}
+          {/* The page of all channels: it has no address for one, so the link does not promise it. */}
+          {channelName !== undefined && (
+            <>
+              {' '}
+              <EntityLink kind="notificationChannel" id={data.channelId} name={t('step.notify.openDelivery')} tone="muted" />
+            </>
+          )}
         </div>
       )}
       {tool === 'http_request' && (
@@ -112,7 +136,7 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
       {tool === 'run_script_on_targets' && (
         <>
           <div className="font-mono" title={String(data.scriptId ?? '')}>
-            {t('step.fleet.script', { scriptId: names.scripts.get(String(data.scriptId ?? '')) ?? String(data.scriptId ?? ''), interpolation: { escapeValue: false } })}
+            <ScriptLine id={String(data.scriptId ?? '')} names={names} />
           </div>
           <SelectorLine selector={fleetSelector(data)} />
           <div className="text-muted-foreground">
@@ -224,6 +248,11 @@ export function FlowStepList({
             </div>
             {isBuiltinDisplayTool(step.tool) && (
               <BuiltinStepSummary stepId={step.id} tool={step.tool} input={step.input} names={names} />
+            )}
+            {step.tool === 'run_script' && typeof step.input.scriptId === 'string' && (
+              <div className="mt-2 font-mono text-xs" title={step.input.scriptId} data-testid={`flow-step-script-${step.id}`}>
+                <ScriptLine id={step.input.scriptId} names={names} />
+              </div>
             )}
             {!compact && (
               <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">

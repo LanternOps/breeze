@@ -116,7 +116,8 @@
       "create_alert": "Genera un avviso"
     },
     "notify": {
-      "channel": "Canale: {{channel}}"
+      "channel": "Canale: {{channel}}",
+      "openDelivery": "Apri le impostazioni di consegna"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Ancora nessuna esecuzione.",
     "emptyFiltered": "Nessuna esecuzione corrisponde a questo filtro.",
+    "newer_one": "{{count}} esecuzione più recente non è visualizzata.",
+    "newer_other": "{{count}} esecuzioni più recenti non sono visualizzate.",
+    "showNewest": "Mostra le esecuzioni più recenti",
     "status": {
       "queued": "In coda",
       "running": "In esecuzione",
@@ -283,9 +287,19 @@
     },
     "filter": {
       "label": "Stato",
-      "all": "Tutti gli stati"
+      "all": "Tutti gli stati",
+      "unknown": "Stato sconosciuto"
     },
-    "loadFailed": "Impossibile caricare le esecuzioni."
+    "scope": {
+      "limited": "Sono visualizzate solo le esecuzioni di {{org}}.",
+      "limitedUnnamed": "Sono visualizzate solo le esecuzioni dell'organizzazione selezionata.",
+      "all": "Sono visualizzate le esecuzioni di tutte le tue organizzazioni.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "showOne": "Mostra solo {{org}}",
+      "showOneUnnamed": "Mostra solo l'organizzazione selezionata"
+    },
+    "loadFailed": "Impossibile caricare le esecuzioni.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Mostra le esecuzioni dell'ultima lettura."
   },
   "runDetail": {
     "title": "Esecuzione del flusso",
@@ -448,7 +462,6 @@
     "title": "Consegne recenti",
     "empty": "Ancora nessuna consegna.",
     "loadFailed": "Impossibile caricare le consegne.",
-    "loadMore": "Carica altro",
     "hidden": "Gli ID di consegna e i valori dell’organizzazione sono nascosti con il tuo livello di accesso.",
     "columns": {
       "received": "Ricevuta",

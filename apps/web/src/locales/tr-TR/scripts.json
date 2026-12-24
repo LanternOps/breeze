@@ -44,7 +44,7 @@
       "firstDayEveryMonth": "Her ayın ilk günü gece yarısı",
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
-      "everyHourAtMinute": "Her saat her dakika {{minute}}",
+      "everyHourAtMinute": "Her saat, dakika {{minute}}",
       "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { flowTriggerViews, type FlowDocument, type FlowDocumentV1 } from '@breeze/shared';
+import { describeCron } from '../automations/describeCron';
 
 /**
  * Read-only summary of a flow's triggers, one line each (#5218, #13824). Shared by the detail
@@ -20,10 +21,11 @@ export function TriggerSummaries({ definition }: { definition: FlowDocument }) {
 
 export function TriggerSummary({ trigger }: { trigger: FlowDocumentV1['trigger'] }) {
   const { t } = useTranslation('flows');
+  const { t: tScripts } = useTranslation('scripts');
   const label = t(/* i18n-dynamic */ `trigger.${trigger.type}`);
   switch (trigger.type) {
     case 'schedule':
-      return <>{`${label}: ${trigger.cron} (${trigger.timezone})`}</>;
+      return <>{`${label}: ${describeCron(trigger.cron, tScripts) ?? trigger.cron} (${trigger.timezone})`}</>;
     case 'event': {
       const pairs = Object.entries(trigger.filter ?? {}).map(([k, v]) => `${k}=${String(v)}`);
       return <>{pairs.length > 0 ? `${label}: ${trigger.event} [${pairs.join(', ')}]` : `${label}: ${trigger.event}`}</>;

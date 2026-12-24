@@ -19,6 +19,7 @@ import { FlowOverviewTab } from './FlowOverviewTab';
 import { FLOWS_HREF, flowBreadcrumbs, flowHeader, hasWebhook, type DeleteHistory, type FlowRecord } from './flowRecordHeader';
 import { FlowRunDialog } from './FlowRunDialog';
 import { FlowRunsTab } from './FlowRunsTab';
+import { FLOW_RUNS_HASH_KEYS } from './flowRunsHash';
 import { FlowWebhookPanel } from './FlowWebhookPanel';
 
 async function loadFlow(flowId: string): Promise<FlowRecord> {
@@ -161,6 +162,7 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
       id: 'runs',
       label: t('tabs.runs'),
       icon: <ListChecks className="h-4 w-4" />,
+      hashKeys: FLOW_RUNS_HASH_KEYS,
       render: (f) => <FlowRunsTab flowId={f.id} ownerScope={f.ownerScope} />,
     },
     ...(hasWebhook(record)
