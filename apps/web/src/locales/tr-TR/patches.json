@@ -861,7 +861,11 @@
     "loading": "Bekletilen sürümler yükleniyor",
     "loadFailed": "Bekletilen sürümler yüklenemedi.",
     "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
-    "description": "Breeze'in iş ortağı hesabınızdaki hiçbir cihaza kurmayacağı sürümler.",
+    "description": "Breeze'in kurmayacağı sürümler. Bir sürüm, yalnızca tek bir organizasyon için bekletildiği belirtilmedikçe iş ortağı hesabınızdaki tüm cihazlar için geçerlidir.",
+    "onlyFor": "Yalnızca {{organization}} için. İkinci bir organizasyon bildirirse tümü için bekletilir.",
+    "oneOrganization": "bir organizasyon",
+    "holdForAll": "Tümü için beklet",
+    "holdForAllRow": "{{packageId}} {{version}} sürümünü tüm organizasyonlar için beklet",
     "holdButton": "Sürüm beklet",
     "empty": "Bekletilen sürüm yok.",
     "release": "Serbest bırak",
@@ -891,6 +895,7 @@
       "message": "{{packageId}} {{version}}, iş ortağı hesabınızdaki tüm cihazlara yeniden kurulabilecek."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}}, siz serbest bırakana kadar artık tüm organizasyonlar için bekletiliyor.",
       "released": "{{packageId}} {{version}} serbest bırakıldı",
       "held": "{{packageId}} {{version}} bekletiliyor"
     },
