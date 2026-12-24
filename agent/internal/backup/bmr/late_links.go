@@ -30,6 +30,7 @@ type setAside struct{ place, aside string }
 // the first file, once. One that leads through a recorded link that is still
 // missing comes late too.
 func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
+	r.knowPlaces() // As they are before the first link changes.
 	if len(r.makers) == 0 {
 		return nil
 	}

@@ -892,6 +892,34 @@ func TestRecoveryLinks_AStandingLinkBehindALinkToCome(t *testing.T) {
 	})
 }
 
+// A recorded link comes back and moves the place of another one before any
+// content is there. What stands at the first place is judged all the same.
+func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		m.folder(t, at("data"), systemOwner)
+		m.folder(t, at("data2/f"), fmt.Sprint(testUser))
+		m.folder(t, at("place"), systemOwner)
+		m.folder(t, at("system"), systemOwner)
+		m.link(t, at("data2"), at("alias"), systemOwner)
+		m.link(t, at("data2"), at("home"), systemOwner)
+		m.link(t, at("system"), at("data2/f/b"), fmt.Sprint(testUser))
+		res := recoverOwned(t, attested, order([]ownedEntry{
+			{path: at("alias"), link: at("data"), way: users()},
+			{path: at("alias/f/b"), link: at("place"), way: users()},
+			{path: at("alias/f/y"), content: "y", uid: -1},
+			{path: at("home/f/b/x"), content: "x", uid: -1},
+		})...)
+		wantNothingIn(t, at("system"))
+		if res.Status != "partial" || !strings.Contains(strings.Join(res.Warnings, "\n"), at("home/f/b/x")) {
+			t.Fatalf("%+v", res)
+		}
+	})
+}
+
 // A late link stays one if the content it is taken for is recorded where
 // another late link leads, not at its own place.
 func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {

@@ -111,6 +111,8 @@ func TestRecoveryLinks_WithWindowsLinks(t *testing.T) {
 		"behind a late link":          TestRecoveryLinks_ALinkBehindALateLink,
 		"where a late link leads":     TestRecoveryLinks_AStandingLinkWhereALateLinkLeads,
 		"a late link behind another":  TestRecoveryLinks_ALateLinkBehindALateLinkComesBack,
+		"behind a link to come":       TestRecoveryLinks_AStandingLinkBehindALinkToCome,
+		"where a link was":            TestRecoveryLinks_AStandingLinkWhereARecordedOneWas,
 		"every spelling":              TestRecoveryLinks_ARestoredFileStaysInEverySpelling,
 	} {
 		t.Run(name, func(t *testing.T) {
