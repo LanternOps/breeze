@@ -2316,7 +2316,7 @@
       "updated": "Updated",
       "actions": "Actions"
     },
-    "empty": "No baselines found. Create one to get started.",
+    "emptyHint": "Create a baseline to check devices against it and to apply it.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "No compliance data yet",
-      "description": "Activate a baseline and wait for the next drift evaluation cycle to see results here."
+      "description": "Activate a baseline and wait for the next drift evaluation cycle to see results here.",
+      "action": "Create or apply a baseline"
     },
     "cards": {
       "devicesEvaluated": "Devices Evaluated",

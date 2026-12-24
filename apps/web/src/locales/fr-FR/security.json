@@ -2316,7 +2316,7 @@
       "updated": "Mise à jour",
       "actions": "Actions"
     },
-    "empty": "Aucune référence trouvée. Créez-en un pour commencer.",
+    "emptyHint": "Créez une référence pour y comparer les appareils et l’appliquer.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "Aucune donnée de conformité pour l’instant",
-      "description": "Activez une référence et attendez le prochain cycle d’évaluation de dérive pour voir les résultats ici."
+      "description": "Activez une référence et attendez le prochain cycle d’évaluation de dérive pour voir les résultats ici.",
+      "action": "Créer ou appliquer une référence"
     },
     "cards": {
       "devicesEvaluated": "Dispositifs évalués",

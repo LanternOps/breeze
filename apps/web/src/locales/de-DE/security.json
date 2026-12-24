@@ -2316,7 +2316,7 @@
       "updated": "Aktualisiert",
       "actions": "Aktionen"
     },
-    "empty": "Keine Baselines gefunden. Erstellen Sie zunächst eine Baseline.",
+    "emptyHint": "Erstellen Sie eine Baseline, um Geräte damit abzugleichen und sie anzuwenden.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "Noch keine Compliance-Daten",
-      "description": "Aktivieren Sie eine Basislinie und warten Sie auf den nächsten Driftauswertungszyklus, um hier Ergebnisse zu sehen."
+      "description": "Aktivieren Sie eine Basislinie und warten Sie auf den nächsten Driftauswertungszyklus, um hier Ergebnisse zu sehen.",
+      "action": "Baseline erstellen oder anwenden"
     },
     "cards": {
       "devicesEvaluated": "Bewertete Geräte",

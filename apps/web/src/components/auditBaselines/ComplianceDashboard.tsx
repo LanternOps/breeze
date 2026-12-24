@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { Monitor, CheckCircle2, AlertTriangle, BarChart3 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { EmptyState } from '../shared/EmptyState';
 import { useOrgStore } from '../../stores/orgStore';
 
 type BaselineSummary = {
@@ -99,13 +100,21 @@ export default function ComplianceDashboard() {
 
   if (!data || data.totalDevices === 0) {
     return (
-      <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
-        <BarChart3 className="mx-auto h-10 w-10 text-muted-foreground" />
-        <h3 className="mt-4 text-sm font-semibold">{t('auditBaselinesComplianceDashboard.empty.title')}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('auditBaselinesComplianceDashboard.empty.description')}
-        </p>
-      </div>
+      <EmptyState
+        icon={<BarChart3 className="h-7 w-7" />}
+        title={t('auditBaselinesComplianceDashboard.empty.title')}
+        description={t('auditBaselinesComplianceDashboard.empty.description')}
+        action={
+          <a
+            href="#baselines"
+            data-testid="audit-baselines-open-list"
+            className="inline-flex items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('auditBaselinesComplianceDashboard.empty.action')}
+          </a>
+        }
+        testId="audit-baselines-dashboard-empty"
+      />
     );
   }
 

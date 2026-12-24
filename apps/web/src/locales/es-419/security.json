@@ -2316,7 +2316,7 @@
       "updated": "Actualizado",
       "actions": "Acciones"
     },
-    "empty": "No se encontraron líneas de base. Cree uno para comenzar.",
+    "emptyHint": "Cree una línea de base para comparar los dispositivos con ella y aplicarla.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "Aún no hay datos de cumplimiento",
-      "description": "Active una línea de base y espere el siguiente ciclo de evaluación de deriva para ver los resultados aquí."
+      "description": "Active una línea de base y espere el siguiente ciclo de evaluación de deriva para ver los resultados aquí.",
+      "action": "Crear o aplicar una línea de base"
     },
     "cards": {
       "devicesEvaluated": "Dispositivos evaluados",

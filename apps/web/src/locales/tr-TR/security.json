@@ -2316,7 +2316,7 @@
       "updated": "Güncellendi",
       "actions": "Eylemler"
     },
-    "empty": "Taban çizgisi bulunamadı. Başlamak için bir tane oluşturun.",
+    "emptyHint": "Cihazları karşılaştırmak ve uygulamak için bir taban çizgisi oluşturun.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "Henüz uyumluluk verisi yok",
-      "description": "Bir taban çizgisini etkinleştirin ve sonuçları burada görmek için bir sonraki sapma değerlendirme döngüsünü bekleyin."
+      "description": "Bir taban çizgisini etkinleştirin ve sonuçları burada görmek için bir sonraki sapma değerlendirme döngüsünü bekleyin.",
+      "action": "Taban çizgisi oluştur veya uygula"
     },
     "cards": {
       "devicesEvaluated": "Değerlendirilen Cihazlar",

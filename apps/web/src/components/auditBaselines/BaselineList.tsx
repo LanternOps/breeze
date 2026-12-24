@@ -5,6 +5,7 @@ import { Plus, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { EmptyState } from '../shared/EmptyState';
 import { useOrgStore } from '../../stores/orgStore';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
 
@@ -103,6 +104,17 @@ export default function BaselineList() {
     );
   }
 
+  const newButton = (
+    <button
+      type="button"
+      onClick={() => setModalBaseline(null)}
+      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+    >
+      <Plus className="h-4 w-4" />
+      {t('auditBaselinesBaselineList.actions.newBaseline')}
+    </button>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -110,14 +122,7 @@ export default function BaselineList() {
           {t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })}
         </p>
         {canManage ? (
-          <button
-            type="button"
-            onClick={() => setModalBaseline(null)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('auditBaselinesBaselineList.actions.newBaseline')}
-          </button>
+          baselines.length > 0 && newButton
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="audit-baselines-read-only">
             {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
@@ -131,6 +136,14 @@ export default function BaselineList() {
         </div>
       )}
 
+      {baselines.length === 0 ? (
+        <EmptyState
+          title={t('cisHardeningCisBaselinesTab.empty')}
+          description={canManage ? t('auditBaselinesBaselineList.emptyHint') : undefined}
+          action={canManage ? newButton : undefined}
+          testId="audit-baselines-empty"
+        />
+      ) : (
       <div className="rounded-lg border bg-card shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
@@ -144,14 +157,7 @@ export default function BaselineList() {
             </tr>
           </thead>
           <tbody>
-            {baselines.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                  {canManage ? t('auditBaselinesBaselineList.empty') : t('cisHardeningCisBaselinesTab.empty')}
-                </td>
-              </tr>
-            ) : (
-              baselines.map((bl) => (
+            {baselines.map((bl) => (
                 <tr key={bl.id} className="border-b last:border-0 hover:bg-muted/20">
                   <td className="px-4 py-3">
                     <a
@@ -217,11 +223,11 @@ export default function BaselineList() {
                     </div>
                   </td>
                 </tr>
-              ))
-            )}
+            ))}
           </tbody>
         </table>
       </div>
+      )}
 
       {modalBaseline !== undefined && (
         <BaselineFormModal

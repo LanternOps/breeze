@@ -2316,7 +2316,7 @@
       "updated": "Aggiornata",
       "actions": "Azioni"
     },
-    "empty": "Nessuna baseline trovata. Creane una per iniziare.",
+    "emptyHint": "Crea una baseline per confrontarla con i dispositivi e applicarla.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2424,7 +2424,8 @@
     },
     "empty": {
       "title": "Nessun dato di conformità ancora",
-      "description": "Attiva una baseline e attendi il prossimo ciclo di valutazione del drift per vedere i risultati qui."
+      "description": "Attiva una baseline e attendi il prossimo ciclo di valutazione del drift per vedere i risultati qui.",
+      "action": "Crea o applica una baseline"
     },
     "cards": {
       "devicesEvaluated": "Dispositivi valutati",
