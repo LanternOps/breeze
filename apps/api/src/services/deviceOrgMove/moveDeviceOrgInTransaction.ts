@@ -160,6 +160,8 @@ export interface MoveDeviceOrgResult {
   alertChildRewrite: AlertChildOrgRewriteCounts | null;
   /** #3257 W05 — custom-field values re-pointed / dropped. */
   customFieldRehome: { rehomed: number; dropped: number };
+  /** Memberships in static groups that ended: nothing brings them back, unlike a dynamic group's rule. */
+  staticGroupMembershipsRemoved: number;
   /**
    * #7900 W02 — ticket links the move deleted. The caller passes them to
    * scheduleTicketLinkRemovalNotes once the move is final (never from inside
@@ -1017,9 +1019,15 @@ export async function moveDeviceOrgInTransaction(
   // getDeviceOrgDenormalizedTables(): the loop's UPDATE below now matches
   // nothing, and is retained as the backstop for any devices.org_id
   // writer that somehow reaches the loop without this delete.
-  await tx.execute(
-    sql`DELETE FROM device_group_memberships WHERE device_id = ${deviceId}::uuid`,
+  const [endedMemberships] = await tx.execute<{ static_groups: number }>(
+    sql`WITH ended AS (
+          DELETE FROM device_group_memberships WHERE device_id = ${deviceId}::uuid RETURNING group_id
+        )
+        SELECT count(*)::int AS static_groups
+          FROM ended JOIN device_groups g ON g.id = ended.group_id
+         WHERE g.type = 'static'`,
   );
+  const staticGroupMembershipsRemoved = Number(endedMemberships?.static_groups ?? 0);
 
   // device_function_assessments.run_id anchors
   // device_function_assessments_run_org_fk ((run_id, org_id) ->
@@ -1574,6 +1582,7 @@ export async function moveDeviceOrgInTransaction(
     currencyGuard,
     alertChildRewrite,
     customFieldRehome,
+    staticGroupMembershipsRemoved,
     removedTicketLinks,
     expiredElevationRequests,
     removedConfigPolicyAssignments,

@@ -3,7 +3,7 @@ import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchForOrg } from '@/lib/orgFetch';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { extractApiError } from '../lib/apiError';
+import { apiErrorMessage } from '../lib/apiErrorMessage';
 import { isAuthFailure, scriptOutcomeNotKnown } from '../lib/scriptExecute';
 import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
@@ -109,7 +109,7 @@ function bulkCommandFailureLabel(code: BulkCommandFailureCode): string {
 async function getErrorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const data = await response.json();
-    return extractApiError(data, fallback);
+    return apiErrorMessage(data, fallback);
   } catch {
     return fallback;
   }
@@ -446,7 +446,7 @@ export async function executeScript(
   const answer = await response.json().catch(() => null) as
     (Partial<ScriptAdmissionResult> & { code?: string }) | null;
   if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
-  if (!response.ok) throw new Error(extractApiError(answer, 'Failed to execute script'));
+  if (!response.ok) throw new Error(apiErrorMessage(answer, 'Failed to execute script'));
   if (!Array.isArray(answer?.targets)) throw notKnown();
   return answer as ScriptAdmissionResult;
 }
@@ -459,6 +459,8 @@ export interface RemoveDeviceOptions {
    * zombie agents nobody notices (owner decision 2026-08-24).
    */
   uninstallAgent: boolean;
+  /** The page is going away: the request must outlive it. */
+  keepalive?: boolean;
 }
 
 export async function decommissionDevice(
@@ -469,6 +471,7 @@ export async function decommissionDevice(
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uninstallAgent: opts.uninstallAgent }),
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 
   if (!response.ok) {
@@ -788,7 +791,7 @@ export async function startBulkPurge(deviceIds: string[]): Promise<BulkPurgeStar
       | { error?: unknown; rejected?: BulkLifecycleFailure[] }
       | null;
     const message = body
-      ? extractApiError(body, 'Failed to start the permanent delete')
+      ? apiErrorMessage(body, 'Failed to start the permanent delete')
       : 'Failed to start the permanent delete';
     if (response.status === 409) {
       throw new BulkPurgeRejectedError(message, body?.rejected ?? []);
@@ -919,6 +922,13 @@ export interface MoveDeviceOrgBody {
 export interface MoveDeviceOrgResult {
   success: true;
   device: Record<string, unknown> | null;
+  /** What the move dropped; absent in the answer of an older server. */
+  lost?: MoveDeviceOrgLosses;
+}
+
+export interface MoveDeviceOrgLosses {
+  customFieldValues: number;
+  staticGroupMemberships: number;
 }
 
 /**

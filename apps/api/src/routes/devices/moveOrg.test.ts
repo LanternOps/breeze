@@ -1366,7 +1366,7 @@ describe('POST /devices/:id/move-org', () => {
         body: JSON.stringify({ orgId: TARGET_ORG, siteId: TARGET_SITE, stepUpGrant: GRANT_ID }),
       });
       expect(res.status).toBe(200);
-      return rigged;
+      return { ...rigged, body: await res.json() };
     }
 
     /** The one statement issued against `table`, collapsed to a single line. */
@@ -1586,6 +1586,16 @@ describe('POST /devices/:id/move-org', () => {
       for (const row of auditRows) {
         expect(row.details).not.toHaveProperty('alertChildRewrite');
       }
+    });
+
+    it('answers how many custom field values and static group memberships the move dropped', async () => {
+      executeResultFor = (text) => {
+        if (text.includes('breeze_rehome_device_custom_field_values')) return [{ rehomed: 1, dropped: 2 }];
+        if (text.includes('DELETE FROM device_group_memberships')) return [{ static_groups: 3 }];
+        return null;
+      };
+      const { body } = await moveDevice();
+      expect(body.lost).toEqual({ customFieldValues: 2, staticGroupMemberships: 3 });
     });
 
     it('#12491: names the removed config policy assignments on the source row and only counts them on the target row', async () => {

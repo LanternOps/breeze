@@ -277,6 +277,53 @@ describe('DeviceGroupFormDialog', () => {
   });
 });
 
+describe('DeviceGroupFormDialog for a user limited to sites', () => {
+  const sites = [{ id: 'site-1', name: 'Berlin' }, { id: 'site-2', name: 'Hamburg' }];
+  function serveSites(limited: boolean, list = sites) {
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method === 'POST') return response({ data: { id: 'saved-group', name: 'Saved' } }, 201);
+      if (String(url).startsWith('/orgs/sites')) return response({ data: list, ...(limited ? { limitedToSites: true } : {}) });
+      return response({ data: [], total: 0 });
+    });
+  }
+  const open = (props = {}) => {
+    auth('organization', false);
+    render(<DeviceGroupFormDialog open mode="create" onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+  };
+
+  it('asks for one of their sites, does not save without it, and sends it', async () => {
+    serveSites(true);
+    open();
+    const site = await screen.findByLabelText('Site');
+    expect([...site.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Select a site', 'Berlin', 'Hamburg']);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Front desk');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByText('Choose the site of the group.')).toBeInTheDocument();
+    expect(savedCall('POST')).toBeUndefined();
+
+    await userEvent.selectOptions(site, 'site-2');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(savedCall('POST')).toBeDefined());
+    expect(JSON.parse(String(savedCall('POST')![1]?.body))).toMatchObject({ name: 'Front desk', siteId: 'site-2' });
+  });
+
+  it('chooses the only site by itself and offers only its devices', async () => {
+    serveSites(true, [sites[0]!]);
+    open();
+    expect(await screen.findByLabelText('Site')).toHaveValue('site-1');
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => String(url).startsWith('/devices/options') && String(url).includes('siteId=site-1'))).toBe(true));
+  });
+
+  it('does not ask a user who may use every site', async () => {
+    serveSites(false);
+    open();
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'))).toBe(true));
+    await settle();
+    expect(screen.queryByLabelText('Site')).toBeNull();
+  });
+});
+
 describe('DeviceGroupFormDialog from a target picker (organizationOnly)', () => {
   it('creates an organization group in the pinned org with no owner choice, even in the All-organizations view', async () => {
     serve();

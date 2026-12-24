@@ -45,6 +45,39 @@ import "../../lib/i18n";
  */
 const removing = new Map<string, "undo" | "sending">();
 
+/** How long a removal waits for Undo. */
+const UNDO_MS = 5000;
+
+/**
+ * Sends a removal once its time for Undo is over, or at once when the page goes
+ * away before that: the person confirmed it, so a reload must not drop it.
+ * Returns what Undo calls; false = too late, the request is on its way.
+ */
+function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): () => boolean {
+  removing.set(deviceId, "undo");
+  let settled = false;
+  const settle = () => {
+    if (settled) return false;
+    settled = true;
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", onLeave);
+    return true;
+  };
+  const start = (leaving: boolean) => {
+    if (!settle()) return;
+    removing.set(deviceId, "sending");
+    void send(leaving).finally(() => removing.delete(deviceId));
+  };
+  const onLeave = () => start(true);
+  const timer = setTimeout(() => start(false), UNDO_MS);
+  window.addEventListener("pagehide", onLeave);
+  return () => {
+    if (!settle()) return false;
+    removing.delete(deviceId);
+    return true;
+  };
+}
+
 export interface DeviceRecordActionsHost {
   deviceId: string;
   /** The device as the host last read it; null until then. */
@@ -160,10 +193,11 @@ export function useDeviceRecordActions({
 
   // `force` is only ever true when the operator chose "Delete anyway" in the
   // force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
-  const runPermanentDelete = async (device: Device, force: boolean) => {
+  const runPermanentDelete = async (device: Device, force: boolean, keepalive = false) => {
     try {
       await permanentDeleteRequest(device.id, {
         force,
+        keepalive,
         errorFallback: `Failed to delete ${named(device)}`,
       });
       // No warning branch: the API returns `{ success: true }` and nothing
@@ -436,28 +470,13 @@ export function useDeviceRecordActions({
         }
 
         case "decommission": {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let cancelled = false;
-          removing.set(device.id, "undo");
-          showToast({
-            type: "undo",
-            message: `Removing "${named(device)}"...`,
-            duration: 5000,
-            onUndo: () => {
-              cancelled = true;
-              removing.delete(device.id);
-              showToast({
-                type: "success",
-                message: t("deviceDetailPage.decommissionCancelled"),
-                duration: 2000,
-              });
-            },
-          });
-          setTimeout(async () => {
-            if (cancelled) return;
-            removing.set(device.id, "sending");
+          // The request waits 5 seconds, so that Undo can stop it.
+          const undo = removeAfterUndo(device.id, async (leaving) => {
             try {
-              await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
+              await decommissionDevice(device.id, {
+                uninstallAgent: opts?.uninstallAgent ?? true,
+                keepalive: leaving,
+              });
               showToast({
                 type: "success",
                 message: `${named(device)} has been removed`,
@@ -471,10 +490,21 @@ export function useDeviceRecordActions({
                     ? err.message
                     : `Failed to remove ${named(device)}`,
               });
-            } finally {
-              removing.delete(device.id);
             }
-          }, 5000);
+          });
+          showToast({
+            type: "undo",
+            message: `Removing "${named(device)}"...`,
+            duration: UNDO_MS,
+            onUndo: () => {
+              if (!undo()) return void refuseBusy();
+              showToast({
+                type: "success",
+                message: t("deviceDetailPage.decommissionCancelled"),
+                duration: 2000,
+              });
+            },
+          });
           return;
         }
 
@@ -501,16 +531,14 @@ export function useDeviceRecordActions({
         }
 
         case "permanent-delete": {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let pdCancelled = false;
-          removing.set(device.id, "undo");
+          // The request waits 5 seconds, so that Undo can stop it.
+          const undo = removeAfterUndo(device.id, (leaving) => runPermanentDelete(device, false, leaving));
           showToast({
             type: "undo",
             message: `Permanently deleting "${named(device)}"...`,
-            duration: 5000,
+            duration: UNDO_MS,
             onUndo: () => {
-              pdCancelled = true;
-              removing.delete(device.id);
+              if (!undo()) return void refuseBusy();
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.permanentDeleteCancelled"),
@@ -518,12 +546,6 @@ export function useDeviceRecordActions({
               });
             },
           });
-          setTimeout(async () => {
-            if (pdCancelled) return;
-            removing.set(device.id, "sending");
-            await runPermanentDelete(device, false);
-            removing.delete(device.id);
-          }, 5000);
           return;
         }
 
@@ -669,10 +691,14 @@ export function useDeviceRecordActions({
           open
           device={{ id: device.id, hostname: named(device), orgId: device.orgId, orgName: device.orgName }}
           onClose={() => setMoveOrgDialogOpen(false)}
-          onCompleted={({ targetOrgName }) => {
+          onCompleted={({ targetOrgName, lost }) => {
             showToast({
               type: "success",
-              message: t("deviceDetailPage.movedToOrg", { hostname: named(device), orgName: targetOrgName }),
+              message: [
+                t("deviceDetailPage.movedToOrg", { hostname: named(device), orgName: targetOrgName }),
+                lost && lost.customFieldValues > 0 && t("deviceDetailPage.movedLostValues", { count: lost.customFieldValues }),
+                lost && lost.staticGroupMemberships > 0 && t("deviceDetailPage.movedLostGroups", { count: lost.staticGroupMemberships }),
+              ].filter(Boolean).join(". "),
             });
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.

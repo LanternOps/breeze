@@ -553,7 +553,8 @@
       "matchCount_one": "Gerät stimmt überein",
       "matchCount_other": "Geräte stimmen überein",
       "showing": "{{shown}} von {{total}} werden angezeigt",
-      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien"
+      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien",
+      "loadFailed": "Die passenden Geräte konnten nicht geladen werden"
     },
     "operators": {
       "equals": "ist",

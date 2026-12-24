@@ -899,7 +899,11 @@
       "queued": "Agent restart requested for {{hostname}}. The watchdog runs it on its next check-in.",
       "alreadyPending": "An agent restart for {{hostname}} is already waiting for the watchdog.",
       "failed": "Failed to request an agent restart for {{hostname}}"
-    }
+    },
+    "movedLostValues_one": "{{count}} custom field value was removed",
+    "movedLostValues_other": "{{count}} custom field values were removed",
+    "movedLostGroups_one": "{{count}} static group membership ended",
+    "movedLostGroups_other": "{{count}} static group memberships ended"
   },
   "deviceDetails": {
     "overview": "Overview",
@@ -3216,7 +3220,13 @@
     "genericError": "Failed to move the device.",
     "timeout": "The move is taking longer than expected and may still be completing on the server. Wait a minute, then refresh the page to check which organization the device is in before trying again.",
     "pamMoveActive": "This device has a privileged-access (PAM) session that has not finished cleanup. Wait for it to close, then move the device again.",
-    "pamMoveBlocked": "This device has privileged-access (PAM) history, and moving PAM devices between organizations is not enabled on this deployment."
+    "pamMoveBlocked": "This device has privileged-access (PAM) history, and moving PAM devices between organizations is not enabled on this deployment.",
+    "lossesUnread": "The move removes values of custom fields that the new organization does not have, and memberships in static groups. They do not come back.",
+    "lossesHeading": "Lost with the move",
+    "lossesCustomFields_one": "The value of a custom field that the new organization does not have: {{names}}",
+    "lossesCustomFields_other": "{{count}} values of custom fields that the new organization does not have: {{names}}",
+    "lossesStaticGroups_one": "The membership in a static group: {{names}}",
+    "lossesStaticGroups_other": "Memberships in {{count}} static groups: {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "No admitted devices are proposed for removal now.",
         "failed": "Could not remove the devices. They stay admitted."
       }
-    }
+    },
+    "siteRequired": "Choose the site of the group."
   },
   "groupEvaluation": {
     "evaluated": "Evaluated {{time}}",

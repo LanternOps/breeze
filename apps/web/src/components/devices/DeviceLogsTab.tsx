@@ -1,3 +1,6 @@
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { readBody } from "../shared/states/useRead";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -174,7 +177,7 @@ export default function DeviceLogsTab({
   const { t } = useTranslation("devices");
   const [logs, setLogs] = useState<DeviceLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -236,7 +239,7 @@ export default function DeviceLogsTab({
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -256,25 +259,11 @@ export default function DeviceLogsTab({
       const response = await fetchWithAuth(
         `/devices/${deviceId}/eventlogs?${params}`,
       );
-      if (!response.ok) {
-        let detail = `Failed to fetch device logs (HTTP ${response.status})`;
-        try {
-          const body = await response.json();
-          if (body.error) detail = body.error;
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) throw e;
-        }
-        throw new Error(detail);
-      }
-      const json = await response.json();
+      const json = await readBody<{ data?: DeviceLog[]; pagination?: { total?: number } }>(response);
       setLogs(json.data ?? []);
       setTotal(json.pagination?.total ?? 0);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceLogsTab.failedToFetchDeviceLogs"),
-      );
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -310,16 +299,12 @@ export default function DeviceLogsTab({
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchLogs}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceLogsTab.retry")}{" "}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={() => void fetchLogs()}
+        title={t("deviceLogsTab.failedToFetchDeviceLogs")}
+        testId="device-logs-error"
+      />
     );
   }
 

@@ -899,7 +899,11 @@
       "queued": "Riavvio dell’agente richiesto per {{hostname}}. Il watchdog lo eseguirà al prossimo check-in.",
       "alreadyPending": "Un riavvio dell’agente per {{hostname}} è già in attesa del watchdog.",
       "failed": "Impossibile richiedere il riavvio dell’agente per {{hostname}}"
-    }
+    },
+    "movedLostValues_one": "{{count}} valore di campo personalizzato è stato rimosso",
+    "movedLostValues_other": "{{count}} valori di campi personalizzati sono stati rimossi",
+    "movedLostGroups_one": "{{count}} appartenenza a un gruppo statico è terminata",
+    "movedLostGroups_other": "{{count}} appartenenze a gruppi statici sono terminate"
   },
   "deviceDetails": {
     "overview": "Panoramica",
@@ -3216,7 +3220,13 @@
     "genericError": "Impossibile spostare il dispositivo.",
     "timeout": "Lo spostamento sta richiedendo più tempo del previsto e potrebbe essere ancora in corso sul server. Attendi un minuto, quindi aggiorna la pagina per verificare in quale organizzazione si trova il dispositivo prima di riprovare.",
     "pamMoveActive": "Questo dispositivo ha una sessione di accesso privilegiato (PAM) che non ha ancora completato la pulizia. Attendi che si chiuda, poi sposta di nuovo il dispositivo.",
-    "pamMoveBlocked": "Questo dispositivo ha una cronologia di accesso privilegiato (PAM) e lo spostamento di dispositivi PAM tra organizzazioni non è abilitato in questa distribuzione."
+    "pamMoveBlocked": "Questo dispositivo ha una cronologia di accesso privilegiato (PAM) e lo spostamento di dispositivi PAM tra organizzazioni non è abilitato in questa distribuzione.",
+    "lossesUnread": "Lo spostamento rimuove i valori dei campi personalizzati che la nuova organizzazione non ha e le appartenenze ai gruppi statici. Non tornano.",
+    "lossesHeading": "Perso con lo spostamento",
+    "lossesCustomFields_one": "Il valore di un campo personalizzato che la nuova organizzazione non ha: {{names}}",
+    "lossesCustomFields_other": "{{count}} valori di campi personalizzati che la nuova organizzazione non ha: {{names}}",
+    "lossesStaticGroups_one": "L’appartenenza a un gruppo statico: {{names}}",
+    "lossesStaticGroups_other": "Appartenenze a {{count}} gruppi statici: {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "Al momento nessun dispositivo ammesso è proposto per la rimozione.",
         "failed": "Impossibile rimuovere i dispositivi. Restano ammessi."
       }
-    }
+    },
+    "siteRequired": "Scegli il sito del gruppo."
   },
   "groupEvaluation": {
     "evaluated": "Valutato {{time}}",

@@ -553,7 +553,8 @@
       "matchCount_one": "coincidencia de dispositivo",
       "matchCount_other": "los dispositivos coinciden",
       "showing": "Mostrando {{shown}} de {{total}}",
-      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales"
+      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales",
+      "loadFailed": "No se pudieron cargar los dispositivos coincidentes"
     },
     "operators": {
       "equals": "es",

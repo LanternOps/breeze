@@ -899,7 +899,11 @@
       "queued": "Redémarrage de l’agent demandé pour {{hostname}}. Le watchdog l’exécutera à sa prochaine connexion.",
       "alreadyPending": "Un redémarrage de l’agent de {{hostname}} attend déjà le watchdog.",
       "failed": "Impossible de demander le redémarrage de l’agent pour {{hostname}}"
-    }
+    },
+    "movedLostValues_one": "{{count}} valeur de champ personnalisé a été supprimée",
+    "movedLostValues_other": "{{count}} valeurs de champs personnalisés ont été supprimées",
+    "movedLostGroups_one": "{{count}} appartenance à un groupe statique a pris fin",
+    "movedLostGroups_other": "{{count}} appartenances à des groupes statiques ont pris fin"
   },
   "deviceDetails": {
     "overview": "Aperçu",
@@ -3216,7 +3220,13 @@
     "genericError": "Impossible de déplacer l'appareil.",
     "timeout": "Le déplacement prend plus de temps que prévu et est peut-être encore en cours sur le serveur. Attendez une minute, puis actualisez la page pour vérifier dans quelle organisation se trouve l'appareil avant de réessayer.",
     "pamMoveActive": "Cet appareil a une session d'accès privilégié (PAM) dont le nettoyage n'est pas terminé. Attendez qu'elle se ferme, puis déplacez de nouveau l'appareil.",
-    "pamMoveBlocked": "Cet appareil a un historique d'accès privilégié (PAM), et le déplacement d'appareils PAM entre organisations n'est pas activé sur ce déploiement."
+    "pamMoveBlocked": "Cet appareil a un historique d'accès privilégié (PAM), et le déplacement d'appareils PAM entre organisations n'est pas activé sur ce déploiement.",
+    "lossesUnread": "Le déplacement supprime les valeurs des champs personnalisés que la nouvelle organisation n’a pas, ainsi que les appartenances aux groupes statiques. Elles ne reviennent pas.",
+    "lossesHeading": "Perdu lors du déplacement",
+    "lossesCustomFields_one": "La valeur d’un champ personnalisé que la nouvelle organisation n’a pas : {{names}}",
+    "lossesCustomFields_other": "{{count}} valeurs de champs personnalisés que la nouvelle organisation n’a pas : {{names}}",
+    "lossesStaticGroups_one": "L’appartenance à un groupe statique : {{names}}",
+    "lossesStaticGroups_other": "Appartenances à {{count}} groupes statiques : {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "Aucun appareil admis n’est proposé au retrait pour le moment.",
         "failed": "Impossible de retirer les appareils. Ils restent admis."
       }
-    }
+    },
+    "siteRequired": "Choisissez le site du groupe."
   },
   "groupEvaluation": {
     "evaluated": "Évalué {{time}}",

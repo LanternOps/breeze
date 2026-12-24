@@ -899,7 +899,11 @@
       "queued": "Se solicitó el reinicio del agente en {{hostname}}. El watchdog lo ejecutará en su próxima conexión.",
       "alreadyPending": "Ya hay un reinicio del agente de {{hostname}} esperando al watchdog.",
       "failed": "No se pudo solicitar el reinicio del agente en {{hostname}}"
-    }
+    },
+    "movedLostValues_one": "Se eliminó {{count}} valor de campo personalizado",
+    "movedLostValues_other": "Se eliminaron {{count}} valores de campos personalizados",
+    "movedLostGroups_one": "Terminó {{count}} pertenencia a un grupo estático",
+    "movedLostGroups_other": "Terminaron {{count}} pertenencias a grupos estáticos"
   },
   "deviceDetails": {
     "overview": "Descripción general",
@@ -3216,7 +3220,13 @@
     "genericError": "No se pudo mover el dispositivo.",
     "timeout": "El traslado está tardando más de lo esperado y es posible que aún se esté completando en el servidor. Espera un minuto y luego actualiza la página para comprobar en qué organización está el dispositivo antes de volver a intentarlo.",
     "pamMoveActive": "Este dispositivo tiene una sesión de acceso privilegiado (PAM) que aún no terminó de limpiarse. Espere a que se cierre y luego vuelva a mover el dispositivo.",
-    "pamMoveBlocked": "Este dispositivo tiene historial de acceso privilegiado (PAM), y mover dispositivos con PAM entre organizaciones no está habilitado en esta implementación."
+    "pamMoveBlocked": "Este dispositivo tiene historial de acceso privilegiado (PAM), y mover dispositivos con PAM entre organizaciones no está habilitado en esta implementación.",
+    "lossesUnread": "El traslado elimina los valores de los campos personalizados que la nueva organización no tiene y las pertenencias a grupos estáticos. No se recuperan.",
+    "lossesHeading": "Se pierde con el traslado",
+    "lossesCustomFields_one": "El valor de un campo personalizado que la nueva organización no tiene: {{names}}",
+    "lossesCustomFields_other": "{{count}} valores de campos personalizados que la nueva organización no tiene: {{names}}",
+    "lossesStaticGroups_one": "La pertenencia a un grupo estático: {{names}}",
+    "lossesStaticGroups_other": "Pertenencias a {{count}} grupos estáticos: {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "Ahora no hay dispositivos admitidos propuestos para quitar.",
         "failed": "No se pudieron quitar los dispositivos. Siguen admitidos."
       }
-    }
+    },
+    "siteRequired": "Elija el sitio del grupo."
   },
   "groupEvaluation": {
     "evaluated": "Se evaluó {{time}}",

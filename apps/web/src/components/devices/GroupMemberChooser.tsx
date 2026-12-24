@@ -27,18 +27,21 @@ export function GroupMemberChooser({
   selectedIds,
   onChange,
   orgId,
+  siteId,
 }: {
   selectedIds: string[];
   onChange: (deviceId: string, checked: boolean) => void;
   /** The organization that owns the group. Undefined = the switcher's. */
   orgId?: string;
+  /** The site the group belongs to: only its devices are offered. */
+  siteId?: string;
 }) {
   const { t } = useTranslation("devices");
   const [query, setQuery] = useState("");
   const search = query.trim();
   const filter = useMemo(() => (search ? searchFilter(search) : null), [search]);
-  const all = useDeviceOptions({ orgId, includeIds: selectedIds, limit: PAGE_SIZE });
-  const found = useFilteredDeviceOptions({ filter, osTypes: OS_TYPES, orgId });
+  const all = useDeviceOptions({ orgId, siteId, includeIds: selectedIds, limit: PAGE_SIZE });
+  const found = useFilteredDeviceOptions({ filter, osTypes: OS_TYPES, orgId, siteId });
   const result = found ?? all;
 
   const listed = useMemo(

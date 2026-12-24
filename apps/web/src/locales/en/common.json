@@ -553,7 +553,8 @@
       "matchCount_one": "device match",
       "matchCount_other": "devices match",
       "showing": "Showing {{shown}} of {{total}}",
-      "noMatches": "No devices match the current filter criteria"
+      "noMatches": "No devices match the current filter criteria",
+      "loadFailed": "The matching devices could not be loaded"
     },
     "operators": {
       "equals": "is",

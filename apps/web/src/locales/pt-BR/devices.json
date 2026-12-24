@@ -899,7 +899,11 @@
       "queued": "Reinício do agente solicitado para {{hostname}}. O watchdog o executa no próximo check-in.",
       "alreadyPending": "Já há um reinício do agente de {{hostname}} aguardando o watchdog.",
       "failed": "Não foi possível solicitar o reinício do agente para {{hostname}}"
-    }
+    },
+    "movedLostValues_one": "{{count}} valor de campo personalizado foi removido",
+    "movedLostValues_other": "{{count}} valores de campos personalizados foram removidos",
+    "movedLostGroups_one": "{{count}} participação em grupo estático foi encerrada",
+    "movedLostGroups_other": "{{count}} participações em grupos estáticos foram encerradas"
   },
   "deviceDetails": {
     "overview": "Visão geral",
@@ -3216,7 +3220,13 @@
     "genericError": "Não foi possível mover o dispositivo.",
     "timeout": "A movimentação está demorando mais do que o esperado e talvez ainda esteja sendo concluída no servidor. Aguarde um minuto e atualize a página para verificar em qual organização o dispositivo está antes de tentar novamente.",
     "pamMoveActive": "Este dispositivo tem uma sessão de acesso privilegiado (PAM) que ainda não terminou a limpeza. Aguarde o encerramento e mova o dispositivo novamente.",
-    "pamMoveBlocked": "Este dispositivo tem histórico de acesso privilegiado (PAM), e mover dispositivos com PAM entre organizações não está habilitado nesta implantação."
+    "pamMoveBlocked": "Este dispositivo tem histórico de acesso privilegiado (PAM), e mover dispositivos com PAM entre organizações não está habilitado nesta implantação.",
+    "lossesUnread": "A mudança remove valores de campos personalizados que a nova organização não tem e participações em grupos estáticos. Eles não voltam.",
+    "lossesHeading": "Perdido na mudança",
+    "lossesCustomFields_one": "O valor de um campo personalizado que a nova organização não tem: {{names}}",
+    "lossesCustomFields_other": "{{count}} valores de campos personalizados que a nova organização não tem: {{names}}",
+    "lossesStaticGroups_one": "A participação em um grupo estático: {{names}}",
+    "lossesStaticGroups_other": "Participações em {{count}} grupos estáticos: {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "Nenhum dispositivo admitido está proposto para remoção agora.",
         "failed": "Não foi possível remover os dispositivos. Eles continuam admitidos."
       }
-    }
+    },
+    "siteRequired": "Escolha o local do grupo."
   },
   "groupEvaluation": {
     "evaluated": "Avaliado {{time}}",

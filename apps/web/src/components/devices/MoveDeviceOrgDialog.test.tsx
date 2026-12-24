@@ -517,6 +517,76 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     });
   });
 
+  describe('what the move drops: custom field values and static group memberships', () => {
+    const FIELDS = [
+      { id: 'f1', name: 'Asset owner', fieldKey: 'asset_owner', orgId: 'o1', partnerId: null },
+      { id: 'f2', name: 'Rack', fieldKey: 'rack', orgId: 'o1', partnerId: null },
+      { id: 'f3', name: 'Rack number', fieldKey: 'rack', orgId: 'o2', partnerId: null },
+      { id: 'f4', name: 'Tier', fieldKey: 'tier', orgId: null, partnerId: 'p1' },
+      { id: 'f5', name: 'Floor', fieldKey: 'floor', orgId: 'o1', partnerId: null },
+    ];
+    const DEVICE = {
+      id: 'd1',
+      customFields: { asset_owner: 'Kim', rack: 'A1', tier: 'gold', floor: null },
+      groups: [
+        { groupId: 'g1', groupName: 'Hand-picked', groupType: 'static' },
+        { groupId: 'g2', groupName: 'All Windows', groupType: 'dynamic' },
+      ],
+    };
+    const originalOrgs = orgState.organizations;
+    beforeEach(() => {
+      orgState.organizations = [
+        { id: 'o1', name: 'Current Org', status: 'active', partnerId: 'p1' },
+        { id: 'o2', name: 'Target Org', status: 'active', partnerId: 'p1' },
+      ];
+    });
+    afterEach(() => { orgState.organizations = originalOrgs; });
+    const serve = (answers: { device?: unknown; fields?: unknown }) => fetchMock.mockImplementation(async (path: string) => {
+      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+      if (path.startsWith('/orgs/sites?organizationId=o2')) return ok({ data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] });
+      if (path === '/devices/d1') return answers.device ? ok(answers.device) : new Response('{}', { status: 500 });
+      if (path === '/custom-fields') return answers.fields ? ok({ data: answers.fields }) : new Response('{}', { status: 403 });
+      return ok({});
+    });
+
+    it('names the values the target does not know and the static groups, and nothing that stays', async () => {
+      serve({ device: DEVICE, fields: FIELDS });
+      renderDialog();
+      await chooseTarget();
+      const block = await screen.findByTestId('move-org-losses');
+      expect(block).toHaveTextContent('Asset owner');
+      expect(block).toHaveTextContent('Hand-picked');
+      for (const kept of ['Rack', 'Tier', 'Floor', 'All Windows']) expect(block).not.toHaveTextContent(kept);
+      expect(fetchMock).toHaveBeenCalledWith('/custom-fields', { orgIdOverride: 'o2' });
+    });
+
+    it('says nothing when nothing is lost', async () => {
+      serve({ device: { ...DEVICE, customFields: { tier: 'gold' }, groups: [] }, fields: FIELDS });
+      renderDialog();
+      await chooseTarget();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/custom-fields', expect.anything()));
+      expect(screen.queryByTestId('move-org-losses')).toBeNull();
+    });
+
+    it.each([['the device', { fields: FIELDS }], ['the fields', { device: DEVICE }]])('names the two kinds when the read of %s fails', async (_what, answers) => {
+      serve(answers);
+      renderDialog();
+      await chooseTarget();
+      expect(await screen.findByTestId('move-org-losses')).toHaveTextContent(/custom fields.*static groups/i);
+    });
+
+    it('hands the numbers of the move on', async () => {
+      serve({ device: DEVICE, fields: FIELDS });
+      const lost = { customFieldValues: 1, staticGroupMemberships: 2 };
+      moveMock.mockResolvedValueOnce({ success: true, device: null, lost });
+      const onCompleted = vi.fn();
+      renderDialog({ onCompleted });
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org', lost }));
+    });
+  });
+
   it('shows the no-other-org state when every other org is inactive', () => {
     orgState.organizations = [
       { id: 'o1', name: 'Current Org', status: 'active' },

@@ -229,6 +229,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // `null` until the owner organization's sites have loaded; a failed read leaves it null
   // so a Site condition stays typed ids rather than an empty list of names.
   const [orgSites, setOrgSites] = useState<{ id: string; name: string }[] | null>(null);
+  // The server creates a group for a user limited to sites only in one of them.
+  const [limitedToSites, setLimitedToSites] = useState(false);
+  const [siteId, setSiteId] = useState("");
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
   // baseline would drop rows the user never touched. `undefined` means "not
@@ -387,22 +390,30 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // A partner-wide form has no owner organization and keeps typed ids.
   useEffect(() => {
     setOrgSites(null);
+    setLimitedToSites(false);
+    setSiteId("");
     if (!open || isPartnerForm || !formOrgId) return;
     let active = true;
     const SITE_PAGE = 100; // the sites route caps a page at 100
     void (async () => {
       const all: { id: string; name: string }[] = [];
+      let limited = false;
       for (let page = 1; ; page++) {
         const response = await fetchWithAuth(
           `/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=${SITE_PAGE}&page=${page}`,
           { skipOrgIdInjection: true },
         );
         if (!response.ok) return;
-        const rows = asList<{ id: string; name: string }>(await response.json(), "sites");
+        const body = await response.json() as { limitedToSites?: boolean } | null;
+        limited = body?.limitedToSites === true;
+        const rows = asList<{ id: string; name: string }>(body, "sites");
         all.push(...rows);
         if (rows.length < SITE_PAGE) break;
       }
-      if (active) setOrgSites(all);
+      if (!active) return;
+      setOrgSites(all);
+      setLimitedToSites(limited);
+      if (limited && all.length === 1) setSiteId(all[0]!.id);
     })().catch(() => undefined);
     return () => { active = false; };
   }, [open, isPartnerForm, formOrgId]);
@@ -412,6 +423,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const membershipUnavailable =
     mode === "edit" && form.type === "static" &&
     (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
+
+  const asksForSite = mode === "create" && !isPartnerForm && limitedToSites;
 
   const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
 
@@ -503,6 +516,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       setFormError(t("common:layout.orgRequired.title"));
       return;
     }
+    if (asksForSite && !siteId) {
+      setFormError(t("deviceGroupForm.siteRequired"));
+      return;
+    }
     if (isPartnerForm && partnerGroupFilterHasRefusedField(form.filterConditions)) {
       setFormError(t("errors:PARTNER_GROUP_FILTER_UNSUPPORTED"));
       return;
@@ -540,6 +557,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       // or the fleet picker's choice); edits never move a group between orgs.
       if (!isEdit && isPartnerForm) payload.ownerScope = "partner";
       if (!isEdit && !isPartnerForm && fleet.bodyOrgId) payload.orgId = fleet.bodyOrgId;
+      if (asksForSite) payload.siteId = siteId;
       const description = form.description.trim();
       if (!isEdit) {
         if (description) payload.description = description;
@@ -713,6 +731,28 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               </select>
             </div>
           )}
+          {asksForSite && (
+            <div>
+              <label className="text-sm font-medium" htmlFor={`${titleId}-site`}>{t("common:labels.site")}</label>
+              <select
+                id={`${titleId}-site`}
+                data-testid="group-form-site"
+                aria-required="true"
+                value={siteId}
+                onChange={(event) => {
+                  setSiteId(event.target.value);
+                  // The ticked devices belong to the site that was chosen before.
+                  setForm((prev) => ({ ...prev, deviceIds: [] }));
+                }}
+                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              >
+                <option value="" disabled>{t("changeSiteModal.selectSite")}</option>
+                {(orgSites ?? []).map((site) => (
+                  <option key={site.id} value={site.id}>{site.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="text-sm font-medium">{t("deviceGroupsPage.groupName")}</label>
             <input
@@ -830,7 +870,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               ) : !membershipUnavailable && (
                 <GroupMemberChooser
                   // Another owner, another list: the one on screen goes at once.
-                  key={formOrgId ?? ""}
+                  key={`${formOrgId ?? ""}/${asksForSite ? siteId : ""}`}
+                  siteId={asksForSite && siteId ? siteId : undefined}
                   selectedIds={form.deviceIds}
                   orgId={formOrgId}
                   onChange={(deviceId, checked) => setForm((prev) => ({

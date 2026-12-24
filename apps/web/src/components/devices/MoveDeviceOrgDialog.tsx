@@ -11,7 +11,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { canonicalMoveOrgResource, moveOrgRequestBody } from '../../lib/moveOrgResource';
-import { moveDeviceOrg } from '../../services/deviceActions';
+import { moveDeviceOrg, type MoveDeviceOrgLosses } from '../../services/deviceActions';
+import { readDeviceMoveLosses, type DeviceMoveLosses } from '../../lib/deviceMoveLosses';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -29,7 +30,8 @@ export interface MoveDeviceOrgDialogProps {
   /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
   totpEnrolled?: boolean;
   onClose: () => void;
-  onCompleted: (result: { targetOrgId: string; targetOrgName: string }) => void;
+  /** `lost`: what the move dropped, in the numbers of its own answer. */
+  onCompleted: (result: { targetOrgId: string; targetOrgName: string; lost?: MoveDeviceOrgLosses }) => void;
 }
 
 type Phase = 'form' | 'stepUp';
@@ -159,6 +161,23 @@ export default function MoveDeviceOrgDialog({
     (a) => a.policyOrgId !== null || (targetOrg !== undefined && a.policyPartnerId !== targetOrg.partnerId),
   );
 
+  // What the move drops for good. `null` = not read yet; a failed read names the two kinds instead.
+  const [losses, setLosses] = useState<DeviceMoveLosses | 'unread' | null>(null);
+  const targetPartnerId = targetOrg?.partnerId;
+  useEffect(() => {
+    setLosses(null);
+    if (!open || !targetOrgId) return;
+    let cancelled = false;
+    readDeviceMoveLosses({ id: device.id, orgId: device.orgId }, { id: targetOrgId, partnerId: targetPartnerId })
+      .then((read) => { if (!cancelled) setLosses(read); })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.warn('[MoveDeviceOrgDialog] could not read what the move drops', err);
+        setLosses('unread');
+      });
+    return () => { cancelled = true; };
+  }, [open, device.id, device.orgId, targetOrgId, targetPartnerId]);
+
   // Load the chosen org's sites. The route requires the target site to belong
   // to the target org, so the picker only offers those.
   useEffect(() => {
@@ -233,10 +252,10 @@ export default function MoveDeviceOrgDialog({
     if (!isLive()) return;
 
     try {
-      await moveDeviceOrg(device.id, moveOrgRequestBody(resource, stepUpGrant));
+      const moved = await moveDeviceOrg(device.id, moveOrgRequestBody(resource, stepUpGrant));
       if (!isLive()) return;
       const targetOrgName = targets.find((o) => o.id === targetOrgId)?.name ?? '';
-      onCompleted({ targetOrgId, targetOrgName });
+      onCompleted({ targetOrgId, targetOrgName, ...(moved?.lost ? { lost: moved.lost } : {}) });
       onClose();
     } catch (err) {
       if (!isLive()) return;
@@ -420,6 +439,25 @@ export default function MoveDeviceOrgDialog({
               <p className="text-xs text-muted-foreground">{t('moveDeviceOrgDialog.policyAssignmentsDetail')}</p>
               <ul className="list-disc pl-5 text-xs text-foreground">
                 {removedPolicyAssignments.map((a) => <li key={a.assignment.id}>{a.policyName}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {losses === 'unread' && (
+            <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground" data-testid="move-org-losses">
+              {t('moveDeviceOrgDialog.lossesUnread')}
+            </p>
+          )}
+          {losses !== null && losses !== 'unread' && losses.customFields.length + losses.staticGroups.length > 0 && (
+            <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3" data-testid="move-org-losses">
+              <p className="text-sm font-medium">{t('moveDeviceOrgDialog.lossesHeading')}</p>
+              <ul className="list-disc pl-5 text-xs break-words text-foreground">
+                {losses.customFields.length > 0 && (
+                  <li>{t('moveDeviceOrgDialog.lossesCustomFields', { count: losses.customFields.length, names: losses.customFields.join(', ') })}</li>
+                )}
+                {losses.staticGroups.length > 0 && (
+                  <li>{t('moveDeviceOrgDialog.lossesStaticGroups', { count: losses.staticGroups.length, names: losses.staticGroups.join(', ') })}</li>
+                )}
               </ul>
             </div>
           )}

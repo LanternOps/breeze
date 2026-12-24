@@ -1,3 +1,6 @@
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { readBody } from "../shared/states/useRead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -278,7 +281,7 @@ export default function DeviceEventLogViewer({
   const { t } = useTranslation("devices");
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
     timezone,
   );
@@ -318,7 +321,7 @@ export default function DeviceEventLogViewer({
 
   const fetchActivities = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -334,19 +337,19 @@ export default function DeviceEventLogViewer({
       const response = await fetchWithAuth(
         `/devices/${deviceId}/events?${params}`,
       );
-      if (!response.ok) throw new Error("Failed to fetch activities");
-      const json = await response.json();
+      const json = await readBody<{
+        data?: ActivityEntry[];
+        pagination?: typeof pagination;
+        timezone?: string;
+        siteTimezone?: string;
+      }>(response);
       setActivities(json?.data ?? []);
       if (json?.pagination) setPagination(json.pagination);
       if (json?.timezone || json?.siteTimezone) {
         setSiteTimezone(json.timezone ?? json.siteTimezone);
       }
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceEventLogViewer.failedToFetchActivities"),
-      );
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -392,16 +395,12 @@ export default function DeviceEventLogViewer({
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchActivities}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceEventLogViewer.retry")}{" "}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={() => void fetchActivities()}
+        title={t("deviceEventLogViewer.failedToFetchActivities")}
+        testId="device-activities-error"
+      />
     );
   }
 

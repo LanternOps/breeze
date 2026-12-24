@@ -899,7 +899,11 @@
       "queued": "Neustart des Agents für {{hostname}} angefordert. Der Watchdog führt ihn beim nächsten Check-in aus.",
       "alreadyPending": "Für {{hostname}} wartet bereits ein Agent-Neustart auf den Watchdog.",
       "failed": "Neustart des Agents für {{hostname}} konnte nicht angefordert werden"
-    }
+    },
+    "movedLostValues_one": "{{count}} Wert eines benutzerdefinierten Felds wurde entfernt",
+    "movedLostValues_other": "{{count}} Werte benutzerdefinierter Felder wurden entfernt",
+    "movedLostGroups_one": "{{count}} Mitgliedschaft in einer statischen Gruppe wurde beendet",
+    "movedLostGroups_other": "{{count}} Mitgliedschaften in statischen Gruppen wurden beendet"
   },
   "deviceDetails": {
     "overview": "Übersicht",
@@ -3216,7 +3220,13 @@
     "genericError": "Das Gerät konnte nicht verschoben werden.",
     "timeout": "Das Verschieben dauert länger als erwartet und wird auf dem Server möglicherweise noch abgeschlossen. Warten Sie eine Minute und laden Sie die Seite dann neu, um zu prüfen, in welcher Organisation sich das Gerät befindet, bevor Sie es erneut versuchen.",
     "pamMoveActive": "Auf diesem Gerät läuft eine Sitzung mit privilegiertem Zugriff (PAM), deren Bereinigung noch nicht abgeschlossen ist. Warten Sie, bis sie beendet ist, und verschieben Sie das Gerät dann erneut.",
-    "pamMoveBlocked": "Dieses Gerät hat einen PAM-Verlauf (privilegierter Zugriff), und das Verschieben von PAM-Geräten zwischen Organisationen ist in dieser Bereitstellung nicht aktiviert."
+    "pamMoveBlocked": "Dieses Gerät hat einen PAM-Verlauf (privilegierter Zugriff), und das Verschieben von PAM-Geräten zwischen Organisationen ist in dieser Bereitstellung nicht aktiviert.",
+    "lossesUnread": "Der Umzug entfernt Werte benutzerdefinierter Felder, die es in der neuen Organisation nicht gibt, sowie Mitgliedschaften in statischen Gruppen. Sie kommen nicht zurück.",
+    "lossesHeading": "Geht beim Umzug verloren",
+    "lossesCustomFields_one": "Der Wert eines benutzerdefinierten Felds, das es in der neuen Organisation nicht gibt: {{names}}",
+    "lossesCustomFields_other": "{{count}} Werte benutzerdefinierter Felder, die es in der neuen Organisation nicht gibt: {{names}}",
+    "lossesStaticGroups_one": "Die Mitgliedschaft in einer statischen Gruppe: {{names}}",
+    "lossesStaticGroups_other": "Mitgliedschaften in {{count}} statischen Gruppen: {{names}}"
   },
   "networkDeviceDetailPage": {
     "approval": {
@@ -5476,7 +5486,8 @@
         "nothingLeft": "Derzeit sind keine freigegebenen Geräte zur Entfernung vorgeschlagen.",
         "failed": "Die Geräte konnten nicht entfernt werden. Sie bleiben freigegeben."
       }
-    }
+    },
+    "siteRequired": "Wählen Sie den Standort der Gruppe."
   },
   "groupEvaluation": {
     "evaluated": "Ausgewertet {{time}}",
