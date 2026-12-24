@@ -1,5 +1,6 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, pgEnum, uniqueIndex } from 'drizzle-orm/pg-core';
 import { organizations, partners } from './orgs';
+import { contacts } from './contacts';
 
 export const customFieldTypeEnum = pgEnum('custom_field_type', [
   'text',
@@ -55,3 +56,21 @@ export const customFieldDefinitions = pgTable('custom_field_definitions', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
+
+/**
+ * Values for custom_field_definitions with scope='contact'. Created by
+ * migration 2027-02-28-220001-contacts-rich-fields.sql.
+ */
+export const contactCustomFieldValues = pgTable(
+  'contact_custom_field_values',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => organizations.id),
+    contactId: uuid('contact_id').notNull().references(() => contacts.id, { onDelete: 'cascade' }),
+    fieldKey: varchar('field_key', { length: 64 }).notNull(),
+    value: text('value'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull()
+  },
+  (table) => [uniqueIndex('contact_custom_field_values_contact_def_uq').on(table.contactId, table.fieldKey)]
+);
