@@ -132,11 +132,15 @@ beforeEach(() => {
 });
 
 describe('claimAutomationDevices (#13838, C10)', () => {
-  it('quiet period 0 runs every occurrence: everything allowed, nothing read or written', async () => {
+  it('quiet period 0 runs every occurrence: everything allowed, nothing left to take, nothing read or written', async () => {
     h.redis = null;
-    const result = await claim(RUN_A, [D1, D2], 0);
+    const result = await claim(RUN_A, [D1, D2, D1], 0);
     expect(result.allowed).toEqual([D1, D2]);
+    // `held` is what tells the worker that no event run slot has to be taken.
+    expect(result.held).toEqual([D1, D2]);
     expect(result.covered).toEqual([]);
+    await expect(result.release()).resolves.toBeUndefined();
+    expect(h.lookups).toEqual([]);
   });
 
   it('the first run of a period claims each device for the period, keyed per policy, item and device', async () => {
@@ -345,6 +349,23 @@ describe('the period counts from the trigger (#13824)', () => {
     await second.release();
     expect(h.store.get(quietKey(D1))).toBe(`${at('10:00:00').getTime()}|${RUN_A}`);
     expect(ran(await claimAt(null, '11:01:00'))).toBe(true);
+  });
+
+  it('one write of several that fails in its reply is given back with the others', async () => {
+    const redis = fakeRedis();
+    h.redis = {
+      ...redis,
+      pipeline: () => {
+        const p = redis.pipeline();
+        const { exec } = p;
+        // Every write is applied; the reply to the second one is an error.
+        p.exec = async () => (await exec()).map((reply, n) => (n === 1 ? [new Error('reply lost'), null] : reply) as [Error | null, unknown]);
+        return p;
+      },
+    };
+    await expect(claimAt(RUN_A, '10:00:00', { deviceIds: [D1, D2] })).rejects.toThrow('reply lost');
+    expect(h.store.get(quietKey(D1))).toBeUndefined();
+    expect(h.store.get(quietKey(D2))).toBeUndefined();
   });
 
   it('two processes at the same moment: the one whose write lands second reads again and is covered', async () => {

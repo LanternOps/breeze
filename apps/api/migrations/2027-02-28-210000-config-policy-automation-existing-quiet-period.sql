@@ -37,8 +37,9 @@
 --
 -- The writes need system scope (forced RLS) and the configuration-material
 -- partner-export locks: partners exclusive, then their orgs, over every policy
--- whose rows or link are written, before the first write. Counts are raised as
--- NOTICEs.
+-- whose rows or link are written, before the first write. The rows are read
+-- once to know the owners and again under the locks, so a save that was in
+-- flight is included. Counts are raised as NOTICEs.
 --
 -- Runs once, by the ledger (breeze_migrations). A second run right after the
 -- first finds nothing and changes nothing. A second run LATER would not be a
@@ -89,6 +90,20 @@ BEGIN
    WHERE owners.partner_id IS NOT NULL;
   PERFORM public.breeze_partner_export_lock_partners_exclusive(lock_partners);
   PERFORM public.breeze_partner_export_lock_orgs_under_exclusive_partners(lock_orgs, lock_partners);
+
+  -- Read again under the locks: a save that was in flight has committed by now,
+  -- and it replaced its link's rows, so the ids read before name nothing. Only
+  -- owners that are locked: a policy of any other owner came after the first
+  -- read, and its items are new ones.
+  SELECT COALESCE(array_agg(a.id ORDER BY a.id), ARRAY[]::uuid[]),
+         COALESCE(array_agg(DISTINCT a.feature_link_id ORDER BY a.feature_link_id), ARRAY[]::uuid[])
+    INTO changed_rows, changed_links
+    FROM config_policy_automations a
+    JOIN config_policy_feature_links l ON l.id = a.feature_link_id
+    JOIN configuration_policies cp ON cp.id = l.config_policy_id
+   WHERE a.quiet_period_minutes = 60
+     AND (SELECT count(*) FROM config_policy_automation_triggers t WHERE t.automation_id = a.id) <= 1
+     AND (cp.org_id = ANY(lock_orgs) OR (cp.org_id IS NULL AND cp.partner_id = ANY(lock_partners)));
 
   UPDATE config_policy_automations a
      SET quiet_period_minutes = 0

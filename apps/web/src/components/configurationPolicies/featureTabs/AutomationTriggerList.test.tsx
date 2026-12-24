@@ -175,6 +175,14 @@ describe('AutomationTriggerList', () => {
     expect(screen.getByTestId('t-trigger-0-error')).toHaveTextContent(/choose an event/i);
   });
 
+  it('shows no rate-limit note without a quiet period: the limit is for items that have one', () => {
+    const { unmount } = render(<Harness initial={[event(ID_A, 'device.offline')]} quiet={0} />);
+    expect(screen.queryByTestId('event-rate-limit-note')).toBeNull();
+    fireEvent.change(screen.getByTestId('t-quiet-period'), { target: { value: '15' } });
+    expect(screen.getByTestId('event-rate-limit-note')).toBeInTheDocument();
+    unmount();
+  });
+
   it('edits the quiet period and reports an out-of-range value in plain words', () => {
     const onChange = vi.fn();
     render(<Harness initial={[]} onChange={onChange} />);

@@ -33,11 +33,14 @@
  * (#13838), with the period from its processing as the key's expiry. The
  * expiry gives the time back; without one it covers nothing.
  *
- * Event rate limit: at most 60 event-started device runs per item and minute,
+ * Event rate limit, for items that have a quiet period: at most 60
+ * event-started device runs per item and minute,
  * `automation-event-rate:<configPolicyId>:<itemKey>:<epochMinute>`; past it
- * the event is dropped (the next schedule slot covers the device). Without
- * Redis the limit is not applied (logged): it guards against floods, while
- * the quiet period is what keeps a device from running twice.
+ * the event is dropped (the next schedule slot covers the device, if the item
+ * has a schedule). Without Redis the limit is not applied (logged): it guards
+ * against floods, while the quiet period is what keeps a device from running
+ * twice. With a quiet period of 0 every trigger runs: nothing is claimed, no
+ * limit applies, and each occurrence has its devices from the start (`held`).
  *
  * Counters: covered and dropped occurrences per trigger and UTC day, a Redis
  * hash `automation-trigger-counters:<triggerKey>:<YYYY-MM-DD>` kept 8 days and
@@ -143,7 +146,7 @@ export interface ClaimAutomationDevicesInput {
   /** The occurrence the claiming run is for: its run row, whatever its id, never covers it. */
   occurrenceKey: string;
   deviceIds: readonly string[];
-  /** 0 ⇒ every occurrence runs; nothing is read or written. */
+  /** 0 ⇒ every occurrence runs; nothing is read or written, and every device is `held`. */
   quietPeriodMinutes: number;
   /** The time of processing; an event's period starts here. */
   now?: Date;
@@ -181,7 +184,12 @@ function oldFormClaim(runId: string, expiresInMs: number, now: number, quietMs: 
 export interface AutomationDeviceClaim {
   /** The devices this run may act on, in the order given. */
   allowed: string[];
-  /** Of `allowed`, the devices this run already held (a replayed trigger). */
+  /**
+   * Of `allowed`, the devices for which nothing more has to be taken: this run
+   * already had them (a replayed trigger, counted against the event rate limit
+   * the first time), or the item has no quiet period, so there is neither a
+   * claim nor a limit. The worker takes an event run slot for the others only.
+   */
   held: string[];
   /** The devices another run of the item has, with that run's id. */
   covered: Array<{ deviceId: string; runId: string }>;
@@ -192,7 +200,8 @@ export interface AutomationDeviceClaim {
 export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Promise<AutomationDeviceClaim> {
   const deviceIds = [...new Set(i.deviceIds)];
   if (i.quietPeriodMinutes <= 0 || deviceIds.length === 0) {
-    return { allowed: deviceIds, held: [], covered: [], release: async () => {} };
+    // No claim, no event run slot: the occurrence has its devices (`held`).
+    return { allowed: deviceIds, held: [...deviceIds], covered: [], release: async () => {} };
   }
   const redis = redisOrThrow();
   const now = (i.now ?? new Date()).getTime();

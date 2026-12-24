@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import postgres from 'postgres';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAutomations,
@@ -85,11 +85,15 @@ afterAll(async () => {
   `);
 });
 
+/** The partners the last run of the file had locked exclusively for the partner export. */
+let lockedPartners: string[] = [];
+
 /** Runs the file once, committed, as the migrator role; its counts. */
-async function migrate(): Promise<{ items: number; links: number }> {
+async function migrate(applicationName = 'quiet-migration'): Promise<{ items: number; links: number }> {
   const notices: string[] = [];
   const client = postgres(process.env.DATABASE_URL!, {
     max: 1,
+    connection: { application_name: applicationName },
     onnotice: (notice) => notices.push(String(notice.message ?? '')),
   });
   try {
@@ -101,6 +105,10 @@ async function migrate(): Promise<{ items: number; links: number }> {
       );
       expect(role).toEqual({ rolsuper: false, rolbypassrls: false });
       await tx.unsafe(readFileSync(MIGRATION_FILE, 'utf8'));
+      const [locks] = await tx.unsafe<{ partners: string | null }[]>(
+        `SELECT current_setting('breeze.partner_export_exclusive_partner_locks', true) AS partners`,
+      );
+      lockedPartners = (locks!.partners ?? '').split(',').filter(Boolean);
     });
   } finally {
     await client.end();
@@ -122,7 +130,11 @@ interface RowSeed {
   retired?: boolean;
   /** The row of another seed whose item key this one shares (a retired row beside the live one). */
   itemKey?: string;
+  id?: string;
 }
+
+/** When every seeded row was last saved: long before the migration. */
+const SAVED_AT = new Date('2027-01-05T08:00:00Z');
 
 const action = { type: 'create_alert', severity: 'low', message: 'synthetic' };
 
@@ -158,6 +170,8 @@ async function seedLink(
       // Left out for 60: the column default, which is what v0.133.0 stored.
       ...(row.quiet === undefined ? {} : { quietPeriodMinutes: row.quiet }),
       ...(row.itemKey ? { itemKey: row.itemKey } : {}),
+      ...(row.id ? { id: row.id } : {}),
+      updatedAt: SAVED_AT,
       ...(row.retired ? { retiredAt: new Date(), retiredReason: 'converted' } : {}),
     }).returning({ id: configPolicyAutomations.id, itemKey: configPolicyAutomations.itemKey });
     keys.push(inserted!.itemKey);
@@ -180,7 +194,7 @@ async function seedLink(
     }
   }
   await db.update(configPolicyFeatureLinks)
-    .set({ inlineSettings: mirror ? mirror(keys) : { items } })
+    .set({ inlineSettings: mirror ? mirror(keys) : { items }, updatedAt: SAVED_AT })
     .where(eq(configPolicyFeatureLinks.id, link!.id));
   return { policyId: policy!.id, linkId: link!.id, keys, ids };
 }
@@ -240,11 +254,15 @@ describe('2027-02-28-210000 existing config-policy automations keep their rhythm
       expect((await mirrorItems(link.linkId)).map((item) => item.quietPeriodMinutes)).toEqual(expected);
       await expectMirrorEqualsRows(link.linkId);
     }
+    // Nobody edited an item: its own time of the last save stays, too.
+    const saved = await getTestDb().select({ at: configPolicyAutomations.updatedAt }).from(configPolicyAutomations)
+      .where(inArray(configPolicyAutomations.id, [...own.ids, ...fleet.ids]));
+    expect(new Set(saved.map((row) => row.at.toISOString()))).toEqual(new Set([SAVED_AT.toISOString()]));
     // Nothing else of the link changed, and nobody edited it.
     const after = await linkRow(own.linkId);
     const without = (value: unknown) => (value as { items: Item[] }).items.map(({ quietPeriodMinutes: _q, ...rest }) => rest);
     expect(without(after.inlineSettings)).toEqual(without(before.inlineSettings));
-    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(after.updatedAt).toEqual(SAVED_AT);
   });
 
   runDb('retired rows, and rows of inactive and archived policies, are judged like live ones', async () => {
@@ -303,6 +321,72 @@ describe('2027-02-28-210000 existing config-policy automations keep their rhythm
     expect((await linkRow(noList.linkId)).inlineSettings).toEqual({ items: 'nonsense' });
     expect((await linkRow(none.linkId)).inlineSettings).toBeNull();
   });
+
+  runDb('where a retired and a live item share a key, the mirror item is the live one', async () => {
+    const { orgId } = await org();
+    // The retired row's id sorts first, so only the preference for live rows decides.
+    const id = (first: string, n: number) => `${first.repeat(8)}-0000-4000-8000-00000000000${n}`;
+    const keyA = crypto.randomUUID();
+    const keyB = crypto.randomUUID();
+    const link = await seedLink({ orgId }, [
+      { name: 'A retired', triggers: 1, retired: true, itemKey: keyA, id: id('0', 1) },
+      { name: 'A live', triggers: 1, quiet: 45, itemKey: keyA, id: id('f', 1) },
+      { name: 'B retired', triggers: 1, quiet: 30, retired: true, itemKey: keyB, id: id('0', 2) },
+      { name: 'B live', triggers: 1, itemKey: keyB, id: id('f', 2) },
+    ]);
+    expect(await migrate()).toEqual({ items: 2, links: 1 });
+    expect(await rowValues(link.ids)).toEqual([0, 45, 30, 0]);
+    expect((await mirrorItems(link.linkId)).map((item) => item.quietPeriodMinutes)).toEqual([45, 0]);
+  });
+
+  runDb('a partner-wide policy\'s partner is locked, also when it has no organization', async () => {
+    const partnerId = (await createPartner())!.id;
+    const other = await org();
+    const link = await seedLink({ partnerId }, [{ name: 'fleet', triggers: 1 }]);
+    await seedLink({ partnerId: other.partnerId }, [{ name: 'chosen', triggers: 1, quiet: 15 }]);
+    expect(await migrate()).toEqual({ items: 1, links: 1 });
+    expect(lockedPartners).toEqual([partnerId]);
+    expect(await rowValues(link.ids)).toEqual([0]);
+  });
+
+  it.runIf(!!process.env.DATABASE_URL).each(['organization', 'partner'] as const)(
+    'a save in flight while the migration waits for its locks gets 0 as well (%s)', async (owner) => {
+      const { orgId, partnerId } = await org();
+      const link = await seedLink(owner === 'organization' ? { orgId } : { partnerId }, [{ name: 'before', triggers: 1 }]);
+      const [item] = await mirrorItems(link.linkId);
+      const { quietPeriodMinutes: _q, ...withoutPeriod } = item!;
+
+      let commit!: () => void;
+      const mayCommit = new Promise<void>((resolve) => { commit = resolve; });
+      let written!: () => void;
+      const isWritten = new Promise<void>((resolve) => { written = resolve; });
+      const save = withDbAccessContext(SYSTEM_CTX, async () => {
+        await updateFeatureLink(link.linkId, { inlineSettings: { items: [{ ...withoutPeriod, name: 'renamed' }] } }, link.policyId);
+        written();
+        await mayCommit;
+      });
+      await Promise.race([isWritten, save]);
+
+      const name = `quiet-migration-${crypto.randomUUID().slice(0, 8)}`;
+      const migration = migrate(name);
+      try {
+        await vi.waitFor(async () => {
+          const [session] = await getTestDb().execute(sql`
+            SELECT wait_event_type AS waits FROM pg_stat_activity WHERE application_name = ${name}`,
+          ) as unknown as Array<{ waits: string | null }>;
+          expect(session?.waits).toBe('Lock');
+        }, { timeout: 10_000, interval: 50 });
+      } finally {
+        commit();
+      }
+      await save;
+      expect(await migration).toEqual({ items: 1, links: 1 });
+
+      const [row] = await getTestDb().select().from(configPolicyAutomations).where(eq(configPolicyAutomations.featureLinkId, link.linkId));
+      expect(row).toMatchObject({ name: 'renamed', itemKey: link.keys[0], quietPeriodMinutes: 0 });
+      expect(row!.id).not.toBe(link.ids[0]);
+      expect((await mirrorItems(link.linkId)).map((i) => [i.name, i.quietPeriodMinutes])).toEqual([['renamed', 0]]);
+    });
 
   runDb('a second run right away changes nothing; a later one would take 60 from an item made after the upgrade', async () => {
     const { orgId } = await org();
