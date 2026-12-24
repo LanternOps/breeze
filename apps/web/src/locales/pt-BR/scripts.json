@@ -684,6 +684,7 @@
       "saved": "Script salvo"
     },
     "loading": "Carregando script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Voltar para scripts",
       "executionHistory": "Histórico de execuções",
@@ -1373,6 +1374,7 @@
   "scriptProposalDetail": {
     "loading": "Carregando…",
     "loadError": "Não foi possível carregar esta proposta.",
+    "object": "proposta de script",
     "evidenceErased": "As evidências de revisão desta proposta foram apagadas (a organização de origem foi mesclada ou o período de retenção expirou). A execução de script resultante ainda é visível no histórico do dispositivo.",
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",

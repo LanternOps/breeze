@@ -7,6 +7,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
+import { RecordState } from '../shared/record';
+import { StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { cancelFlowRun } from './api';
 import { FlowRunTimeline } from './FlowRunTimeline';
@@ -15,6 +17,15 @@ import { useFlowRunPolling } from './useFlowRunPolling';
 
 /** Run timeline page (#5219 W4): live status header plus step-by-step timeline. */
 export default function FlowRunPage({ runId }: { runId: string }) {
+  const { t } = useTranslation('flows');
+  return (
+    <StateRegion label={t('runDetail.title')}>
+      <FlowRun runId={runId} />
+    </StateRegion>
+  );
+}
+
+function FlowRun({ runId }: { runId: string }) {
   const { t } = useTranslation('flows');
   const { enabled, loaded } = useFlowsGate();
   const { can } = usePermissions();
@@ -42,17 +53,18 @@ export default function FlowRunPage({ runId }: { runId: string }) {
       <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>
     ) : null;
   }
-  if (!run) {
-    if (loading) return null;
-    return loadError?.status === 404 ? (
-      <p className="p-4 text-sm text-muted-foreground" data-testid="flow-run-not-found">{t('runDetail.notFound')}</p>
-    ) : (
-      <div className="space-y-2 p-4">
-        <p className="text-sm text-destructive" data-testid="flow-run-error">{t('runDetail.loadFailed')}</p>
-        <button type="button" className="rounded border px-3 py-1.5 text-sm" data-testid="flow-run-retry" onClick={retry}>
-          {t('runDetail.retry')}
-        </button>
-      </div>
+  // A refusal or "no such run" is the server's answer about this run, so what was read before goes too.
+  if (!run || loadError?.kind === 'forbidden' || loadError?.kind === 'notFound') {
+    return (
+      <RecordState
+        id={runId}
+        object={t('runDetail.object')}
+        home={{ href: '/flows', label: t('detail.back') }}
+        copy={{ errorTitle: t('runDetail.loadFailed') }}
+        status={loading || !loadError ? 'loading' : loadError}
+        onRetry={loadError?.kind === 'forbidden' ? undefined : retry}
+        testId="flow-run"
+      />
     );
   }
 

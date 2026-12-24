@@ -684,6 +684,7 @@
       "saved": "Script enregistré"
     },
     "loading": "Chargement du script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
@@ -1373,6 +1374,7 @@
   "scriptProposalDetail": {
     "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
+    "object": "proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",

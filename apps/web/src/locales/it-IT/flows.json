@@ -289,6 +289,7 @@
   },
   "runDetail": {
     "title": "Esecuzione del flusso",
+    "object": "esecuzione del flusso",
     "back": "Torna alle esecuzioni",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",

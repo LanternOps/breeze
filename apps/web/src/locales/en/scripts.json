@@ -684,6 +684,7 @@
       "saved": "Script saved"
     },
     "loading": "Loading script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Back to Scripts",
       "executionHistory": "Execution History",
@@ -1373,6 +1374,7 @@
   "scriptProposalDetail": {
     "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
+    "object": "script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",

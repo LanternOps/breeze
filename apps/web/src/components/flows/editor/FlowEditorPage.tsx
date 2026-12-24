@@ -163,7 +163,16 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
  * - Webhook flows are saved here and enabled from the flow's Webhook tab,
  *   after the secret is created.
  */
-export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: string }) {
+export default function FlowEditorPage({ flowId }: { flowId?: string }) {
+  const { t } = useTranslation('flows');
+  return (
+    <StateRegion label={t('flowRecord.object')}>
+      <FlowEditor flowId={flowId} />
+    </StateRegion>
+  );
+}
+
+function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { t } = useTranslation(['flows', 'scripts']);
   const { enabled, loaded: gateLoaded } = useFlowsGate();
   const { can } = usePermissions();
@@ -175,7 +184,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   // Set once a new flow is created in place (Save and enable), so a later save updates it.
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const isNew = flowId === undefined;
-  const [status, setStatus] = useState<'loading' | 'ready' | 'not_found' | 'error'>(isNew ? 'ready' : 'loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | LoadError>(isNew ? 'ready' : 'loading');
   const [loadedState, setLoadedState] = useState<Loaded>({ flow: null, baseline: null, version: null, validation: null });
   const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(browserTimezone())) : null));
   const [reloadSeq, setReloadSeq] = useState(0);
@@ -249,7 +258,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setStatus((err as { status?: number } | null)?.status === 404 ? 'not_found' : 'error');
+        const failure = loadErrorFromThrown(err);
+        if (failure) setStatus(failure); // none: the session ended, and the auth redirect handles it
       });
     return () => {
       cancelled = true;
@@ -302,9 +312,20 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   if (!enabled) {
     return gateLoaded ? <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p> : null;
   }
-  if (status === 'not_found') return <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>;
-  if (status === 'error') return <p className="p-4 text-sm text-destructive" data-testid="flow-error">{t('errors.loadFailed')}</p>;
-  if (status === 'loading' || !editor || !parsed) return null;
+  if (status !== 'ready' || !editor || !parsed) {
+    const refused = typeof status === 'object' && status.kind === 'forbidden';
+    return (
+      <RecordState
+        id={flowId ?? 'new'}
+        object={t('flowRecord.object')}
+        home={{ href: '/flows', label: t('detail.back') }}
+        copy={{ errorTitle: t('errors.loadFailed') }}
+        status={status}
+        onRetry={refused ? undefined : () => { setStatus('loading'); setReloadSeq((n) => n + 1); }}
+        testId="flow"
+      />
+    );
+  }
 
   const canWrite = can('automations', 'write');
   const isEnabledFlow = flow?.status === 'enabled';

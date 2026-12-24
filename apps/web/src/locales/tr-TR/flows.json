@@ -289,6 +289,7 @@
   },
   "runDetail": {
     "title": "Akış çalıştırması",
+    "object": "akış çalıştırması",
     "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",

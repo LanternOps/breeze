@@ -15,7 +15,7 @@ import type { DraftRow, StoredAssignment } from './appliesToDraft';
 import type { PickerOwner } from './TargetPicker';
 import { DRY_RUN_DEBOUNCE_MS, EVALUATION_REREAD_MS, useAssignmentPreview, type RowPreview } from './useAssignmentPreview';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../../hooks/useOrgScope', () => ({ useOrgScope: vi.fn() }));
 vi.mock('../../../lib/authScope', () => ({ useJwtClaims: vi.fn() }));
 vi.mock('../../../lib/groupExecutionVerdicts', async (importOriginal) => ({

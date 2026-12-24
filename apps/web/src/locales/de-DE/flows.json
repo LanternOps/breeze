@@ -289,6 +289,7 @@
   },
   "runDetail": {
     "title": "Ablaufausführung",
+    "object": "Ablaufausführung",
     "back": "Zurück zu den Ausführungen",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
     "openApprovals": "Freigaben öffnen",

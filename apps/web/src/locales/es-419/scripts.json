@@ -684,6 +684,7 @@
       "saved": "Script guardado"
     },
     "loading": "Cargando script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Volver a scripts",
       "executionHistory": "Historial de ejecución",
@@ -1373,6 +1374,7 @@
   "scriptProposalDetail": {
     "loading": "Cargando…",
     "loadError": "No se pudo cargar esta propuesta.",
+    "object": "propuesta de script",
     "evidenceErased": "La evidencia de revisión de esta propuesta fue eliminada (la organización de origen se fusionó o venció su período de retención). La ejecución del script resultante sigue visible en el historial del dispositivo.",
     "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",

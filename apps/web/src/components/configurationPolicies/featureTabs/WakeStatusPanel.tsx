@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
+import ReadFailed from '../../shared/ReadFailed';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../../shared/states';
 import { useFeatureReadOnly } from './featureEditing';
 
 // Per-policy Wake-on-LAN status (#10838 W02). Reads GET
@@ -51,30 +53,35 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
   const readOnly = useFeatureReadOnly();
   const [state, setState] = useState<string>('');
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<WakePage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  // What was asked for: rows of another policy, state or page are no answer to it.
+  const question = `${policyId}|${state}|${page}`;
+  const [answer, setAnswer] = useState<{ question: string; policyId: string; state: string; page: WakePage } | null>(null);
+  const [failure, setFailure] = useState<{ question: string; error: LoadError } | null>(null);
+  const seq = useRef(0);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // A failure stays until the next answer, so that its Retry keeps its place.
   const load = useCallback(async () => {
-    setLoading(true);
-    setFailed(false);
+    const mine = ++seq.current;
     try {
       const qs = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
       if (state) qs.set('state', state);
-      const res = await fetchWithAuth(`/configuration-policies/${policyId}/wake-status?${qs.toString()}`);
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      setResult((await res.json()) as WakePage);
+      const read = await readBody<WakePage | null>(await fetchWithAuth(`/configuration-policies/${policyId}/wake-status?${qs.toString()}`));
+      if (!Array.isArray(read?.data)) throw new Error('wake status: malformed response');
+      if (mine !== seq.current) return;
+      setAnswer({ question, policyId, state, page: read });
+      setFailure(null);
     } catch (err) {
-      console.error('[WakeStatusPanel] failed to load wake status', err);
-      setFailed(true);
-    } finally {
-      setLoading(false);
+      if (mine !== seq.current) return;
+      const error = loadErrorFromThrown(err);
+      if (error?.kind === 'forbidden') setAnswer(null);
+      setFailure(error && { question, error });
     }
-  }, [policyId, page, state]);
+  }, [policyId, page, state, question]);
 
   useEffect(() => {
     void load();
+    return () => { seq.current += 1; };
   }, [load]);
 
   const mutate = async (key: string, request: () => Promise<Response>, successMessage: string) => {
@@ -108,9 +115,14 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
       t('configurationPolicies.featureTabs.wakeOnLanTab.panel.testWakeSent', { host: row.hostname }),
     );
 
-  const counts = result?.counts ?? {};
-  const totalCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  const pages = result ? Math.max(1, Math.ceil(result.total / result.limit)) : 1;
+  const result = answer?.question === question ? answer.page : null;
+  const error = failure?.question === question ? failure.error : null;
+  // The counts are of the whole policy and the number of pages of the state:
+  // they stay while another page is read, or cannot be.
+  const counts = answer?.policyId === policyId ? answer.page.counts ?? {} : null;
+  const totalCount = Object.values(counts ?? {}).reduce((sum, n) => sum + n, 0);
+  const known = answer?.policyId === policyId && answer.state === state ? answer.page : null;
+  const pages = known ? Math.max(1, Math.ceil(known.total / known.limit)) : 1;
 
   const stateLabel = (s: string) => t(/* i18n-dynamic */ `${PREFIX}.states.${s}`, { defaultValue: s });
   const reasonLabel = (code: string) => t(/* i18n-dynamic */ `${PREFIX}.reasons.${code}`, { defaultValue: code });
@@ -149,6 +161,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
         </p>
       )}
 
+      {counts && (
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -170,12 +183,29 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
           </button>
         ))}
       </div>
-
-      {failed && <p className="text-sm text-destructive">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.loadFailed')}</p>}
-      {!failed && loading && !result && <p className="text-sm text-muted-foreground">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.loading')}</p>}
-      {!failed && result && result.data.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.empty')}</p>
       )}
+
+      <StateRegion label={t('configurationPolicies.featureTabs.wakeOnLanTab.panel.title')} className="space-y-3">
+      {error && result ? (
+        <ReadFailed
+          variant="warning"
+          message={t('configurationPolicies.featureTabs.wakeOnLanTab.panel.loadStale')}
+          onRetry={load}
+          testId="wake-status-stale"
+        />
+      ) : error ? (
+        <LoadErrorState
+          error={error}
+          onRetry={() => { setFailure(null); void load(); }}
+          title={t('configurationPolicies.featureTabs.wakeOnLanTab.panel.loadFailed')}
+          size="sm"
+          testId="wake-status-failed"
+        />
+      ) : !result ? (
+        <LoadingState layout="rows" label={t('configurationPolicies.featureTabs.wakeOnLanTab.panel.loading')} testId="wake-status-loading" />
+      ) : result.data.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('configurationPolicies.featureTabs.wakeOnLanTab.panel.empty')}</p>
+      ) : null}
 
       {result && result.data.length > 0 && (
         <div className="overflow-x-auto">
@@ -252,7 +282,9 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
         </div>
       )}
 
-      {result && pages > 1 && (
+      </StateRegion>
+
+      {pages > 1 && (
         <div className="flex items-center justify-between text-xs">
           <button
             type="button"

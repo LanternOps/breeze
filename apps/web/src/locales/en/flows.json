@@ -289,6 +289,7 @@
   },
   "runDetail": {
     "title": "Flow run",
+    "object": "flow run",
     "back": "Back to runs",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
