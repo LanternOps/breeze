@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useOrgStore } from "../../stores/orgStore";
 import DeploymentList from "./DeploymentList";
 import { fetchWithAuth } from "../../stores/auth";
 
@@ -13,6 +14,9 @@ vi.mock("../../stores/auth", () => ({
 
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
+
+// These read for one organization, which is known.
+beforeEach(() => useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false } as never));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 

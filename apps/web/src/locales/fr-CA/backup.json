@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} en échec",
     "failedFilesTooltip": "Fichiers en échec lors de cette sauvegarde",
     "filesNotBackedUp_one": "{{count}} fichier non sauvegardé",
-    "filesNotBackedUp_other": "{{count}} fichiers non sauvegardés"
+    "filesNotBackedUp_other": "{{count}} fichiers non sauvegardés",
+    "linkedJobNotFound": "La tâche de sauvegarde de ce lien est introuvable. Elle a peut-être été supprimée ou appartient à une autre organisation."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",

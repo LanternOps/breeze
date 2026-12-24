@@ -66,7 +66,7 @@ export default function TicketImportPage() {
   const claims = useJwtClaims();
   const partnerId = claims.status === 'resolved' ? claims.claims.partnerId : null;
   const [hash, setHash] = useHashState<ImportHash>(DEFAULT_IMPORT_HASH, parseImportHash);
-  const { nameOf } = usePartnerOrgs();
+  const { nameOf, error: orgsError, reload: reloadOrgs } = usePartnerOrgs();
 
   const [modules, setModules] = useState<ImportModule[]>([]);
   const [modulesError, setModulesError] = useState<LoadError | null>(null);
@@ -221,22 +221,28 @@ export default function TicketImportPage() {
   }
 
   const header = (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-xl font-semibold" data-testid="ticket-import-heading">{t('page.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('page.subtitle')}</p>
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold" data-testid="ticket-import-heading">{t('page.title')}</h1>
+          <p className="text-sm text-muted-foreground">{t('page.subtitle')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(sourceId || step === 'connect') && (
+            <button type="button" className={buttonSecondary} onClick={() => go(DEFAULT_IMPORT_HASH)} data-testid="ticket-import-all-sources">
+              {t('page.allSources')}
+            </button>
+          )}
+          <a href="/tickets" className={buttonSecondary} data-testid="ticket-import-back">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('page.back')}
+          </a>
+        </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {(sourceId || step === 'connect') && (
-          <button type="button" className={buttonSecondary} onClick={() => go(DEFAULT_IMPORT_HASH)} data-testid="ticket-import-all-sources">
-            {t('page.allSources')}
-          </button>
-        )}
-        <a href="/tickets" className={buttonSecondary} data-testid="ticket-import-back">
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('page.back')}
-        </a>
-      </div>
-    </div>
+      {/* Every step names organizations or offers them: without them ids and empty choices are all that is left. */}
+      {orgsError && (
+        <ImportReadFailed error={orgsError} message={t('page.orgsLoadFailed')} onRetry={reloadOrgs} testId="ticket-import-orgs-failed" />
+      )}
+    </>
   );
 
   const windowList = (

@@ -8,7 +8,8 @@
     "allSources": "Tüm kaynaklar",
     "currentSource": "Kaynak: {{label}}",
     "sourceMissing": "Bu kaynak artık yok. Silinmiş olabilir.",
-    "sourceLoadFailed": "Bu kaynak yüklenemedi."
+    "sourceLoadFailed": "Bu kaynak yüklenemedi.",
+    "orgsLoadFailed": "Kuruluşlar yüklenemedi. Adları ve eşleme seçenekleri eksik."
   },
   "common": {
     "continue": "Devam",

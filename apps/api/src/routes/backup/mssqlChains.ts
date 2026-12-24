@@ -4,6 +4,7 @@ import { db } from '../../db';
 import { backupSnapshots, devices } from '../../db/schema';
 import { backupChains } from '../../db/schema/applicationBackup';
 import { isPrivateCheckpoint } from '../../services/backupSeedProtection';
+import { mssqlChainState } from '../../services/mssqlBackupChain';
 
 /** The most backups listed for one chain. The answer names it. */
 export const MSSQL_SNAPSHOTS_PER_CHAIN = 10;
@@ -32,8 +33,8 @@ function identifiesItsBackups(chain: ChainRow['chain']): boolean {
 
 /**
  * The chain as the page draws it. `chain_metadata` is an open container
- * written by services/backupResultPersistence.ts, so nothing in it is taken
- * for granted: a missing or damaged value is null, never an error.
+ * written by services/mssqlBackupChain.ts, so nothing in it is taken for
+ * granted: a missing or damaged value is null, never an error.
  */
 function toMssqlBackupChain(row: ChainRow, snapshots: MssqlBackupChainSnapshot[] | null): MssqlBackupChain {
   const { chain } = row;
@@ -41,9 +42,6 @@ function toMssqlBackupChain(row: ChainRow, snapshots: MssqlBackupChainSnapshot[]
   const metadata = stored && typeof stored === 'object' && !Array.isArray(stored)
     ? stored as Record<string, unknown>
     : {};
-  // Retention clears the pointer to a full backup that it removes and leaves
-  // the stored state as it was, so without a pointer the stored state is old.
-  const hasFullBackup = chain.fullSnapshotId !== null;
   return {
     ...chain,
     createdAt: chain.createdAt.toISOString(),
@@ -51,8 +49,7 @@ function toMssqlBackupChain(row: ChainRow, snapshots: MssqlBackupChainSnapshot[]
     deviceName: row.deviceDisplayName || row.deviceHostname || null,
     database: chain.targetName,
     instance: chain.targetId || storedText(metadata, 'instance'),
-    health: hasFullBackup ? storedText(metadata, 'health') : 'broken',
-    continuity: hasFullBackup ? storedText(metadata, 'continuity') : 'missing_full_backup',
+    ...mssqlChainState(chain),
     lastBackupAt: storedTime(metadata, 'lastBackupAt'),
     lastBackupType: storedText(metadata, 'lastBackupType'),
     lastFullBackupAt: row.fullBackupAt?.toISOString() ?? null,
@@ -76,7 +73,7 @@ async function loadChainSnapshots(visible: ReturnType<typeof and>): Promise<Map<
     keys.map((key) => sql`nullif(${backupSnapshots.metadata}->>${key}, '')`),
     sql`, `,
   )})`;
-  // The names under which services/backupResultPersistence.ts reads them.
+  // The names under which services/mssqlBackupChain.ts reads them.
   const ranked = db
     .select({
       chainId: sql<string>`${backupChains.id}`.as('chain_id'),

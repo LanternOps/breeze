@@ -1047,3 +1047,50 @@ describe("DeploymentProgress — more devices than one page (#14905)", () => {
     await waitFor(() => expect(resultReads().at(-1)).toBe("/software/deployments/dep-2/results?limit=200"));
   });
 });
+
+describe("DeploymentProgress first read", () => {
+  const DETAIL = `/software/deployments/${DEP_ID}`;
+  let detail: () => Promise<Response>;
+  let results: () => Promise<Response>;
+  const good = () => {
+    detail = () => Promise.resolve(jsonResponse(detailPayload("completed", { completed: 1, total: 1 })));
+    results = () => Promise.resolve(jsonResponse({ data: [RESULT_COMPLETED], total: 1 }));
+  };
+  beforeEach(() => {
+    good();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string) => (url === DETAIL ? detail() : results()));
+  });
+
+  it.each([
+    ["a network error", () => { detail = () => Promise.reject(new TypeError("Failed to fetch")); }],
+    ["a 500", () => { detail = () => Promise.resolve(jsonResponse({}, false)); }],
+    ["an answer without the deployment", () => { detail = () => Promise.resolve(jsonResponse({})); }],
+    ["an answer without the list of devices", () => { results = () => Promise.resolve(jsonResponse({})); }],
+  ])("%s is a fault with a Retry that reads again", async (_name, fault) => {
+    fault();
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-progress-error")).toBeInTheDocument();
+    good();
+    fireEvent.click(screen.getByTestId("deployment-progress-error-retry"));
+    expect(await screen.findByTestId("deployment-progress")).toBeInTheDocument();
+  });
+
+  it("a refusal says that access is missing, without Retry, and leads back", async () => {
+    detail = () => Promise.resolve(jsonResponse({}, false, 403));
+    const onBack = vi.fn();
+    render(<DeploymentProgress deploymentId={DEP_ID} onBack={onBack} />);
+    expect(await screen.findByTestId("deployment-progress-error")).toHaveTextContent("Access denied");
+    expect(screen.queryByTestId("deployment-progress-error-retry")).toBeNull();
+    fireEvent.click(screen.getByTestId("deployment-back"));
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it("a deployment that does not exist offers no Retry", async () => {
+    detail = () => Promise.resolve(jsonResponse({}, false, 404));
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-progress-not-found")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});

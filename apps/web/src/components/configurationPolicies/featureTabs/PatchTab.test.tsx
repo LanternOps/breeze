@@ -13,6 +13,7 @@ const hookState: { error?: string; errorDetail?: { status: number; code?: string
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('./useFeatureLink', () => ({

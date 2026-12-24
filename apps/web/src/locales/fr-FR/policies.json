@@ -1465,7 +1465,8 @@
         "notInList": "Choix enregistré, absent de cette liste",
         "notInFirst": "Choix enregistré {{id}}, absent des {{shown}} premiers",
         "nameNotRead": "Choix enregistré, son nom n’a pas pu être lu"
-      }
+      },
+      "linkedPolicyFailed": "La stratégie liée n’a pas pu être chargée."
     },
     "featureNames": {
       "patch": {
@@ -2204,7 +2205,8 @@
       "managerUnavailableSummary_other": "Le gestionnaire de paquets est absent sur {{count}} appareils. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS) ; d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "countedOnThisPage": "Compté sur cette page uniquement.",
       "managerUnavailableNoneOnPage": "Aucun appareil de cette page n’est sans gestionnaire de paquets. Les autres pages ne sont pas comptées.",
-      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
+      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)",
+      "object": "déploiement"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} appareil présélectionné a été exclu : il est en quarantaine.",
@@ -2989,5 +2991,10 @@
     "object": "politique de configuration",
     "changingState": "L’état de la politique est en cours de modification.",
     "unsavedKept": "Vos modifications non enregistrées sont conservées."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Impossible de lire la connexion Microsoft 365.",
+    "librariesFailed": "Impossible de lire les bibliothèques SharePoint.",
+    "label": "Bibliothèques SharePoint"
   }
 }
