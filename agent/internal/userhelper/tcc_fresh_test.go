@@ -204,6 +204,37 @@ func TestFreshRestartWaitsWhileBusy(t *testing.T) {
 	}
 }
 
+// While busy the checks come sooner, but not the reminders, and the sooner
+// checks end with the reason for them, also when no action is due any more.
+func TestBusyHoldNeitherMultipliesRemindersNorOutlivesItsReason(t *testing.T) {
+	c := newCachingMac(t, denied())
+	c.live(40 * time.Minute)
+	c.loop.afterFreshRestart = false // an ordinary start, such as a login
+	c.live(24 * time.Hour)
+	c.loop.afterFreshRestart = false
+	c.busy = "remote desktop session active"
+	c.toasts = nil
+	c.live(3 * time.Hour)
+	if n := len(c.toasts); n > 4 {
+		t.Fatalf("%d reminders in a three-hour session, want about one an hour", n)
+	}
+	if got := c.loop.nextInterval(3 * time.Hour); got != tccSelfRestartBusyRecheck {
+		t.Fatalf("next check in %s: nothing was held, so this test shows nothing", got)
+	}
+	c.real.FullDiskAccess = true // the technician switches it on: the database can be read
+	tccDiagnoseFn = func(services []tccdiag.Service) tccdiag.Diagnosis {
+		d := unreadDiagnosis(services)
+		for i := range d.Services {
+			d.Services[i].Observed, d.Services[i].Verdict = true, tccdiag.VerdictNotGranted
+		}
+		return d
+	}
+	c.step()
+	if got := c.loop.nextInterval(3 * time.Hour); got != tccCheckInterval {
+		t.Fatalf("next check in %s after the hold ended, want %s", got, tccCheckInterval)
+	}
+}
+
 // Work that arrives while the record is written wins; the record is undone.
 func TestFreshRestartGivesTheRecordBackWhenWorkArrives(t *testing.T) {
 	c := newCachingMac(t, denied())
@@ -470,8 +501,8 @@ func TestTheTwoSelfRestartsAreIndependent(t *testing.T) {
 }
 
 // The bound: whatever goes missing and comes back, however often the helper
-// crashes, is respawned or cannot act, and wherever the clock jumps, the
-// restarts stay within the limits of the actions, and never follow a start
+// crashes, is respawned or cannot act, and also when the clock is set back,
+// the restarts stay within the limits of the actions, and never follow a start
 // sooner than the freshness limit.
 func TestFreshRestartsAreBounded(t *testing.T) {
 	const days = 6

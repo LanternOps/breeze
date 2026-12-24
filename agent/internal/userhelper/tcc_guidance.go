@@ -119,9 +119,10 @@ func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus, d *tccdiag.Diagnosis)
 		if !slices.Equal(named, l.lastReminded) {
 			log.Info("reminding about missing permissions", "missing", named)
 			l.lastReminded = named
-		} else if l.afterFreshRestart && now.Sub(l.lastReminderAt) < tccCheckInterval-tccFastCheckInterval {
-			// Each new process starts with half an hour of fast checks. A
-			// restart the helper chose must not repeat their reminders.
+		} else if (l.afterFreshRestart || l.fresh != nil && l.fresh.busy) && now.Sub(l.lastReminderAt) < tccCheckInterval-tccFastCheckInterval {
+			// Each new process starts with half an hour of fast checks, and
+			// a held action is looked at again soon. Neither a restart the
+			// helper chose nor such a hold may repeat the reminders.
 			return freshAct
 		}
 		l.lastReminderAt = now

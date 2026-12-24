@@ -85,8 +85,8 @@ type tccFreshGate struct {
 	restart   func()
 
 	requested bool
-	busy      bool // the last answer was freshBusy
-	lastHold  string
+	busy      bool              // an action was held as busy at this check
+	lastHold  map[string]string // the reason last logged, per action
 }
 
 // useFreshGate gives the loop its gate, and reads whether this process was
@@ -114,7 +114,6 @@ func (g *tccFreshGate) before(action string) freshOutcome {
 	if g.requested {
 		return freshRestarting
 	}
-	g.busy = false
 	now := g.now()
 	// A start after now is a clock that was moved back: the age is unknown.
 	if age := now.Sub(g.startedAt); age >= 0 && age <= tccFreshReadingLimit {
@@ -184,12 +183,15 @@ func (g *tccFreshGate) holdNow() string {
 	return g.guard.holdForSelfRestart()
 }
 
-// hold logs why action does not run now, once per reason. A record that
+// hold logs why action does not run now, once per action and reason. A record that
 // cannot be used is a Warn: it needs someone to look.
 func (g *tccFreshGate) hold(outcome freshOutcome, action, reason string, extra ...any) freshOutcome {
-	g.busy = outcome == freshBusy
-	if key := action + " " + reason; key != g.lastHold {
-		g.lastHold = key
+	g.busy = g.busy || outcome == freshBusy
+	if g.lastHold[action] != reason {
+		if g.lastHold == nil {
+			g.lastHold = map[string]string{}
+		}
+		g.lastHold[action] = reason
 		const msg = "a permission request or message needs a fresh reading; not restarting the helper for it now"
 		attrs := append([]any{"action", action, "reason", reason}, extra...)
 		if reason == tccRestartReasonHistoryUnreadable || reason == tccRestartReasonRecordUnwritable {
