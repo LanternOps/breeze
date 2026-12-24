@@ -622,7 +622,7 @@
     "evidence": "Preuves",
     "alertCorrelationDisabled": "Corrélation d’alerte désactivée",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Les groupes d’alerte corrélés sont cachés car la corrélation d’alerte est désactivée pour cette organisation.",
-    "whereSwitchedOn": "Cette page ne permet pas de l’activer. Un administrateur l’active avec le réglage ml.alert_correlation.enabled de l’organisation ou du partenaire.",
+    "whereSwitchedOn": "Cette page ne permet pas de l’activer. Un administrateur l’active avec le réglage ml.alert_correlation.enabled de l’organisation.",
     "incidents": "Incidents",
     "groupedAlerts": "Alertes groupées",
     "inboxReduction": "Réduction de la boîte de réception",

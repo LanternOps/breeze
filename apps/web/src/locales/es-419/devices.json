@@ -2350,7 +2350,6 @@
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "emptyHelp": "Los playbooks se pueden activar mediante Breeze AI para automatizar tareas de remediación.",
-    "loading": "Cargando el historial del libro de jugadas...",
     "loadFailed": "No se pudo cargar el historial de playbooks",
     "noStepResults": "No se registraron resultados de pasos.",
     "rollbackExecuted": "Se ejecutó la reversión",

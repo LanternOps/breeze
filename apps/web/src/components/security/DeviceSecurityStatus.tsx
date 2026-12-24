@@ -66,9 +66,12 @@ async function readDeviceSecurity(
     resolvedDeviceId = list.data?.[0]?.deviceId;
   }
   if (!resolvedDeviceId) return { device: null };
-  const status = await readBody<{ data?: DeviceSecurity | null }>(
-    await fetchWithAuth(`/security/status/${resolvedDeviceId}`, { signal }),
-  );
+  const response = await fetchWithAuth(`/security/status/${resolvedDeviceId}`, {
+    signal,
+  });
+  // The route leaves out decommissioned devices: no data for this one, not a fault.
+  if (response.status === 404) return { device: null };
+  const status = await readBody<{ data?: DeviceSecurity | null }>(response);
   return { device: status.data ?? null };
 }
 

@@ -622,7 +622,7 @@
     "evidence": "Evidenza",
     "alertCorrelationDisabled": "Correlazione avvisi disabilitata",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "I gruppi di avvisi correlati sono nascosti perché la correlazione degli avvisi è disabilitata per questa organizzazione.",
-    "whereSwitchedOn": "In questa pagina non è possibile attivarla. Un amministratore la attiva con l’impostazione ml.alert_correlation.enabled dell’organizzazione o del partner.",
+    "whereSwitchedOn": "In questa pagina non è possibile attivarla. Un amministratore la attiva con l’impostazione ml.alert_correlation.enabled dell’organizzazione.",
     "incidents": "Incidenti",
     "groupedAlerts": "Avvisi raggruppati",
     "inboxReduction": "Riduzione inbox",

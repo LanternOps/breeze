@@ -191,6 +191,22 @@ describe('a list that could not be read, or was refused', () => {
   });
 });
 
+describe('a refresh of the list', () => {
+  it('that fails keeps the rows under a notice; a refusal after it takes them away', async () => {
+    mockApi(() => listOf(TARGET));
+    render(<AlertsPage />);
+    await screen.findByText('Disk almost full');
+    mockApi(() => json({}, false));
+    fireEvent.click(screen.getByRole('button', { name: /cknowledge.*Disk almost full/ }));
+    const retry = await screen.findByTestId('alerts-refresh-retry');
+    expect(screen.getByText('Disk almost full')).toBeInTheDocument();
+    mockApi(() => json({ error: 'Forbidden' }, false, 403));
+    fireEvent.click(retry);
+    expect(await screen.findByText('Access denied')).toBeInTheDocument();
+    expect(screen.queryByText('Disk almost full')).toBeNull();
+  });
+});
+
 describe('permissions that arrive late, or not at all (#14888)', () => {
   const pathsAsked = () => fetchMock.mock.calls.map(([u]) => String(u));
 

@@ -18,7 +18,11 @@ export default function PendingPoliciesList({ orgId, revision }: { orgId: string
     let cancelled = false;
     setState({ status: 'loading' });
     fetchPendingCounts(orgId)
-      .then((data) => { if (!cancelled) setState({ status: 'ready', data }); })
+      .then((data) => {
+        // Never "no policy" for an answer without the list.
+        if (!Array.isArray(data?.pendingPolicies)) throw new Error('conversion pending: malformed answer');
+        if (!cancelled) setState({ status: 'ready', data });
+      })
       .catch((err: unknown) => {
         const error = loadErrorFromThrown(err);
         // Null: the session ended and the auth redirect takes over.

@@ -2350,7 +2350,6 @@
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de procédure automatisée n’a été trouvée pour cet appareil.",
     "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de remédiation.",
-    "loading": "Chargement de l’historique du playbook...",
     "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat de pas enregistré.",
     "rollbackExecuted": "Le retour en arrière a été exécuté",

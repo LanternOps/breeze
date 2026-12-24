@@ -622,7 +622,7 @@
     "evidence": "Evidências",
     "alertCorrelationDisabled": "Correlação de alertas desativada",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Os grupos de alertas correlacionados estão ocultos porque a correlação de alertas está desativada para esta organização.",
-    "whereSwitchedOn": "Não há um botão para ativá-la nesta página. Um administrador a ativa com a configuração ml.alert_correlation.enabled da organização ou do parceiro.",
+    "whereSwitchedOn": "Não há um botão para ativá-la nesta página. Um administrador a ativa com a configuração ml.alert_correlation.enabled da organização.",
     "incidents": "Incidentes",
     "groupedAlerts": "Alertas agrupados",
     "inboxReduction": "Redução da caixa de entrada",

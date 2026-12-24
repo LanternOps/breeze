@@ -99,6 +99,15 @@ describe('DeviceBackupTab, failed read', () => {
     expect(screen.queryByText(NO_JOBS)).toBeNull();
   });
 
+  it('a refusal on a refresh takes the rows off the screen', async () => {
+    render(<DeviceBackupTab deviceId="d1" />);
+    await screen.findByTestId('device-backup-job-status');
+    failing = { jobs: () => Promise.resolve(respond(403)) };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('device-backup-job-status')).toBeNull());
+    expect(screen.queryByText(NO_JOBS)).toBeNull();
+  });
+
   it('keeps the rows under a notice when a refresh fails, and drops them for another device', async () => {
     const { rerender } = render(<DeviceBackupTab deviceId="d1" />);
     await screen.findByTestId('device-backup-job-status');

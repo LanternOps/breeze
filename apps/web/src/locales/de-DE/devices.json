@@ -2350,7 +2350,6 @@
     "duration": "Dauer: {{duration}}",
     "empty": "Für dieses Gerät wurden keine Playbook-Ausführungen gefunden.",
     "emptyHelp": "Playbooks können über Breeze AI ausgelöst werden, um Behebungsaufgaben zu automatisieren.",
-    "loading": "Playbook-Verlauf wird geladen...",
     "loadFailed": "Der Playbook-Verlauf konnte nicht geladen werden",
     "noStepResults": "Es wurden keine Schrittergebnisse aufgezeichnet.",
     "rollbackExecuted": "Rollback wurde ausgeführt",

@@ -2350,7 +2350,6 @@
     "duration": "Duração: {{duration}}",
     "empty": "Nenhuma execução de playbook encontrada para este dispositivo.",
     "emptyHelp": "Os playbooks podem ser acionados pelo Breeze AI para automatizar tarefas de correção.",
-    "loading": "Carregando histórico de playbooks...",
     "loadFailed": "Não foi possível carregar o histórico de playbooks",
     "noStepResults": "Nenhum resultado de etapa registrado.",
     "rollbackExecuted": "O rollback foi executado",

@@ -27,7 +27,9 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
     try {
       const page = await fetchLedgerPage({ orgId, policyId, sourceTable, cursor: next, limit: 25 });
       if (current !== generation.current) return;
-      const items = page.items ?? [];
+      // Never "No conversion history." for an answer without the list.
+      if (!Array.isArray(page?.items)) throw new Error('conversion ledger: malformed answer');
+      const items = page.items;
       setRows((old) => next ? [...old, ...items] : items); setCursor(page.nextCursor ?? null);
       setLoading(false);
     } catch (err) {

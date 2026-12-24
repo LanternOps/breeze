@@ -945,6 +945,24 @@ describe('CreateTicketPage', () => {
       expect(readPaths()).toEqual(['/tickets/requesters?orgId=org-a']);
     });
 
+    it('forms of the organization chosen before never land under the one chosen now', async () => {
+      const waiting = new Map<string, (res: Response) => void>();
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input).startsWith('/ticket-forms/available')
+        ? new Promise((resolve) => { waiting.set(String(input).split('orgId=')[1]!, resolve); })
+        : base(input, init)));
+      const formOf = (name: string) => makeJsonResponse({ data: [{ id: name, name, description: null, categoryId: null, fields: [], defaultPriority: null, defaultTags: [], titleTemplate: null }] });
+      await openForOrgA();
+      await waitFor(() => expect(waiting.has('org-a')).toBe(true));
+      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+      await waitFor(() => expect(waiting.has('org-b')).toBe(true));
+      await act(async () => waiting.get('org-b')!(formOf('Form of B')));
+      await act(async () => waiting.get('org-a')!(formOf('Form of A')));
+      expect(screen.getByRole('option', { name: 'Form of B' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Form of A' })).toBeNull();
+    });
+
     it('a refusal names the missing access without Retry, and the ticket can be saved', async () => {
       failing(/\/contacts\?|^\/ticket-categories$|^\/ticket-forms/, refused);
       await openForOrgA();

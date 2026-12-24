@@ -57,3 +57,9 @@ it('a read without an answer can be retried', async () => {
   await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'a' }]));
   expect(hook.result.current.error).toBeNull();
 });
+it('an answer without a list is a failed read', async () => {
+  fetchMock.mockResolvedValue(response({ success: true }));
+  const hook = renderHook(() => useDeliveryResource('routing'));
+  await waitFor(() => expect(hook.result.current.status).toBe('error'));
+  expect(hook.result.current.error).toEqual({ kind: 'error', retryable: true });
+});

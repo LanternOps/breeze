@@ -622,7 +622,7 @@
     "evidence": "Evidence",
     "alertCorrelationDisabled": "Alert correlation disabled",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Correlated alert groups are hidden because alert correlation is disabled for this organization.",
-    "whereSwitchedOn": "There is no switch for it on this page. An administrator turns it on with the setting ml.alert_correlation.enabled of the organization or the partner.",
+    "whereSwitchedOn": "There is no switch for it on this page. An administrator turns it on with the setting ml.alert_correlation.enabled of the organization.",
     "incidents": "Incidents",
     "groupedAlerts": "Grouped alerts",
     "inboxReduction": "Inbox reduction",

@@ -622,7 +622,7 @@
     "evidence": "Kanıt",
     "alertCorrelationDisabled": "Uyarı korelasyonu devre dışı",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Bu kuruluş için uyarı korelasyonu devre dışı olduğundan ilişkili uyarı grupları gizlendi.",
-    "whereSwitchedOn": "Bu sayfada bunun için bir anahtar yok. Bir yönetici, kuruluşun veya iş ortağının ml.alert_correlation.enabled ayarıyla etkinleştirir.",
+    "whereSwitchedOn": "Bu sayfada bunun için bir anahtar yok. Bir yönetici, kuruluşun ml.alert_correlation.enabled ayarıyla etkinleştirir.",
     "incidents": "Olaylar",
     "groupedAlerts": "Gruplandırılmış uyarılar",
     "inboxReduction": "Gelen kutusunun azaltılması",

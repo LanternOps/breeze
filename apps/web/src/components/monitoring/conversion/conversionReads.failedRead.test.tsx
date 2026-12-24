@@ -18,6 +18,7 @@ const entry = (id: string) => ({
 const FAULTS = [
   ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
   ['a 500', () => Promise.resolve(json({}, 500))],
+  ['an answer without a list', () => Promise.resolve(json({}))],
 ] as const;
 
 beforeEach(() => {

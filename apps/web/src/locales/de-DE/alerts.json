@@ -622,7 +622,7 @@
     "evidence": "Beweise",
     "alertCorrelationDisabled": "Warnungskorrelation deaktiviert",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Korrelierte Warnungsgruppen werden ausgeblendet, da die Warnungskorrelation für diese Organisation deaktiviert ist.",
-    "whereSwitchedOn": "Auf dieser Seite gibt es dafür keinen Schalter. Ein Administrator aktiviert sie mit der Einstellung ml.alert_correlation.enabled der Organisation oder des Partners.",
+    "whereSwitchedOn": "Auf dieser Seite gibt es dafür keinen Schalter. Ein Administrator aktiviert sie mit der Einstellung ml.alert_correlation.enabled der Organisation.",
     "incidents": "Vorfälle",
     "groupedAlerts": "Gruppierte Warnungen",
     "inboxReduction": "Reduzierung des Posteingangs",

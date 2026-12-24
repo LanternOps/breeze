@@ -80,6 +80,19 @@ describe('the alert itself', () => {
     expect(screen.getByRole('link', { name: 'Back to alerts' })).toHaveAttribute('href', '/alerts');
   });
 
+  it.each([
+    [403, 'Access denied'],
+    [404, 'This alert was not found'],
+  ])('a refresh after an action that answers %i takes the record off the screen', async (status, text) => {
+    alertRead = () => json({ ...ALERT, status: 'active' });
+    render(<AlertDetailPage alertId="a-1" />);
+    const acknowledge = await screen.findByRole('button', { name: 'Acknowledge' });
+    alertRead = () => json({ error: 'x' }, status);
+    fireEvent.click(acknowledge);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'CPU high' })).toBeNull();
+  });
+
   it('a late answer for the alert before never replaces the failure of this one', async () => {
     let late!: (answer: unknown) => void;
     alertRead = () => new Promise((resolve) => { late = resolve; });

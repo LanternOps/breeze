@@ -56,6 +56,14 @@ describe('DeviceSecurityStatus, failed read', () => {
     expect(await screen.findByText(EMPTY)).toBeInTheDocument();
   });
 
+  // The server answers 404 for a decommissioned device, whose record still has the Security tab.
+  it('a device without a status record (404) has no data, which is no fault', async () => {
+    fetchMock.mockResolvedValue(respond(404, { error: 'Device not found' }));
+    render(<DeviceSecurityStatus deviceId="dev-1" />);
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+    expect(screen.queryByTestId('device-security-status-error')).toBeNull();
+  });
+
   it('never shows the status of another device, also when its answer comes late', async () => {
     let answerFirst: (res: Response) => void = () => {};
     fetchMock.mockImplementation((url: string) =>
