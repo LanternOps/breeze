@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Approve",
       "approveSelected": "Approve selected ({{count}})",
       "approving": "Approving...",
       "clearAll": "Clear all",
       "clearSelection": "Clear selection",
       "deselectAllVisible": "Deselect all visible",
-      "dismiss": "Dismiss",
       "dismissSelected": "Dismiss selected ({{count}})",
       "dismissing": "Dismissing...",
       "selectAllVisible": "Select all visible",
       "selectAllVisibleAssets": "Select all visible assets",
       "selectAsset": "Select asset {{asset}}",
-      "viewDetails": "View details",
-      "settings": "Settings…"
+      "viewDetails": "View details"
     },
     "columns": {
       "approval": "Approval",
