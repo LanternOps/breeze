@@ -232,7 +232,7 @@ func TestStartTCCLoop_QuietAfterSelfRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			loop := startTCCLoop(nil, desktop, ipc.DesktopContextUserSession, store, nil, tccMarkers{screenRecording: markerPath}, func() time.Time { return now })
+			loop := startTCCLoop(nil, desktop, ipc.DesktopContextUserSession, store, &memRestartStore{}, nil, tccMarkers{screenRecording: markerPath}, func() time.Time { return now })
 
 			if loop.restartGate == nil {
 				t.Fatal("no self-restart gate for an opted-in user-session desktop helper")

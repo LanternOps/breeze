@@ -48,9 +48,18 @@ func reportedTCCStatus(st *ipc.TCCStatus) *ipc.TCCStatus {
 }
 
 // tccStatusForHeartbeat is the macOS permission status the heartbeat sends
-// (nil: no helper has reported one).
+// (nil: no helper has reported one). When it has nothing missing, an open
+// permission notice for the same person is withdrawn, off this goroutine: a
+// helper that takes no messages must not delay the heartbeat.
 func (h *Heartbeat) tccStatusForHeartbeat() *ipc.TCCStatus {
-	return reportedTCCStatus(h.sessionBroker.TCCStatus())
+	s, stored := h.sessionBroker.TCCStatusSession()
+	st := reportedTCCStatus(stored)
+	if st != nil && len(macperm.Missing(*st)) == 0 && s.AgentHandlesTCCNotice() {
+		if _, open := h.tccNotices.get(noticeOwner(s).Key()); open {
+			go h.withdrawTCCNotice(s)
+		}
+	}
+	return st
 }
 
 // ownerTimes remembers when something began, per prompt owner.

@@ -23,6 +23,8 @@ type fakeMac struct {
 	st      ipc.TCCStatus
 	markers tccMarkers
 	store   tccRestartStore
+	fresh   tccRestartStore // the restarts for a fresh reading
+	guard   selfRestartGuard
 
 	srAsked, axAsked []time.Time
 	dialogs          [][]string
@@ -34,7 +36,7 @@ func newFakeMac(t *testing.T, st ipc.TCCStatus) *fakeMac {
 	dir := t.TempDir()
 	m := &fakeMac{
 		t: t, now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC), st: st,
-		store: &memRestartStore{},
+		store: &memRestartStore{}, fresh: &memRestartStore{},
 		markers: tccMarkers{
 			dialogShown:     filepath.Join(dir, "tcc-prompted"),
 			screenRecording: filepath.Join(dir, "screen-recording-requested"),
@@ -49,7 +51,7 @@ func newFakeMac(t *testing.T, st ipc.TCCStatus) *fakeMac {
 		return accessReport(m.st.ScreenRecording && m.st.ScreenRecordingState == "granted", m.st.ScreenRecordingState == "unknown")
 	}
 	origRead, origAX, origDialog, origNotify := readTCCStatusFn, requestAccessibilityFn, showTCCDialogFn, tccNotifyFn
-	origDiag := tccDiagnoseFn
+	origDiag, origStarted := tccDiagnoseFn, helperStartedAt
 	// Otherwise every simulated check on a Mac would diagnose the real one.
 	tccDiagnoseFn = func([]tccdiag.Service) tccdiag.Diagnosis {
 		return tccdiag.Diagnosis{Verdict: tccdiag.VerdictNotGranted}
@@ -61,7 +63,7 @@ func newFakeMac(t *testing.T, st ipc.TCCStatus) *fakeMac {
 	t.Cleanup(func() {
 		restore()
 		readTCCStatusFn, requestAccessibilityFn, showTCCDialogFn, tccNotifyFn = origRead, origAX, origDialog, origNotify
-		tccDiagnoseFn = origDiag
+		tccDiagnoseFn, helperStartedAt = origDiag, origStarted
 		setAccessibilityPromptedForTest(false)
 		permissionDialogShown.Store(false)
 	})
@@ -79,6 +81,7 @@ func (m *fakeMac) start(kind string, agentHandlesNotice bool) *tccCheckLoop {
 	m.t.Helper()
 	setAccessibilityPromptedForTest(false)
 	permissionDialogShown.Store(false)
+	helperStartedAt = m.now
 	helperEnd, agentEnd := net.Pipe()
 	m.t.Cleanup(func() { _ = helperEnd.Close(); _ = agentEnd.Close() })
 	agent := ipc.NewConn(agentEnd)
@@ -90,7 +93,7 @@ func (m *fakeMac) start(kind string, agentHandlesNotice bool) *tccCheckLoop {
 		}
 	}()
 	return startTCCLoop(ipc.NewConn(helperEnd), tccLoopPolicyFor(kind, agentHandlesNotice), ipc.DesktopContextUserSession,
-		m.store, nil, m.markers, func() time.Time { return m.now })
+		m.store, m.fresh, m.guard, m.markers, func() time.Time { return m.now })
 }
 
 func (m *fakeMac) startDesktop() *tccCheckLoop { return m.start(ipc.HelperBinaryDesktopHelper, false) }

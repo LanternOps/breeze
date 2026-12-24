@@ -151,11 +151,14 @@ func probeFullDiskAccess() bool {
 // guard is the helper's side of the self-restart (nil: nothing to wait
 // for): when the TCC database says the grant is present but this live
 // process still reads denied, the console-user desktop helper exits once so
-// launchd starts a copy that sees it (#11292, tcc_restart.go).
+// launchd starts a copy that sees it (#11292, tcc_restart.go). When the
+// database cannot be read, it exits before an action that needs a current
+// reading (#15070, tcc_fresh.go).
 func RunTCCCheckLoop(conn *ipc.Conn, stopChan chan struct{}, desktopContext, binaryKind string, agentHandlesNotice bool, guard selfRestartGuard) {
 	store := primaryDirTCCRestartStore{resolve: func() (string, error) { return tccStateFilePath(tccSelfRestartRecordName) }}
+	freshStore := primaryDirTCCRestartStore{resolve: func() (string, error) { return tccStateFilePath(tccFreshRestartRecordName) }}
 	startedAt := time.Now()
-	loop := startTCCLoop(conn, tccLoopPolicyFor(binaryKind, agentHandlesNotice), desktopContext, store, guard,
+	loop := startTCCLoop(conn, tccLoopPolicyFor(binaryKind, agentHandlesNotice), desktopContext, store, freshStore, guard,
 		tccMarkers{
 			dialogShown:     tccMarkerFilePath("tcc-prompted"),
 			screenRecording: tccMarkerFilePath("screen-recording-requested"),
@@ -189,8 +192,8 @@ func RunTCCCheckLoop(conn *ipc.Conn, stopChan chan struct{}, desktopContext, bin
 
 			// Adjust interval: fast while permissions are missing inside the
 			// startup window, sooner while a stale-denial restart awaits
-			// confirmation or a transient hold (nextTCCCheckInterval).
-			wantInterval := nextTCCCheckInterval(loop.allGranted, time.Since(startedAt), loop.restartGate)
+			// confirmation or a transient hold (nextInterval).
+			wantInterval := loop.nextInterval(time.Since(startedAt))
 			if wantInterval != currentInterval {
 				currentInterval = wantInterval
 				ticker.Reset(currentInterval)

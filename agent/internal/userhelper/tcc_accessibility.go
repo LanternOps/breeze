@@ -67,6 +67,16 @@ func accessibilityRequestDue(asked []time.Time, now time.Time) bool {
 	return since >= accessibilityRequestInterval
 }
 
+// accessibilityRepeatDue reports whether maybeRequestAccessibility would now
+// repeat a request on record.
+func accessibilityRepeatDue(markerPath string, screenRecordingAsked, now time.Time) bool {
+	if accessibilityPromptDone() || now.Sub(screenRecordingAsked) < accessibilityAfterScreenRecording {
+		return false
+	}
+	asked, err := readRequestMarker(markerPath, now)
+	return err == nil && len(asked) > 0 && accessibilityRequestDue(asked, now)
+}
+
 // maybeRequestAccessibility asks macOS for Accessibility when it can show the
 // dialog and the limits allow it. The caller has just read it as missing.
 // screenRecordingAsked is the last Screen Recording request (zero: none

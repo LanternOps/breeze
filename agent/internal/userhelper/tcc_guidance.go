@@ -8,6 +8,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/macperm"
+	"github.com/breeze-rmm/agent/internal/tccdiag"
 )
 
 // The helper's own permission message, used while the agent does not show the
@@ -52,6 +53,12 @@ func decideGuidance(missing []string, macOSDialogsHadTime, dialogShown bool) (gu
 // younger one (a respawned helper) needs each request on record to be that
 // old.
 func (l *tccCheckLoop) macOSDialogsHadTime(missing []string, now time.Time) bool {
+	// The process before this one had waited, and restarted to show the
+	// dialog. Only a Screen Recording dialog raised at this start still needs
+	// a moment, and no longer than this process stays fresh.
+	if l.resumeDialog && now.Sub(l.screenRecordingAsked) >= accessibilityAfterScreenRecording {
+		return true
+	}
 	if now.Sub(l.startedAt) >= macperm.DialogGrace {
 		return true
 	}
@@ -74,8 +81,10 @@ func (l *tccCheckLoop) macOSDialogsHadTime(missing []string, now time.Time) bool
 	return true
 }
 
-// showGuidance shows the helper's permission message for status, if any.
-func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus) {
+// showGuidance shows the helper's permission message for status, if any. The
+// dialog needs a fresh reading. Where that is not to be had, the reminder
+// speaks in its place, so the person is still told.
+func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus, d *tccdiag.Diagnosis) freshOutcome {
 	now := l.now()
 	missing := macperm.Missing(*status)
 	// `breeze-agent user-helper` and the login-window helper serve nobody who
@@ -85,6 +94,14 @@ func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus) {
 	}
 	_, err := os.Stat(l.markers.dialogShown)
 	kind, named := decideGuidance(missing, l.macOSDialogsHadTime(missing, now), !os.IsNotExist(err) || permissionDialogShown.Load())
+	if kind == guidanceDialog && denialUnread(d, tccdiag.ServiceScreenCapture, tccdiag.ServiceAccessibility) {
+		switch outcome := l.fresh.before(freshActionDialog); outcome {
+		case freshRestarting, freshBusy:
+			return outcome
+		case freshHeld:
+			kind = guidanceReminder
+		}
+	}
 	switch kind {
 	case guidanceDialog:
 		// Marked first: the dialog blocks this loop, and one started
@@ -95,12 +112,20 @@ func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus) {
 		}
 		permissionDialogShown.Store(true)
 		log.Info("showing the permission dialog", "missing", named)
+		permissionDialogOpen.Store(true)
+		defer permissionDialogOpen.Store(false)
 		showTCCDialogFn(named)
 	case guidanceReminder:
 		if !slices.Equal(named, l.lastReminded) {
 			log.Info("reminding about missing permissions", "missing", named)
 			l.lastReminded = named
+		} else if l.afterFreshRestart && now.Sub(l.lastReminderAt) < tccCheckInterval-tccFastCheckInterval {
+			// Each new process starts with half an hour of fast checks. A
+			// restart the helper chose must not repeat their reminders.
+			return freshAct
 		}
+		l.lastReminderAt = now
 		tccNotifyFn(ipc.NotifyRequest{Title: "Breeze: Permission Required", Body: macperm.ReminderBody(named)})
 	}
+	return freshAct
 }

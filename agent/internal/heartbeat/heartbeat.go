@@ -739,6 +739,9 @@ type Heartbeat struct {
 	// tccNotices tracks the macOS permission notice per user (#10190 W04),
 	// endedNotices the latest session-ended notice; see notices.go.
 	tccNotices noticeSlots
+	// tccNoticeMu is held while a helper's report shows, replaces or
+	// withdraws its permission notice, and while the heartbeat withdraws one.
+	tccNoticeMu sync.Mutex
 	// tccDialogsSince is when each user's Screen Recording or Accessibility
 	// was first reported missing (tccPermissionsToName).
 	tccDialogsSince ownerTimes

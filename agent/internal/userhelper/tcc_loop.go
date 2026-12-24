@@ -121,13 +121,18 @@ type tccCheckLoop struct {
 	policy         tccLoopPolicy
 	desktopContext string
 	restartGate    *tccRestartGate // nil unless this helper may restart itself
+	fresh          *tccFreshGate   // likewise
 	markers        tccMarkers
 	now            func() time.Time
 
 	startedAt            time.Time
 	screenRecordingAsked time.Time // by this loop; zero when it did not ask
 	accessibilityMissing bool      // at the previous check
-	lastReminded         []string  // the last reminder logged
+	dialogPermsMissing   time.Time // since when this loop reports Screen Recording or Accessibility missing
+	lastReminded         []string  // what the last reminder named
+	lastReminderAt       time.Time
+	afterFreshRestart    bool // this process was started for a fresh reading (tcc_fresh.go)
+	resumeDialog         bool // and that was to show the permission dialog
 
 	seq                 uint64
 	consecutiveFailures int
@@ -152,10 +157,15 @@ func newTCCCheckLoop(conn *ipc.Conn, policy tccLoopPolicy, desktopContext string
 
 // check is one loop tick: collect and send the status, let the self-restart
 // gate see the diagnosis, then the Accessibility request, the permission
-// message and the setup-finished notice.
+// message and the setup-finished notice. A request or message that needs a
+// fresh reading can end the process instead (tcc_fresh.go).
 func (l *tccCheckLoop) check() {
 	status, diagnosis := collectTCCStatus(l.policy, l.desktopContext, &l.denials)
 	l.allGranted = len(macperm.Missing(*status)) == 0
+	// Before the status is out: the agent names the two permissions from it.
+	if l.restartBeforeAgentNames(status, diagnosis) {
+		return
+	}
 	if err := sendTCCStatus(l.conn, status, &l.seq); err != nil {
 		l.consecutiveFailures++
 		if l.consecutiveFailures >= 3 {
@@ -172,10 +182,16 @@ func (l *tccCheckLoop) check() {
 		return
 	}
 
+	if l.fresh != nil && l.fresh.requested {
+		return // about to exit
+	}
+
 	// macOS's own Accessibility dialog, at a moment macOS can show it and
 	// where somebody can answer it.
 	if l.policy.promptAccessibility && l.inUserSession() && !status.Accessibility && !accessibilityDenialIsStale(diagnosis) {
-		l.askForAccessibility()
+		if l.askForAccessibility(diagnosis) == freshRestarting {
+			return
+		}
 	}
 	if l.accessibilityMissing && status.Accessibility {
 		log.Info("Accessibility permission is now granted")
@@ -184,8 +200,8 @@ func (l *tccCheckLoop) check() {
 
 	// The Breeze message about whatever is missing, unless the agent shows
 	// the permission notice itself (#10190 W04).
-	if l.policy.remindPermissions {
-		l.showGuidance(status)
+	if l.policy.remindPermissions && l.showGuidance(status, diagnosis) == freshRestarting {
+		return
 	}
 
 	// Tell the user when setup finishes. Skip the first check so a machine
@@ -202,10 +218,51 @@ func (l *tccCheckLoop) inUserSession() bool {
 	return normalizedDesktopContext(l.desktopContext) == ipc.DesktopContextUserSession
 }
 
-// askForAccessibility raises macOS's Accessibility dialog when it is due.
-func (l *tccCheckLoop) askForAccessibility() {
+// askForAccessibility raises macOS's Accessibility dialog when it is due. A
+// repeat needs a fresh reading; the first request does not.
+func (l *tccCheckLoop) askForAccessibility(d *tccdiag.Diagnosis) freshOutcome {
 	now := l.now()
-	maybeRequestAccessibility(l.markers.accessibility, l.lastScreenRecordingRequest(now), now)
+	screenRecordingAsked := l.lastScreenRecordingRequest(now)
+	if denialUnread(d, tccdiag.ServiceAccessibility) &&
+		accessibilityRepeatDue(l.markers.accessibility, screenRecordingAsked, now) {
+		if outcome := l.fresh.before(freshActionAccessibility); outcome != freshAct {
+			return outcome
+		}
+	}
+	maybeRequestAccessibility(l.markers.accessibility, screenRecordingAsked, now)
+	return freshAct
+}
+
+// restartBeforeAgentNames is the fresh reading for the agent's notice. The
+// agent names Screen Recording and Accessibility from the first report that
+// comes macperm.DialogGrace after they were first reported missing. This loop
+// counts the same time, and when that report is due from an old process, the
+// restarted one makes it. While busy the report goes out as it is: the server
+// needs it too.
+func (l *tccCheckLoop) restartBeforeAgentNames(status *ipc.TCCStatus, d *tccdiag.Diagnosis) bool {
+	missing := macperm.Missing(*status)
+	if len(macperm.WithoutMacOSDialogs(missing)) == len(missing) {
+		l.dialogPermsMissing = time.Time{}
+		return false
+	}
+	now := l.now()
+	if l.dialogPermsMissing.IsZero() {
+		l.dialogPermsMissing = now
+	}
+	return !l.policy.remindPermissions && l.fresh != nil && !l.fresh.requested &&
+		now.Sub(l.dialogPermsMissing) >= macperm.DialogGrace &&
+		denialUnread(d, tccdiag.ServiceScreenCapture, tccdiag.ServiceAccessibility) &&
+		l.fresh.before(freshActionNotice) == freshRestarting
+}
+
+// nextInterval is nextTCCCheckInterval, sooner while something in progress
+// holds back an action that needs a fresh reading.
+func (l *tccCheckLoop) nextInterval(sinceStart time.Duration) time.Duration {
+	want := nextTCCCheckInterval(l.allGranted, sinceStart, l.restartGate)
+	if l.fresh != nil && l.fresh.busy {
+		want = min(want, tccSelfRestartBusyRecheck)
+	}
+	return want
 }
 
 // lastScreenRecordingRequest is when macOS was last asked for Screen
@@ -227,8 +284,9 @@ func (l *tccCheckLoop) lastScreenRecordingRequest(now time.Time) time.Time {
 // helper may restart itself), the prompts off when this start is one a
 // self-restart asked for, and then the Screen Recording consent request under
 // the resulting policy. The order matters: the quiet policy must be in place
-// before anything can prompt (#4327).
-func startTCCLoop(conn *ipc.Conn, policy tccLoopPolicy, desktopContext string, store tccRestartStore, guard selfRestartGuard, markers tccMarkers, now func() time.Time) *tccCheckLoop {
+// before anything can prompt (#4327). freshStore is the record of the restarts
+// for a fresh reading, which leave the prompts on.
+func startTCCLoop(conn *ipc.Conn, policy tccLoopPolicy, desktopContext string, store, freshStore tccRestartStore, guard selfRestartGuard, markers tccMarkers, now func() time.Time) *tccCheckLoop {
 	policy, gate, quiet := setupTCCSelfRestart(policy, desktopContext, store, guard, now)
 	if quiet {
 		// The database already holds the grant: no prompt from this process.
@@ -239,6 +297,9 @@ func startTCCLoop(conn *ipc.Conn, policy tccLoopPolicy, desktopContext string, s
 	loop := newTCCCheckLoop(conn, policy, desktopContext, gate, markers, now)
 	if asked {
 		loop.screenRecordingAsked = loop.startedAt
+	}
+	if gate != nil {
+		loop.useFreshGate(freshStore, guard)
 	}
 	return loop
 }
