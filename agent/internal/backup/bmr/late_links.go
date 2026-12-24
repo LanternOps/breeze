@@ -70,7 +70,7 @@ func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
 	return late
 }
 
-// placeLateLinks makes the places of the late links free. Call it again when
+// placeLateLinks makes the places of the late links free, in their folders. Call it again when
 // links changed. Another link in such a place would carry content as well, and
 // the recorded link would replace it, so it is set aside. A link that may
 // carry content, or stood there as recorded, stays: this is only another name
@@ -82,6 +82,17 @@ func (r *recoveryLinks) placeLateLinks() {
 			continue // Nothing may change there.
 		}
 		place := r.realPath(l.dest)
+		folder := filepath.Dir(place)
+		up := folder
+		for up != filepath.Dir(up) && len(r.belongAt(up)) == 0 {
+			up = filepath.Dir(up)
+		}
+		if up == filepath.Dir(up) && !r.refused(l.dest) {
+			// No link belongs on the way, so the folder can be there early:
+			// content can come to it through a link before the late one does.
+			// An error shows when an entry is written.
+			_ = mkdirAllFn(folder, 0o750)
+		}
 		info, err := os.Lstat(place)
 		c := r.carriers[r.key(longNames(place))]
 		if err != nil || !isLink(place, info) || r.refused(l.dest) || l.standsAt(place) || r.otherLinkStays(&l.recordedLink) || c != nil && c.state != gaveWay {

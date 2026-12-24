@@ -1045,6 +1045,29 @@ func TestRecoveryLinks_ALinkBecomesAFolderBehindAnotherName(t *testing.T) {
 	})
 }
 
+// Content can come through a link of the machine to a folder that only a late
+// link brings. The folder does not wait for the link.
+func TestRecoveryLinks_TheFolderOfALateLinkComesEarly(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		m.folder(t, at("system"), systemOwner)
+		m.link(t, at("new"), at("alias"), systemOwner)
+		res := recoverOwned(t, attested, order([]ownedEntry{
+			{path: root, mode: 0o755},
+			{path: at("new/u/late"), link: at("system"), uid: testUser},
+			{path: at("alias/u/x"), content: "x", uid: -1},
+		})...)
+		if res.Status != "completed" {
+			t.Fatalf("%+v", res)
+		}
+		wantFile(t, at("new/u/x"), "x")
+		wantLinkTo(t, at("new/u/late"), at("system"))
+	})
+}
+
 // An empty folder where a link comes late makes room for a file that is
 // recorded under another name of that place.
 func TestRecoveryLinks_AFileWhereALinkComesLate(t *testing.T) {
