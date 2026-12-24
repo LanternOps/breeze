@@ -833,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "S'exécute quand l'appareil est en ligne"
+      "runsWhenOnline": "S'exécute quand l'appareil est en ligne",
+      "someRunWhenOnline": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront",
+      "someRunWhenOnline_one": "{{formatted}} appareil sur {{total}} n’est pas en ligne : le script s’y exécutera dès qu’il le sera",
+      "someRunWhenOnline_other": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront"
     },
     "targetMode": {
       "label": "Exécuter sur",

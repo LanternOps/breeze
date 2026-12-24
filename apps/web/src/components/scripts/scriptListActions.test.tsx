@@ -191,3 +191,10 @@ describe('useScriptListActions', () => {
     ).rejects.toThrow(/ticked rows/);
   });
 });
+
+it('Run asks for the right to run scripts, and is not there when the page passes no way to run', () => {
+  const options: ScriptListActionOptions = { scripts: [script()], categories: [], onChanged: vi.fn(), onRun: vi.fn() };
+  const run = (opts: ScriptListActionOptions) => renderHook(() => useScriptListActions(opts)).result.current.actions.find((a) => a.id === 'run');
+  expect(run(options)?.permission).toBe('scripts:execute');
+  expect(run({ ...options, onRun: undefined })).toBeUndefined();
+});

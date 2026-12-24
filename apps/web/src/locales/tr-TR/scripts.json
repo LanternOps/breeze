@@ -833,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır"
+      "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır",
+      "someRunWhenOnline": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır",
+      "someRunWhenOnline_one": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihaz çevrimiçi olunca çalışır",
+      "someRunWhenOnline_other": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır"
     },
     "targetMode": {
       "label": "Çalıştırılacak yer",

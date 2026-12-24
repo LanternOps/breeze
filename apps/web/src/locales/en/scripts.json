@@ -726,7 +726,10 @@
       "executionFailed": "Execution failed"
     },
     "toasts": {
-      "runsWhenOnline": "Runs when the device is online"
+      "runsWhenOnline": "Runs when the device is online",
+      "someRunWhenOnline": "{{formatted}} of {{total}} devices are not online: the script runs there when they are",
+      "someRunWhenOnline_one": "{{formatted}} of {{total}} devices is not online: the script runs there when it is",
+      "someRunWhenOnline_other": "{{formatted}} of {{total}} devices are not online: the script runs there when they are"
     },
     "title": "Execute Script",
     "fields": {

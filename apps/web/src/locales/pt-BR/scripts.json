@@ -833,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Executa quando o dispositivo estiver online"
+      "runsWhenOnline": "Executa quando o dispositivo estiver online",
+      "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos não estão online: o script será executado neles quando estiverem",
+      "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos não está online: o script será executado nele quando estiver",
+      "someRunWhenOnline_other": "{{formatted}} de {{total}} dispositivos não estão online: o script será executado neles quando estiverem"
     },
     "targetMode": {
       "label": "Executar em",

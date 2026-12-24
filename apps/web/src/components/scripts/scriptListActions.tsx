@@ -110,7 +110,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       ...extra,
     });
     const list: ObjectAction<Script, unknown>[] = [
-      rowAction('run', t('common:actions.run'), onRun, { primary: true }),
+      ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
       rowAction('edit', t('common:actions.edit'), onEdit),
     ];
     if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate));

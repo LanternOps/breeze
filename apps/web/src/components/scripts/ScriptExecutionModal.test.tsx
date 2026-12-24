@@ -8,6 +8,7 @@ import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { ActionError } from '@/lib/runAction';
 import { postScriptExecute } from '@/lib/scriptExecute';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
@@ -837,4 +838,56 @@ describe('ScriptExecutionModal device limit (#14910)', () => {
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
     expect(onExecute.mock.calls[0]![1]).toHaveLength(500);
   });
+});
+
+describe('a run that the server refused', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it.each([400, 403, 500])('%s with a clear answer: the reason is shown, and a corrected run can be sent, after its question', async (status) => {
+    const onExecute = vi.fn()
+      .mockRejectedValueOnce(new ActionError('Parameter "days" is too large', status, undefined, { error: 'x' }))
+      .mockResolvedValue({ ...admittedResult, warnings: ['stay open'] });
+    renderModal([], onExecute);
+    await execute();
+    expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('too large');
+    const again = screen.getByRole('button', { name: 'Execute' });
+    expect(again).toBeEnabled();
+    fireEvent.click(again);
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('script-execute-error')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ['a gateway answered', new ActionError('Bad gateway', 502, undefined, { error: 'x' })],
+    ['a page in place of the API answered', new ActionError('Error', 500, undefined, null)],
+    ['nothing says what happened', new Error('network unavailable')],
+  ])('%s: the same run cannot be sent again from here', async (_name, error) => {
+    renderModal([], vi.fn().mockRejectedValue(error));
+    await execute();
+    await screen.findByTestId('script-execute-error');
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+  });
+});
+
+it('the text about a missing parameter goes when it is filled in', async () => {
+  renderModal([{ name: 'days', type: 'string', required: true }]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('Execute'));
+  expect(screen.getByTestId('script-execute-error')).toHaveTextContent('days');
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+  expect(screen.queryByTestId('script-execute-error')).toBeNull();
+});
+
+it('says for how many of the devices the run waits', async () => {
+  vi.clearAllMocks();
+  const target = (n: number, delivery: 'delivered' | 'queued_offline') => ({ ...admittedResult.targets[0]!, requestedDeviceId: `d-${n}`, delivery });
+  renderModal([], vi.fn().mockResolvedValue({
+    ...admittedResult, targets: [target(1, 'delivered'), target(2, 'delivered'), target(3, 'delivered'), target(4, 'queued_offline')],
+  } satisfies ScriptAdmissionResult));
+  await execute();
+  await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+    message: '1 of 4 devices is not online: the script runs there when it is',
+  })));
 });
