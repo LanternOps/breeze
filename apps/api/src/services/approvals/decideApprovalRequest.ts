@@ -22,7 +22,8 @@ import {
   type AssuranceDecision,
 } from '../authenticatorAssurance';
 import { stepUpRequiredBody } from '../stepUpRequiredBody';
-import { redactPersistedToolInput } from '../aiToolOutput';
+import { redactAiToolOutputText, redactPersistedToolInput } from '../aiToolOutput';
+import { redactToolOutputFields } from '../logRedaction';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -244,6 +245,15 @@ export async function resolveTargetDevices(
   );
 }
 
+/**
+ * The arguments as an approver sees them: the rules for stored input, then the
+ * rules for tool results. For display only: a decision binds to the stored
+ * arguments.
+ */
+function approverArguments(args: unknown): unknown {
+  return redactToolOutputFields(redactPersistedToolInput(args), redactAiToolOutputText);
+}
+
 export function serialize(
   r: typeof approvalRequests.$inferSelect,
   customerTenant: string | null = null,
@@ -310,7 +320,7 @@ export function serialize(
     actionLabel: r.actionLabel,
     actionToolName: r.actionToolName,
     // The approver reads these on screen: a secret value never leaves the API.
-    actionArguments: redactPersistedToolInput(r.actionArguments),
+    actionArguments: approverArguments(r.actionArguments),
     // Additive projection of the multiplexed tools' `action` discriminator
     // (manage_services:restart, manage_patches:install, …) — mobile shows it
     // without having to parse actionArguments itself. Null whenever the tool

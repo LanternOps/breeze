@@ -224,6 +224,18 @@ describe('OrgSecuritySettings: limits nobody set', () => {
     expect(onSave).toHaveBeenCalledWith({ minLength: 14 });
   });
 
+  it('removes a stored limit whose input is emptied, and never saves it as 0', () => {
+    const stored = { minLength: 14, expirationDays: 60, sessionTimeout: 30, maxSessions: 4 };
+    for (const [index, field] of Object.keys(stored).entries()) {
+      const onSave = vi.fn();
+      const { container, unmount } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+      fireEvent.change(limits(container)[index]!, { target: { value: '' } });
+      fireEvent.click(button());
+      expect(onSave).toHaveBeenCalledWith({ [field]: null });
+      unmount();
+    }
+  });
+
   it('puts a stored complexity back to "Not set" by removing it', () => {
     const onSave = vi.fn();
     const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{ complexity: 'strict' }} onSave={onSave} />);

@@ -1263,6 +1263,32 @@ describe('GET /approvals/:id customer tenant (M365)', () => {
     expect(body.approval.action).toBe('create');
   });
 
+  it('redacts key material, header values and bare tokens in actionArguments, and keeps the rest', async () => {
+    mockSelectResolves([{
+      ...m365Approval,
+      executionId: null,
+      actionToolName: 'execute_command',
+      actionArguments: {
+        encryptionKey: 'k-plain-1',
+        steps: [{ recoveryKey: 'k-plain-2', headers: { 'X-Custom-Auth': 'k-plain-3' } }],
+        command: `deploy.sh ghp_${'a1B2'.repeat(9)} --quiet`,
+        serviceName: 'Spooler',
+        retries: 3,
+      },
+    }]);
+
+    const res = await buildApp().request('/approvals/a1');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.approval.actionArguments).toEqual({
+      encryptionKey: '[REDACTED]',
+      steps: [{ recoveryKey: '[REDACTED]', headers: { 'X-Custom-Auth': '[REDACTED]' } }],
+      command: 'deploy.sh [REDACTED] --quiet',
+      serviceName: 'Spooler',
+      retries: 3,
+    });
+  });
+
   it('serializes customerTenant: null for a non-m365 approval (no tenant lookup)', async () => {
     const nonM365 = {
       ...m365Approval,
