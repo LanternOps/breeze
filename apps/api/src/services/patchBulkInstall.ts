@@ -33,8 +33,13 @@
  */
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { devicePatches, organizations, patchApprovals, patchJobs } from '../db/schema';
+import { devicePatches, organizations, patchApprovals, patches, patchJobs } from '../db/schema';
+import { heldVersionVerdict } from './patchApprovalEvaluator';
+import { resolveDevicePatchEvaluation } from './patchEligibility';
+import { loadHeldVersions } from './patchHolds/resolver';
 import { readManualInstallApprovedPatchIds } from './patchManualDecisions';
+import { patchProviderKey } from './patchOutcomes/providerKey';
+import { EFFECTIVE_PATCH_TITLE_SQL } from './patchReportedAttributes';
 
 export type BulkInstallSkipReason = 'notFound' | 'siteDenied' | 'decommissioned' | 'noApprovedPatches';
 
@@ -131,6 +136,76 @@ export async function planBulkPatchInstall(reachable: readonly BulkInstallDevice
 
   const jobs = [...byOrg].map(([orgId, group]) => ({ orgId, deviceIds: group.deviceIds, patchIds: [...group.patchIds].sort() }));
   return { verdicts, jobs };
+}
+
+/** A patch of the plan whose offered version is held on some of the devices. */
+export interface BulkInstallHeldPatch {
+  patchId: string;
+  title: string;
+  /** The version those devices were offered; null when they report different ones, or none. */
+  version: string | null;
+  deviceCount: number;
+}
+
+/**
+ * The patches of a plan that a version hold keeps out, for the confirmation
+ * before the install. The job judges each device again and records what it left
+ * out (`held_version`); this says it beforehand.
+ *
+ * The gate's own reads (`judgeOutstandingPatches`): the version is the device's
+ * own reported one, and an automatic hold does not count on a device whose ring
+ * does not follow automatic holds. That setting is read only for a device an
+ * automatic hold matches.
+ */
+export async function loadBulkInstallHeldPatches(plan: BulkInstallPlan): Promise<BulkInstallHeldPatch[]> {
+  const held = new Map<string, { title: string; versions: Set<string | null>; devices: Set<string> }>();
+  for (const job of plan.jobs) {
+    const rows = await db
+      .select({
+        deviceId: devicePatches.deviceId,
+        patchId: devicePatches.patchId,
+        source: patches.source,
+        externalId: patches.externalId,
+        title: EFFECTIVE_PATCH_TITLE_SQL,
+        version: devicePatches.availableVersion,
+      })
+      .from(devicePatches)
+      .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(and(
+        inArray(devicePatches.deviceId, job.deviceIds),
+        inArray(devicePatches.patchId, job.patchIds),
+        eq(devicePatches.status, 'pending'),
+        sql`${devicePatches.scope} IS DISTINCT FROM 'user'`,
+      ));
+    const keys = rows.flatMap((row) => patchProviderKey(row) ?? []);
+    const index = await loadHeldVersions(job.orgId, keys);
+    const matched = rows.filter((row) => heldVersionVerdict(row, index).hold);
+    if (matched.length === 0) continue;
+
+    const manual = await loadHeldVersions(job.orgId, keys, { includeAutomatic: false });
+    const followsAutomatic = new Map<string, boolean>();
+    for (const row of matched) {
+      if (!heldVersionVerdict(row, manual).hold) {
+        if (!followsAutomatic.has(row.deviceId)) {
+          const { config } = await resolveDevicePatchEvaluation(row.deviceId);
+          followsAutomatic.set(row.deviceId, config.holdFailingVersions !== false);
+        }
+        if (!followsAutomatic.get(row.deviceId)) continue;
+      }
+      const entry = held.get(row.patchId) ?? { title: row.title, versions: new Set(), devices: new Set() };
+      entry.versions.add(row.version);
+      entry.devices.add(row.deviceId);
+      held.set(row.patchId, entry);
+    }
+  }
+  return [...held]
+    .map(([patchId, { title, versions, devices }]) => ({
+      patchId,
+      title,
+      version: versions.size === 1 ? [...versions][0]! : null,
+      deviceCount: devices.size,
+    }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title) || a.patchId.localeCompare(b.patchId));
 }
 
 /**

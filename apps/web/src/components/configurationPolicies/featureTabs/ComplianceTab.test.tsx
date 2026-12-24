@@ -106,6 +106,22 @@ describe('ComplianceTab', () => {
 
   // The name is copied into 200-character compliance state, alert and
   // automation-run columns; the API refuses anything longer.
+  it('enforcement and remedy can be chosen with the keyboard, and the count reads as words', () => {
+    render(<ComplianceTab {...baseProps} existingLink={{ id: 'link-1', featureType: 'compliance', featurePolicyId: null, inlineSettings: {
+      items: [{ name: 'Baseline', rules: [{ type: 'disk_space_minimum', minGb: 5 }], enforcementLevel: 'enforce', checkIntervalMinutes: 60 }],
+    } }} />);
+    expect(screen.getByText('1 rule')).toBeInTheDocument();
+    if (screen.queryAllByRole('radio').length === 0) fireEvent.click(screen.getByText('Baseline'));
+    const radios = screen.getAllByRole('radio');
+    expect(radios.length).toBeGreaterThanOrEqual(3);
+    for (const radio of radios) {
+      // `hidden` takes an input out of the tab order.
+      expect(radio).not.toHaveClass('hidden');
+      expect(radio).toHaveClass('sr-only');
+      expect(radio.closest('label')!.className).toContain('has-[:focus-visible]:ring-2');
+    }
+  });
+
   it('caps the rule set name input at 200 characters', () => {
     render(<ComplianceTab {...baseProps} />);
 

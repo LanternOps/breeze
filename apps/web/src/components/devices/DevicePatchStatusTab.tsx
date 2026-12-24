@@ -22,6 +22,7 @@ import {
   type DevicePatchEffectiveApproval,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
@@ -395,6 +396,13 @@ function getEffectiveApprovalBadge(
           : t('devicePatchStatusTab.approval.autoApprovedTitle', { ring }),
       };
     case 'deferred': {
+      // A person's deferral, not the ring's window: the date promises no approval.
+      if (effective.reason === 'deferred_by_decision') {
+        const until = effective.holdUntil ? formatDate(effective.holdUntil, timezone) : null;
+        return until
+          ? { label: t('devicePatchStatusTab.approval.decisionDeferredUntil', { date: until }), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.decisionDeferredUntilTitle', { date: until }) }
+          : { label: t('devicePatchStatusTab.approval.decisionDeferredNoDate'), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.decisionDeferredNoDateTitle') };
+      }
       if (!effective.holdUntil) {
         return { label: t('devicePatchStatusTab.approval.deferred'), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.deferredNoDateTitle', { ring }) };
       }
@@ -896,6 +904,7 @@ const RECENT_LINUX_INSTALL_HISTORY_LIMIT = 100;
 const RECENT_LINUX_INSTALL_WINDOW_MS = RECENT_LINUX_INSTALL_DAYS * 24 * 60 * 60 * 1000;
 
 export default function DevicePatchStatusTab({ deviceId, timezone, osType }: DevicePatchStatusTabProps) {
+  const { can, permissions } = usePermissions();
   const { t } = useTranslation('devices');
   const [payload, setPayload] = useState<PatchPayload | null>(null);
   const [recentLinuxInstalls, setRecentLinuxInstalls] = useState<PatchItem[]>([]);
@@ -1152,6 +1161,8 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
   ) : null;
   // #7625: which update ring the per-patch approval states were evaluated against.
   const approvalEvaluation = payload?.approvalEvaluation ?? null;
+  // UX only; the scan and install routes re-check. An unknown list is left to them.
+  const canRunPatches = permissions === undefined || can('devices', 'execute');
   const approvalRingName = approvalEvaluation?.ring
     ? approvalEvaluation.ring.name || t('devicePatchStatusTab.approval.unnamedRing')
     : null;
@@ -1161,7 +1172,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     // The ring handles it on schedule; installing it NOW still needs a manual
     // approval (the install endpoint's gate is manual-only).
     const state = patch.effectiveApproval?.state;
-    if (state === 'auto_approved' || state === 'deferred') {
+    if (state === 'auto_approved' || (state === 'deferred' && patch.effectiveApproval?.reason !== 'deferred_by_decision')) {
       return t('devicePatchStatusTab.installPatchRingManagedTitle', {
         name: patchName,
         ring: approvalRingName ?? t('devicePatchStatusTab.approval.unnamedRing'),
@@ -1585,6 +1596,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
           </div>
         </div>
 
+        {canRunPatches && (
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <button
             type="button"
@@ -1636,6 +1648,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             )}
           </button>
         </div>
+        )}
 
         {controlNotice && (
           <div data-testid={controlNotice.testId} className={`mt-4 rounded-md border px-3 py-2 text-sm ${
@@ -1667,7 +1680,10 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             <span className="text-sm text-muted-foreground" data-testid="patch-compliance-not-scanned">{t('devicePatchStatusTab.compliance.notScanned')}</span>
           ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CheckCircle className="h-4 w-4 text-green-500" />
+            {/* A green check says "all done": only then. */}
+            {compliancePercent >= 100
+              ? <CheckCircle className="h-4 w-4 text-green-500" data-testid="device-patch-compliant-check" />
+              : <AlertTriangle className="h-4 w-4 text-warning-strong" />}
             {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
           </div>
           )}
@@ -1824,7 +1840,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
                           </td>
                           <td className="px-2 py-3">
-                            {patchId && (
+                            {patchId && canRunPatches && (
                               <span title={installTitle} className="inline-flex">
                                 <button
                                   type="button"
@@ -1997,7 +2013,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
                           </td>
                           <td className="px-2 py-3">
-                            {patchId && (
+                            {patchId && canRunPatches && (
                               <span title={installTitle} className="inline-flex">
                                 <button
                                   type="button"

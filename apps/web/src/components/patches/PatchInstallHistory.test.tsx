@@ -57,7 +57,7 @@ describe('PatchInstallHistory restore-point badge (#4759)', () => {
 
   it('renders nothing for a result without an outcome (agent that predates #4609)', async () => {
     await renderHistory({ installedCount: 2, failedCount: 0 });
-    await waitFor(() => expect(screen.getByText('2', { selector: 'p.text-green-700' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('2', { selector: 'p.text-success-ink' })).toBeTruthy());
     expect(screen.queryByTestId('restore-point-badge')).toBeNull();
   });
 });

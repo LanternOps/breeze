@@ -62,13 +62,13 @@ export function rowState(projection: DeviceListOemUpdateProjection): VendorUpdat
 
 // Same colours as the device section's badge, so a state looks alike on both.
 const STATE_BADGE: Record<VendorUpdateRowState, string> = {
-  up_to_date: 'bg-success/15 text-success',
-  overdue: 'bg-warning/15 text-warning',
-  failing: 'bg-destructive/15 text-destructive',
+  up_to_date: 'bg-success/15 text-success-ink',
+  overdue: 'bg-warning/15 text-warning-ink',
+  failing: 'bg-destructive/15 text-destructive-ink',
   not_supported: 'bg-muted text-muted-foreground',
   not_managed: 'bg-muted text-muted-foreground',
-  waiting_for_reboot: 'bg-warning/15 text-warning',
-  reboot_overdue: 'bg-destructive/15 text-destructive',
+  waiting_for_reboot: 'bg-warning/15 text-warning-ink',
+  reboot_overdue: 'bg-destructive/15 text-destructive-ink',
   pending: 'border border-dashed border-muted-foreground/40 text-muted-foreground',
 };
 

@@ -60,7 +60,7 @@ export default function SoftwarePolicyTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "software_policy");
       setSelectedPolicyId(null);
@@ -68,7 +68,7 @@ export default function SoftwarePolicyTab({
   };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "software_policy");
       setSelectedPolicyId(parentLink.featurePolicyId ?? null);
@@ -114,6 +114,7 @@ export default function SoftwarePolicyTab({
                     ))
               }
               onSelect={setSelectedPolicyId}
+              policyOrgId={orgId}
             />
           )}
         </div>

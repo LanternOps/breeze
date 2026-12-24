@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import BreezeDefaultsPage from './BreezeDefaultsPage';
 
+const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
   fetchWithAuth: vi.fn(async () => ({
     ok: true,
     json: async () => ({
@@ -34,6 +36,14 @@ describe('BreezeDefaultsPage', () => {
     const links = screen.getAllByRole('link', { name: /create override/i });
     expect(links.length).toBeGreaterThanOrEqual(2);
     expect(links[0]).toHaveAttribute('href', expect.stringContaining('/configuration-policies/new'));
+  });
+
+  it('offers no override to a user who may not write policies', async () => {
+    auth.permissions = [{ resource: 'devices', action: 'read' }];
+    render(<BreezeDefaultsPage />);
+    await waitFor(() => expect(screen.getByText('Patches')).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name: /create override/i })).toBeNull();
+    auth.permissions = undefined;
   });
 
   it('summarizes inlineSettings into human-readable lines', async () => {

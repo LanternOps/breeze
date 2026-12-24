@@ -121,28 +121,28 @@ export function PatchComplianceSummaryBar({ summary, loading, exporting, canExpo
           </span>
         )}
         {nonCompliantCount > 0 && (
-          <span className="flex items-center gap-1 text-orange-600">
+          <span className="flex items-center gap-1 text-warning-ink">
             <AlertTriangle className="h-3.5 w-3.5" />
             {t('patchComplianceView.summary.pendingDevices', { count: nonCompliantCount })}
           </span>
         )}
         {summary.approvedPatches > 0 && (
-          <span className="text-green-700 font-medium">{t('patchComplianceView.summary.approved', { count: summary.approvedPatches })}</span>
+          <span className="text-success-ink font-medium">{t('patchComplianceView.summary.approved', { count: summary.approvedPatches })}</span>
         )}
         {summary.unapprovedPatches > 0 && (
-          <span className="text-orange-600 font-medium">{t('patchComplianceView.summary.pendingApproval', { count: summary.unapprovedPatches })}</span>
+          <span className="text-warning-ink font-medium">{t('patchComplianceView.summary.pendingApproval', { count: summary.unapprovedPatches })}</span>
         )}
         {summary.failedPatches > 0 && (
-          <span className="text-red-600 font-medium">{t('patchComplianceView.summary.failedInstalls', { count: summary.failedPatches })}</span>
+          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.failedInstalls', { count: summary.failedPatches })}</span>
         )}
         {summary.criticalPatches > 0 && (
-          <span className="text-red-600 font-medium">{t('patchComplianceView.summary.critical', { count: summary.criticalPatches })}</span>
+          <span className="text-destructive-ink font-medium">{t('patchComplianceView.summary.critical', { count: summary.criticalPatches })}</span>
         )}
         {summary.imagesNotChecked > 0 && (
           <span className="text-muted-foreground">{t('patchComplianceView.summary.imagesNotChecked', { count: summary.imagesNotChecked })}</span>
         )}
         {summary.counts.reboot > 0 && (
-          <span className="flex items-center gap-1 text-orange-600">
+          <span className="flex items-center gap-1 text-warning-ink">
             <RotateCcw className="h-3.5 w-3.5" />
             {t('patchComplianceView.summary.reboot', { count: summary.counts.reboot })}
           </span>
