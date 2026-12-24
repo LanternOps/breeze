@@ -12,8 +12,8 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql, type SQL } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { alertRules, alerts, devices, monitorDefinitions, monitorDeviceState, monitorEpisodes, networkChangeEvents } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { alertRules, alerts, alertTemplates, devices, monitorDefinitions, monitorDeviceState, monitorEpisodes, networkChangeEvents } from '../../db/schema';
 import { recordActVerifyFailureAlert } from '../../services/aiAgents/actVerify';
 import { createAutomationStyleAlert } from '../../services/alertCreation';
 import { createAlert } from '../../services/alertService';
@@ -238,6 +238,16 @@ describe('an organization merge', () => {
     for (const alert of await alertsOf(other)) expect(alert.org_id).toBe(last);
   }, 120_000);
 
+  it('an AI verification that is recorded again after the merge is still one alert', async () => {
+    const w = await world();
+    const deviceId = await w.device();
+    const write = await WRITERS['an AI verification']!(w, deviceId);
+    await w.merge();
+    await write();
+    await write();
+    expect(await alertsOf(deviceId)).toMatchObject([{ org_id: w.b.id, status: 'active' }]);
+  }, 60_000);
+
   it('a device that moved on to a third customer after the merge does not take the alert there', async () => {
     const w = await world(3);
     const deviceId = await w.device();
@@ -272,5 +282,37 @@ describe('an organization merge', () => {
     await system(() => createAlert({ ruleId: gone, orgId: w.a.id, deviceId, ...base, resolvedLifecycle: lifecycle as never }));
     expect(await rows(sql`SELECT rule_id, context->'_subjectDispatch'->'cooldownMinutes' AS cooldown, context->'lifecycle'->'cooldownMinutes' AS own FROM alerts WHERE device_id = ${deviceId}`))
       .toMatchObject([{ rule_id: kept, own: 77 }]);
+  }, 60_000);
+});
+
+describe('no move and no merge', () => {
+  // The insert looks at the rule only where every rule is visible. A caller in the
+  // scope of an organization cannot see a partner-wide rule, and still raises its alert.
+  const SCOPES: Record<string, (orgId: string, partnerId: string) => DbAccessContext | null> = {
+    system: () => null,
+    organization: (orgId, partnerId) => ({ scope: 'organization', orgId, accessibleOrgIds: [orgId], currentPartnerId: partnerId }),
+    partner: (orgId, partnerId) => ({ scope: 'partner', orgId: null, accessibleOrgIds: [orgId], accessiblePartnerIds: [partnerId], currentPartnerId: partnerId }),
+    'partner without partner-wide access': (orgId, partnerId) => ({ scope: 'partner', orgId: null, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: partnerId }),
+  };
+
+  it.each(Object.keys(SCOPES))('in %s scope an alert is written once, under a rule of the organization and under a partner-wide rule', async (scope) => {
+    const w = await world();
+    const own = await system(() => ensurePatchJobFailureRule(w.a.id));
+    const [template] = await getTestDb().insert(alertTemplates).values({
+      orgId: null, partnerId: w.partnerId, name: 'Partner-wide', conditions: {}, severity: 'high', titleTemplate: 'T', messageTemplate: 'M',
+    }).returning({ id: alertTemplates.id });
+    const [wide] = await getTestDb().insert(alertRules).values({
+      orgId: null, partnerId: w.partnerId, templateId: template!.id, name: 'Partner-wide', targetType: 'all', targetId: w.partnerId,
+    }).returning({ id: alertRules.id });
+    const context = SCOPES[scope]!(w.a.id, w.partnerId);
+
+    for (const ruleId of [own, wide!.id]) for (const subjectKey of [undefined, 'winget:Some.App']) for (const nested of [false, true]) {
+      const deviceId = await w.device();
+      const raise = () => createAlert({ ruleId, orgId: w.a.id, deviceId, ...base, ...(subjectKey ? { subjectKey } : {}) });
+      const run = () => (nested ? withDbTransaction(raise) : raise());
+      const id = await runOutsideDbContext(() => (context ? withDbAccessContext(context, run) : system(run)));
+      expect(id, `${ruleId === own ? 'own' : 'partner-wide'} rule, subject ${subjectKey ?? 'none'}, nested ${nested}`).toBeTruthy();
+      expect(await alertsOf(deviceId)).toMatchObject([{ org_id: w.a.id, rule_id: ruleId, status: 'active' }]);
+    }
   }, 60_000);
 });
