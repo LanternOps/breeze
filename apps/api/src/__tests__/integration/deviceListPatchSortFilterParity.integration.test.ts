@@ -78,7 +78,9 @@ async function seed() {
     { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA2 }, { orgId: f.p1.orgB, siteId: f.p1.siteB1 },
   ];
   // Names tie too: the default order of a filtered page falls to the id.
-  const rows = Array.from({ length: 36 }, (_, i) => ({ id: randomUUID(), ...places[i % 3]!, hostname: `parity-${i % 10}` }));
+  const rows = Array.from({ length: 36 }, (_, i) => ({ id: randomUUID(), ...places[i % 3]!, hostname: `parity-${i % 10}`,
+    // A full scan's own time: on devices without a row, and older and newer than the rows of others.
+    lastPatchScanAt: i % 5 === 0 ? at([0.5, 36, 400][(i / 5) % 3]!) : null }));
   await insertDevices(rows);
   const jobOf: Record<string, string> = {};
   for (const orgId of [f.p1.orgA, f.p1.orgB]) {
