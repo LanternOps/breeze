@@ -16,8 +16,8 @@ import {
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
+import { reconcileMssqlBackupChain, withVerifiedMssqlMetadata } from './mssqlBackupChain';
 import { captureException, captureMessage } from './sentry';
-import { backupChains } from '../db/schema/applicationBackup';
 import {
   applyGfsTagsToSnapshot,
   computeExpiresAt,
@@ -571,130 +571,6 @@ async function resolveBackupConfigStorage(
     .limit(1);
 
   return config ?? null;
-}
-
-async function reconcileMssqlBackupChain(params: {
-  orgId: string;
-  deviceId: string;
-  configId: string | null;
-  snapshotDbId: string;
-  timestamp: Date;
-  metadata: Record<string, unknown>;
-}): Promise<void> {
-  const { orgId, deviceId, configId, snapshotDbId, timestamp, metadata } = params;
-
-  if ((metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') || !configId) {
-    return;
-  }
-
-  const instance = getFirstStringValue(metadata, ['instance', 'instanceName']);
-  const database = getFirstStringValue(metadata, ['database', 'databaseName']);
-  const backupSubtype = getFirstStringValue(metadata, ['backupSubtype', 'mssqlBackupType']) ?? 'full';
-  if (!instance || !database) {
-    return;
-  }
-
-  const firstLsn = getStringValue(metadata, 'firstLsn');
-  const lastLsn = getStringValue(metadata, 'lastLsn');
-  const databaseBackupLsn = getStringValue(metadata, 'databaseBackupLsn');
-
-  const [existingChain] = await db
-    .select({
-      id: backupChains.id,
-      fullSnapshotId: backupChains.fullSnapshotId,
-      chainMetadata: backupChains.chainMetadata,
-    })
-    .from(backupChains)
-    .where(
-      and(
-        eq(backupChains.orgId, orgId),
-        eq(backupChains.deviceId, deviceId),
-        eq(backupChains.configId, configId),
-        eq(backupChains.chainType, 'mssql'),
-        eq(backupChains.targetName, database),
-        eq(backupChains.targetId, instance)
-      )
-    )
-    .limit(1);
-
-  const existingMetadata =
-    existingChain?.chainMetadata &&
-    typeof existingChain.chainMetadata === 'object' &&
-    !Array.isArray(existingChain.chainMetadata)
-      ? { ...(existingChain.chainMetadata as Record<string, unknown>) }
-      : {};
-
-  const baseDatabaseBackupLsn =
-    backupSubtype === 'full'
-      ? databaseBackupLsn
-      : getStringValue(existingMetadata, 'baseDatabaseBackupLsn');
-
-  let health = 'active';
-  let continuity = 'ok';
-  let isActive = true;
-  if (backupSubtype !== 'full') {
-    if (!existingChain?.fullSnapshotId) {
-      health = 'broken';
-      continuity = 'missing_full_backup';
-      isActive = false;
-    } else if (
-      baseDatabaseBackupLsn &&
-      databaseBackupLsn &&
-      baseDatabaseBackupLsn !== databaseBackupLsn
-    ) {
-      health = 'broken';
-      continuity = 'database_backup_lsn_mismatch';
-      isActive = false;
-    }
-  }
-
-  const chainMetadata = {
-    ...existingMetadata,
-    health,
-    continuity,
-    instance,
-    database,
-    lastBackupAt: timestamp.toISOString(),
-    lastBackupType: backupSubtype,
-    lastFirstLsn: firstLsn,
-    lastLastLsn: lastLsn,
-    lastDatabaseBackupLsn: databaseBackupLsn,
-    baseDatabaseBackupLsn,
-    fullFirstLsn:
-      backupSubtype === 'full'
-        ? firstLsn
-        : getStringValue(existingMetadata, 'fullFirstLsn'),
-    fullLastLsn:
-      backupSubtype === 'full'
-        ? lastLsn
-        : getStringValue(existingMetadata, 'fullLastLsn'),
-  };
-
-  const values = {
-    orgId,
-    deviceId,
-    configId,
-    chainType: 'mssql',
-    targetName: database,
-    targetId: instance,
-    isActive,
-    fullSnapshotId: backupSubtype === 'full' ? snapshotDbId : existingChain?.fullSnapshotId ?? null,
-    chainMetadata,
-    updatedAt: new Date(),
-  };
-
-  if (existingChain?.id) {
-    await db
-      .update(backupChains)
-      .set(values)
-      .where(eq(backupChains.id, existingChain.id));
-    return;
-  }
-
-  await db.insert(backupChains).values({
-    ...values,
-    createdAt: new Date(),
-  });
 }
 
 /**
@@ -1737,7 +1613,7 @@ async function applyBackupCommandResult(params: {
   const bareMetalRestorable = result.bareMetal?.restorable ?? null;
   const bareMetalReasons = result.bareMetal?.reasons ?? null;
   const snapshotMetadata: Record<string, unknown> = {
-    ...metadata,
+    ...withVerifiedMssqlMetadata(metadata, { jobCreatedAt: updatedJob.createdAt, snapshotAt: timestamp }),
     hasIndexedFiles: Boolean(result.snapshot?.files?.length),
     fileIndexVersion: result.snapshot?.files?.length ? 1 : 0,
     ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),
