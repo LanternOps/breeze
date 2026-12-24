@@ -14,11 +14,17 @@
  *
  * Consumers treat any refusal exactly like an unknown token.
  *
- * A sealed value is written under its own key (`sealedGrantKey`): the token
+ * A purpose in `NO_EXPIRY_PURPOSES` may seal a value without an expiry. Such a
+ * value opens until the key it was sealed under leaves the keyring.
+ *
+ * A value that a release before sealing also stored is written under its own key
+ * (`sealedGrantKey`): the token
  * key a release before sealing used, with a `sealed:` segment before the token
  * hash. That release never reads it, so during a rolling deploy or after a
  * rollback it finds no such token instead of failing on, or consuming, a value
  * it cannot read. Readers look at the earlier key first (`takeStoredGrant`).
+ * `oauth-provider-model` and `sso-device-move-attempt` were sealed from their
+ * first release and keep their one key.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getSecretDerivedKeyMaterials } from './secretCrypto';
@@ -30,7 +36,9 @@ export type ServerSealedGrantPurpose =
   | 'portal-invite'
   | 'portal-self-register'
   | 'pending-registration'
-  | 'orphaned-result-expectation';
+  | 'orphaned-result-expectation'
+  | 'oauth-provider-model'
+  | 'sso-device-move-attempt';
 
 export type ServerSealedGrantRefusal = 'unsealed' | 'malformed' | 'signature' | 'expired';
 
@@ -52,7 +60,11 @@ const MAX_SEALED_LENGTH = 8192;
  */
 const MAX_SEALED_LENGTH_BY_PURPOSE: Partial<Record<ServerSealedGrantPurpose, number>> = {
   'pending-registration': 65536,
+  // A pushed authorization request keeps the client's whole parameter set.
+  'oauth-provider-model': 262144,
 };
+/** The OAuth provider gives registration access tokens no lifetime. */
+const NO_EXPIRY_PURPOSES: ReadonlySet<ServerSealedGrantPurpose> = new Set(['oauth-provider-model']);
 
 function maxSealedLength(purpose: ServerSealedGrantPurpose): number {
   return MAX_SEALED_LENGTH_BY_PURPOSE[purpose] ?? MAX_SEALED_LENGTH;
@@ -62,7 +74,8 @@ interface SealedBody {
   p: ServerSealedGrantPurpose;
   k: string;
   iat: number;
-  exp: number;
+  /** Null: no expiry (`NO_EXPIRY_PURPOSES` only). */
+  exp: number | null;
   c: Record<string, unknown>;
 }
 
@@ -82,14 +95,15 @@ export function sealServerSealedGrant(
   purpose: ServerSealedGrantPurpose,
   storageKey: string,
   claims: Record<string, unknown>,
-  opts: { ttlSeconds: number; nowMs?: number },
+  opts: { ttlSeconds: number | null; nowMs?: number },
 ): string {
   if (!storageKey) throw new Error('A sealed grant needs the storage key it is written under');
-  if (!Number.isSafeInteger(opts.ttlSeconds) || opts.ttlSeconds <= 0) {
+  const { ttlSeconds } = opts;
+  if (ttlSeconds === null ? !NO_EXPIRY_PURPOSES.has(purpose) : !Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0) {
     throw new Error('A sealed grant needs a positive whole-second lifetime');
   }
   const iat = Math.floor((opts.nowMs ?? Date.now()) / 1000);
-  const body: SealedBody = { p: purpose, k: storageKey, iat, exp: iat + opts.ttlSeconds, c: claims };
+  const body: SealedBody = { p: purpose, k: storageKey, iat, exp: ttlSeconds === null ? null : iat + ttlSeconds, c: claims };
   const encoded = Buffer.from(JSON.stringify(body), 'utf8').toString('base64url');
   const signature = mac(keyMaterials(purpose).active.key, purpose, storageKey, encoded);
   const sealed = `${PREFIX}.${encoded}.${signature.toString('base64url')}`;
@@ -132,13 +146,14 @@ export function openServerSealedGrant(
     b.p !== purpose
     || b.k !== storageKey
     || !Number.isSafeInteger(b.iat)
-    || !Number.isSafeInteger(b.exp)
-    || (b.exp as number) <= (b.iat as number)
+    || (b.exp === null
+      ? !NO_EXPIRY_PURPOSES.has(purpose)
+      : !Number.isSafeInteger(b.exp) || (b.exp as number) <= (b.iat as number))
     || !b.c || typeof b.c !== 'object' || Array.isArray(b.c)
   ) {
     return { ok: false, reason: 'malformed' };
   }
-  if (Math.floor(nowMs / 1000) >= (b.exp as number)) return { ok: false, reason: 'expired' };
+  if (b.exp !== null && Math.floor(nowMs / 1000) >= (b.exp as number)) return { ok: false, reason: 'expired' };
   return { ok: true, claims: b.c };
 }
 

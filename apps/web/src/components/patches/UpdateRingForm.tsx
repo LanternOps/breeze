@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, type UseFormRegisterReturn } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Switch } from '../shared/Switch';
-import type { RingFeatureUpdates } from './UpdateRingList';
+import type { RingFeatureUpdates, RingHeldCount } from './UpdateRingList';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
 const RELEASE_TOKEN = /^\d{2}H[12]$/i;
@@ -158,7 +158,39 @@ type UpdateRingFormProps = {
   existingRingOrders?: number[];
   /** Called with whether the form differs from its starting values (#12305). */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * Counts the pending patches with no release date that these unsaved settings
+   * would hold forever (#13079); null when the count is not known. Only for a
+   * ring that exists: a new one has no devices yet.
+   */
+  previewHeld?: (values: UpdateRingFormValues) => Promise<RingHeldCount | null>;
 };
+
+const HELD_PREVIEW_DEBOUNCE_MS = 500;
+
+/** What a submit sends: the parsed form values in the API's shape. */
+function toRingValues(values: z.output<RingSchema>): UpdateRingFormValues {
+  // The default rule's hold doubles as the ring's legacy fallback
+  // `deferralDays` (the orphaned top-level field is gone from the UI). A
+  // disabled default rule is "manual", so it must not persist a stale hold.
+  const hold = values.autoApprove.enabled ? values.autoApprove.deferralDays : 0;
+  return {
+    ...values,
+    deferralDays: hold,
+    autoApprove: { ...values.autoApprove, deferralDays: hold },
+    featureUpdates: featureUpdatesToApi(values.featureUpdates),
+  };
+}
+
+/** The settings the held count depends on, or null when no rule holds a patch after its release. */
+function heldPreviewSettings(values: UpdateRingFormValues): string | null {
+  const holds =
+    values.deferralDays > 0 ||
+    (values.categoryRules ?? []).some((rule) => rule.autoApprove && (rule.deferralDaysOverride ?? 0) > 0);
+  if (!holds) return null;
+  const { deferralDays, autoApprove, categoryRules, appRules, featureUpdates } = values;
+  return JSON.stringify({ deferralDays, autoApprove, categoryRules, appRules, featureUpdates });
+}
 
 /** max(existing order) + 1, clamped to the schema range; 0 with no rings. */
 function nextRingOrder(existingRingOrders: readonly number[] | undefined): number {
@@ -348,6 +380,7 @@ export default function UpdateRingForm({
   usage,
   existingRingOrders,
   onDirtyChange,
+  previewHeld,
 }: UpdateRingFormProps) {
   const { t } = useTranslation('patches');
   const ringSchema = useMemo(() => makeRingSchema(t), [t]);
@@ -433,6 +466,29 @@ export default function UpdateRingForm({
   const restorePreviousOnMissing = watch('restorePreviousOnMissing');
   const isLoading = loading ?? isSubmitting;
 
+  // Asked with the unsaved settings, so the warning follows the hold as it is
+  // typed. Invalid input shows no warning rather than the last valid answer.
+  const formValues = previewHeld ? watch() : undefined;
+  const parsedValues = previewHeld ? ringSchema.safeParse(formValues) : null;
+  const previewValues = parsedValues?.success ? toRingValues(parsedValues.data) : null;
+  const previewSettings = previewValues ? heldPreviewSettings(previewValues) : null;
+  const latestPreview = useRef({ previewHeld, previewValues });
+  latestPreview.current = { previewHeld, previewValues };
+  const [heldPreview, setHeldPreview] = useState<RingHeldCount | null>(null);
+  useEffect(() => {
+    setHeldPreview(null);
+    if (previewSettings === null) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      const { previewHeld: ask, previewValues: values } = latestPreview.current;
+      if (!ask || !values) return;
+      ask(values)
+        .then((held) => { if (!stale) setHeldPreview(held); })
+        .catch((err) => console.error('[patches] could not count the patches this ring would hold', err));
+    }, HELD_PREVIEW_DEBOUNCE_MS);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [previewSettings]);
+
   const toggleDefaultSeverity = (severity: Severity) => {
     const current = autoApprove?.severities ?? [];
     const next = current.includes(severity)
@@ -464,18 +520,7 @@ export default function UpdateRingForm({
 
   return (
     <form
-      onSubmit={handleSubmit((values) => {
-        // The default rule's hold doubles as the ring's legacy fallback
-        // `deferralDays` (the orphaned top-level field is gone from the UI). A
-        // disabled default rule is "manual", so it must not persist a stale hold.
-        const hold = values.autoApprove.enabled ? values.autoApprove.deferralDays : 0;
-        return onSubmit?.({
-          ...values,
-          deferralDays: hold,
-          autoApprove: { ...values.autoApprove, deferralDays: hold },
-          featureUpdates: featureUpdatesToApi(values.featureUpdates),
-        });
-      })}
+      onSubmit={handleSubmit((values) => onSubmit?.(toRingValues(values)))}
       className="space-y-6"
     >
       {/* Zone A — Identity */}
@@ -794,6 +839,23 @@ export default function UpdateRingForm({
             <p className="px-1 text-xs text-muted-foreground">
               {t('updateRingForm.approvalPolicy.noOverrides')}
             </p>
+          )}
+        </div>
+
+        <div role="status">
+          {heldPreview !== null && heldPreview.patchCount > 0 && (
+            <div
+              data-testid="ring-held-indefinitely-warning"
+              className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+            >
+              <p className="font-medium">
+                {t('updateRingForm.heldIndefinitely.count', {
+                  patches: heldPreview.patchCount,
+                  devices: heldPreview.deviceCount,
+                })}
+              </p>
+              <p className="mt-1">{t('updateRingForm.heldIndefinitely.explanation')}</p>
+            </div>
           )}
         </div>
       </div>
