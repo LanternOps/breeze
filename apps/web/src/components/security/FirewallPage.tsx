@@ -14,6 +14,7 @@ import {
   Blank,
   Pill,
   SecurityDeviceList,
+  SummaryTiles,
   osQuickFilters,
   quickFilter,
   securityFilterField,
@@ -93,7 +94,8 @@ export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
 
 export default function FirewallPage() {
   const { t } = useTranslation("security");
-  const { summary, errorKind, error, loading, reload } = useSecurityTiles(FIREWALL_TILES, "FirewallPage");
+  const tiles = useSecurityTiles(FIREWALL_TILES, "FirewallPage");
+  const { summary, errorKind, loading, reload } = tiles;
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const refresh = useCallback(() => {
@@ -157,6 +159,7 @@ export default function FirewallPage() {
     <div className="space-y-6" data-testid="firewall-page">
       {header(true)}
 
+      <SummaryTiles label={t("securityFirewallPage.firewallStatus")} read={tiles} testId="firewall-summary-error">
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={Shield}
@@ -205,16 +208,7 @@ export default function FirewallPage() {
           <div className={`h-3 rounded-full bg-sky-500 ${widthPercentClass(coveragePercent)}`} />
         </div>
       )}
-
-      {error && (
-        <div
-          role="alert"
-          data-testid="firewall-summary-error"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center"
-        >
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
-      )}
+      </SummaryTiles>
 
       <SecurityDeviceList
         listId={FIREWALL_LIST_ID}

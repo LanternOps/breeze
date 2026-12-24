@@ -18,7 +18,8 @@ import {
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
 import { DeviceCell, ListPager } from "../shared/list";
-import { ErrorState } from "../shared/states";
+import { ErrorState, StateRegion } from "../shared/states";
+import EdrListEmpty from "./EdrListEmpty";
 import type { ListPageSize } from "@breeze/shared";
 import {
   ThreatActionDialog,
@@ -240,8 +241,19 @@ export default function S1ThreatList() {
     );
   };
   // The rows are of another page until its read begins; or the page on screen is
-  // gone, and the pager steps back to the last one.
-  const waiting = loading || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  // gone, and the pager steps back to the last one; or another filter has no count yet.
+  const waiting = loading || total === null || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  const filtered =
+    query.trim() !== "" || severityFilter !== "all" || statusFilter !== "all" || startDate !== "" || endDate !== "";
+  const clearFilters = () => {
+    setQuery("");
+    setSeverityFilter("all");
+    setStatusFilter("all");
+    setStartDate("");
+    setEndDate("");
+    setPage(1);
+    setTotal(null);
+  };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `threats` was reset to [] on failure, so falling through
   // would show a confident "no threats" all-clear to someone who simply is not
@@ -355,9 +367,22 @@ export default function S1ThreatList() {
         </div>
       </div>
 
+      <StateRegion label={t("securityS1ThreatList.sentineloneThreats")}>
       {error ? (
         <div className="mt-6">
           <ErrorState message={error} onRetry={() => void load()} testId="s1-error" />
+        </div>
+      ) : !waiting && threats.length === 0 ? (
+        <div className="mt-6">
+          <EdrListEmpty
+            id="s1"
+            provider="SentinelOne"
+            statusUrl="/s1/status"
+            integrationHref="/integrations#sentinelone"
+            noneText={t("securityS1ThreatList.noSentinelOneThreatsFound")}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+          />
         </div>
       ) : (
       <ResponsiveTable
@@ -397,15 +422,6 @@ export default function S1ThreatList() {
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {t("securityS1ThreatList.loadingSentinelOneThreats")}
                     </span>
-                  </td>
-                </tr>
-              ) : threats.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityS1ThreatList.noSentinelOneThreatsFound")}
                   </td>
                 </tr>
               ) : (
@@ -452,12 +468,6 @@ export default function S1ThreatList() {
                 {t("securityS1ThreatList.loadingSentinelOneThreats")}
               </p>
             </DataCard>
-          ) : threats.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityS1ThreatList.noSentinelOneThreatsFound")}
-              </p>
-            </DataCard>
           ) : (
             threats.map((threat) => (
               <DataCard
@@ -498,6 +508,7 @@ export default function S1ThreatList() {
         }
       />
       )}
+      </StateRegion>
       <ListPager
         page={page}
         pageSize={pageSize}

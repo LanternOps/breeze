@@ -32,11 +32,11 @@ describe('threats hash codec', () => {
   it('round-trips status + severity', () => {
     const hash = encodeThreatsHash({ status: 'active', severity: 'critical' });
     expect(hash).toBe('#status=active&severity=critical');
-    expect(parseThreatsHash(hash.slice(1))).toEqual({ status: 'active', severity: 'critical' });
+    expect(parseThreatsHash(hash.slice(1))).toEqual({ status: 'active', severity: 'critical', category: '', search: '' });
   });
 
   it('ignores invalid values and unknown keys', () => {
-    expect(parseThreatsHash('status=nope&severity=bogus&x=1')).toEqual({ status: '', severity: '' });
+    expect(parseThreatsHash('status=nope&severity=bogus&category=other&x=1')).toEqual({ status: '', severity: '', category: '', search: '' });
   });
 
   it('encodes nothing when empty', () => {

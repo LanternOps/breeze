@@ -15,6 +15,7 @@ import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
+import { ErrorState, StateRegion } from "../shared/states";
 import { FilterSelect } from "../shared/FilterSelect";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
@@ -259,7 +260,7 @@ export default function OtherEdrDetectionList({
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityOtherEdr.loading")
-              : t("securityOtherEdr.showing", { from, to, total })}
+              : !error && t("securityOtherEdr.showing", { from, to, total })}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -350,16 +351,15 @@ export default function OtherEdrDetectionList({
         </div>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="other-edr-error"
-        >
-          {error}
-        </div>
-      )}
-
+      <StateRegion label={t("securityOtherEdr.title")}>
+      {error ? (
+        <ErrorState
+          title={t("securityOtherEdr.loadFailed")}
+          message={error}
+          onRetry={() => void load()}
+          testId="other-edr-error"
+        />
+      ) : (
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -376,14 +376,14 @@ export default function OtherEdrDetectionList({
           <tbody className="divide-y">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={7} data-state-loading="" className="px-4 py-8 text-center text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {t("securityOtherEdr.loading")}
                   </span>
                 </td>
               </tr>
-            ) : rows.length === 0 && !error ? (
+            ) : rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={7}
@@ -491,10 +491,12 @@ export default function OtherEdrDetectionList({
           </tbody>
         </table>
       </div>
+      )}
+      </StateRegion>
 
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
-          {t("securityOtherEdr.showing", { from, to, total })}
+          {!error && t("securityOtherEdr.showing", { from, to, total })}
         </p>
         <div className="flex gap-2">
           <button

@@ -2579,8 +2579,6 @@
         "errors": {
           "fetchFailed": "No se pudieron recuperar los incidentes"
         },
-        "loading": "Cargando incidencias...",
-        "tryAgain": "Intentar otra vez",
         "title": "Respuesta de seguridad",
         "description": "Seguimiento de incidentes y hallazgos de EDR en todas sus organizaciones.",
         "filters": {
@@ -2589,7 +2587,6 @@
           "kindLabel": "Tipo"
         },
         "emptyTitle": "No se encontraron incidentes",
-        "emptyFiltered": "Ningún incidente coincide con los filtros actuales.",
         "emptyDescription": "Aún no se han registrado incidentes rastreados ni hallazgos de EDR.",
         "table": {
           "title": "Título",

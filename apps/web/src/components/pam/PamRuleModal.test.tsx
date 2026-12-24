@@ -5,7 +5,7 @@ import PamRuleModal from './PamRuleModal';
 import { fetchWithAuth } from '../../stores/auth';
 import type { PamRuleDraft, PamRuleNegateKey } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -276,6 +276,7 @@ describe('PamRuleModal', () => {
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: [{ id: 'org-1', name: 'Acme' }] });
         if (url.startsWith('/orgs/sites')) return makeJsonResponse({ data: [] });
+        if (url.startsWith('/pam/signer-groups')) return makeJsonResponse({ signerGroups: [] });
         if (url.startsWith('/pam/rules/preview')) {
           previewCalls += 1;
           return makeJsonResponse(previewResult);
@@ -303,6 +304,7 @@ describe('PamRuleModal', () => {
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: [{ id: 'org-1', name: 'Acme' }] });
         if (url.startsWith('/orgs/sites')) return makeJsonResponse({ data: [] });
+        if (url.startsWith('/pam/signer-groups')) return makeJsonResponse({ signerGroups: [] });
         if (url.startsWith('/pam/rules/preview')) {
           // @hono/zod-validator 400 shape: { success:false, error: ZodError }.
           return makeJsonResponse(

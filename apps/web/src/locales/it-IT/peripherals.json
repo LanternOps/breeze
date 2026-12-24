@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Impossibile recuperare l'attività",
-      "generic": "Si è verificato un errore"
+      "fetch": "Impossibile recuperare l'attività"
     },
     "allEvents": "Tutti gli eventi",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Impossibile recuperare i criteri",
-      "generic": "Si è verificato un errore"
+      "fetch": "Impossibile recuperare i criteri"
     },
     "allClasses": "Tutte le classi",
     "classes": {

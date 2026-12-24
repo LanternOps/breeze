@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import type { PamSignerGroup } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) reads grants off the
   // store; grant the admin wildcard here so this file's existing tests (which

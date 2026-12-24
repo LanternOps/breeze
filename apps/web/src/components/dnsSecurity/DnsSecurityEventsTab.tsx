@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ScrollText, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
+import ReadFailed from '../shared/ReadFailed';
+import { ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
+import { readListBody, rowsIn } from '../security/readListBody';
 
 type Action = 'allowed' | 'blocked' | 'redirected';
 
@@ -50,6 +52,16 @@ const WINDOWS = {
 type WindowKey = keyof typeof WINDOWS;
 const WINDOW_KEYS = Object.keys(WINDOWS) as WindowKey[];
 
+/** The first page of a question, with what "Load more" needs to go on from it. */
+interface EventsPage {
+  /** Where the window starts: every page and the count describe the same one. */
+  start: string;
+  events: DnsEvent[];
+  total: number;
+  totalCapped: boolean;
+  nextCursor: string | null;
+}
+
 interface EventsResponse {
   data?: DnsEvent[];
   pagination?: { total?: number | null; totalCapped?: boolean; nextCursor?: string | null };
@@ -58,21 +70,7 @@ interface EventsResponse {
 
 export default function DnsSecurityEventsTab() {
   const { t } = useTranslation('security');
-  const [events, setEvents] = useState<DnsEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
-  const [totalCapped, setTotalCapped] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [windowKey, setWindowKey] = useState<WindowKey>('last7d');
-  // The window start the first page was read with; "Load more" reuses it so
-  // every page and the count describe the same window.
-  const windowStartRef = useRef<string | null>(null);
-  // Bumped by every first-page fetch; a response from an older generation (a
-  // superseded refresh, or a Load more that was in flight when the range or
-  // filter changed) is dropped instead of mixing two windows' rows.
-  const generationRef = useRef(0);
 
   /**
    * Default to blocked-only — per the decision surface (Q5: "Blocked
@@ -80,83 +78,70 @@ export default function DnsSecurityEventsTab() {
    */
   const [showAll, setShowAll] = useState(false);
 
-  const requestPage = useCallback(async (
-    start: string,
-    cursor: string | null,
-    signal?: AbortSignal,
-  ): Promise<EventsResponse | null> => {
+  const requestPage = async (start: string, cursor: string | null, signal?: AbortSignal): Promise<EventsResponse> => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), start });
     if (!showAll) params.set('action', 'blocked');
     if (cursor) params.set('cursor', cursor);
-    const res = await fetchWithAuth(`/dns-security/events?${params.toString()}`, { signal });
-    if (!res.ok) {
-      if (res.status === 401) {
-        void navigateTo('/login', { replace: true });
-        return null;
-      }
-      throw new Error(t('dnsSecurityDnsSecurityEventsTab.messages.loadHttpError', { status: res.status }));
-    }
-    return (await res.json()) as EventsResponse;
-  }, [showAll, t]);
+    return readListBody<EventsResponse>(await fetchWithAuth(`/dns-security/events?${params.toString()}`, { signal }));
+  };
 
-  const fetchEvents = useCallback(async (signal?: AbortSignal) => {
-    const generation = ++generationRef.current;
-    setLoading(true);
-    setError(null);
-    setNextCursor(null);
-    try {
-      const start = new Date(Date.now() - WINDOWS[windowKey]).toISOString();
-      const body = await requestPage(start, null, signal);
-      if (!body || generation !== generationRef.current) return;
-      windowStartRef.current = body.window?.start ?? start;
-      setEvents(body.data ?? []);
-      setTotal(Number(body.pagination?.total ?? 0));
-      setTotalCapped(body.pagination?.totalCapped === true);
-      setNextCursor(body.pagination?.nextCursor ?? null);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : t('dnsSecurityDnsSecurityEventsTab.messages.loadFailed'));
-    } finally {
-      if (!signal?.aborted && generation === generationRef.current) setLoading(false);
-    }
-  }, [requestPage, windowKey, t]);
+  const read = useRead<EventsPage>(`${windowKey}:${showAll}`, async (_key, signal) => {
+    const start = new Date(Date.now() - WINDOWS[windowKey]).toISOString();
+    const body = await requestPage(start, null, signal);
+    return {
+      start: body.window?.start ?? start,
+      events: rowsIn(body.data),
+      total: Number(body.pagination?.total ?? 0),
+      totalCapped: body.pagination?.totalCapped === true,
+      nextCursor: body.pagination?.nextCursor ?? null,
+    };
+  });
+  const first = read.data;
+  // The later pages belong to the first page they were read after: another
+  // range, filter or refresh leaves them behind, also one still on its way.
+  const [more, setMore] = useState<{ after: EventsPage; events: DnsEvent[]; nextCursor: string | null } | null>(null);
+  const [moreFailed, setMoreFailed] = useState<{ after: EventsPage; denied: boolean } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const firstRef = useRef(first);
+  firstRef.current = first;
+  const later = more && more.after === first ? more : null;
+  const events = first ? [...first.events, ...(later?.events ?? [])] : [];
+  const nextCursor = later ? later.nextCursor : first?.nextCursor ?? null;
+  const { total = 0, totalCapped = false } = first ?? {};
 
-  const loadMore = useCallback(async () => {
-    const start = windowStartRef.current;
-    if (!nextCursor || !start) return;
-    const generation = generationRef.current;
+  const loadMore = async () => {
+    if (!nextCursor || !first || loadingMore) return;
     setLoadingMore(true);
-    setError(null);
     try {
-      const body = await requestPage(start, nextCursor);
-      if (!body || generation !== generationRef.current) return;
-      setEvents((prev) => [...prev, ...(body.data ?? [])]);
-      setNextCursor(body.pagination?.nextCursor ?? null);
+      const body = await requestPage(first.start, nextCursor);
+      if (firstRef.current !== first) return;
+      setMoreFailed(null);
+      setMore({
+        after: first,
+        events: [...(later?.events ?? []), ...rowsIn(body.data)],
+        nextCursor: body.pagination?.nextCursor ?? null,
+      });
     } catch (err) {
-      if (generation !== generationRef.current) return;
-      setError(err instanceof Error ? err.message : t('dnsSecurityDnsSecurityEventsTab.messages.loadFailed'));
+      // Null: the session ended, and the login page takes over.
+      const failure = loadErrorFromThrown(err);
+      if (firstRef.current === first && failure) setMoreFailed({ after: first, denied: failure.kind === 'forbidden' });
     } finally {
       setLoadingMore(false);
     }
-  }, [nextCursor, requestPage, t]);
+  };
 
   const countKey = showAll
     ? (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.eventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.eventCount')
     : (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.blockedEventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.blockedEventCount');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchEvents(controller.signal);
-    return () => controller.abort();
-  }, [fetchEvents]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-medium">{t('dnsSecurityDnsSecurityEventsTab.title')}</h2>
+          {(first || !read.error) && (
           <p className="text-xs text-muted-foreground">
-            {loading
+            {!first
               ? t('dnsSecurityDnsSecurityEventsTab.loading')
               : t(/* i18n-dynamic */ countKey, {
                   count: total,
@@ -164,6 +149,7 @@ export default function DnsSecurityEventsTab() {
                   total: total.toLocaleString(),
                 })}
           </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <select
@@ -190,28 +176,24 @@ export default function DnsSecurityEventsTab() {
           </label>
           <button
             type="button"
-            onClick={() => void fetchEvents()}
-            disabled={loading}
+            onClick={read.reload}
+            disabled={read.loading}
             title={t('dnsSecurityDnsSecurityEventsTab.actions.refresh')}
             className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 ${read.loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {loading && events.length === 0 ? (
-        <div className="flex items-center gap-2 rounded-md border bg-card px-4 py-6 text-sm text-muted-foreground">
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          {t('dnsSecurityDnsSecurityEventsTab.loadingEvents')}
-        </div>
-      ) : events.length === 0 ? (
+      <ReadRegion
+        read={read}
+        label={t('dnsSecurityDnsSecurityEventsTab.title')}
+        errorTitle={t('dnsSecurityDnsSecurityEventsTab.messages.loadFailed')}
+        layout="rows"
+        testId="dns-events"
+      >
+        {() => events.length === 0 ? (
         <div className="rounded-md border border-dashed bg-card px-4 py-8 text-center">
           <ScrollText className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-2 text-sm font-medium">
@@ -277,6 +259,18 @@ export default function DnsSecurityEventsTab() {
           </table>
           {nextCursor && (
             <div className="border-t px-3 py-2 text-center">
+              {moreFailed?.after === first && moreFailed.denied ? (
+              <p role="alert" className="text-xs text-destructive" data-testid="dns-events-more-denied">
+                {t('dnsSecurityDnsSecurityEventsTab.messages.loadMoreFailed')} {t('common:shared.accessDenied.message')}
+              </p>
+              ) : moreFailed?.after === first ? (
+              <ReadFailed
+                message={t('dnsSecurityDnsSecurityEventsTab.messages.loadMoreFailed')}
+                onRetry={loadMore}
+                testId="dns-events-more-failed"
+                retryTestId="dns-events-more-retry"
+              />
+              ) : (
               <button
                 type="button"
                 onClick={() => void loadMore()}
@@ -288,10 +282,12 @@ export default function DnsSecurityEventsTab() {
                   ? t('dnsSecurityDnsSecurityEventsTab.loading')
                   : t('dnsSecurityDnsSecurityEventsTab.loadMore')}
               </button>
+              )}
             </div>
           )}
         </div>
-      )}
+        )}
+      </ReadRegion>
     </div>
   );
 }

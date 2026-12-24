@@ -2579,8 +2579,6 @@
         "errors": {
           "fetchFailed": "Failed to fetch incidents"
         },
-        "loading": "Loading incidents...",
-        "tryAgain": "Try again",
         "title": "Security Response",
         "description": "Tracked incidents and EDR findings across your organizations.",
         "filters": {
@@ -2589,7 +2587,6 @@
           "kindLabel": "Kind"
         },
         "emptyTitle": "No incidents found",
-        "emptyFiltered": "No incidents match the current filters.",
         "emptyDescription": "No tracked incidents or EDR findings have been recorded yet.",
         "table": {
           "title": "Title",

@@ -306,6 +306,8 @@
         "detail_one": "{{count}} offener Befund als kritisch eingestuft",
         "detail_other": "{{count}} offene Befunde, die als kritisch eingestuft wurden"
       },
+      "label": "Schwachstellen-Gesamtzahlen",
+      "loadFailed": "Die Schwachstellen-Gesamtzahlen konnten nicht geladen werden.",
       "kev": {
         "label": "KEV Belichtung",
         "detail": "{{count}} bekanntermaßen ausgenutzte CVEs · {{deviceText}}",

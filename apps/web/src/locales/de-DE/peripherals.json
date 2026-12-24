@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Aktivitätsdaten konnten nicht abgerufen werden",
-      "generic": "Ein Fehler ist aufgetreten"
+      "fetch": "Aktivitätsdaten konnten nicht abgerufen werden"
     },
     "allEvents": "Alle Ereignisse",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Richtlinien konnten nicht abgerufen werden",
-      "generic": "Ein Fehler ist aufgetreten"
+      "fetch": "Richtlinien konnten nicht abgerufen werden"
     },
     "allClasses": "Alle Geräteklassen",
     "classes": {

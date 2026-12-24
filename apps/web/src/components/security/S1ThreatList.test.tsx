@@ -249,7 +249,7 @@ describe('S1ThreatList', () => {
   it('shows empty and error states', async () => {
     routeFetch([]);
     const { unmount } = render(<S1ThreatList />);
-    expect(await screen.findAllByText('No SentinelOne threats found.')).toHaveLength(2);
+    expect(await screen.findByText('No SentinelOne threats found.')).toBeInTheDocument();
     unmount();
 
     fetchWithAuth.mockReset();

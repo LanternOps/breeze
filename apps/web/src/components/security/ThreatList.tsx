@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Filter,
   Loader2,
@@ -8,13 +8,15 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { cn, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { cn } from "@/lib/utils";
+import { rowsIn } from "./readListBody";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { runAction, ActionError } from "@/lib/runAction";
 import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
+import { EmptyState } from "../shared/EmptyState";
+import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
 import {
   ResponsiveTable,
   DataCard,
@@ -55,8 +57,39 @@ function formatDetectedAt(value: string, timezone?: string): string {
   if (Number.isNaN(date.getTime())) return value;
   return formatDateTime(date, { timeZone: timezone });
 }
+export type ThreatFilters = {
+  query: string;
+  severity: string;
+  status: string;
+  device: string;
+  startDate: string;
+  endDate: string;
+};
+export const ALL_THREATS: ThreatFilters = {
+  query: "", severity: "all", status: "all", device: "all", startDate: "", endDate: "",
+};
+/** A date the browser cannot read goes as typed: the server refuses it, and the list says so. */
+const isoOr = (date: Date, typed: string) => (Number.isNaN(date.getTime()) ? typed : date.toISOString());
+/** What the server is asked for; the device is chosen among the rows it sent. */
+function threatsUrl(filters: ThreatFilters): string {
+  const params = new URLSearchParams({ limit: "100" });
+  if (filters.query.trim()) params.set("search", filters.query.trim());
+  if (filters.severity !== "all") params.set("severity", filters.severity);
+  if (filters.status !== "all") params.set("status", filters.status);
+  if (filters.startDate) params.set("startDate", isoOr(new Date(filters.startDate), filters.startDate));
+  if (filters.endDate) {
+    const end = new Date(filters.endDate);
+    end.setHours(23, 59, 59, 999);
+    params.set("endDate", isoOr(end, filters.endDate));
+  }
+  return `/security/threats?${params.toString()}`;
+}
+const NO_THREATS: Threat[] = [];
 interface ThreatListProps {
   timezone?: string;
+  /** The filters, when the page keeps them past this list (it is gone while a threat is open). */
+  filters?: ThreatFilters;
+  onFiltersChange?: (filters: ThreatFilters) => void;
   /**
    * Selects a threat for the detail view (#MSA-3 — `ThreatDetail` shipped in
    * #6573 but was never mounted, so a quarantined threat had no UI path to
@@ -66,91 +99,48 @@ interface ThreatListProps {
    */
   onSelectThreat?: (threatId: string) => void;
 }
-export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps) {
+export default function ThreatList({ timezone, onSelectThreat, filters: keptFilters, onFiltersChange }: ThreatListProps) {
   const { t } = useTranslation("security");
-  const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [deviceFilter, setDeviceFilter] = useState<string>("all");
-  const [startDate, setStartDate] = useState<string>("");
-  const [endDate, setEndDate] = useState<string>("");
+  const [ownFilters, setOwnFilters] = useState(ALL_THREATS);
+  const filters = keptFilters ?? ownFilters;
+  const setFilters = onFiltersChange ?? setOwnFilters;
+  const setFilter = (change: Partial<ThreatFilters>) => setFilters({ ...filters, ...change });
+  const filtered = Object.entries(ALL_THREATS).some(
+    ([key, value]) => filters[key as keyof ThreatFilters].trim() !== value,
+  );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [threats, setThreats] = useState<Threat[]>([]);
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
   const inFlight = useThreatRequests();
   // The detail panel beside this list can have a request out for the same threat.
   const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const abortRef = useRef<AbortController | null>(null);
-  const fetchThreats = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const params = new URLSearchParams({ limit: "100" });
-      if (query.trim()) params.set("search", query.trim());
-      if (severityFilter !== "all") params.set("severity", severityFilter);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      if (startDate) params.set("startDate", new Date(startDate).toISOString());
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        params.set("endDate", end.toISOString());
-      }
-      const response = await fetchWithAuth(
-        `/security/threats?${params.toString()}`,
-        { signal: controller.signal },
-      );
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2472).
-      throwIfNotOk(response);
-      const payload = await response.json();
-      let nextThreats: Threat[] = Array.isArray(payload.data)
-        ? payload.data
-        : [];
-      if (deviceFilter !== "all") {
-        nextThreats = nextThreats.filter(
-          (threat) => threat.deviceId === deviceFilter,
-        );
-      }
-      setThreats(nextThreats);
-      setSelectedIds(new Set());
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      // 'denied' renders AccessDenied, which supplies its own copy.
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceFilter, endDate, query, severityFilter, startDate, statusFilter]);
-  useEffect(() => {
-    fetchThreats();
-    return () => abortRef.current?.abort();
-  }, [fetchThreats]);
+  const read = useRead(threatsUrl(filters), async (url, signal) => {
+    const { data } = await readBody<{ data?: Threat[] }>(await fetchWithAuth(url, { signal }));
+    return rowsIn(data);
+  });
+  const loaded = read.data ?? NO_THREATS;
+  const threats = useMemo(
+    () => (filters.device === "all" ? loaded : loaded.filter((threat) => threat.deviceId === filters.device)),
+    [loaded, filters.device],
+  );
+  // Another answer or another device: the ticks were made on other rows.
+  useEffect(() => { setSelectedIds(new Set()); }, [threats]);
   // A batch can outlast a change of the filters: the read after it takes the
   // ones on screen at that moment.
-  const fetchThreatsRef = useRef(fetchThreats);
-  fetchThreatsRef.current = fetchThreats;
+  const reloadRef = useRef(read.reload);
+  reloadRef.current = read.reload;
   const deviceOptions = useMemo(
     () =>
       Array.from(
         new Map(
-          threats.map((threat) => [
+          loaded.map((threat) => [
             threat.deviceId,
             deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName),
           ]),
         ),
         ([id, label]) => ({ id, label }),
       ).sort((a, b) => a.label.localeCompare(b.label)),
-    [threats],
+    [loaded],
   );
   // Only an active threat still has its file where it was found.
   const selectable = threats.filter((threat) => threat.status === "active");
@@ -178,7 +168,6 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   // of N toasts for an N-device bulk action.
   const handleBulkAction = async (action: "quarantine" | "remove", ids: string[]) => {
     setSending(true);
-    setError(undefined);
     let succeeded = 0;
     const held = claimThreatRequests(ids.map(threatRequestKey));
     try {
@@ -209,7 +198,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           type: "success",
         });
       }
-      await fetchThreatsRef.current();
+      reloadRef.current();
     } finally {
       releaseThreatRequests(held);
       setSending(false);
@@ -219,7 +208,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   // before the filter bar and table: falling through would paint an empty
   // threats list and tell someone who may not see the data that there are no
   // threats. Fabricated emptiness is worse than an error. (#2472)
-  if (errorKind === "denied") {
+  if (read.error?.kind === "forbidden") {
     return (
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <AccessDenied testId="security-threat-list-denied" />
@@ -293,22 +282,18 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   );
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
-      {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
             {t("securityThreatList.threats")}
           </h2>
+          {read.data && (
           <p className="text-sm text-muted-foreground">
             {t("securityThreatList.threatsMatchYourFilters", {
               count: threats.length,
             })}
           </p>
+          )}
         </div>
         <div className="flex flex-1 flex-col gap-2 lg:flex-row lg:items-center lg:justify-end">
           <div className="relative w-full lg:w-64">
@@ -316,15 +301,15 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
             <input
               type="search"
               placeholder={t("securityThreatList.searchByThreatName")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              value={filters.query}
+              onChange={(event) => setFilter({ query: event.target.value })}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
           <div className="flex flex-wrap gap-2">
             <select
-              value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              value={filters.severity}
+              onChange={(event) => setFilter({ severity: event.target.value })}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">
@@ -338,8 +323,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
               </option>
             </select>
             <select
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              value={filters.status}
+              onChange={(event) => setFilter({ status: event.target.value })}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t("securityThreatList.allStatuses")}</option>
@@ -350,8 +335,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
               <option value="removed">{t("securityThreatList.removed")}</option>
             </select>
             <select
-              value={deviceFilter}
-              onChange={(event) => setDeviceFilter(event.target.value)}
+              value={filters.device}
+              onChange={(event) => setFilter({ device: event.target.value })}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t("securityThreatList.allDevices")}</option>
@@ -365,21 +350,21 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
               <Filter className="h-4 w-4 text-muted-foreground" />
               <input
                 type="date"
-                value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
+                value={filters.startDate}
+                onChange={(event) => setFilter({ startDate: event.target.value })}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
               <span className="text-muted-foreground">to</span>
               <input
                 type="date"
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
+                value={filters.endDate}
+                onChange={(event) => setFilter({ endDate: event.target.value })}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
             </div>
             <button
               type="button"
-              onClick={fetchThreats}
+              onClick={read.reload}
               className="h-10 rounded-md border bg-background px-3 text-sm hover:bg-muted"
             >
               {t("securityThreatList.refresh")}
@@ -429,8 +414,23 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         </div>
       )}
 
+      <div className="mt-6">
+      <ReadRegion
+        read={read}
+        label={t("securityThreatList.threats")}
+        errorTitle={t("securityVulnerabilitiesPage.loadFailed")}
+        layout="rows"
+        size="sm"
+        testId="security-threat-list"
+      >
+        {() => threats.length === 0 ? (
+          filtered ? (
+            <NoMatchState size="sm" variant="plain" onClearFilters={() => setFilters(ALL_THREATS)} testId="security-threat-list-no-match" />
+          ) : (
+            <EmptyState size="sm" variant="plain" title={t("securityThreatList.noThreatsFound")} testId="security-threat-list-none" />
+          )
+        ) : (
       <ResponsiveTable
-        className="mt-6"
         table={
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
@@ -460,29 +460,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      {t("securityThreatList.loadingThreats")}
-                    </span>
-                  </td>
-                </tr>
-              ) : threats.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityThreatList.noThreatsFound")}
-                  </td>
-                </tr>
-              ) : (
-                threats.map((threat) => (
+              {threats.map((threat) => (
                   <tr
                     key={threat.id}
                     className={cn(
@@ -507,26 +485,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                       {formatDetectedAt(threat.detectedAt, timezone)}
                     </td>
                   </tr>
-                ))
-              )}
+                ))}
             </tbody>
           </table>
         }
         cards={
-          loading ? (
-            <DataCard>
-              <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("securityThreatList.loadingThreats")}
-              </p>
-            </DataCard>
-          ) : threats.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityThreatList.noThreatsFound")}
-              </p>
-            </DataCard>
-          ) : (
             threats.map((threat) => (
               <DataCard
                 key={threat.id}
@@ -567,9 +530,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
                 </div>
               </DataCard>
             ))
-          )
         }
       />
+        )}
+      </ReadRegion>
+      </div>
       {question && (
         <ThreatActionDialog
           request={question}

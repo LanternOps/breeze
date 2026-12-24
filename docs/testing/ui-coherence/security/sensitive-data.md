@@ -53,7 +53,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/sensitiveData/FindingsTab.tsx:256-262`, verified in code.
 - Cost: A. Size: S.
-- Fix: separate texts for never scanned, clean and filtered; the CVE page has them. Filed: . Fixed: .
+- Fix: separate texts for never scanned, clean and filtered; the CVE page has them. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F4. Secure delete asks for an approval token and does not say where to get one.
@@ -102,7 +102,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/sensitiveData/CreateScanModal.tsx:34-43`, verified in code.
 - Cost: B. Size: S.
-- Fix: the error with Retry in the dialog. Filed: . Fixed: .
+- Fix: the error with Retry in the dialog. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F11. A finding's device has no menu, so Connect or Run script means finding the device again.
