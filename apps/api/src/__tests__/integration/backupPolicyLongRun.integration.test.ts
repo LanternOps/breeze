@@ -383,7 +383,7 @@ describe.each(['file', 'system_image', 'database', 'application'] as const)('a %
   }
   const ago = (ms: number) => new Date(Date.now() - ms);
 
-  runDb('of a weekly policy waits 30 hours and then runs', async () => {
+  runDb('waits 30 hours and then runs', async () => {
     const { fx, id } = await waitingJob({ publishLeaseExpiresAt: new Date(Date.now() + LEASE) });
     await waitInQueue(fx, [id], 30 * HOUR);
     const job = await readJob(id);

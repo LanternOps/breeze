@@ -1726,7 +1726,8 @@ async function failBackupJobForTimedOutCommand(
  * still waiting (catchUpUntil in the future) or its liveness is within
  * BACKUP_STALL_TIMEOUT_MS. That liveness spares a job that waits in its
  * device's queue until its publish lease has passed (a row without one: the
- * same length from createdAt), because its result would be refused after that.
+ * same length from createdAt): once such a job is given up, a late result is
+ * recorded only within that lease.
  *
  * Silence is counted only inside the signal-recording window (#11766, see
  * backupSignalRecording.ts): the A, B, D and pending-liveness clocks start at
@@ -1946,9 +1947,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   // alone. Spare any pending job whose liveness is recent (within the stall
   // window). COALESCE covers rows written before last_keepalive_at existed.
   const pendingProgressCutoff = new Date(now - BACKUP_STALL_TIMEOUT_MS);
-  // A long queue is no fault by itself: such a job waits for as long as its
-  // result could still be recorded. Without a lease, the same length counts
-  // from the creation of the row.
+  // A long queue is no fault by itself: such a job waits until its
+  // publish lease has passed. Without a lease, the same length counts from the
+  // creation of the row.
   const leaseMs = resolveBackupBaseLeaseMs();
   const pendingLeaselessCutoff = new Date(now - leaseMs);
   const pendingCandidates = await db

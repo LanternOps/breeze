@@ -574,6 +574,7 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     await reply(fx, commandId, kind.result(`snap-${randomUUID()}`));
     const { job: after, snapshots } = await recorded(jobId);
     expect(after.status).toBe('failed');
+    expect(after.errorLog).toContain('publish_lease_expired');
     expect(snapshots).toHaveLength(0);
   }, TIMEOUT);
 
