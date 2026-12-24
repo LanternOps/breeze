@@ -683,7 +683,7 @@
       "created": "Komut dosyası oluşturuldu",
       "saved": "Komut dosyası kaydedildi"
     },
-    "loading": "Komut dosyası yükleniyor...",
+    "object": "komut dosyası",
     "actions": {
       "backToScripts": "Komut Dosyalarına Geri Dön",
       "executionHistory": "Yürütme Geçmişi",
@@ -863,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Komut dosyası getirilemedi",
-      "generic": "Bir hata oluştu",
       "fetchExecutions": "Yürütmeler getirilemedi",
       "execute": "Komut dosyası yürütülemedi"
     },
@@ -1222,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
       "execute": "Komut dosyası yürütülemedi",
       "delete": "Komut dosyası silinemedi",
       "deleteTryAgain": "Komut dosyası silinemedi. Lütfen tekrar deneyin.",
@@ -1373,6 +1371,7 @@
   "scriptProposalDetail": {
     "loading": "Yükleniyor…",
     "loadError": "Bu öneri yüklenemedi.",
+    "object": "komut dosyası önerisi",
     "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",

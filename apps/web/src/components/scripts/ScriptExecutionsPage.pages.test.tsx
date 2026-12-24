@@ -247,4 +247,89 @@ describe('ScriptExecutionsPage pages', () => {
     await screen.findByText('host-6');
     expect(window.location.hash).toBe('#status=failed');
   });
+
+  describe('the script or its runs could not be read', () => {
+    const answer = (match: (url: string) => boolean, response: () => Promise<Response>) => {
+      const before = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string) => (match(url) ? response() : before(url)));
+      return () => { fetchMock.mockImplementation(before); };
+    };
+    const fault = async () => new Response('{}', { status: 500 });
+    const refused = async () => new Response('{}', { status: 403 });
+    const isScript = (url: string) => url === '/scripts/s1';
+    const isRuns = (url: string) => url.startsWith('/scripts/s1/executions?');
+
+    it.each([
+      ['a server fault', fault],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+    ])('%s of both is one error, and Retry reads both again', async (_name, failure) => {
+      const mend = answer((url) => url.startsWith('/scripts/s1'), failure);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      expect(await screen.findByTestId('script-error')).toHaveTextContent('Failed to fetch script');
+      expect(screen.queryByTestId('script-runs-empty')).toBeNull();
+      mend();
+      fireEvent.click(screen.getByTestId('script-error-action'));
+      expect(await screen.findByText('host-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      answer((url) => url.startsWith('/scripts/s1'), refused);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      expect(await screen.findByTestId('script-forbidden')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-forbidden-retry')).toBeNull();
+      expect(screen.getByTestId('script-forbidden-action')).toHaveAttribute('href', '/scripts');
+    });
+
+    it('the runs stay when only the script failed, and Retry reads only the script', async () => {
+      const mend = answer(isScript, fault);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      await screen.findByText('host-1');
+      const notice = await screen.findByTestId('script-unread');
+      expect(screen.queryByText('Loading...')).toBeNull();
+      const reads = listReads().length;
+      mend();
+      fireEvent.click(notice.querySelector('button')!);
+      await waitFor(() => expect(screen.queryByTestId('script-unread')).toBeNull());
+      expect(screen.getByText('host-1')).toBeInTheDocument();
+      expect(listReads()).toHaveLength(reads);
+    });
+
+    it('without the script, the filter and the pager go on working, also when nothing matches', async () => {
+      answer(isScript, fault);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      await screen.findByText('host-1');
+      pickStatus('running');
+      expect(await screen.findByTestId('script-runs-empty')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+      pickStatus('failed');
+      expect(await screen.findByText('host-6')).toBeInTheDocument();
+    });
+
+    it('a page read again stays under a notice when that fails, and goes when it is refused', async () => {
+      runs.s1![0] = run(1, 'running');
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      await screen.findByText('host-1');
+      const mend = answer(isRuns, fault);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+      expect(await screen.findByTestId('script-runs-stale')).toHaveTextContent('Failed to fetch executions');
+      expect(screen.getByText('host-1')).toBeInTheDocument();
+      mend();
+      fireEvent.click(screen.getByTestId('script-runs-stale').querySelector('button')!);
+      await waitFor(() => expect(screen.queryByTestId('script-runs-stale')).toBeNull());
+      answer(isRuns, refused);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+      expect(await screen.findByTestId('script-runs-failed')).toHaveTextContent(/access/i);
+      expect(screen.queryByText('host-1')).toBeNull();
+    });
+
+    it('refused runs say that access is missing, without Retry and without "none"', async () => {
+      answer(isRuns, refused);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      expect(await screen.findByTestId('script-runs-failed')).toHaveTextContent(/access/i);
+      expect(screen.queryByTestId('script-runs-failed-retry')).toBeNull();
+      expect(screen.queryByTestId('script-runs-empty')).toBeNull();
+    });
+  });
 });

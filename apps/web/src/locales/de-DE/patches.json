@@ -57,6 +57,7 @@
     "emptyFiltered": "Keine Geräte entsprechen den Filtern.",
     "errors": {
       "fetchData": "Patch-Daten konnten nicht abgerufen werden",
+      "summary": "Die Summen aller Geräte konnten nicht geladen werden.",
       "loadPendingPatches": "Ausstehende Patches für Gerät {{deviceId}} konnten nicht geladen werden"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} von {{total}} Patches",
     "searchPlaceholder": "Patches suchen...",
     "loading": "Patches werden geladen...",
-    "empty": "Keine Patches gefunden. Suchbegriff oder Filter anpassen.",
+    "emptyTitle": "Noch keine Patches",
+    "emptyDescription": "Patches erscheinen hier, sobald ein Gerät auf Updates gescannt wurde.",
+    "object": "Patches",
     "vendorBy": "von {{vendor}}",
     "moreCves": "+{{count}} weitere",
     "sortBy": "Nach {{label}} sortieren",
     "errors": {
       "approvePatches": "Patches konnten nicht freigegeben werden",
       "declinePatches": "Patches konnten nicht abgelehnt werden",
+      "loadFailed": "Die Patches konnten nicht geladen werden.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Scan ausführen",
       "scanning": "Scan läuft...",
       "newRing": "Neuer Ring",
-      "tryAgain": "Erneut versuchen",
       "scan": "Scannen",
       "close": "Schließen",
       "saving": "Wird gespeichert...",
@@ -437,8 +440,7 @@
       "createRing": "Ring erstellen"
     },
     "errors": {
-      "fetchRings": "Updateringe konnten nicht abgerufen werden",
-      "fetchPatches": "Patches konnten nicht abgerufen werden",
+      "fetchRingsSentence": "Die Updateringe konnten nicht geladen werden.",
       "fetchJobs": "Patch-Jobs konnten nicht abgerufen werden",
       "partnerLevel": "Patch-Freigaben werden auf Partnerebene verwaltet",
       "approvePatches": "Patches konnten nicht freigegeben werden",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Updatering:",
     "allRings": "Alle Ringe",
-    "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)"
+    "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
+    "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Funktionsupdates: {{release}}"
     },
     "heldIndefinitely": "{{patches}} unbegrenzt zurückgehalten in {{ring}} (wartende Geräte: {{devices}}). Diese Patches anzeigen.",
-    "heldIndefinitelyHint": "Ausstehende Patches ohne Veröffentlichungsdatum. Die Zurückstellung des Rings endet für sie nie, daher warten sie auf eine manuelle Freigabe."
+    "heldIndefinitelyHint": "Ausstehende Patches ohne Veröffentlichungsdatum. Die Zurückstellung des Rings endet für sie nie, daher warten sie auf eine manuelle Freigabe.",
+    "heldIndefinitelyFailed": "Die Anzahl der unbegrenzt zurückgehaltenen Patches konnte nicht geladen werden."
   },
   "ringAppRules": {
     "applicationRules": "Anwendungsregeln",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Unbekannt",
+    "heading": "Patchdetails",
+    "object": "Patch",
+    "loadFailed": "Der Patch konnte nicht geladen werden.",
     "source": "Quelle",
     "packageId": "KB-/Paket-ID",
     "severity": "Schweregrad",

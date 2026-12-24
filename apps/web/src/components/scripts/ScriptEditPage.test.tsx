@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn()
 }));
 
@@ -234,5 +234,41 @@ describe('ScriptEditPage draft hand-off (AI Suggested Fixes W2)', () => {
     await screen.findByText('script form');
     expect(useScriptAiStore.getState().panelOpen).toBe(false);
     expect(sessionStorage.getItem('breeze.scriptDraftHandoff')).not.toBeNull();
+  });
+
+  describe('a script that could not be read', () => {
+    const answerScript = (script: () => Promise<Response>) => fetchWithAuthMock.mockImplementation(async (input) => (
+      String(input) === '/scripts/script-1' ? script() : makeJsonResponse({ versions: [] })
+    ));
+
+    it.each([
+      ['a server fault', async () => makeJsonResponse({}, false, 500)],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without the script', async () => makeJsonResponse({})],
+    ])('%s offers no form, and a Retry that reads it again', async (_name, failure) => {
+      answerScript(failure);
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-error')).toHaveTextContent('Failed to fetch script');
+      expect(screen.queryByTestId('script-edit-page')).toBeNull();
+      answerScript(async () => makeJsonResponse(baseScript));
+      fireEvent.click(screen.getByTestId('script-error-action'));
+      expect(await screen.findByTestId('script-edit-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 403));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-forbidden')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-forbidden-retry')).toBeNull();
+      expect(screen.getByTestId('script-forbidden-action')).toHaveAttribute('href', '/scripts');
+    });
+
+    it('a script that is gone is not found, not a fault', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 404));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
   });
 });

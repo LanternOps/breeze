@@ -207,13 +207,45 @@ describe('PatchComplianceView on the shared device list', () => {
     serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ error: 'x' }, 500) : undefined) });
     render(<PatchComplianceView ringId={null} />);
     await table();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch patch data');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The totals of all devices could not be loaded.');
   });
 
   it('a summary answer without a device total is a failure, not an empty fleet', async () => {
     serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ data: {} }) : undefined) });
     render(<PatchComplianceView ringId={null} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch patch data');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The totals of all devices could not be loaded.');
+  });
+
+  // /patches F16
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 500', () => Promise.resolve(json({ error: 'x' }, 500))],
+  ])('%s: the notice has a Retry that reads the totals only', async (_name, fault) => {
+    let failing = true;
+    const summaries = vi.fn();
+    serve({ other: (url) => {
+      if (!url.startsWith('/patches/compliance')) return undefined;
+      summaries();
+      return failing ? (fault() as never) : undefined;
+    } });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    const notice = await screen.findByTestId('patch-compliance-summary-failed');
+    expect(screen.queryByTestId('patch-compliance-device-percent')).toBeNull();
+    const listReads = vi.mocked(fetchWithAuth).mock.calls.length;
+    failing = false;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('patch-compliance-device-percent')).toHaveTextContent('44% compliant');
+    expect(summaries).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(fetchWithAuth).mock.calls.length).toBe(listReads + 1);
+    expect(screen.queryByTestId('patch-compliance-summary-failed')).toBeNull();
+  });
+
+  it('a refusal of the totals offers no Retry', async () => {
+    serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ error: 'x' }, 403) : undefined) });
+    render(<PatchComplianceView ringId={null} />);
+    expect(await screen.findByTestId('patch-compliance-summary-denied')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.queryByTestId('patch-compliance-summary-failed')).toBeNull();
   });
 
   it('View opens the device on its Patches tab', async () => {

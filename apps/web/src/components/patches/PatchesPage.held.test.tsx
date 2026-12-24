@@ -83,6 +83,20 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     expect(screen.getByTestId('patches-held-notice')).toBeInTheDocument();
   });
 
+  it('does not leave the held patches on screen as all patches of the ring when those cannot be read', async () => {
+    window.history.replaceState({}, '', `/patches#patches&held=${RING}`);
+    render(<PatchesPage />);
+    await screen.findAllByText('Undated update');
+
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/patches?limit=200') ? json({}, false) : answer(input, init));
+    fireEvent.click(screen.getByTestId('patches-held-clear'));
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
+    await waitFor(() => expect(screen.queryByText('Undated update')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument();
+  });
+
   it('ends the filter when the tab is left, and reads the counts again on return', async () => {
     render(<PatchesPage />);
     fireEvent.click(await heldLink());
@@ -104,13 +118,11 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
   });
 
   it('keeps the rings usable when the counts cannot be read', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     heldAnswer = () => json({ error: 'nope' }, false);
     render(<PatchesPage />);
     expect(await screen.findByText('Broad')).toBeInTheDocument();
-    await waitFor(() => expect(errSpy).toHaveBeenCalled());
+    expect(await screen.findByTestId('update-rings-held-failed')).toBeInTheDocument();
     expect(screen.queryByTestId(`ring-held-indefinitely-${RING}`)).not.toBeInTheDocument();
-    errSpy.mockRestore();
   });
 
   it('warns in the editor of a saved ring, and asks nothing for a new ring', async () => {

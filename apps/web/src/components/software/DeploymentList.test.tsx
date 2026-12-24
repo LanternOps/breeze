@@ -306,7 +306,7 @@ describe("DeploymentList", () => {
       render(<DeploymentList />);
       await screen.findByText("Firefox Patch");
       choose("deployment-status-filter", "in_progress");
-      const retry = await screen.findByTestId("deployment-list-retry");
+      const retry = await screen.findByTestId("deployment-list-error-retry");
       expect(screen.queryByText("Firefox Patch")).not.toBeInTheDocument();
       expect(screen.queryByTestId("deployment-list-no-match")).not.toBeInTheDocument();
       fail = false;
@@ -374,7 +374,7 @@ describe("DeploymentList", () => {
   it("does not take an answer without a list for an empty list", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
     render(<DeploymentList />);
-    expect(await screen.findByTestId("deployment-list-retry")).toBeInTheDocument();
+    expect(await screen.findByTestId("deployment-list-error-retry")).toBeInTheDocument();
     expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
   });
 
@@ -459,10 +459,10 @@ describe("DeploymentList", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: "boom" }, false));
     render(<DeploymentList />);
 
-    expect(await screen.findByTestId("deployment-list-retry")).toBeInTheDocument();
+    expect(await screen.findByTestId("deployment-list-error-retry")).toBeInTheDocument();
 
     fetchMock.mockResolvedValueOnce(jsonResponse(listPayload([DEP_COMPLETED])));
-    fireEvent.click(screen.getByTestId("deployment-list-retry"));
+    fireEvent.click(screen.getByTestId("deployment-list-error-retry"));
     expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { HostedDeviceList } from '../devices/DevicesPage';
+import { EmptyState } from '../shared/EmptyState';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import { MISSING_APPS_DEFAULT_COLUMNS, MISSING_APPS_INCLUDE, missingAppsColumns } from './missingAppsList';
 
@@ -25,7 +26,7 @@ const MISSING_APPS_FILTER: FilterConditionGroup = {
 export default function MissingAppsTab() {
   const { t } = useTranslation('patches');
   const columns = useMemo(() => missingAppsColumns(t), [t]);
-  const empty = <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('missingApps.empty')}</p>;
+  const empty = <EmptyState size="sm" variant="plain" title={t('missingApps.empty')} testId="missing-apps-empty" />;
   return (
     <DeviceListScopeGate empty={empty}>
       {(context) => (

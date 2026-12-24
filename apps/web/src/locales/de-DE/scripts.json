@@ -683,7 +683,7 @@
       "created": "Skript erstellt",
       "saved": "Skript gespeichert"
     },
-    "loading": "Skript wird geladen...",
+    "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "executionHistory": "Ausführungsgeschichte",
@@ -863,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
@@ -1222,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "execute": "Skript konnte nicht ausgeführt werden",
       "delete": "Das Skript konnte nicht gelöscht werden",
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
@@ -1373,6 +1371,7 @@
   "scriptProposalDetail": {
     "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
+    "object": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",

@@ -683,7 +683,7 @@
       "created": "Script créé",
       "saved": "Script enregistré"
     },
-    "loading": "Chargement du script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
@@ -863,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "fetchExecutions": "Impossible de charger les exécutions",
       "execute": "Impossible d’exécuter un script"
     },
@@ -1222,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
       "execute": "Impossible d’exécuter un script",
       "delete": "Impossible de supprimer un script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
@@ -1373,6 +1371,7 @@
   "scriptProposalDetail": {
     "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
+    "object": "proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",

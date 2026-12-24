@@ -31,7 +31,7 @@ import { createSoftwareTitleSource, DEFAULT_SOFTWARE_TITLE_SORT } from "./titles
 import { titleRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
 import { StatusFilter } from "./titles/StatusFilter";
 import { preflightSoftwareTitleTargets } from "./titles/targets";
-import { TitleRemovalSiteContext } from "./removal/TitleRemovalStatus";
+import { TitleRemovalNotice, TitleRemovalSiteContext } from "./removal/TitleRemovalStatus";
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
@@ -190,6 +190,7 @@ export default function SoftwareInventory({
       {chip}
       {/* The status line under each title counts the site in view (#14786). */}
       <TitleRemovalSiteContext.Provider value={siteId ?? null}>
+      <TitleRemovalNotice />
       <ObjectList<SoftwareTitleRow, SoftwareTitleQuery>
         key={reloadKey}
         listId="software-titles"

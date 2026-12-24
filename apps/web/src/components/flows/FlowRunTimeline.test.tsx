@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ getFlowRunStep: vi.fn() }));
 vi.mock('./api', () => api);
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 
 import { FlowRunTimeline } from './FlowRunTimeline';
 
@@ -63,6 +63,34 @@ describe('FlowRunTimeline', () => {
     await user.click(toggle); // expand again -> retry
     await screen.findByTestId('flow-run-step-body-row-list');
     expect(api.getFlowRunStep).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a server fault', Object.assign(new Error('boom'), { status: 500 })],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('%s offers Retry in the step, which reads it again and takes no second press meanwhile', async (_name, failure) => {
+    let answer!: (value: unknown) => void;
+    api.getFlowRunStep.mockRejectedValueOnce(failure).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('flow-run-step-toggle-row-list'));
+    const retry = await screen.findByTestId('flow-run-step-retry-row-list');
+    await user.click(retry);
+    await user.click(retry);
+    expect(api.getFlowRunStep).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(retry);
+    answer(body({ ok: 1 }));
+    await screen.findByTestId('flow-run-step-body-row-list');
+    expect(screen.queryByTestId('flow-run-step-error-row-list')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('a refused step says that access is missing, without Retry', async () => {
+    api.getFlowRunStep.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }));
+    render(<FlowRunTimeline runId="r1" definition={definition} steps={[row({ status: 'completed' })]} />);
+    await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
+    expect((await screen.findByTestId('flow-run-step-denied-row-list')).textContent).toMatch(/access/i);
+    expect(screen.queryByTestId('flow-run-step-retry-row-list')).toBeNull();
   });
 
   it('an unreached step in an active run says Pending; in a finished run, Not reached', () => {

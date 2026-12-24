@@ -8,7 +8,7 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEd
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
 const removeMock = vi.fn(async () => true);
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('./useFeatureLink', () => ({
   useFeatureLink: () => ({
     save: saveMock,

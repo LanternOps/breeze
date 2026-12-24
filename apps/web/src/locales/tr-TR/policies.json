@@ -88,12 +88,12 @@
       "allStatus": "Tüm Durumlar",
       "archived2": "Arşivlendi",
       "features": "Özellikler",
-      "noPoliciesFoundTryAdjustingYourSearch": "Politika bulunamadı. Aramanızı ayarlamayı deneyin.",
       "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
       "page": "Sayfa",
       "of2": "arasında",
       "itsOwningOrganization": "kendi sahibi kuruluş",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
+      "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
       "organizationFilterLabel": "Kuruluş",
       "allOrganizations": "Tüm kuruluşlar",
       "notAppliedFilterLabel": "Uygulanmıyor",
@@ -110,7 +110,6 @@
       "failedToDeletePolicy": "Politika silinemedi",
       "orgFilterForbidden": "Bu kuruluşu filtre olarak kullanamazsınız. Başka bir kuruluş seçin.",
       "loadingConfigurationPolicies": "Yapılandırma politikaları yükleniyor...",
-      "tryAgain": "Tekrar deneyin",
       "configurationPolicies": "Yapılandırma Politikaları",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Özellik ayarlarını yeniden kullanılabilir ilkeler halinde paketleyin ve bunları hiyerarşiniz genelinde atayın.",
       "breezeDefaults": "Breeze Varsayılanlar",
@@ -834,6 +833,7 @@
         "overrideValue": "Geçersiz kılma değeri",
         "overridesLabel": "Geçersiz kılmalar:",
         "failedToLoadMonitors": "İzleyiciler yüklenemedi",
+        "monitorsUnread": "Seçilebilecek izleyiciler yüklenemedi.",
         "createMonitor": "Monitör oluştur",
         "helpText": "Monitör tanımları Uyarılar > Monitörler altında bulunur. Bu sekme, bu ilkeye hangi monitörlerin uygulanacağını seçer ve bir monitörün değerini geçersiz kılabilir.",
         "notAttachable": "Bu monitör bu ilkeye eklenemez. İş ortağına ait ilkeler yalnızca iş ortağı genelindeki monitörleri kullanabilir.",
@@ -1230,6 +1230,7 @@
           "chipAll": "Tümü ({{count}})",
           "loading": "Cihaz durumu yükleniyor...",
           "loadFailed": "Cihaz durumu yüklenemedi.",
+          "loadStale": "Cihaz durumu yeniden okunamadı. Aşağıdaki satırlar güncel olmayabilir.",
           "empty": "Bu ilkeye bağlı eşleşen cihaz yok.",
           "noAttempts": "Uyandırma denemesi yok",
           "flagged": "İşaretlendi: art arda {{count}} zaman aşımı",
@@ -1402,7 +1403,7 @@
         "gateClosedRefusal": "Seçilen güncelleme kategorilerinden biri henüz kullanılamıyor, bu nedenle ilke kaydedilmedi. Kategoriyi kaldırıp yeniden kaydedin.",
         "invalid": "Zamanlamayı kontrol edin: pencere 1 ile 8 tam saat arasında, telafi 0 ile 14 gece arasında olmalı ve başlangıç saati HH:MM biçiminde olmalıdır.",
         "storedInvalid": "Bu ilkenin kayıtlı ayarları geçerli değil, bu nedenle ulaştığı cihazlarda üretici güncellemeleri kapalı. Düzeltmek için aşağıdaki ayarları gözden geçirip kaydedin.",
-        "gatesError": "Hangi güncelleme kategorilerinin kullanılabilir olduğu yüklenemedi, bu nedenle kaydetme kapalı. Yeniden denemek için sayfayı yenileyin.",
+        "gatesError": "Hangi güncelleme kategorilerinin kullanılabilir olduğu yüklenemedi, bu nedenle kaydetme kapalı.",
         "stillGated": "Henüz hiçbir güncelleme kategorisi kullanılamıyor, bu nedenle bu ilke şu an hiçbir şey yüklemez. Kategoriler, her üretici doğrulamayı tamamladıkça burada açılır.",
         "armingNotice": "Breeze, üreticinin kendi imzalı aracını çalıştırır ve üretici dosyalarını asla barındırmaz. BIOS güncellemesinden sonra bağlanmayan bir cihaz uyarı oluşturur."
       },
@@ -2512,6 +2513,7 @@
       "catalogTab": "Katalog",
       "summaryCompleted7d": "Tamamlandı (7 gün)",
       "summaryFailed7d": "Başarısız (7 gün)",
+      "summaryFailedToLoad": "Dağıtım sayıları yüklenemedi.",
       "categoryFilterLabel": "Kategori",
       "sourceFilterLabel": "Kaynak",
       "allSources": "Tüm kaynaklar",
@@ -2608,10 +2610,8 @@
       "policies2": "politikaları"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Yazılım kataloğu getirilemedi",
       "failedToCreateVersion": "Sürüm oluşturulamadı",
       "loadingSoftwareVersions": "Yazılım sürümleri yükleniyor...",
-      "tryAgain": "Tekrar deneyin",
       "softwareVersionManager": "Yazılım Sürüm Yöneticisi",
       "manageVersionHistoryLatestBuildsAndRelease": "Sürüm geçmişini, en son sürümleri ve sürüm notlarını yönetin.",
       "addVersion": "Sürüm Ekle",
@@ -2648,6 +2648,8 @@
       "architecture2": "Mimarlık",
       "latest2": "En son",
       "noVersionsFound": "Sürüm bulunamadı.",
+      "versionsFailedToLoad": "Sürümler yüklenemedi",
+      "versionsStale": "Sürümler yeniden okunamadı. Aşağıdakiler güncel olmayabilir.",
       "v": "v",
       "whatSNew": "Yenilikler",
       "selectedReleaseHighlights": "Seçilmiş sürüm öne çıkanları.",
@@ -2708,6 +2710,8 @@
       "automatic": "Otomatik:",
       "keepRemovingOn": "Kaldırmaya devam et: açık",
       "recentFailures": "Son 24 saatte {{formatted}} başarısız oldu",
+      "region": "Kaldırma durumu",
+      "failedToLoad": "Kaldırma durumu okunamadı.",
       "counts": {
         "queued": "{{formatted}} kuyrukta",
         "running": "{{formatted}} çalışıyor",
@@ -2754,8 +2758,7 @@
       "modeAllowlist": "izin listesi",
       "modeBlocklist": "engelleme listesi",
       "queuedNone": "Kuyruğa hiçbir şey eklenmedi: önizlemedeki cihazların artık düzeltmeye ihtiyacı yok ya da düzeltme zaten beklemede.",
-      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede.",
-      "previewFailedWithReason": "Düzeltme önizlemesi yüklenemedi: {{reason}}"
+      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede."
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",
@@ -2800,7 +2803,7 @@
       "review": {
         "title": "Kapsam",
         "loading": "Bu isteğin neye ulaşacağı denetleniyor…",
-        "failed": "Bu isteğin kapsamı denetlenemedi. Geri dönüp yeniden deneyin."
+        "failed": "Bu isteğin kapsamı denetlenemedi."
       },
       "outcome": {
         "title": "Filo dağıtım isteği",

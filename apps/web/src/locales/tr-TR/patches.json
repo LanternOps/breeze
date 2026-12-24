@@ -57,6 +57,7 @@
     "emptyFiltered": "Filtrelerinizle eşleşen cihaz yok.",
     "errors": {
       "fetchData": "Yama verileri getirilemedi",
+      "summary": "Tüm cihazların toplamları yüklenemedi.",
       "loadPendingPatches": "Cihaz için bekleyen yamalar yüklenemedi {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} / {{total}} yama",
     "searchPlaceholder": "Yamaları ara...",
     "loading": "Yamalar yükleniyor...",
-    "empty": "Yama bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "emptyTitle": "Henüz yama yok",
+    "emptyDescription": "Bir cihaz güncellemeler için tarandığında yamalar burada görünür.",
+    "object": "yamalar",
     "vendorBy": "yazan: {{vendor}}",
     "moreCves": "+{{count}} daha fazla",
     "sortBy": "Şuna göre sırala: {{label}}",
     "errors": {
       "approvePatches": "Yamalar onaylanamadı",
       "declinePatches": "Yamalar reddedilemedi",
+      "loadFailed": "Yamalar yüklenemedi.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Taramayı Çalıştır",
       "scanning": "Taranıyor...",
       "newRing": "Yeni Yüzük",
-      "tryAgain": "Tekrar deneyin",
       "scan": "Tara",
       "close": "Kapat",
       "saving": "Kaydediliyor...",
@@ -437,8 +440,7 @@
       "createRing": "Yüzük Oluştur"
     },
     "errors": {
-      "fetchRings": "Güncelleme halkaları getirilemedi",
-      "fetchPatches": "Yamalar getirilemedi",
+      "fetchRingsSentence": "Güncelleme halkaları yüklenemedi.",
       "fetchJobs": "Yama işleri alınamadı",
       "partnerLevel": "Yama onayları iş ortağı düzeyinde yönetilir",
       "approvePatches": "Yamalar onaylanamadı",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Güncelleme Zil Sesi:",
     "allRings": "Tüm Yüzükler",
-    "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
+    "unknownRing": "Seçili halka (adı yüklenemedi)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Özellik güncellemeleri: {{release}}"
     },
     "heldIndefinitely": "{{patches}} yama {{ring}} halkasında süresiz bekletiliyor (bekleyen cihaz: {{devices}}). Bu yamaları göster.",
-    "heldIndefinitelyHint": "Yayın tarihi olmayan bekleyen yamalar. Halkanın erteleme süresi bunlar için hiç bitmez; bu nedenle manuel onay beklerler."
+    "heldIndefinitelyHint": "Yayın tarihi olmayan bekleyen yamalar. Halkanın erteleme süresi bunlar için hiç bitmez; bu nedenle manuel onay beklerler.",
+    "heldIndefinitelyFailed": "Süresiz bekletilen yamaların sayısı yüklenemedi."
   },
   "ringAppRules": {
     "applicationRules": "Başvuru Kuralları",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Bilinmiyor",
+    "heading": "Yama ayrıntıları",
+    "object": "yama",
+    "loadFailed": "Yama yüklenemedi.",
     "source": "Kaynak",
     "packageId": "KB / paket kimliği",
     "severity": "Önem derecesi",

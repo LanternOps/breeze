@@ -7,6 +7,8 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { EmptyState, LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { heldVersionKey, listHeldVersions, setVersionHold, type HeldVersion } from '@/lib/api/heldVersions';
 import HoldVersionDialog, { type HoldVersionInput } from './HoldVersionDialog';
 
@@ -54,7 +56,7 @@ export default function HeldVersionsTab() {
   // Absent (not loaded yet) shows the controls; the server still refuses a caller without access.
   const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const [rows, setRows] = useState<HeldVersion[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failure, setFailure] = useState<LoadError | null>(null);
   const [busy, setBusy] = useState(false);
   // Exact in-flight latch: `busy` is render state, so two events in one tick could both read false.
   const inFlight = useRef(false);
@@ -69,10 +71,12 @@ export default function HeldVersionsTab() {
       const list = await listHeldVersions();
       if (!mounted.current || seq !== readSeq.current) return;
       setRows(list);
-      setLoadFailed(false);
+      setFailure(null);
     } catch (err) {
-      console.error('held versions read failed', err);
-      if (mounted.current && seq === readSeq.current) setLoadFailed(true);
+      if (!mounted.current || seq !== readSeq.current) return;
+      const next = loadErrorFromThrown(err);
+      if (next?.kind === 'forbidden') setRows(null);
+      setFailure(next);
     }
   }, []);
 
@@ -129,26 +133,17 @@ export default function HeldVersionsTab() {
       t('heldVersions.errors.holdFailed'),
     );
 
-  if (rows === null && loadFailed) {
-    return (
-      <div className="rounded-lg border bg-card p-6 text-center shadow-xs" data-testid="held-versions-load-failed">
-        <p className="text-sm text-muted-foreground">{t('heldVersions.loadFailed')}</p>
-        <button
-          type="button"
-          data-testid="held-versions-retry"
-          onClick={() => void load()}
-          className="mt-3 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
-  }
-  if (rows === null) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">{t('heldVersions.loading')}</p>;
-  }
-
-  return (
+  return <StateRegion label={t('patchesPage.tabs.heldVersions')}>{
+    rows === null && failure ? (
+      <LoadErrorState
+        error={failure}
+        onRetry={() => { setFailure(null); void load(); }}
+        title={t('heldVersions.loadFailed')}
+        testId="held-versions-load-failed"
+      />
+    ) : rows === null ? (
+      <LoadingState layout="rows" label={t('heldVersions.loading')} testId="held-versions-loading" />
+    ) : (
     <div className="space-y-4" data-testid="held-versions-tab">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-sm text-muted-foreground">{t('heldVersions.description')}</p>
@@ -166,14 +161,12 @@ export default function HeldVersionsTab() {
         )}
       </div>
 
-      {loadFailed && (
-        <p className="text-sm text-muted-foreground" data-testid="held-versions-refresh-failed">{t('heldVersions.refreshFailed')}</p>
+      {failure && (
+        <ReadFailed variant="warning" message={t('heldVersions.refreshFailed')} onRetry={load} testId="held-versions-refresh-failed" retryTestId="held-versions-refresh-retry" />
       )}
 
       {rows.length === 0 ? (
-        <p className="rounded-lg border bg-card px-6 py-10 text-center text-sm text-muted-foreground shadow-xs" data-testid="held-versions-empty">
-          {t('heldVersions.empty')}
-        </p>
+        <EmptyState size="sm" title={t('heldVersions.empty')} testId="held-versions-empty" />
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
           <table className="w-full text-sm">
@@ -263,5 +256,6 @@ export default function HeldVersionsTab() {
       {/* Mounted only while open, so each opening starts with an empty form. */}
       {holdOpen && <HoldVersionDialog open busy={busy} onClose={() => setHoldOpen(false)} onSubmit={(input) => void hold(input)} />}
     </div>
-  );
+    )
+  }</StateRegion>;
 }

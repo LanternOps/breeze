@@ -57,6 +57,7 @@
     "emptyFiltered": "Nenhum dispositivo corresponde aos filtros.",
     "errors": {
       "fetchData": "Falha ao buscar dados de patches",
+      "summary": "Não foi possível carregar os totais de todos os dispositivos.",
       "loadPendingPatches": "Falha ao carregar patches pendentes do dispositivo {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} de {{total}} patches",
     "searchPlaceholder": "Pesquisar patches...",
     "loading": "Carregando patches...",
-    "empty": "Nenhum patch encontrado. Tente ajustar sua pesquisa ou filtros.",
+    "emptyTitle": "Ainda não há patches",
+    "emptyDescription": "Os patches aparecem aqui depois que um dispositivo é verificado em busca de atualizações.",
+    "object": "patches",
     "vendorBy": "por {{vendor}}",
     "moreCves": "+{{count}} mais",
     "sortBy": "Ordenar por {{label}}",
     "errors": {
       "approvePatches": "Falha ao aprovar patches",
       "declinePatches": "Falha ao recusar patches",
+      "loadFailed": "Não foi possível carregar os patches.",
       "staleList": "{{message}} Exibindo a lista carregada anteriormente, que pode estar desatualizada."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Executar verificação",
       "scanning": "Verificando...",
       "newRing": "Novo anel",
-      "tryAgain": "Tentar novamente",
       "scan": "Verificar",
       "close": "Fechar",
       "saving": "Salvando...",
@@ -437,8 +440,7 @@
       "createRing": "Criar anel"
     },
     "errors": {
-      "fetchRings": "Falha ao buscar anéis de atualização",
-      "fetchPatches": "Falha ao buscar patches",
+      "fetchRingsSentence": "Não foi possível carregar os anéis de atualização.",
       "fetchJobs": "Falha ao buscar trabalhos de patch",
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "approvePatches": "Falha ao aprovar patches",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Anel de atualização:",
     "allRings": "Todos os anéis",
-    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
+    "unknownRing": "Anel selecionado (nome não carregado)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Atualizações de recursos: {{release}}"
     },
     "heldIndefinitely": "{{patches}} retidos indefinidamente em {{ring}} (dispositivos aguardando: {{devices}}). Mostrar estes patches.",
-    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual."
+    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual.",
+    "heldIndefinitelyFailed": "Não foi possível carregar a quantidade de patches retidos indefinidamente."
   },
   "ringAppRules": {
     "applicationRules": "Regras de aplicativos",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Desconhecido",
+    "heading": "Detalhes do patch",
+    "object": "patch",
+    "loadFailed": "Não foi possível carregar o patch.",
     "source": "Origem",
     "packageId": "KB / ID do pacote",
     "severity": "Gravidade",

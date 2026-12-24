@@ -71,7 +71,7 @@
 - Evidence: `components/auditBaselines/BaselineApplyTab.tsx:109-112,233-239,412-422`; no Retry. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
-- Fix: `ErrorState` instead of the empty text. Filed: . Fixed: .
+- Fix: `ErrorState` instead of the empty text. Filed: . Fixed: #15225.
 
 ### F6. "Devices Evaluated" counts each device once per baseline, so a device with two baselines is two devices.
 
@@ -95,7 +95,7 @@
 - Evidence: `components/auditBaselines/ComplianceDashboard.tsx:100-109`; `components/auditBaselines/BaselineList.tsx:166-171`. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: `EmptyState` with "New baseline". Filed: . Fixed: .
+- Fix: `EmptyState` with "New baseline". Filed: . Fixed: #15225.
 
 ### F9. With all organizations in view, no table says whose baseline or request it is (shared fault 7).
 

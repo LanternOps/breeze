@@ -57,6 +57,7 @@
     "emptyFiltered": "No devices match your filters.",
     "errors": {
       "fetchData": "Failed to fetch patch data",
+      "summary": "The totals of all devices could not be loaded.",
       "loadPendingPatches": "Failed to load pending patches for device {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} of {{total}} patches",
     "searchPlaceholder": "Search patches...",
     "loading": "Loading patches...",
-    "empty": "No patches found. Try adjusting your search or filters.",
+    "emptyTitle": "No patches yet",
+    "emptyDescription": "Patches appear here once a device has been scanned for updates.",
+    "object": "patches",
     "vendorBy": "by {{vendor}}",
     "moreCves": "+{{count}} more",
     "sortBy": "Sort by {{label}}",
     "errors": {
       "approvePatches": "Failed to approve patches",
       "declinePatches": "Failed to decline patches",
+      "loadFailed": "The patches could not be loaded.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Run Scan",
       "scanning": "Scanning...",
       "newRing": "New Ring",
-      "tryAgain": "Try again",
       "scan": "Scan",
       "close": "Close",
       "saving": "Saving...",
@@ -437,8 +440,7 @@
       "createRing": "Create Ring"
     },
     "errors": {
-      "fetchRings": "Failed to fetch update rings",
-      "fetchPatches": "Failed to fetch patches",
+      "fetchRingsSentence": "The update rings could not be loaded.",
       "fetchJobs": "Failed to fetch patch jobs",
       "partnerLevel": "Patch approvals are managed at the partner level",
       "approvePatches": "Failed to approve patches",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Update Ring:",
     "allRings": "All Rings",
-    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
+    "unknownRing": "Selected ring (name not loaded)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Feature updates: {{release}}"
     },
     "heldIndefinitely": "{{patches}} held indefinitely in {{ring}} (devices waiting: {{devices}}). Show these patches.",
-    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval."
+    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval.",
+    "heldIndefinitelyFailed": "The numbers of patches held indefinitely could not be loaded."
   },
   "ringAppRules": {
     "applicationRules": "Application Rules",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Unknown",
+    "heading": "Patch details",
+    "object": "patch",
+    "loadFailed": "The patch could not be loaded.",
     "source": "Source",
     "packageId": "KB / package ID",
     "severity": "Severity",

@@ -7,14 +7,17 @@
  * deployment with the flag off renders the not-found state without ever calling
  * the API.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listFlows: vi.fn(), getFlow: vi.fn() }));
 vi.mock('./api', () => api);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
-vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => gate.value }));
+vi.mock('../../stores/featuresStore', () => ({
+  useFlowsGate: () => gate.value,
+  useFeaturesStore: (sel: (s: unknown) => unknown) => sel({ loaded: gate.value.loaded, configOk: true, reloading: false }),
+}));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -25,6 +28,7 @@ vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'automations' && a === 'write' && perms.write }),
 }));
 import { useAuthStore } from '../../stores/auth';
+import { ActionError } from '@/lib/runAction';
 
 import { encodeListFilter } from '../shared/list/useListHashState';
 import FlowsPage from './FlowsPage';
@@ -144,6 +148,29 @@ describe('FlowsPage', () => {
     render(<FlowsPage />);
     expect(await screen.findByTestId('flow-state-error')).toBeTruthy();
     expect(screen.queryByTestId('flow-empty')).toBeNull();
+  });
+
+  it.each([
+    ['a server fault', new ActionError('boom', 500)],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('%s offers a Retry that reads the list again', async (_name, failure) => {
+    api.listFlows.mockRejectedValueOnce(failure).mockResolvedValue({ flows: [flow()], total: 1 });
+    render(<FlowsPage />);
+    const state = await screen.findByTestId('flow-state-error');
+    expect(state).toHaveTextContent('Could not load flows.');
+    fireEvent.click(within(state).getByRole('button'));
+    expect((await screen.findAllByTestId(/^flow-table-row-/)).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('flow-state-error')).toBeNull();
+    expect(api.listFlows).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refusal says that access is missing, not that the load failed, and offers no Retry', async () => {
+    api.listFlows.mockRejectedValue(new ActionError('no', 403, undefined, { error: 'no' }));
+    render(<FlowsPage />);
+    expect(await screen.findByText('Access denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-state-error')).toBeNull();
+    expect(screen.queryByTestId('flow-empty')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('renders the not-found state and makes no request when the flag is off', () => {

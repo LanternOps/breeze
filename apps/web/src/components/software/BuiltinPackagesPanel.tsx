@@ -4,6 +4,8 @@ import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, runAction } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { BuiltinIconTile } from "./builtinPresentation";
 import {
   INTEGRATION_PROVIDERS,
@@ -95,13 +97,14 @@ function AvailableRow({
 export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned, onPackagesLoaded }: Props) {
   useTranslation("policies");
   const [rows, setRows] = useState<BuiltinPackageRow[]>([]);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failure, setFailure] = useState<LoadError | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const response = await fetchWithAuth("/software/builtin-packages");
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const payload = (await response.json()) as { data?: unknown };
       const raw: unknown[] = Array.isArray(payload?.data) ? payload.data : [];
       const next = raw.filter(isRow);
@@ -110,11 +113,12 @@ export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned
         throw new Error(`unexpected row shape (${raw.length - next.length} of ${raw.length} rows)`);
       }
       setRows(next);
-      setLoadFailed(false);
+      setFailure(null);
       onPackagesLoaded?.(next);
     } catch (err) {
-      console.error("[BuiltinPackagesPanel] loading built-in packages failed:", err);
-      setLoadFailed(true);
+      setFailure(loadErrorFromThrown(err));
+    } finally {
+      setRetrying(false);
     }
   }, [onPackagesLoaded]);
 
@@ -153,7 +157,7 @@ export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned
     : [];
 
   // Nothing to offer (or not known yet): no panel. Only a failed load keeps it up on its own.
-  if (!loadFailed && pinnedAvailable.length === 0 && integrationsAvailable.length === 0) return null;
+  if (!failure && !retrying && pinnedAvailable.length === 0 && integrationsAvailable.length === 0) return null;
 
   return (
     <section className="rounded-lg border bg-card shadow-xs" data-testid="builtin-packages-panel">
@@ -164,11 +168,35 @@ export default function BuiltinPackagesPanel({ providersInCatalog, onProvisioned
         </p>
       </div>
 
-      {loadFailed && (
-        <p className="px-4 py-3 text-sm text-destructive" role="alert" data-testid="builtin-packages-error">
-          {i18n.t("policies:software.builtinPackagesPanel.couldNotLoadBuiltinPackages")}
-        </p>
-      )}
+      <StateRegion label={i18n.t("policies:software.builtinPackagesPanel.title")}>
+        {retrying ? (
+          <div className="p-4">
+            <LoadingState layout="block" rows={2} testId="builtin-packages-loading" />
+          </div>
+        ) : failure && rows.length > 0 && failure.kind !== "forbidden" ? (
+          <div className="p-4">
+            <ReadFailed
+              variant="warning"
+              message={i18n.t("policies:software.builtinPackagesPanel.couldNotLoadBuiltinPackages")}
+              onRetry={load}
+              testId="builtin-packages-error"
+            />
+          </div>
+        ) : failure ? (
+          <div className="p-4">
+            <LoadErrorState
+              error={failure}
+              onRetry={() => {
+                setRetrying(true);
+                void load();
+              }}
+              title={i18n.t("policies:software.builtinPackagesPanel.couldNotLoadBuiltinPackages")}
+              size="sm"
+              testId="builtin-packages-error"
+            />
+          </div>
+        ) : null}
+      </StateRegion>
 
       <ul className="divide-y">
         {pinnedAvailable.map((row) => (

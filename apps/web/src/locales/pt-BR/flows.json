@@ -303,6 +303,7 @@
   },
   "runDetail": {
     "title": "Execução do fluxo",
+    "object": "execução do fluxo",
     "back": "Voltar às execuções",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
     "openApprovals": "Abrir aprovações",

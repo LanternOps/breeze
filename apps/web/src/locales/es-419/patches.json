@@ -57,6 +57,7 @@
     "emptyFiltered": "Ningún dispositivo coincide con sus filtros.",
     "errors": {
       "fetchData": "No se pudieron recuperar los datos del parche",
+      "summary": "No se pudieron cargar los totales de todos los dispositivos.",
       "loadPendingPatches": "No se pudieron cargar los parches pendientes para el dispositivo {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} de parches {{total}}",
     "searchPlaceholder": "Buscar parches...",
     "loading": "Cargando parches...",
-    "empty": "No se encontraron parches. Intente ajustar su búsqueda o filtros.",
+    "emptyTitle": "Aún no hay parches",
+    "emptyDescription": "Los parches aparecen aquí cuando se analiza un dispositivo en busca de actualizaciones.",
+    "object": "parches",
     "vendorBy": "por {{vendor}}",
     "moreCves": "+{{count}} más",
     "sortBy": "Ordenar por {{label}}",
     "errors": {
       "approvePatches": "No se pudieron aprobar los parches",
       "declinePatches": "No se pudieron rechazar los parches",
+      "loadFailed": "No se pudieron cargar los parches.",
       "staleList": "{{message}} Se muestra la lista cargada anteriormente, que puede estar desactualizada."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Ejecutar escaneo",
       "scanning": "Analizando...",
       "newRing": "Nuevo anillo",
-      "tryAgain": "Intentar otra vez",
       "scan": "Escanear",
       "close": "Cerrar",
       "saving": "Guardando...",
@@ -437,8 +440,7 @@
       "createRing": "Crear anillo"
     },
     "errors": {
-      "fetchRings": "No se pudieron recuperar los anillos de actualización",
-      "fetchPatches": "No se pudieron recuperar los parches",
+      "fetchRingsSentence": "No se pudieron cargar los anillos de actualización.",
       "fetchJobs": "No se pudieron recuperar los trabajos de parches",
       "partnerLevel": "Las aprobaciones de parches se gestionan a nivel de socio",
       "approvePatches": "No se pudieron aprobar los parches",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Anillo de actualización:",
     "allRings": "Todos los anillos",
-    "ringOption": "{{name}} (Orden {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Orden {{order}}, +{{days}}d)",
+    "unknownRing": "Anillo seleccionado (nombre no cargado)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Actualizaciones de funciones: {{release}}"
     },
     "heldIndefinitely": "{{patches}} retenidos indefinidamente en {{ring}} (dispositivos en espera: {{devices}}). Mostrar estos parches.",
-    "heldIndefinitelyHint": "Parches pendientes sin fecha de lanzamiento. El aplazamiento del anillo nunca termina para ellos, por lo que esperan aprobación manual."
+    "heldIndefinitelyHint": "Parches pendientes sin fecha de lanzamiento. El aplazamiento del anillo nunca termina para ellos, por lo que esperan aprobación manual.",
+    "heldIndefinitelyFailed": "No se pudo cargar la cantidad de parches retenidos indefinidamente."
   },
   "ringAppRules": {
     "applicationRules": "Reglas de aplicación",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Desconocido",
+    "heading": "Detalles del parche",
+    "object": "parche",
+    "loadFailed": "No se pudo cargar el parche.",
     "source": "Origen",
     "packageId": "KB / ID de paquete",
     "severity": "Gravedad",

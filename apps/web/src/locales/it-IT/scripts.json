@@ -683,7 +683,7 @@
       "created": "Script creato",
       "saved": "Script salvato"
     },
-    "loading": "Caricamento script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Torna agli script",
       "executionHistory": "Cronologia esecuzioni",
@@ -863,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossibile recuperare lo script",
-      "generic": "Si è verificato un errore",
       "fetchExecutions": "Impossibile recuperare le esecuzioni",
       "execute": "Impossibile eseguire lo script"
     },
@@ -1222,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossibile recuperare gli script",
-      "generic": "Si è verificato un errore",
       "execute": "Impossibile eseguire lo script",
       "delete": "Impossibile eliminare lo script",
       "deleteTryAgain": "Impossibile eliminare lo script. Riprova.",
@@ -1373,6 +1371,7 @@
   "scriptProposalDetail": {
     "loading": "Caricamento…",
     "loadError": "Impossibile caricare questa proposta.",
+    "object": "proposta di script",
     "evidenceErased": "Le prove di revisione di questa proposta sono state cancellate (l'organizzazione di origine è stata unita o il periodo di conservazione è scaduto). L'esecuzione dello script risultante è ancora visibile nella cronologia del dispositivo.",
     "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",

@@ -158,11 +158,10 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     expect(screen.queryByTestId('org-badge')).toBeNull();
   });
 
-  it('keeps the empty-state row spanning every column', () => {
+  it('draws the empty state in place of the table', () => {
     render(<ConfigPolicyList policies={[]} />);
-    const columns = screen.getAllByRole('columnheader').length;
-    const cell = screen.getByText(/No configuration policies yet/i).closest('td');
-    expect(cell).toHaveAttribute('colspan', String(columns));
+    expect(screen.getByTestId('config-policies-empty')).toHaveTextContent(/No configuration policies yet/i);
+    expect(screen.queryByRole('columnheader')).toBeNull();
   });
 });
 

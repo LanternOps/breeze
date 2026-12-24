@@ -4,11 +4,13 @@ import '@/lib/i18n';
 import type { FlowSummaryDto } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { ScopeBadge } from '../shared/ScopeBadge';
-import { ObjectList, type ListColumn, type ListLoadError, type ListSource } from '../shared/list';
+import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import { loadErrorFromThrown, StateRegion } from '../shared/states';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { listFlows } from './api';
 import { useFlowListActions } from './flowListActions';
+import { FlowsUnavailable } from './FlowsUnavailable';
 
 type FlowQuery = { limit: number; offset: number };
 
@@ -24,7 +26,7 @@ type FlowQuery = { limit: number; offset: number };
  */
 export default function FlowsPage() {
   const { t } = useTranslation('flows');
-  const { enabled, loaded } = useFlowsGate();
+  const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const [reloadKey, setReloadKey] = useState(0);
   // Every flow the list has loaded, so a ticked row on another page still has its version.
@@ -44,9 +46,9 @@ export default function FlowsPage() {
           return { rows: res.flows, total: res.total };
         } catch (err) {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
-          // A failed LIST is not "you have no flows" — say so.
-          const failure: ListLoadError = { kind: 'network', message: t('errors.loadFailed') };
-          throw failure;
+          // A failed LIST is not "you have no flows", and a refusal is not a fault: say which.
+          const failure = loadErrorFromThrown(err);
+          throw failure && failure.kind !== 'forbidden' ? { ...failure, message: t('errors.loadFailed') } : failure;
         }
       },
     }),
@@ -113,10 +115,7 @@ export default function FlowsPage() {
   );
 
   if (!enabled) {
-    // Unknown (still loading /config) renders nothing; known-disabled is a 404 surface.
-    return loaded ? (
-      <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>
-    ) : null;
+    return <StateRegion label={t('title')}><FlowsUnavailable /></StateRegion>;
   }
 
   return (

@@ -11,7 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -35,7 +35,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
     uploadMock.mockResolvedValue(jsonResponse({}, false, 502));
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
-      expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /add version/i }));
     fireEvent.change(screen.getByPlaceholderText('e.g. 1.0.0'), { target: { value: '2.0.0' } });
@@ -84,7 +84,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
       });
       render(<SoftwareVersionManager catalogId="cat-1" embedded />);
       await waitFor(() =>
-        expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+        expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
       );
     }
 

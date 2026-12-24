@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import ConfigPolicyList, { type ListViewFilters } from './ConfigPolicyList';
 
@@ -13,7 +13,7 @@ describe('ConfigPolicyList — zero-data vs no-search-results', () => {
   it('offers the create action when the total is 0 and no filter is active', () => {
     render(<ConfigPolicyList policies={[]} total={0} filters={atRest} />);
 
-    expect(screen.queryByText(/adjusting your search/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-no-match')).not.toBeInTheDocument();
     // Assert the SENTENCE, not just the absence of the old one: without this a
     // missing or empty `noPoliciesYet` value still satisfies the test.
     expect(screen.getByText(/no configuration policies yet/i)).toBeInTheDocument();
@@ -28,10 +28,14 @@ describe('ConfigPolicyList — zero-data vs no-search-results', () => {
     ['a status filter', { ...atRest, status: 'archived' as const }],
     ['the not-applied filter', { ...atRest, notApplied: true }],
     ['an organization filter', { ...atRest, org: '11111111-2222-4333-8444-555555555555' }],
-  ])('says "adjust your search" when %s matched nothing', (_label, filters) => {
-    render(<ConfigPolicyList policies={[]} total={0} filters={filters} />);
+  ])('says that nothing matches, with Clear, when %s matched nothing', (_label, filters) => {
+    const onFiltersChange = vi.fn();
+    render(<ConfigPolicyList policies={[]} total={0} filters={filters} onFiltersChange={onFiltersChange} />);
 
-    expect(screen.getByText(/adjusting your search/i)).toBeInTheDocument();
+    expect(screen.getByTestId('config-policies-no-match')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-empty')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('config-policies-no-match-clear-filters'));
+    expect(onFiltersChange).toHaveBeenCalledWith(atRest);
     expect(screen.queryByRole('link', { name: /new policy/i })).not.toBeInTheDocument();
   });
 });

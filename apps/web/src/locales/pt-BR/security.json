@@ -2308,12 +2308,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Falha ao buscar linhas de base",
-      "toggleFailed": "Falha ao alternar linha de base",
-      "genericError": "Ocorreu um erro"
+      "toggleFailed": "Falha ao alternar linha de base"
     },
     "loading": "Carregando linhas de base...",
     "actions": {
-      "tryAgain": "Tentar novamente",
       "newBaseline": "Nova linha de base",
       "edit": "Editar"
     },
@@ -2328,7 +2326,7 @@
       "updated": "Atualizado",
       "actions": "Ações"
     },
-    "empty": "Nenhuma linha de base encontrada. Crie uma para começar.",
+    "emptyHint": "Crie uma linha de base para comparar os dispositivos com ela e aplicá-la.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2427,16 +2425,12 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Falha ao buscar resumo de conformidade",
-      "genericError": "Ocorreu um erro"
-    },
-    "loading": "Carregando dados de conformidade...",
-    "actions": {
-      "tryAgain": "Tentar novamente"
+      "fetchFailed": "Falha ao buscar resumo de conformidade"
     },
     "empty": {
       "title": "Ainda não há dados de conformidade",
-      "description": "Ative uma linha de base e aguarde o próximo ciclo de avaliação de desvio para ver os resultados aqui."
+      "description": "Ative uma linha de base e aguarde o próximo ciclo de avaliação de desvio para ver os resultados aqui.",
+      "action": "Criar ou aplicar uma linha de base"
     },
     "cards": {
       "devicesEvaluated": "Dispositivos avaliados",

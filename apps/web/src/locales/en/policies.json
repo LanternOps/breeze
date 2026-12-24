@@ -90,12 +90,12 @@
       "statusFilterLabel": "Status",
       "archived2": "Archived",
       "features": "Features",
-      "noPoliciesFoundTryAdjustingYourSearch": "No policies found. Try adjusting your search.",
       "noPoliciesYet": "No configuration policies yet. Create one, then choose where it applies.",
       "page": "Page",
       "of2": "of",
       "itsOwningOrganization": "its owning organization",
       "rangeSummary": "{{from}}-{{to}} of {{total}} policies",
+      "deviceCountsFailed": "The number of devices per policy could not be read.",
       "organizationFilterLabel": "Organization",
       "allOrganizations": "All organizations",
       "notAppliedFilterLabel": "Not applied",
@@ -111,7 +111,6 @@
       "orgFilterForbidden": "You cannot use this organization as a filter. Choose another organization.",
       "deleteBlockedByChildren": "Delete the policies that inherit from this one first:",
       "loadingConfigurationPolicies": "Loading configuration policies...",
-      "tryAgain": "Try again",
       "configurationPolicies": "Configuration Policies",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Bundle feature settings into reusable policies and assign them across your hierarchy.",
       "breezeDefaults": "Breeze Defaults",
@@ -834,6 +833,7 @@
         "overrideValue": "Override value",
         "overridesLabel": "Overrides:",
         "failedToLoadMonitors": "Failed to load monitors",
+        "monitorsUnread": "The monitors to choose from could not be loaded.",
         "createMonitor": "Create monitor",
         "helpText": "Monitor definitions live under Alerts > Monitors. This tab picks which monitors apply to this policy and can override a monitor's value.",
         "notAttachable": "This monitor can't be attached to this policy. Partner-owned policies can only use partner-wide monitors.",
@@ -1230,6 +1230,7 @@
           "chipAll": "All ({{count}})",
           "loading": "Loading device status...",
           "loadFailed": "Could not load device status.",
+          "loadStale": "The device status could not be read again. The rows below may be out of date.",
           "empty": "No devices governed by this policy match.",
           "noAttempts": "No wake attempts",
           "flagged": "Flagged: {{count}} timeouts in a row",
@@ -1402,7 +1403,7 @@
         "gateClosedRefusal": "One of the selected update categories is not available yet, so the policy was not saved. Clear it and save again.",
         "invalid": "Check the schedule: the window is 1 to 8 whole hours, catch-up is 0 to 14 nights, and the start time is HH:MM.",
         "storedInvalid": "The saved settings for this policy are not valid, so vendor updates are off for the devices it reaches. Review the settings below and save to fix them.",
-        "gatesError": "Could not load which update categories are available, so saving is turned off. Reload the page to try again.",
+        "gatesError": "Could not load which update categories are available, so saving is turned off.",
         "stillGated": "No update category is available yet, so this policy does not install anything today. Categories open here as each vendor finishes validation.",
         "armingNotice": "Breeze runs the vendor's own signed tool and never hosts vendor files. A device that has not checked in after a BIOS update raises an alert."
       },
@@ -2512,6 +2513,7 @@
       "catalogTab": "Catalog",
       "summaryCompleted7d": "Completed (7d)",
       "summaryFailed7d": "Failed (7d)",
+      "summaryFailedToLoad": "The deployment numbers could not be loaded.",
       "categoryFilterLabel": "Category",
       "sourceFilterLabel": "Source",
       "allSources": "All sources",
@@ -2608,10 +2610,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Failed to fetch software catalog",
       "failedToCreateVersion": "Failed to create version",
       "loadingSoftwareVersions": "Loading software versions...",
-      "tryAgain": "Try again",
       "softwareVersionManager": "Software Version Manager",
       "manageVersionHistoryLatestBuildsAndRelease": "Manage version history, latest builds, and release notes.",
       "addVersion": "Add Version",
@@ -2648,6 +2648,8 @@
       "architecture2": "Architecture",
       "latest2": "Latest",
       "noVersionsFound": "No versions found.",
+      "versionsFailedToLoad": "The versions could not be loaded",
+      "versionsStale": "The versions could not be read again. The ones below may be out of date.",
       "v": "v",
       "whatSNew": "What's new",
       "selectedReleaseHighlights": "Selected release highlights.",
@@ -2708,6 +2710,8 @@
       "automatic": "Automatic:",
       "keepRemovingOn": "Keep removing: on",
       "recentFailures": "{{formatted}} failed in the last 24 hours",
+      "region": "Removal status",
+      "failedToLoad": "The removal status could not be read.",
       "counts": {
         "queued": "{{formatted}} queued",
         "running": "{{formatted}} running",
@@ -2754,8 +2758,7 @@
       "modeAllowlist": "Allowlist",
       "modeBlocklist": "Blocklist",
       "queuedNone": "Nothing was queued: the previewed devices no longer need remediation or already have it pending.",
-      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
-      "previewFailedWithReason": "Could not load the remediation preview: {{reason}}"
+      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending."
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",
@@ -2800,7 +2803,7 @@
       "review": {
         "title": "Reach",
         "loading": "Checking what this request would reach…",
-        "failed": "Could not check what this request would reach. Go back and try again."
+        "failed": "Could not check what this request would reach."
       },
       "outcome": {
         "title": "Fleet deployment request",

@@ -88,12 +88,12 @@
       "allStatus": "Tous les statuts",
       "archived2": "Archivé",
       "features": "Caractéristiques",
-      "noPoliciesFoundTryAdjustingYourSearch": "Aucune stratégie n’a été trouvée. Essayez d’ajuster votre recherche.",
       "noPoliciesYet": "Aucune politique de configuration pour le moment. Créez-en une, puis choisissez où elle s’applique.",
       "page": "Page",
       "of2": "de",
       "itsOwningOrganization": "son organisation propriétaire",
       "rangeSummary": "{{from}}-{{to}} sur {{total}} politiques",
+      "deviceCountsFailed": "Le nombre d'appareils par politique n'a pas pu être lu.",
       "organizationFilterLabel": "Organisation",
       "allOrganizations": "Toutes les organisations",
       "notAppliedFilterLabel": "Non appliquée",
@@ -110,7 +110,6 @@
       "failedToDeletePolicy": "Impossible de supprimer la politique",
       "orgFilterForbidden": "Vous ne pouvez pas utiliser cette organisation comme filtre. Choisissez une autre organisation.",
       "loadingConfigurationPolicies": "Chargement des politiques de configuration...",
-      "tryAgain": "Réessayer",
       "configurationPolicies": "Politiques de configuration",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Regroupez les paramètres de fonctionnalités dans des politiques réutilisables et attribuez-les à travers votre hiérarchie.",
       "breezeDefaults": "Valeurs par défaut Breeze",
@@ -834,6 +833,7 @@
         "overrideValue": "Valeur de remplacement",
         "overridesLabel": "Remplacements :",
         "failedToLoadMonitors": "Échec du chargement des moniteurs",
+        "monitorsUnread": "Les moniteurs disponibles n'ont pas pu être chargés.",
         "createMonitor": "Créer un moniteur",
         "helpText": "Les définitions des moniteurs se trouvent dans Alertes > Moniteurs. Cet onglet choisit les moniteurs qui s'appliquent à cette politique et permet de remplacer la valeur d'un moniteur.",
         "notAttachable": "Ce moniteur ne peut pas être associé à cette politique. Les politiques du partenaire ne peuvent utiliser que des moniteurs à l'échelle du partenaire.",
@@ -1230,6 +1230,7 @@
           "chipAll": "Tous ({{count}})",
           "loading": "Chargement de l'état des appareils...",
           "loadFailed": "Impossible de charger l'état des appareils.",
+          "loadStale": "L'état des appareils n'a pas pu être relu. Les lignes ci-dessous peuvent être obsolètes.",
           "empty": "Aucun appareil de cette politique ne correspond.",
           "noAttempts": "Aucune tentative de réveil",
           "flagged": "Signalé : {{count}} délais dépassés d'affilée",
@@ -1402,7 +1403,7 @@
         "gateClosedRefusal": "L’une des catégories de mise à jour sélectionnées n’est pas encore disponible ; la politique n’a donc pas été enregistrée. Retirez-la, puis enregistrez de nouveau.",
         "invalid": "Vérifiez la planification : la fenêtre dure de 1 à 8 heures entières, le rattrapage de 0 à 14 nuits, et l’heure de début est au format HH:MM.",
         "storedInvalid": "Les paramètres enregistrés de cette stratégie ne sont pas valides : les mises à jour constructeur sont donc désactivées sur les appareils concernés. Vérifiez les paramètres ci-dessous et enregistrez pour les corriger.",
-        "gatesError": "Impossible de charger les catégories de mise à jour disponibles : l’enregistrement est donc désactivé. Rechargez la page pour réessayer.",
+        "gatesError": "Impossible de charger les catégories de mise à jour disponibles : l’enregistrement est donc désactivé.",
         "stillGated": "Aucune catégorie de mise à jour n’est encore disponible ; cette politique n’installe donc rien pour l’instant. Les catégories s’ouvrent ici à mesure que chaque constructeur termine la validation.",
         "armingNotice": "Breeze exécute l’outil signé du constructeur et n’héberge jamais de fichiers constructeur. Un appareil qui ne s’est pas reconnecté après une mise à jour du BIOS déclenche une alerte."
       },
@@ -2512,6 +2513,7 @@
       "catalogTab": "Catalogue",
       "summaryCompleted7d": "Terminés (7 j)",
       "summaryFailed7d": "Échoués (7 j)",
+      "summaryFailedToLoad": "Les chiffres des déploiements n'ont pas pu être chargés.",
       "categoryFilterLabel": "Catégorie",
       "sourceFilterLabel": "Source",
       "allSources": "Toutes les sources",
@@ -2608,10 +2610,8 @@
       "policies2": "Politiques"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Impossible d’accéder au catalogue logiciel",
       "failedToCreateVersion": "Impossible de créer une version",
       "loadingSoftwareVersions": "Chargement des versions logicielles...",
-      "tryAgain": "Réessayer",
       "softwareVersionManager": "Gestionnaire de versions logicielles",
       "manageVersionHistoryLatestBuildsAndRelease": "Gérez l’historique des versions, les dernières versions et les notes de version.",
       "addVersion": "Ajouter la version",
@@ -2648,6 +2648,8 @@
       "architecture2": "Architecture",
       "latest2": "Dernières nouvelles",
       "noVersionsFound": "Aucune version trouvée.",
+      "versionsFailedToLoad": "Les versions n'ont pas pu être chargées",
+      "versionsStale": "Les versions n'ont pas pu être relues. Celles ci-dessous peuvent être obsolètes.",
       "v": "v",
       "whatSNew": "Quoi de neuf",
       "selectedReleaseHighlights": "Points forts sélectionnés de la sortie.",
@@ -2708,6 +2710,8 @@
       "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à supprimer : activé",
       "recentFailures": "{{formatted}} en échec au cours des dernières 24 heures",
+      "region": "État de la suppression",
+      "failedToLoad": "L'état de la suppression n'a pas pu être lu.",
       "counts": {
         "queued": "{{formatted}} en file d'attente",
         "running": "{{formatted}} en cours",
@@ -2754,8 +2758,7 @@
       "modeAllowlist": "liste d'autorisation",
       "modeBlocklist": "liste de blocage",
       "queuedNone": "Rien n'a été mis en file d'attente : les appareils de l'aperçu n'ont plus besoin d'assainissement ou en ont déjà un en attente.",
-      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente.",
-      "previewFailedWithReason": "Impossible de charger l'aperçu de l'assainissement : {{reason}}"
+      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente."
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",
@@ -2800,7 +2803,7 @@
       "review": {
         "title": "Portée",
         "loading": "Vérification de la portée de cette demande…",
-        "failed": "Impossible de vérifier la portée de cette demande. Revenez en arrière et réessayez."
+        "failed": "Impossible de vérifier la portée de cette demande."
       },
       "outcome": {
         "title": "Demande de déploiement de flotte",

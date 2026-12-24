@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 
@@ -42,7 +42,7 @@ const bodyOf = (method: string) =>
 async function openAddForm() {
   render(<SoftwareVersionManager catalogId="cat-1" embedded />);
   await waitFor(() =>
-    expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole('button', { name: /add version/i }));
 }
@@ -118,7 +118,7 @@ describe('SoftwareVersionManager success exit codes', () => {
     });
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
-      expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByTestId('version-edit-ver-1'));
 

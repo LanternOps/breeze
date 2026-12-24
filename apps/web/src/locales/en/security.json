@@ -2308,12 +2308,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Failed to fetch baselines",
-      "toggleFailed": "Failed to toggle baseline",
-      "genericError": "An error occurred"
+      "toggleFailed": "Failed to toggle baseline"
     },
     "loading": "Loading baselines...",
     "actions": {
-      "tryAgain": "Try again",
       "newBaseline": "New Baseline",
       "edit": "Edit"
     },
@@ -2328,7 +2326,7 @@
       "updated": "Updated",
       "actions": "Actions"
     },
-    "empty": "No baselines found. Create one to get started.",
+    "emptyHint": "Create a baseline to check devices against it and to apply it.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2427,16 +2425,12 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Failed to fetch compliance summary",
-      "genericError": "An error occurred"
-    },
-    "loading": "Loading compliance data...",
-    "actions": {
-      "tryAgain": "Try again"
+      "fetchFailed": "Failed to fetch compliance summary"
     },
     "empty": {
       "title": "No compliance data yet",
-      "description": "Activate a baseline and wait for the next drift evaluation cycle to see results here."
+      "description": "Activate a baseline and wait for the next drift evaluation cycle to see results here.",
+      "action": "Create or apply a baseline"
     },
     "cards": {
       "devicesEvaluated": "Devices Evaluated",

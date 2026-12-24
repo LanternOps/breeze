@@ -79,7 +79,7 @@
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:287-295`. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: `MissingValue` with the reason. Filed: . Fixed: .
+- Fix: `MissingValue` with the reason. Filed: . Fixed: #15225.
 
 ### F8. The delete question does not say how many devices lose their settings, and a delete that worked says nothing.
 
@@ -95,7 +95,7 @@
 - Evidence: `components/configurationPolicies/ConfigurationPoliciesPage.tsx:306-321`; Retry is there. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: `ErrorState` in the place of the table. Filed: . Fixed: .
+- Fix: `ErrorState` in the place of the table. Filed: . Fixed: #15225.
 
 ### F10. With no match, the text says to change the search, but there is no Clear button.
 
@@ -103,7 +103,7 @@
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:455-458`. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: `NoMatchState`. Filed: . Fixed: .
+- Fix: `NoMatchState`. Filed: . Fixed: #15225.
 
 ### F11. Activate, Deactivate and Archive are not on the row; the record must be opened first.
 

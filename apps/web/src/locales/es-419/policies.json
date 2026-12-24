@@ -88,12 +88,12 @@
       "allStatus": "Todo el estado",
       "archived2": "Archivado",
       "features": "Características",
-      "noPoliciesFoundTryAdjustingYourSearch": "No se encontraron políticas. Intente ajustar su búsqueda.",
       "noPoliciesYet": "Aún no hay políticas de configuración. Cree una y luego elija dónde se aplica.",
       "page": "Página",
       "of2": "de",
       "itsOwningOrganization": "su organización propietaria",
       "rangeSummary": "{{from}}-{{to}} de {{total}} políticas",
+      "deviceCountsFailed": "No se pudo leer la cantidad de dispositivos por política.",
       "organizationFilterLabel": "Organización",
       "allOrganizations": "Todas las organizaciones",
       "notAppliedFilterLabel": "No aplicada",
@@ -110,7 +110,6 @@
       "failedToDeletePolicy": "No se pudo eliminar la política",
       "orgFilterForbidden": "No puede usar esta organización como filtro. Elija otra organización.",
       "loadingConfigurationPolicies": "Cargando políticas de configuración...",
-      "tryAgain": "Intentar otra vez",
       "configurationPolicies": "Políticas de configuración",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Agrupe la configuración de funciones en políticas reutilizables y asígnelas en toda su jerarquía.",
       "breezeDefaults": "Breeze Valores predeterminados",
@@ -834,6 +833,7 @@
         "overrideValue": "Valor de anulación",
         "overridesLabel": "Anulaciones:",
         "failedToLoadMonitors": "Error al cargar los monitores",
+        "monitorsUnread": "No se pudieron cargar los monitores que se pueden elegir.",
         "createMonitor": "Crear monitor",
         "helpText": "Las definiciones de monitores están en Alertas > Monitores. Aquí eliges qué monitores se aplican a esta política y puedes anular el valor de un monitor.",
         "notAttachable": "Este monitor no se puede asociar a esta política. Las políticas del partner solo pueden usar monitores a nivel de partner.",
@@ -1230,6 +1230,7 @@
           "chipAll": "Todos ({{count}})",
           "loading": "Cargando el estado de los dispositivos...",
           "loadFailed": "No se pudo cargar el estado de los dispositivos.",
+          "loadStale": "No se pudo volver a leer el estado de los dispositivos. Las filas siguientes pueden estar desactualizadas.",
           "empty": "Ningún dispositivo de esta política coincide.",
           "noAttempts": "Sin intentos de activación",
           "flagged": "Marcado: {{count}} tiempos de espera agotados seguidos",
@@ -1402,7 +1403,7 @@
         "gateClosedRefusal": "Una de las categorías de actualización seleccionadas aún no está disponible, por lo que no se guardó el criterio. Quítala y guarda de nuevo.",
         "invalid": "Revisa la programación: la ventana es de 1 a 8 horas completas, la recuperación es de 0 a 14 noches y la hora de inicio tiene el formato HH:MM.",
         "storedInvalid": "La configuración guardada de esta política no es válida, por lo que las actualizaciones de fabricante están desactivadas en los dispositivos que alcanza. Revisa la configuración a continuación y guarda para corregirla.",
-        "gatesError": "No se pudo cargar qué categorías de actualización están disponibles, por lo que guardar está desactivado. Vuelve a cargar la página para intentarlo de nuevo.",
+        "gatesError": "No se pudo cargar qué categorías de actualización están disponibles, por lo que guardar está desactivado.",
         "stillGated": "Aún no hay ninguna categoría de actualización disponible, por lo que este criterio no instala nada por ahora. Las categorías se habilitan aquí a medida que cada fabricante termina la validación.",
         "armingNotice": "Breeze ejecuta la herramienta firmada del propio fabricante y nunca aloja archivos del fabricante. Un dispositivo que no se ha vuelto a conectar después de una actualización de BIOS genera una alerta."
       },
@@ -2512,6 +2513,7 @@
       "catalogTab": "Catálogo",
       "summaryCompleted7d": "Completadas (7 días)",
       "summaryFailed7d": "Fallidas (7 días)",
+      "summaryFailedToLoad": "No se pudieron cargar las cifras de implementaciones.",
       "categoryFilterLabel": "Categoría",
       "sourceFilterLabel": "Origen",
       "allSources": "Todos los orígenes",
@@ -2608,10 +2610,8 @@
       "policies2": "políticas"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "No se pudo recuperar el catálogo de software",
       "failedToCreateVersion": "No se pudo crear la versión",
       "loadingSoftwareVersions": "Cargando versiones de software...",
-      "tryAgain": "Intentar otra vez",
       "softwareVersionManager": "Administrador de versiones de software",
       "manageVersionHistoryLatestBuildsAndRelease": "Administre el historial de versiones, las últimas versiones y las notas de la versión.",
       "addVersion": "Agregar versión",
@@ -2648,6 +2648,8 @@
       "architecture2": "Arquitectura",
       "latest2": "Más reciente",
       "noVersionsFound": "No se encontraron versiones.",
+      "versionsFailedToLoad": "No se pudieron cargar las versiones",
+      "versionsStale": "No se pudieron volver a leer las versiones. Las siguientes pueden estar desactualizadas.",
       "v": "v",
       "whatSNew": "Qué hay de nuevo",
       "selectedReleaseHighlights": "Aspectos destacados de la versión seleccionada.",
@@ -2708,6 +2710,8 @@
       "automatic": "Automáticas:",
       "keepRemovingOn": "Seguir eliminando: activado",
       "recentFailures": "{{formatted}} fallaron en las últimas 24 horas",
+      "region": "Estado de eliminación",
+      "failedToLoad": "No se pudo leer el estado de eliminación.",
       "counts": {
         "queued": "{{formatted}} en cola",
         "running": "{{formatted}} en ejecución",
@@ -2754,8 +2758,7 @@
       "modeAllowlist": "lista de permitidos",
       "modeBlocklist": "lista de bloqueados",
       "queuedNone": "No se puso nada en cola: los dispositivos de la vista previa ya no necesitan remediación o ya la tienen pendiente.",
-      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente.",
-      "previewFailedWithReason": "No se pudo cargar la vista previa de la remediación: {{reason}}"
+      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente."
     },
     "builtinPackagesPanel": {
       "title": "Paquetes incorporados",
@@ -2800,7 +2803,7 @@
       "review": {
         "title": "Alcance",
         "loading": "Comprobando qué alcanzaría esta solicitud…",
-        "failed": "No se pudo comprobar el alcance de esta solicitud. Vuelva atrás e inténtelo de nuevo."
+        "failed": "No se pudo comprobar el alcance de esta solicitud."
       },
       "outcome": {
         "title": "Solicitud de implementación de flota",

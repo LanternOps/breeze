@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
-import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
 import {
   listFleetRequests,
   type FleetRequestRow,
@@ -19,6 +19,7 @@ import {
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
 import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { cancelDeployment } from "./cancelDeployment";
+import { useDeploymentsScope } from "./useDeploymentsScope";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 
 /** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
@@ -164,7 +165,10 @@ export default function DeploymentList({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   // Fleet view (#13183): a full-access partner on "All organizations" sees fleet
   // requests, one row each, instead of one organization's deployments.
-  const fleetView = useFleetDeploymentMode().active;
+  const { active: fleetView, pending: fleetPending } = useFleetDeploymentMode();
+  // Outside the fleet view the list is of one organization: without one it is not asked for.
+  const scope = useDeploymentsScope();
+  const withoutOrg = !fleetView && scope.needsOrg;
 
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
@@ -182,7 +186,7 @@ export default function DeploymentList({
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...query });
   // The key names the view and the whole question: rows and number of another
   // filter, page or view are never shown as the answer to this one.
-  const list = useRead<ListAnswer>(`${fleetView ? "fleet" : "deployments"}?${params}`, async () => {
+  const list = useRead<ListAnswer>(withoutOrg ? null : `${fleetView ? "fleet" : "deployments"}|${scope.key}?${params}`, async () => {
     if (fleetView) {
       const answer = await listFleetRequests(page, PAGE_SIZE, query);
       return { fleet: answer.data, deployments: [], total: answer.pagination.total };
@@ -198,7 +202,7 @@ export default function DeploymentList({
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   // The pager stays while a page is read and after that failed: with the last total of this filter.
-  const pagerTotal = useKnownTotal(`${fleetView}:${JSON.stringify(query)}`, list.data?.total ?? null);
+  const pagerTotal = useKnownTotal(`${fleetView}:${scope.key}:${JSON.stringify(query)}`, list.data?.total ?? null);
   const pagerPages = Math.ceil((pagerTotal ?? 0) / PAGE_SIZE);
   // The list became shorter than the page on screen: that is no empty list.
   const pastEnd = list.data !== null && page > totalPages;
@@ -252,6 +256,12 @@ export default function DeploymentList({
         </p>
       </div>
 
+      {withoutOrg && !fleetPending ? (
+        <OrgRequiredState
+          testId="deployment-list-needs-org"
+        />
+      ) : (
+      <>
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-xs lg:flex-row lg:items-end">
         <div className="flex-1">
           <label className="text-xs font-semibold uppercase text-muted-foreground">
@@ -357,12 +367,11 @@ export default function DeploymentList({
           className="mt-5"
         >
         {list.error ? (
-          <ErrorState
+          <LoadErrorState
+            error={list.error}
             title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}
-            message={list.error.message}
             onRetry={list.reload}
             testId="deployment-list-error"
-            retryTestId="deployment-list-retry"
           />
         ) : !list.data || pastEnd ? (
           <LoadingState
@@ -636,6 +645,8 @@ export default function DeploymentList({
           </div>
         )}
       </div>
+      </>
+      )}
 
       {cancelItem && (
         <CancelDeploymentDialog

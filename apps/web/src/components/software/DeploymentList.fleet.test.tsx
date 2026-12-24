@@ -101,7 +101,7 @@ describe('DeploymentList fleet chip and fleet view', () => {
     h.fleet = { eligible: true, active: true };
     h.list.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ data: [], pagination: { page: 1, limit: 20, total: 0 } });
     render(<DeploymentList />);
-    fireEvent.click(await screen.findByTestId('deployment-list-retry'));
+    fireEvent.click(await screen.findByTestId('deployment-list-error-retry'));
     expect(await screen.findByTestId('deployment-list-empty')).toHaveTextContent('No fleet requests yet');
   });
 });

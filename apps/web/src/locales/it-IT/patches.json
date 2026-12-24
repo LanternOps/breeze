@@ -57,6 +57,7 @@
     "emptyFiltered": "Nessun dispositivo corrisponde ai filtri.",
     "errors": {
       "fetchData": "Impossibile recuperare i dati delle patch",
+      "summary": "Impossibile caricare i totali di tutti i dispositivi.",
       "loadPendingPatches": "Impossibile caricare le patch in sospeso per il dispositivo {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} di {{total}} patch",
     "searchPlaceholder": "Cerca patch...",
     "loading": "Caricamento patch...",
-    "empty": "Nessuna patch trovata. Prova a modificare la ricerca o i filtri.",
+    "emptyTitle": "Ancora nessuna patch",
+    "emptyDescription": "Le patch compaiono qui dopo la scansione degli aggiornamenti su un dispositivo.",
+    "object": "patch",
     "vendorBy": "di {{vendor}}",
     "moreCves": "+{{count}} altre",
     "sortBy": "Ordina per {{label}}",
     "errors": {
       "approvePatches": "Impossibile approvare le patch",
       "declinePatches": "Impossibile rifiutare le patch",
+      "loadFailed": "Impossibile caricare le patch.",
       "staleList": "{{message}} Viene mostrato l'elenco caricato in precedenza, che potrebbe non essere aggiornato."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Esegui scansione",
       "scanning": "Scansione...",
       "newRing": "Nuovo anello",
-      "tryAgain": "Riprova",
       "scan": "Scansiona",
       "close": "Chiudi",
       "saving": "Salvataggio...",
@@ -437,8 +440,7 @@
       "createRing": "Crea anello"
     },
     "errors": {
-      "fetchRings": "Impossibile recuperare gli anelli di aggiornamento",
-      "fetchPatches": "Impossibile recuperare le patch",
+      "fetchRingsSentence": "Impossibile caricare gli anelli di aggiornamento.",
       "fetchJobs": "Impossibile recuperare i job di patch",
       "partnerLevel": "Le approvazioni delle patch sono gestite a livello di partner",
       "approvePatches": "Impossibile approvare le patch",
@@ -595,7 +597,8 @@
   "ringSelector": {
     "label": "Anello di aggiornamento:",
     "allRings": "Tutti gli anelli",
-    "ringOption": "{{name}} (Ordine {{order}}, +{{days}}g)"
+    "ringOption": "{{name}} (Ordine {{order}}, +{{days}}g)",
+    "unknownRing": "Anello selezionato (nome non caricato)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -753,7 +756,8 @@
       "featureUpdatesPinned": "Aggiornamenti funzionalità: {{release}}"
     },
     "heldIndefinitely": "{{patches}} trattenute a tempo indeterminato in {{ring}} (dispositivi in attesa: {{devices}}). Mostra queste patch.",
-    "heldIndefinitelyHint": "Patch in sospeso senza data di rilascio. Il rinvio dell’anello non termina mai per loro, quindi attendono l’approvazione manuale."
+    "heldIndefinitelyHint": "Patch in sospeso senza data di rilascio. Il rinvio dell’anello non termina mai per loro, quindi attendono l’approvazione manuale.",
+    "heldIndefinitelyFailed": "Impossibile caricare il numero di patch trattenute a tempo indeterminato."
   },
   "ringAppRules": {
     "applicationRules": "Regole applicazioni",
@@ -778,6 +782,9 @@
   },
   "patchDetails": {
     "unknown": "Sconosciuto",
+    "heading": "Dettagli della patch",
+    "object": "patch",
+    "loadFailed": "Impossibile caricare la patch.",
     "source": "Origine",
     "packageId": "KB / ID pacchetto",
     "severity": "Gravità",
