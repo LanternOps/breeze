@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
 import type { BreezeExtensionV1, ExtensionRegistrar, ExtensionRuntimeContext } from './hostTypes';
 import { z } from 'zod';
 
@@ -78,16 +79,22 @@ function cippUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/$/, '')}${path}`;
 }
 
+function rowsOf(res: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
+}
+
+async function fetchConnection(context: ExtensionRuntimeContext, orgId: string): Promise<CippConnection | null> {
+  const rows = rowsOf(await context.db.execute(sql`SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = ${orgId}`));
+  return (rows[0] as CippConnection) ?? null;
+}
+
 /** Sync one org's CIPP tenants + users. Shared by the manual route and
  *  the hourly job. Throws on missing connection. */
 async function runCippSync(
   context: ExtensionRuntimeContext,
   orgId: string,
 ): Promise<{ ok: boolean; tenants_seen: number; users_seen: number; users_imported: number }> {
-  const conn = await context.db.query<CippConnection>(
-    'SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
-    [orgId],
-  );
+  const conn = await fetchConnection(context, orgId);
   if (!conn) throw new Error('no connection');
   const token = await getCippToken(context, conn);
 
@@ -126,59 +133,37 @@ async function runCippSync(
         privileged,
         employee_id: String(u.onPremisesImmutableId ?? ''),
       };
-      const link = await context.db.query<{ contact_id: string }>(
-        'SELECT contact_id FROM contact_external_links WHERE org_id = $1 AND system = $2 AND external_id = $3',
-        [orgId, 'cipp', upn || String(u.id ?? '')],
-      );
-      if (link) {
-        await context.db.execute(
-          `UPDATE contacts SET email = $2, first_name = $3, last_name = $4, department = $5, company = $6,
-             office_location = $7, preferred_language = $8, about = $9, active = $10, licensed = $11,
-             privileged = $12, employee_id = $13, updated_at = now() WHERE id = $1`,
-          [link.contact_id, email, values.given_name, values.surname, values.department, values.company,
-            values.office_location, values.preferred_language, values.about, values.active, values.licensed,
-            values.privileged, values.employee_id],
-        );
+      const linkRows = rowsOf(await context.db.execute(sql`SELECT contact_id FROM contact_external_links WHERE org_id = ${orgId} AND system = 'cipp' AND external_id = ${upn || String(u.id ?? '')}`));
+      if (linkRows.length > 0) {
+        await context.db.execute(sql`UPDATE contacts SET email = ${email}, first_name = ${values.given_name}, last_name = ${values.surname}, department = ${values.department}, company = ${values.company},
+             office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, active = ${values.active}, licensed = ${values.licensed},
+             privileged = ${values.privileged}, employee_id = ${values.employee_id}, updated_at = now() WHERE id = ${linkRows[0].contact_id as string}`);
       } else {
-        const inserted = await context.db.execute<{ id: string }>(
-          `INSERT INTO contacts (org_id, email, first_name, last_name, department, company, office_location,
+        const inserted = rowsOf(await context.db.execute(sql`INSERT INTO contacts (org_id, email, first_name, last_name, department, company, office_location,
              preferred_language, about, active, licensed, privileged, employee_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-           RETURNING id`,
-          [orgId, email, values.given_name, values.surname, values.department, values.company,
-            values.office_location, values.preferred_language, values.about, values.active, values.licensed,
-            values.privileged, values.employee_id],
-        );
-        const newId = Array.isArray(inserted) && inserted[0] ? inserted[0].id : null;
+           VALUES (${orgId}, ${email}, ${values.given_name}, ${values.surname}, ${values.department}, ${values.company},
+             ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.active}, ${values.licensed},
+             ${values.privileged}, ${values.employee_id})
+           RETURNING id`));
+        const newId = (inserted[0]?.id as string) ?? null;
         if (newId) {
-          await context.db.execute(
-            'INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
-            [orgId, 'cipp', upn || String(u.id ?? ''), newId],
-          );
+          await context.db.execute(sql`INSERT INTO contact_external_links (org_id, system, external_id, contact_id) VALUES (${orgId}, 'cipp', ${upn || String(u.id ?? '')}, ${newId}) ON CONFLICT DO NOTHING`);
         }
       }
     }
-    await context.db.execute(
-      'INSERT INTO cipp_tenant_links (org_id, tenant_id, tenant_domain) VALUES ($1, $2, $3) ON CONFLICT (org_id, tenant_id) DO UPDATE SET tenant_domain = EXCLUDED.tenant_domain, updated_at = now()',
-      [orgId, tenantId, domain || null],
-    );
+    await context.db.execute(sql`INSERT INTO cipp_tenant_links (org_id, tenant_id, tenant_domain) VALUES (${orgId}, ${tenantId}, ${domain || null}) ON CONFLICT (org_id, tenant_id) DO UPDATE SET tenant_domain = EXCLUDED.tenant_domain, updated_at = now()`);
   }
-  await context.db.execute(
-    'INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES ($1, $2, $3)',
-    [orgId, 'users', usersImported],
-  );
+  await context.db.execute(sql`INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES (${orgId}, 'users', ${usersImported})`);
   context.log('info', `cipp sync: ${tenants.length} tenants, ${usersImported}/${usersSeen} users (licensed|privileged)`);
   return { ok: true, tenants_seen: tenants.length, users_seen: usersSeen, users_imported: usersImported };
 }
 
 function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
-  const log = (level: 'info' | 'warn' | 'error', msg: string) => context.log(level, msg);
 
   app.get('/connection', async (c) => {
-    const rows = await context.db.execute<{ org_id: string; base_url: string; status: string }>(
-      'SELECT org_id, base_url, status FROM cipp_connections',
-    );
+    const orgId = c.get('auth' as never).orgId as string;
+    const rows = rowsOf(await context.db.execute(sql`SELECT org_id, base_url, status FROM cipp_connections WHERE org_id = ${orgId}`));
     return c.json(rows);
   });
 
@@ -186,15 +171,12 @@ function createRoutes(context: ExtensionRuntimeContext) {
     const body = connectionBody.parse(await c.req.json());
     const orgId = c.get('auth' as never).orgId as string;
     const encrypted = context.secrets.encryptForColumn('cipp_connections', 'client_secret_encrypted', body.clientSecret);
-    await context.db.execute(
-      `INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, import_filter)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    await context.db.execute(sql`INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, import_filter)
+       VALUES (${orgId}, ${body.baseUrl}, ${body.clientId}, ${encrypted}, ${body.tenantId}, ${body.apiScope}, ${body.syncIntervalMinutes}, ${JSON.stringify(body.importFilter)})
        ON CONFLICT (org_id) DO UPDATE SET base_url = EXCLUDED.base_url, client_id = EXCLUDED.client_id,
          client_secret_encrypted = EXCLUDED.client_secret_encrypted, tenant_id = EXCLUDED.tenant_id,
          api_scope = EXCLUDED.api_scope, sync_interval_minutes = EXCLUDED.sync_interval_minutes,
-         import_filter = EXCLUDED.import_filter, updated_at = now()`,
-      [orgId, body.baseUrl, body.clientId, encrypted, body.tenantId, body.apiScope, body.syncIntervalMinutes, JSON.stringify(body.importFilter)],
-    );
+         import_filter = EXCLUDED.import_filter, updated_at = now()`);
     context.audit({ action: 'cipp.connection.set', org_id: orgId, base_url: body.baseUrl });
     return c.json({ ok: true });
   });
@@ -226,10 +208,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
       params: z.record(z.string(), z.unknown()).default({}),
     }).parse(await c.req.json());
     const orgId = c.get('auth' as never).orgId as string;
-    const conn = await context.db.query<CippConnection>(
-      'SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
-      [orgId],
-    );
+    const conn = await fetchConnection(context, orgId);
     if (!conn) return c.json({ error: 'no connection' }, 404);
     const token = await getCippToken(context, conn);
     const res = await fetch(cippUrl(conn.base_url, `/api/${body.command}`), {
@@ -238,10 +217,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
       body: JSON.stringify({ ...body.params, tenantFilter: body.tenantFilter }),
     });
     const result = await res.json().catch(() => null);
-    await context.db.execute(
-      'INSERT INTO cipp_tech_commands (org_id, tenant_id, command, params, status, result) VALUES ($1, $2, $3, $4, $5, $6)',
-      [orgId, body.tenantFilter, body.command, JSON.stringify(body.params), res.ok ? 'ok' : `http-${res.status}`, JSON.stringify(result)],
-    );
+    await context.db.execute(sql`INSERT INTO cipp_tech_commands (org_id, tenant_id, command, params, status, result) VALUES (${orgId}, ${body.tenantFilter}, ${body.command}, ${JSON.stringify(body.params)}, ${res.ok ? 'ok' : `http-${res.status}`}, ${JSON.stringify(result)})`);
     return c.json({ ok: res.ok, status: res.status, result });
   });
 
@@ -255,12 +231,10 @@ const cippExtension: BreezeExtensionV1 = {
       name: 'cipp-sync',
       cron: '0 * * * *',
       handler: async () => {
-        const rows = await context.db.execute<{ org_id: string }>(
-          'SELECT org_id FROM cipp_connections WHERE status = $1', ['active'],
-        );
+        const rows = rowsOf(await context.db.execute(sql`SELECT org_id FROM cipp_connections WHERE status = 'active'`));
         for (const row of rows) {
           try {
-            await runCippSync(context, row.org_id);
+            await runCippSync(context, row.org_id as string);
           } catch (err) {
             context.log('warn', `cipp-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
           }
