@@ -8,7 +8,8 @@
     "allSources": "Tutte le sorgenti",
     "currentSource": "Sorgente: {{label}}",
     "sourceMissing": "Questa sorgente non esiste più. Potrebbe essere stata eliminata.",
-    "sourceLoadFailed": "Impossibile caricare questa sorgente."
+    "sourceLoadFailed": "Impossibile caricare questa sorgente.",
+    "orgsLoadFailed": "Impossibile caricare le organizzazioni. Mancano i loro nomi e le scelte nelle associazioni."
   },
   "common": {
     "continue": "Continua",

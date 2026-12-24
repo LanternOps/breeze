@@ -8,7 +8,8 @@
     "allSources": "Todos los orígenes",
     "currentSource": "Origen: {{label}}",
     "sourceMissing": "Este origen ya no existe. Es posible que se haya eliminado.",
-    "sourceLoadFailed": "No se pudo cargar este origen."
+    "sourceLoadFailed": "No se pudo cargar este origen.",
+    "orgsLoadFailed": "No se pudieron cargar las organizaciones. Faltan sus nombres y las opciones de las asignaciones."
   },
   "common": {
     "continue": "Continuar",

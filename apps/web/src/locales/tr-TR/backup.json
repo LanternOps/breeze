@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} durduruldu",
     "stopped_other": "{{formatted}} durduruldu",
     "stoppedOf": "{{total}} işten {{stopped}} tanesi durduruldu",
-    "alreadyStopped": "Zaten durdurulmuş"
+    "alreadyStopped": "Zaten durdurulmuş",
+    "linkedJobNotFound": "Bu bağlantıdaki yedekleme işi bulunamadı. Silinmiş veya başka bir kuruluşa ait olabilir."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",

@@ -95,7 +95,7 @@ export default function DnsSecurityEventsTab() {
       totalCapped: body.pagination?.totalCapped === true,
       nextCursor: body.pagination?.nextCursor ?? null,
     };
-  });
+  }, { keepOnFailure: (page) => page.events.length > 0 });
   const first = read.data;
   // The later pages belong to the first page they were read after: another
   // range, filter or refresh leaves them behind, also one still on its way.

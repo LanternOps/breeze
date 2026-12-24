@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} detenido",
     "stopped_other": "{{formatted}} detenidos",
     "stoppedOf": "{{stopped}} de {{total}} detenidos",
-    "alreadyStopped": "Ya se habían detenido"
+    "alreadyStopped": "Ya se habían detenido",
+    "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",

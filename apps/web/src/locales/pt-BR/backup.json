@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} interrompido",
     "stopped_other": "{{formatted}} interrompidos",
     "stoppedOf": "{{stopped}} de {{total}} interrompidos",
-    "alreadyStopped": "Já interrompidos"
+    "alreadyStopped": "Já interrompidos",
+    "linkedJobNotFound": "O trabalho de backup deste link não foi encontrado. Ele pode ter sido excluído ou pertencer a outra organização."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nenhuma linha do tempo de provedor disponível ainda.",

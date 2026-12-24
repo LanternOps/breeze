@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} stopped",
     "stopped_other": "{{formatted}} stopped",
     "stoppedOf": "{{stopped}} of {{total}} stopped",
-    "alreadyStopped": "Already stopped"
+    "alreadyStopped": "Already stopped",
+    "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",

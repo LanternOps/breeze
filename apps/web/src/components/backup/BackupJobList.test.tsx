@@ -136,6 +136,71 @@ describe('BackupJobList', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the jobs and says that the read failed when a later answer has no list', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ data: [partialJob()] })).mockResolvedValue(makeJsonResponse({ data: null }));
+    const { rerender } = render(<BackupJobList />);
+    await screen.findByText('Gamma Laptop');
+    rerender(<BackupJobList readAgain={1} />);
+    expect(await screen.findByText('Failed to fetch backup jobs')).toBeTruthy();
+    expect(screen.getByText('Gamma Laptop')).toBeTruthy();
+  });
+
+  describe('a link that names a job', () => {
+    const follow = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    const listReads = () => fetchMock.mock.calls.filter(([url]) => url === '/backup/jobs').length;
+
+    it('says that the job was not found, and Close takes it out of the address', async () => {
+      window.location.hash = 'overview&job=gone&config=Nightly';
+      fetchMock.mockResolvedValue(makeJsonResponse({ data: [partialJob()] }));
+      render(<BackupJobList />);
+      const said = await screen.findByTestId('backup-linked-job-not-found');
+      expect(said).toHaveTextContent('was not found');
+      expect(listReads()).toBe(1);
+      fireEvent.click(within(said).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
+      expect(window.location.hash).toMatch(/^#overview&config=Nightly/);
+      expect(window.location.hash).not.toContain('job=');
+    });
+
+    it('does not say so of a job that is in the list, nor while no list was read', async () => {
+      window.location.hash = 'overview&job=job-partial';
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementation((url) => (url === '/backup/jobs'
+        ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(makeJsonResponse(partialJob()))));
+      render(<BackupJobList />);
+      await act(async () => {});
+      expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
+      await act(async () => answer(makeJsonResponse({ data: [partialJob()] })));
+      expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Gamma Laptop');
+      expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
+    });
+
+    it.each([
+      ['the read failed', () => makeJsonResponse({ error: 'x' }, false, 500)],
+      ['the answer had no list', () => makeJsonResponse({ data: null })],
+    ])('does not say so when %s', async (_name, answer) => {
+      window.location.hash = 'overview&job=gone';
+      fetchMock.mockImplementation(async () => answer());
+      render(<BackupJobList />);
+      expect(await screen.findByText('Failed to fetch backup jobs')).toBeTruthy();
+      expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
+    });
+
+    it('reads the list again for a job that is newer than the list on screen', async () => {
+      let rows: Record<string, unknown>[] = [partialJob()];
+      fetchMock.mockImplementation(async (url) => makeJsonResponse(url === '/backup/jobs' ? { data: rows } : runningJob({ status: 'completed' })));
+      render(<BackupJobList />);
+      await screen.findByText('Gamma Laptop');
+      rows = [partialJob(), runningJob({ status: 'completed' })];
+      follow('overview&job=job-run');
+      expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Beta Server');
+      expect(listReads()).toBe(2);
+      follow('overview&job=gone');
+      expect(await screen.findByTestId('backup-linked-job-not-found')).toBeTruthy();
+      expect(listReads()).toBe(3);
+    });
+  });
+
   it.each(['completed', 'checkpointed'])('labels a %s warning without an error', async status => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status, warning: 'Check the file list' })] }));
     render(<BackupJobList />);

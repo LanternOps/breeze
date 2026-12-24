@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} gestoppt",
     "stopped_other": "{{formatted}} gestoppt",
     "stoppedOf": "{{stopped}} von {{total}} gestoppt",
-    "alreadyStopped": "Bereits gestoppt"
+    "alreadyStopped": "Bereits gestoppt",
+    "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",

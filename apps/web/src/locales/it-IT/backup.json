@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} interrotto",
     "stopped_other": "{{formatted}} interrotti",
     "stoppedOf": "{{stopped}} di {{total}} interrotti",
-    "alreadyStopped": "Già interrotti"
+    "alreadyStopped": "Già interrotti",
+    "linkedJobNotFound": "Il processo di backup di questo link non è stato trovato. Potrebbe essere stato eliminato o appartenere a un'altra organizzazione."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",

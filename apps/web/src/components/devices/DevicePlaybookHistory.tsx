@@ -218,7 +218,7 @@ async function readExecutions(deviceId: string): Promise<PlaybookExecution[]> {
 
 export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlaybookHistoryProps) {
   const { t } = useTranslation('devices');
-  const read = useRead(deviceId, readExecutions);
+  const read = useRead(deviceId, readExecutions, { keepOnFailure: (rows) => rows.length > 0 });
 
   return (
     <div className="space-y-4">

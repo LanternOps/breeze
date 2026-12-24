@@ -207,7 +207,8 @@
     "stopped_one": "{{formatted}} arrêtée",
     "stopped_other": "{{formatted}} arrêtées",
     "stoppedOf": "{{stopped}} sur {{total}} arrêtées",
-    "alreadyStopped": "Déjà arrêtées"
+    "alreadyStopped": "Déjà arrêtées",
+    "linkedJobNotFound": "La tâche de sauvegarde de ce lien est introuvable. Elle a peut-être été supprimée ou appartient à une autre organisation."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",

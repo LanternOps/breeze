@@ -20,6 +20,7 @@ import MssqlBackupChains, { readMssqlChains, type MssqlChainsRead } from './Mssq
 import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import MaturityBadge from '../shared/MaturityBadge';
+import { MissingValue } from '../shared/states/MissingValue';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -648,7 +649,7 @@ function InstanceRow({
         </td>
         <td className="px-4 py-3 text-muted-foreground">{instance.version ?? '--'}</td>
         <td className="px-4 py-3 text-muted-foreground">{instance.edition ?? '--'}</td>
-        <td className="px-4 py-3 text-muted-foreground">{instance.port ?? 1433}</td>
+        <td className="px-4 py-3 text-muted-foreground">{instance.port || <MissingValue reason="unknown" />}</td>
         <td className="px-4 py-3">
           <span
             className={cn(

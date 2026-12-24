@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Database, HardDrive, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { parseHashGrammar } from '@/lib/hashParams';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
@@ -122,7 +123,7 @@ function BackupDashboardInner() {
   const [attentionUnknown, setAttentionUnknown] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
   // A link that names a job (`#overview&job=<id>`) needs the full list, which opens it.
-  const [linkedJob] = useHashState<string | null>(null, (h) => parseHashGrammar(h, ALL_TABS).params.job?.[0]);
+  const [linkedJob, setLinkedJob] = useHashState<string | null>(null, (h) => parseHashGrammar(h, ALL_TABS).params.job?.[0]);
   useEffect(() => {
     if (linkedJob) setShowAllJobs(true);
   }, [linkedJob]);
@@ -132,6 +133,13 @@ function BackupDashboardInner() {
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState(false);
+  const changeShowAllJobs = (show: boolean) => {
+    setShowAllJobs(show);
+    if (show) return;
+    // Without the full list no job is open, so the address names none.
+    setLinkedJob(null);
+    replaceUrl(`${window.location.pathname}${window.location.search}${writeHashKeys(window.location.hash, { job: null }, ALL_TABS)}`);
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   // The API cuts both lists; these say how many there are in all.
@@ -434,7 +442,7 @@ function BackupDashboardInner() {
           attentionUnknown={attentionUnknown}
           nothingBackedUp={nothingBackedUp}
           showAllJobs={showAllJobs}
-          setShowAllJobs={setShowAllJobs}
+          setShowAllJobs={changeShowAllJobs}
           error={error}
           overdueTotal={overdueTotal}
           attentionTotal={attentionTotal}
