@@ -554,7 +554,8 @@
       "matchCount_other": "cihazlar eşleşiyor",
       "showing": "{{total}} / {{shown}} gösteriliyor",
       "noMatches": "Mevcut filtre kriterleriyle eşleşen cihaz yok",
-      "loadFailed": "Eşleşen cihazlar yüklenemedi"
+      "loadFailed": "Eşleşen cihazlar yüklenemedi",
+      "finishCondition": "Eşleşen cihazları görmek için açık koşulu tamamlayın"
     },
     "operators": {
       "equals": "şudur",

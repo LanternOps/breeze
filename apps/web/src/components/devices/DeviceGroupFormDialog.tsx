@@ -40,6 +40,7 @@ import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
@@ -231,6 +232,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [orgSites, setOrgSites] = useState<{ id: string; name: string }[] | null>(null);
   // The server creates a group for a user limited to sites only in one of them.
   const [limitedToSites, setLimitedToSites] = useState(false);
+  const [sitesFailed, setSitesFailed] = useState(false);
+  const [sitesAttempt, setSitesAttempt] = useState(0);
   const [siteId, setSiteId] = useState("");
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
@@ -279,12 +282,20 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     });
   }, [isPartnerForm, filterFields, orgGroups, orgSites, group?.id, formOrgId, mode]);
 
+  const asksForSite = mode === "create" && !isPartnerForm && limitedToSites;
+  // The group takes in devices of its site only, so the preview counts only those.
+  const previewConditions = useMemo<FilterConditionGroup>(() => {
+    if (!asksForSite || !siteId || form.filterConditions.conditions.length === 0) return form.filterConditions;
+    return { operator: "AND", conditions: [{ field: "siteId", operator: "equals", value: siteId }, form.filterConditions] };
+  }, [asksForSite, siteId, form.filterConditions]);
+
   const {
     preview: formPreview,
     loading: formPreviewLoading,
     error: formPreviewError,
+    incomplete: formPreviewIncomplete,
     refresh: formPreviewRefresh,
-  } = useFilterPreview(open && form.type === "dynamic" ? form.filterConditions : null, {
+  } = useFilterPreview(open && form.type === "dynamic" ? previewConditions : null, {
     enabled: true,
     // Same population membership evaluation materializes (#9933).
     excludeDecommissioned: true,
@@ -391,6 +402,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   useEffect(() => {
     setOrgSites(null);
     setLimitedToSites(false);
+    setSitesFailed(false);
     setSiteId("");
     if (!open || isPartnerForm || !formOrgId) return;
     let active = true;
@@ -403,7 +415,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           `/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=${SITE_PAGE}&page=${page}`,
           { skipOrgIdInjection: true },
         );
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const body = await response.json() as { limitedToSites?: boolean } | null;
         limited = body?.limitedToSites === true;
         const rows = asList<{ id: string; name: string }>(body, "sites");
@@ -414,17 +426,15 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       setOrgSites(all);
       setLimitedToSites(limited);
       if (limited && all.length === 1) setSiteId(all[0]!.id);
-    })().catch(() => undefined);
+    })().catch(() => { if (active) setSitesFailed(true); });
     return () => { active = false; };
-  }, [open, isPartnerForm, formOrgId]);
+  }, [open, isPartnerForm, formOrgId, sitesAttempt]);
 
   // The chooser is inert until the server's membership answer is in hand: an
   // unloaded or failed baseline makes every diff on save a guess.
   const membershipUnavailable =
     mode === "edit" && form.type === "static" &&
     (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
-
-  const asksForSite = mode === "create" && !isPartnerForm && limitedToSites;
 
   const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
 
@@ -731,6 +741,15 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               </select>
             </div>
           )}
+          {mode === "create" && sitesFailed && (
+            <LoadErrorState
+              error={{ kind: "error", retryable: true }}
+              title={t("changeSiteModal.failedToLoadSites")}
+              onRetry={() => setSitesAttempt((n) => n + 1)}
+              size="sm"
+              testId="group-form-sites-error"
+            />
+          )}
           {asksForSite && (
             <div>
               <label className="text-sm font-medium" htmlFor={`${titleId}-site`}>{t("common:labels.site")}</label>
@@ -831,6 +850,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                 preview={formPreview}
                 loading={formPreviewLoading}
                 error={formPreviewError}
+                incomplete={formPreviewIncomplete}
                 onRefresh={formPreviewRefresh}
               />
             </div>

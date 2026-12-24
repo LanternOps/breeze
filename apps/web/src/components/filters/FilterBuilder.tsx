@@ -55,7 +55,7 @@ export function FilterBuilder({
   className = ''
 }: FilterBuilderProps) {
   const { t } = useTranslation('common');
-  const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(value, {
+  const { preview, loading: previewLoading, error: previewError, incomplete: previewIncomplete, refresh } = useFilterPreview(value, {
     enabled: showPreview,
     debounceMs: previewDebounceMs,
   });
@@ -166,6 +166,7 @@ export function FilterBuilder({
           preview={preview}
           loading={previewLoading}
           error={previewError}
+          incomplete={previewIncomplete}
           onRefresh={refresh}
         />
       )}

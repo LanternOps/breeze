@@ -28,6 +28,8 @@ interface UseFilterPreviewReturn {
   preview: FilterPreviewResult | null;
   loading: boolean;
   error: string | null;
+  /** There are conditions, and one of them is not finished: nothing is asked. */
+  incomplete: boolean;
   refresh: () => void;
 }
 
@@ -104,5 +106,7 @@ export function useFilterPreview(
     }
   }, [filter, fetchPreview]);
 
-  return { preview, loading, error, refresh };
+  const incomplete = Boolean(enabled && filter && filter.conditions.length > 0 && !canPreview(filter));
+
+  return { preview, loading, error, incomplete, refresh };
 }

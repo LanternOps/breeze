@@ -361,7 +361,8 @@ function DeviceRecordActions({
   const connection = connectionStatus(device);
   const online = connection === "online";
   const offlineTitle = deviceLiveSessionReason(connection, t);
-  // A live desktop session is the exception: the server starts one only while the stored status is `online`.
+  // Connect Desktop is the exception: the server starts a live session only while the stored status is `online`.
+  // Remote tools open; one that needs such a session says so itself until the next heartbeat.
   const sessionTitle = deviceLiveSessionReason(device.status, t);
   const facts: DeviceRecordFacts = {
     os: device.os,

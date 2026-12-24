@@ -5,7 +5,6 @@ import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { putSelection, takeSelection } from '../../lib/selectionHandoff';
-import { useOrgStore } from '../../stores/orgStore';
 
 const account = vi.hoisted(() => ({ user: undefined as { canManagePartnerWide?: boolean } | undefined }));
 vi.mock('../../stores/auth', () => ({

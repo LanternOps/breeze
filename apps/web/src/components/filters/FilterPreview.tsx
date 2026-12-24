@@ -6,6 +6,8 @@ interface FilterPreviewProps {
   preview: FilterPreviewResult | null;
   loading: boolean;
   error: string | null;
+  /** A condition still lacks its value, so there is nothing to match yet. */
+  incomplete?: boolean;
   onRefresh: () => void;
 }
 
@@ -13,6 +15,7 @@ export function FilterPreview({
   preview,
   loading,
   error,
+  incomplete = false,
   onRefresh
 }: FilterPreviewProps) {
   const { t } = useTranslation('common');
@@ -50,7 +53,7 @@ export function FilterPreview({
       {!loading && !preview && !error && (
         <div className="text-center py-6">
           <p className="text-sm text-muted-foreground">
-            {t('filters.preview.addConditions')}
+            {incomplete ? t('filters.preview.finishCondition') : t('filters.preview.addConditions')}
           </p>
         </div>
       )}

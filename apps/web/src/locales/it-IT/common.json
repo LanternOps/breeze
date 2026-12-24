@@ -554,7 +554,8 @@
       "matchCount_other": "dispositivi corrispondenti",
       "showing": "Visualizzazione di {{shown}} su {{total}}",
       "noMatches": "Nessun dispositivo corrisponde ai criteri di filtro attuali",
-      "loadFailed": "Impossibile caricare i dispositivi corrispondenti"
+      "loadFailed": "Impossibile caricare i dispositivi corrispondenti",
+      "finishCondition": "Completa la condizione aperta per vedere i dispositivi corrispondenti"
     },
     "operators": {
       "equals": "è",

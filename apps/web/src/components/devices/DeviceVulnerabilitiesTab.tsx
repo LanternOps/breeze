@@ -155,7 +155,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
       setError(failure);
       setLoading(false);
     }
-  }, [deviceId, statusFilter, question]);
+  }, [deviceId, orgId, statusFilter, question]);
   // An action can end after the filter changed: what it reads again is the question on screen by then.
   const loadRef = useRef(load);
   loadRef.current = load;

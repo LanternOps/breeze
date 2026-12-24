@@ -47,9 +47,10 @@ describe('useFilterPreview asks for a finished rule and says why it was refused'
     ['a finished condition beside one without a value', rule(HOST, { field: 'siteId', operator: 'notIn', value: [''] })],
     ['a nested group without conditions', rule(HOST, { operator: 'OR', conditions: [] })],
   ])('does not ask for %s', async (_name, filter) => {
-    renderHook(() => useFilterPreview(filter, { debounceMs: 0 }));
+    const { result } = renderHook(() => useFilterPreview(filter, { debounceMs: 0 }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(mockFetch).not.toHaveBeenCalled();
+    expect(result.current.incomplete).toBe(true);
   });
 
   it('asks for a condition that needs no value', async () => {
