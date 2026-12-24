@@ -277,4 +277,47 @@ describe('The rule form', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(JSON.parse(writes()[0]![1].body)).toMatchObject({ orgId: 'o', siteId: 'site-1' });
   });
+
+  it('keeps the site of an edited rule when the list does not hold it, and saves with it', async () => {
+    serve(fetchWithAuth, options({ [SITES]: named('site-2'), '/pam/rules/r': () => answer({ success: true }) }));
+    render(<PamRuleModal rule={savedRule} onClose={() => {}} onSaved={() => {}} />);
+    await screen.findByRole('option', { name: 'Name site-2' });
+    await settle();
+    expect(screen.getByTestId('pam-rule-site')).toHaveValue('site-1');
+    fireEvent.click(submit());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(writes()[0]![1].body)).toMatchObject({ siteId: 'site-1' });
+  });
+
+  it.each([['organizations', ORGS, 'pam-rule-orgs-retry'], ['sites', SITES, 'pam-rule-sites-retry']])('an answer without a list of %s is a failed read: a new rule waits', async (_n, url, retry) => {
+    serve(fetchWithAuth, options({ [url]: () => answer({}) }));
+    create();
+    expect(await screen.findByTestId(retry)).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+  });
+
+  it('takes the site away with the organization it belongs to', async () => {
+    const second = deferred<Response>();
+    serve(fetchWithAuth, options({
+      [ORGS]: named('o', 'p'),
+      [SITES]: (url) => (url.includes('organizationId=p') ? second.promise : named('site-1')(url)),
+    }));
+    create();
+    await screen.findByRole('option', { name: 'Name site-1' });
+    fireEvent.change(screen.getByTestId('pam-rule-site'), { target: { value: 'site-1' } });
+    await waitFor(() => expect(submit()).toBeEnabled());
+    fireEvent.change(screen.getByTestId('pam-rule-org'), { target: { value: 'p' } });
+    expect(screen.getByTestId('pam-rule-site')).toHaveValue('');
+    expect(submit()).toBeDisabled();
+    second.resolve(await named('site-2')(''));
+    await waitFor(() => expect(submit()).toBeEnabled());
+  });
+
+  it('says that the site of the request is not in the organization, and asks for the signer groups of that one', async () => {
+    serve(fetchWithAuth, options({ [SITES]: named('site-2') }));
+    render(<PamRuleModal rule={null} initial={{ shape: 'executable', name: 'New', orgId: 'o', siteId: 'site-1', matchPathGlob: 'C:\\a.exe' } as PamRuleDraft} onClose={() => {}} onSaved={() => {}} />);
+    expect(await screen.findByTestId('pam-rule-site-scope-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('pam-rule-site')).toHaveValue('');
+    expect(reads(fetchWithAuth, `${GROUPS}?orgId=o`)).toBe(1);
+  });
 });

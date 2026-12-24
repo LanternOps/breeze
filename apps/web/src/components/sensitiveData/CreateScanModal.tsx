@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { rowsIn } from '../security/readListBody';
 import { fetchWithAuth } from '../../stores/auth';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -34,7 +35,7 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
 
   const policyRead = useRead('/sensitive-data/policies', async (url, signal) => {
     const json = await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }));
-    return (json.data ?? []).filter((p) => p.isActive);
+    return rowsIn(json.data).filter((p) => p.isActive);
   });
   const policies = policyRead.data ?? [];
 

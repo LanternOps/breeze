@@ -19,6 +19,7 @@ import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatPercent } from '@/lib/i18n/format';
+import { rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
 
 type Finding = {
@@ -77,7 +78,7 @@ export default function FindingsTab() {
     listUrl,
     async (url, signal) => {
       const json = await readBody<{ data?: Finding[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
-      return { rows: json.data ?? [], pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
+      return { rows: rowsIn(json.data), pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
     },
   );
   const { read, totalPages } = useListPaging(answer, {

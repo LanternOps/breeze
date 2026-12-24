@@ -67,8 +67,14 @@ const denied = (read: Read<unknown>) => read.error?.kind === "forbidden";
 /** The place of a provider's cards while they are not there: its failure, or the read that follows Retry. */
 function ProviderGap({ read, provider, id }: { read: Read<unknown>; provider: string; id: "s1" | "huntress" }) {
   const { t } = useTranslation("security");
+  // One line, no alert: the Huntress status is only for people who manage the whole
+  // partner, so for everybody else this is the normal state of the page.
   if (denied(read))
-    return <AccessDenied testId={`edr-${id}-denied`} message={t("securityEdrSummaryPanel.providerDenied", { provider })} />;
+    return (
+      <p className="text-sm text-muted-foreground" data-testid={`edr-${id}-denied`}>
+        {t("securityEdrSummaryPanel.providerDenied", { provider })}
+      </p>
+    );
   if (read.error)
     return (
       <ReadFailed

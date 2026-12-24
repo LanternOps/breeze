@@ -13,6 +13,7 @@ import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
+import { rowsIn } from '../security/readListBody';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 
 type Policy = {
@@ -85,7 +86,7 @@ export default function PoliciesTab() {
 
   const read = useRead(
     '/sensitive-data/policies',
-    async (url, signal) => (await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data ?? [],
+    async (url, signal) => rowsIn((await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
   );
 
   const openCreate = () => {

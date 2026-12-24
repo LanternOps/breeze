@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { SCAN_STATUS_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
+import { rowsIn } from '../security/readListBody';
 import { EntityLink } from '../shared/EntityLink';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 import CreateScanModal from './CreateScanModal';
@@ -32,7 +33,7 @@ export default function ScansTab() {
 
   const read = useRead(
     '/sensitive-data/scans',
-    async (url, signal) => (await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data ?? [],
+    async (url, signal) => rowsIn((await readBody<{ data?: Scan[] }>(await fetchWithAuth(url, { signal }))).data),
   );
 
   const handleScanCreated = (_scans: Array<{ id: string; deviceId: string; orgId: string }>) => {

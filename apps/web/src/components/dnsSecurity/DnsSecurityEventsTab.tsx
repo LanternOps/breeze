@@ -8,7 +8,7 @@ import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
 import { ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 
 type Action = 'allowed' | 'blocked' | 'redirected';
 
@@ -90,7 +90,7 @@ export default function DnsSecurityEventsTab() {
     const body = await requestPage(start, null, signal);
     return {
       start: body.window?.start ?? start,
-      events: body.data ?? [],
+      events: rowsIn(body.data),
       total: Number(body.pagination?.total ?? 0),
       totalCapped: body.pagination?.totalCapped === true,
       nextCursor: body.pagination?.nextCursor ?? null,
@@ -118,7 +118,7 @@ export default function DnsSecurityEventsTab() {
       setMoreFailed(null);
       setMore({
         after: first,
-        events: [...(later?.events ?? []), ...(body.data ?? [])],
+        events: [...(later?.events ?? []), ...rowsIn(body.data)],
         nextCursor: body.pagination?.nextCursor ?? null,
       });
     } catch (err) {

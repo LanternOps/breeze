@@ -8,7 +8,7 @@ import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ReadRegion, useRead } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 
 type PolicyType = 'blocklist' | 'allowlist';
@@ -96,7 +96,7 @@ export default function DnsSecurityPoliciesTab() {
 
   const read = useRead(
     '/dns-security/policies',
-    async (url, signal) => (await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data ?? [],
+    async (url, signal) => rowsIn((await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
   );
 
   /**

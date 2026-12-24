@@ -73,6 +73,7 @@ function installFetchRoutes({
     const method = init?.method ?? 'GET';
     if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: orgs });
     if (url.startsWith('/orgs/sites')) return makeJsonResponse({ data: sites });
+    if (url.startsWith('/pam/signer-groups')) return makeJsonResponse({ signerGroups: [] });
     if (url === '/pam/config' && method === 'GET') {
       return makeJsonResponse({ success: true, config: { orgId: 'org-1', defaultUnmatchedVerdict } });
     }

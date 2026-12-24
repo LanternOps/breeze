@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead, type Read } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '../../lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
@@ -181,7 +181,7 @@ export default function PamRuleModal({
   // partner-scoped users with >1 accessible org must pick one or the API 400s
   // ("orgId is required for this scope" — resolveOrgIdForWrite).
   const orgsRead = useRead('/orgs/organizations', (url, signal) =>
-    fetchAllOrganizationsFrom<NamedOption>(url, { signal }));
+    fetchAllOrganizationsFrom<NamedOption>(url, { signal }, { strictShape: true }));
   const orgs = orgsRead.data ?? [];
   // The org of the originating request wins, so a rule-from-request keeps it;
   // otherwise the first of several.
@@ -223,13 +223,15 @@ export default function PamRuleModal({
   const optionsOrgId = rule ? rule.orgId : selectedOrgId;
   const orgQuery = (name: string) => (optionsOrgId ? `?${name}=${encodeURIComponent(optionsOrgId)}` : '');
   const sitesRead = useRead(orgKnown ? `/orgs/sites${orgQuery('organizationId')}` : null, (url, signal) =>
-    fetchAllSites<NamedOption>(url, { signal }));
+    fetchAllSites<NamedOption>(url, { signal }, { strictShape: true }));
   const sites = sitesRead.data;
   useEffect(() => {
-    if (!sites || !siteId || sites.some((s) => s.id === siteId)) return;
+    // An edited rule keeps its site, also one that the list does not hold: only
+    // the user widens a rule.
+    if (isEdit || !sites || !siteId || sites.some((s) => s.id === siteId)) return;
     // The seeded site doesn't belong to the selected org — fall back to
     // org-wide and tell the user rather than silently re-scoping.
-    if (!isEdit && siteId === (seed?.siteId ?? '')) {
+    if (siteId === (seed?.siteId ?? '')) {
       setSiteScopeNotice(
         t('pamPamRuleModal.notices.siteScopeReset', {
           defaultValue:
@@ -240,10 +242,9 @@ export default function PamRuleModal({
     setSiteId('');
   }, [sites]);
 
-  // A selected group that no longer belongs to the org is left as-is; the
-  // server rejects a cross-org reference on submit.
+  // A selected group that the org's list does not hold is left as-is, under its id.
   const groupsRead = useRead(orgKnown ? `/pam/signer-groups${orgQuery('orgId')}` : null, async (url, signal) =>
-    (await readListBody<{ signerGroups?: PamSignerGroup[] }>(await fetchWithAuth(url, { signal }))).signerGroups ?? []);
+    rowsIn((await readListBody<{ signerGroups?: PamSignerGroup[] }>(await fetchWithAuth(url, { signal }))).signerGroups));
   const signerGroups = groupsRead.data ?? [];
 
   // Without the sites, "no site" is not a choice: the new rule would cover the
@@ -641,7 +642,7 @@ export default function PamRuleModal({
                   ? sitesRead.error ? '—' : t('common:states.loading')
                   : t('pamPamRuleModal.form.orgWideAllSites', { defaultValue: 'Org-wide (all sites)' })}
               </option>
-              {sites === null && siteId && <option value={siteId}>{siteId}</option>}
+              {siteId && !sites?.some((s) => s.id === siteId) && <option value={siteId}>{siteId}</option>}
               {(sites ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

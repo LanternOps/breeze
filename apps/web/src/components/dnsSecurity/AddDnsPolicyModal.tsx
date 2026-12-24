@@ -8,7 +8,7 @@ import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 
 type PolicyType = 'blocklist' | 'allowlist';
 
@@ -29,7 +29,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
     const body = await readListBody<{ data?: IntegrationOption[]; integrations?: IntegrationOption[] }>(
       await fetchWithAuth(url, { signal }),
     );
-    return body.data ?? body.integrations ?? [];
+    return rowsIn(body.data ?? body.integrations);
   });
   const integrations = integrationsRead.data;
   const [chosenId, setIntegrationId] = useState('');

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '@/stores/auth';
+import { rowsIn } from './readListBody';
 import { loadErrorFromThrown, readBody, useRead, type LoadError } from '../shared/states';
 
 export type ScanRecord = {
@@ -22,7 +23,7 @@ async function readDeviceScans(deviceId: string, signal: AbortSignal): Promise<S
   const { data } = await readBody<{ data?: ScanRecord[] }>(
     await fetchWithAuth(`/security/scans/${deviceId}?limit=10`, { signal }),
   );
-  return Array.isArray(data) ? data : [];
+  return rowsIn(data);
 }
 
 /** Reads these devices' scans. A device whose read failed is not a device without scans (#2472). */
@@ -62,7 +63,7 @@ export interface ScanHistory {
 export function useScanHistory(): ScanHistory {
   const read = useRead('/security/status?limit=100', async (url, signal) => {
     const { data } = await readBody<{ data?: { deviceId: string }[] }>(await fetchWithAuth(url, { signal }));
-    const ids = (Array.isArray(data) ? data : []).slice(0, HISTORY_DEVICES).map((device) => device.deviceId);
+    const ids = rowsIn(data).slice(0, HISTORY_DEVICES).map((device) => device.deviceId);
     return { total: ids.length, ...(await readScansOf(ids, signal)) };
   });
   // What a retry of the failed devices added, to the read it belongs to.

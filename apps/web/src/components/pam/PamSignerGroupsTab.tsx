@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import { ReadRegion } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import { useLiveRead } from './useLiveRead';
 import { type PamSignerGroup } from './types';
 import {
@@ -51,7 +51,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
     '/pam/signer-groups',
     async (url, signal) => {
       const body = await readListBody<{ signerGroups?: PamSignerGroup[] }>(await fetchWithAuth(url, { signal }));
-      return (body.signerGroups ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+      return rowsIn(body.signerGroups).slice().sort((a, b) => a.name.localeCompare(b.name));
     },
     (list) => list.length > 0,
     liveTick,

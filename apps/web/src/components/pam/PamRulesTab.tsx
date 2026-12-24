@@ -12,7 +12,7 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState, OrgRequiredState, ReadRegion } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import { useLiveRead } from './useLiveRead';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import PamRuleModal from './PamRuleModal';
@@ -172,7 +172,7 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
     '/pam/rules',
     async (url, signal) => {
       const body = await readListBody<{ rules?: PamRule[] }>(await fetchWithAuth(url, { signal }));
-      return (body.rules ?? []).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+      return rowsIn(body.rules).slice().sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
     },
     (list) => list.length > 0,
     liveTick,

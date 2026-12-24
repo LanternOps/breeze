@@ -5,6 +5,7 @@ import PeripheralPolicyForm from "./PeripheralPolicyForm";
 import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
+import { rowsIn } from "../security/readListBody";
 import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
 
 type PeripheralPolicy = {
@@ -57,7 +58,7 @@ export default function PeripheralPoliciesList() {
   const query = params.toString();
   const read = useRead(`/peripherals/policies${query ? `?${query}` : ""}`, async (url, signal) => {
     const body = await readBody<PeripheralPolicy[] | { data?: PeripheralPolicy[] }>(await fetchWithAuth(url, { signal }));
-    return Array.isArray(body) ? body : body.data ?? [];
+    return Array.isArray(body) ? body : rowsIn(body.data);
   });
   const clearFilters = () => {
     setFilterClass("");

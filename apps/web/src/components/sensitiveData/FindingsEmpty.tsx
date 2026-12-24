@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { rowsIn } from '../security/readListBody';
 import HashLink from '../shared/HashLink';
 import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shared/states';
 
@@ -14,7 +15,7 @@ const SCANS_URL = '/sensitive-data/scans?limit=200';
 export default function FindingsEmpty({ filtered, onClearFilters }: { filtered: boolean; onClearFilters: () => void }) {
   const { t } = useTranslation('security');
   const scans = useRead(filtered ? null : SCANS_URL, async (url, signal) =>
-    (await readBody<{ data?: Array<{ status: string }> }>(await fetchWithAuth(url, { signal }))).data ?? []);
+    rowsIn((await readBody<{ data?: Array<{ status: string }> }>(await fetchWithAuth(url, { signal }))).data));
   if (filtered) return <NoMatchState onClearFilters={onClearFilters} testId="sensitive-findings-no-match" />;
   return (
     <ReadRegion

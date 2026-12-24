@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { loadErrorFromThrown, useRead, type LoadError, type Read } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
 import type { ElevationRequest, Pagination } from './types';
 
@@ -73,7 +73,7 @@ export function useElevationRequests(filters: string, page: number, goToPage: (p
     `/pam/elevation-requests?${filters}${filters ? '&' : ''}page=${page}&limit=50`,
     async (url, signal) => {
       const body = await readListBody<Partial<RequestsPage>>(await fetchWithAuth(url, { signal }));
-      return { requests: body.requests ?? [], pagination: body.pagination ?? { page: 1, limit: 50, total: 0 } };
+      return { requests: rowsIn(body.requests), pagination: body.pagination ?? { page: 1, limit: 50, total: 0 } };
     },
     (data) => data.requests.length > 0,
     liveTick,

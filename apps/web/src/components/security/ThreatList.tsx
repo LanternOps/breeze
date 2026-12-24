@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { rowsIn } from "./readListBody";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { runAction, ActionError } from "@/lib/runAction";
@@ -115,7 +116,7 @@ export default function ThreatList({ timezone, onSelectThreat, filters: keptFilt
   const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
   const read = useRead(threatsUrl(filters), async (url, signal) => {
     const { data } = await readBody<{ data?: Threat[] }>(await fetchWithAuth(url, { signal }));
-    return Array.isArray(data) ? data : [];
+    return rowsIn(data);
   });
   const loaded = read.data ?? NO_THREATS;
   const threats = useMemo(

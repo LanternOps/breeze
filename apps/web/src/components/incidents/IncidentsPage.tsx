@@ -11,7 +11,7 @@ import { edrProviderLabel } from '@/lib/edrProviders';
 import '../../lib/i18n';
 import { EmptyState } from '../shared/EmptyState';
 import { NoMatchState, ReadRegion } from '../shared/states';
-import { readListBody } from '../security/readListBody';
+import { readListBody, rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
 import { useListRead } from '../security/useListRead';
 import { MissingValue } from '../shared/states/MissingValue';
@@ -111,7 +111,7 @@ export default function IncidentsPage() {
   if (kindFilter) params.set('kind', kindFilter);
   const answer = useListRead(`/incidents/feed?${params.toString()}`, async (url, signal) => {
     const body = await readListBody<{ data?: IncidentFeedRow[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
-    return { rows: body.data ?? NO_ROWS, pagination: body.pagination ?? { page: 1, limit: 25, total: 0 } };
+    return { rows: rowsIn(body.data), pagination: body.pagination ?? { page: 1, limit: 25, total: 0 } };
   });
   const { read, totalPages, known } = useListPaging(answer, {
     listKey: kindFilter,

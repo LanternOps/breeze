@@ -61,6 +61,18 @@ describe('Scans: which devices to scan', () => {
     ).toEqual(['/security/scan/pc-002', '/security/scan/pc-140']));
   });
 
+  it('scans nothing that is only shown, and starts once for two presses', async () => {
+    serve(fetchWithAuth, { '/devices/options': options, '/security/status': status() });
+    render(<SecurityScanManager />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /pc-002/ }));
+    const start = screen.getByRole('button', { name: 'Start scan' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual(['/security/scan/pc-002']);
+  });
+
   it('single select leaves one device', async () => {
     serve(fetchWithAuth, { '/devices/options': options, '/security/status': status() });
     render(<SecurityScanManager />);

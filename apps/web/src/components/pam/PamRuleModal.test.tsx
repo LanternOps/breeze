@@ -276,6 +276,7 @@ describe('PamRuleModal', () => {
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: [{ id: 'org-1', name: 'Acme' }] });
         if (url.startsWith('/orgs/sites')) return makeJsonResponse({ data: [] });
+        if (url.startsWith('/pam/signer-groups')) return makeJsonResponse({ signerGroups: [] });
         if (url.startsWith('/pam/rules/preview')) {
           previewCalls += 1;
           return makeJsonResponse(previewResult);
@@ -303,6 +304,7 @@ describe('PamRuleModal', () => {
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: [{ id: 'org-1', name: 'Acme' }] });
         if (url.startsWith('/orgs/sites')) return makeJsonResponse({ data: [] });
+        if (url.startsWith('/pam/signer-groups')) return makeJsonResponse({ signerGroups: [] });
         if (url.startsWith('/pam/rules/preview')) {
           // @hono/zod-validator 400 shape: { success:false, error: ZodError }.
           return makeJsonResponse(

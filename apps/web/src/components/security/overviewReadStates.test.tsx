@@ -48,6 +48,8 @@ describe('EDR summary: each provider answers for itself', () => {
     render(<EdrSummaryPanel />);
     expect(await screen.findByTestId('edr-card-s1-active-threats')).toBeInTheDocument();
     expect(screen.getByTestId('edr-huntress-denied')).toHaveTextContent('Huntress');
+    // Only people who manage the whole partner may read it: for the others this is no alarm.
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 

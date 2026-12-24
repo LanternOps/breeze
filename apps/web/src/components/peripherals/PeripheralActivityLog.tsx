@@ -6,6 +6,7 @@ import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
 import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
 
 type PeripheralEvent = {
@@ -79,7 +80,7 @@ export default function PeripheralActivityLog({
       await fetchWithAuth(`/peripherals/activity?${params.toString()}`, { signal }),
     );
     if (Array.isArray(body)) return { events: body, total: body.length };
-    const events = body.data ?? [];
+    const events = rowsIn(body.data);
     return { events, total: body.pagination?.total ?? body.total ?? events.length };
   });
   const { read, totalPages, known } = useListPaging(answer, {
