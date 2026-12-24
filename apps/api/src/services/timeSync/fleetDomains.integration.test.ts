@@ -72,12 +72,16 @@ async function addDevices(
               enforcement: {
                 ntp: {
                   resultId: randomUUID(),
+                  fingerprint: 'f',
+                  at: now.toISOString(),
                   outcome: 'failed' as const,
-                  reason: null,
+                  reason: 'exec_failed' as const,
+                  before: {},
+                  after: {},
                   error: 'refused',
-                  attemptedAt: now.toISOString(),
                 },
-              } as never,
+                timezone: null,
+              },
             }
           : {}),
       },
