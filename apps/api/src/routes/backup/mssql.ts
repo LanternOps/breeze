@@ -52,7 +52,7 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
@@ -260,6 +260,8 @@ mssqlRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    const entry = { orgId, action: 'mssql.discover', resourceType: 'device', resourceId: deviceId };
+    auditUnsuccessful(c, result, entry);
     if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return deviceDidNotAnswer(c);
     if (result.status === 'failed') {
@@ -343,8 +345,14 @@ mssqlRoutes.post(
       // The code, not the error: its message carries query params.
       console.error('[backup:mssql] discovery result not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
       captureException(err);
+      writeRouteAudit(c, { ...entry, result: 'failure', details: { code: 'result_not_saved' } });
       return c.json({ data: null, discovery: { outcome: 'not_stored' } });
     }
+    writeRouteAudit(c, {
+      ...entry,
+      result: 'success',
+      details: instances ? { outcome: 'stored', instanceCount: instances.length } : { outcome: 'unreadable' },
+    });
     if (!isJson) {
       console.error('[backup:mssql] discovery result not parsed', { deviceId });
       return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });

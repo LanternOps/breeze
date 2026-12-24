@@ -63,7 +63,7 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { captureException } from '../../services/sentry';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
@@ -297,6 +297,8 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    const entry = { orgId, action: 'hyperv.discover', resourceType: 'device', resourceId: deviceId };
+    auditUnsuccessful(c, result, entry);
     if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return hostDidNotAnswer(c);
     if (result.status === 'failed') {
@@ -376,20 +378,18 @@ hypervRoutes.post(
       // The code, not the error: its message carries query params.
       console.error('[backup:hyperv] discovery result not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
       captureException(err);
+      writeRouteAudit(c, { ...entry, result: 'failure', details: { code: 'result_not_saved' } });
       return c.json({
         error: 'The host answered, but its list of virtual machines could not be saved. Refresh it again.',
         code: 'result_not_saved',
       }, 503);
     }
-    if (!isJson) return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
+    if (!isJson) {
+      writeRouteAudit(c, { ...entry, details: { outcome: 'unreadable' } });
+      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
+    }
 
-    writeRouteAudit(c, {
-      orgId,
-      action: 'hyperv.discover',
-      resourceType: 'device',
-      resourceId: deviceId,
-      details: { vmCount: discoveredVMs.length },
-    });
+    writeRouteAudit(c, { ...entry, details: { vmCount: discoveredVMs.length } });
 
     return c.json({
       vms: discoveredVMs,
@@ -918,31 +918,28 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.neverSent) return commandNotSent(c);
-    const unanswered = isUnanswered(result);
-    if (result.status === 'failed' && !unanswered) {
-      return c.json(
-        { error: result.error || 'Checkpoint operation failed', code: COMMAND_FAILED_CODE },
-        500
-      );
-    }
-
-    writeRouteAudit(c, {
+    const entry = {
       orgId,
       action: `hyperv.checkpoint.${payload.action}`,
       resourceType: 'hyperv_vm',
       resourceId: vmId,
-      // Without an answer the entry says neither done nor failed.
-      ...(unanswered ? { result: 'dispatched' as const } : {}),
       details: {
         deviceId,
         vmName,
         checkpointAction: payload.action,
         checkpointName: payload.checkpointName,
-        ...(unanswered ? { code: 'command_timeout' } : {}),
       },
-    });
-    if (unanswered) return hostDidNotAnswer(c);
+    };
+    auditUnsuccessful(c, result, entry);
+    if (result.neverSent) return commandNotSent(c);
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
+    if (result.status === 'failed') {
+      return c.json(
+        { error: result.error || 'Checkpoint operation failed', code: COMMAND_FAILED_CODE },
+        500
+      );
+    }
+    writeRouteAudit(c, entry);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
@@ -1013,30 +1010,27 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    const entry = {
+      orgId,
+      action: `hyperv.vm_state.${payload.state}`,
+      resourceType: 'hyperv_vm',
+      resourceId: vmId,
+      details: {
+        deviceId,
+        vmName,
+        targetState: payload.state,
+      },
+    };
+    auditUnsuccessful(c, result, entry);
     if (result.neverSent) return commandNotSent(c);
-    const unanswered = isUnanswered(result);
-    if (result.status === 'failed' && !unanswered) {
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
+    if (result.status === 'failed') {
       return c.json(
         { error: result.error || 'VM state change failed', code: COMMAND_FAILED_CODE },
         500
       );
     }
-
-    writeRouteAudit(c, {
-      orgId,
-      action: `hyperv.vm_state.${payload.state}`,
-      resourceType: 'hyperv_vm',
-      resourceId: vmId,
-      // Without an answer the entry says neither done nor failed.
-      ...(unanswered ? { result: 'dispatched' as const } : {}),
-      details: {
-        deviceId,
-        vmName,
-        targetState: payload.state,
-        ...(unanswered ? { code: 'command_timeout' } : {}),
-      },
-    });
-    if (unanswered) return hostDidNotAnswer(c);
+    writeRouteAudit(c, entry);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;

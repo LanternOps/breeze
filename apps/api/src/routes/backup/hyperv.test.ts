@@ -1554,7 +1554,9 @@ describe('hyperv routes', () => {
       const res = await discover();
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: expect.stringContaining('could not be saved'), code: 'result_not_saved' });
-      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        action: 'hyperv.discover', result: 'failure', details: { code: 'result_not_saved' },
+      }));
     });
 
     it.each(ACTIONS.flatMap(([name, act]) => ([
@@ -1573,12 +1575,22 @@ describe('hyperv routes', () => {
         expect(await res.json()).toMatchObject({ code: 'command_timeout' });
       });
 
-    it.each(ACTIONS)('says that a %s was never sent, and records nothing', async (_name, act) => {
+    it.each(ACTIONS)('says that a %s was never sent, and records that', async (_name, act) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'timeout', neverSent: true, provenance: 'server_outcome' });
       const res = await act();
       expect(res.status).toBe(503);
       expect(await res.json()).toMatchObject({ code: 'command_not_sent' });
-      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        orgId: ORG_ID, result: 'failure', details: expect.objectContaining({ code: 'command_not_sent' }),
+      }));
+    });
+
+    it.each(ACTIONS)('records a %s that failed on the host as a failure', async (_name, act) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'the VM is locked', provenance: 'agent_result' });
+      expect((await act()).status).toBe(500);
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        orgId: ORG_ID, result: 'failure', details: expect.objectContaining({ code: 'command_failed' }),
+      }));
     });
 
     it.each(ACTIONS)('says that nothing was sent when the checks before a %s failed', async (_name, act) => {
@@ -1591,7 +1603,7 @@ describe('hyperv routes', () => {
       expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 
-    it.each(ACTIONS.slice(1))('records an unanswered %s as sent, not as done', async (_name, act) => {
+    it.each(ACTIONS)('records an unanswered %s as sent, not as done', async (_name, act) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
       expect((await act()).status).toBe(503);
       expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({

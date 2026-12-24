@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { db } from '../../db';
 import { devices } from '../../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
+import { writeRouteAudit, type RouteAuditInput } from '../../services/auditEvents';
 import type { CommandResult } from '../../services/commandQueue';
 import type { ResilienceOperation, ResilienceResourceRef } from '../../services/resilienceSiteAuthorization';
 import { deviceTenantAcceptsCommand, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
@@ -32,6 +33,20 @@ export function isUnanswered(result: CommandResult): boolean {
 /** The command never left the server and is closed, so it cannot run any more. */
 export function commandNotSent(c: Context): Response {
   return c.json({ error: 'The command was never sent to the device, so it did not run', code: 'command_not_sent' }, 503);
+}
+
+/**
+ * Records how a command ended that did not succeed. The entry written with the
+ * command says only "dispatched", and it switches off the general entry of the
+ * request (index.ts). When there is no command that general one is written, so
+ * nothing is recorded here.
+ */
+export function auditUnsuccessful(c: Context, result: CommandResult, event: Omit<RouteAuditInput, 'result'>): void {
+  if (result.status === 'completed' || result.provenance === 'no_row') return;
+  const [outcome, code] = result.neverSent ? ['failure', 'command_not_sent'] as const
+    : isUnanswered(result) ? ['dispatched', 'command_timeout'] as const
+      : ['failure', COMMAND_FAILED_CODE] as const;
+  writeRouteAudit(c, { ...event, result: outcome, details: { ...event.details, code } });
 }
 
 /**

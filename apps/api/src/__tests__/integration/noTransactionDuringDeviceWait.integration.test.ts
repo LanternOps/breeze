@@ -159,6 +159,24 @@ async function move(
   await tx.execute(sql`UPDATE devices SET org_id = ${to.orgId}, site_id = ${to.siteId} WHERE id = ${s.deviceId}`);
 }
 
+/** The device is removed for good: like services/deviceDeletion.ts, its row first and everything in one transaction. */
+async function remove(tx: { execute: (query: SQL) => Promise<unknown> }, s: Seeded): Promise<void> {
+  await tx.execute(sql`SELECT id FROM devices WHERE id = ${s.deviceId} FOR UPDATE`);
+  await tx.execute(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${s.deviceId}`);
+  await tx.execute(sql`DELETE FROM hyperv_vms WHERE device_id = ${s.deviceId}`);
+  await tx.execute(sql`DELETE FROM device_commands WHERE device_id = ${s.deviceId}`);
+  await tx.execute(sql`DELETE FROM devices WHERE id = ${s.deviceId}`);
+}
+
+/** Resolves once the route has the answer and waits for the device row that a test holds: no guess about its speed. */
+const routeWaitsForDevice = () => vi.waitFor(async () => {
+  const [row] = await rows<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM pg_stat_activity
+    WHERE datname = current_database() AND application_name = 'breeze-api'
+      AND wait_event_type = 'Lock' AND query ILIKE '%for key share%'`);
+  expect(row!.n).toBe(1);
+}, { timeout: 10_000, interval: 50 });
+
 const HYPERV_DISCOVER = {
   name: 'Hyper-V discovery', method: 'POST',
   path: (s: Seeded) => `/api/v1/backup/hyperv/discover/${s.deviceId}`,
@@ -282,7 +300,7 @@ describe.each(DISCOVERIES)('a $name reads the device again after the wait', (rou
       moved = getTestDb().transaction(async (tx) => {
         await tx.execute(sql`SELECT id FROM devices WHERE id = ${s.deviceId} FOR UPDATE`);
         locked();
-        await pause(1_500);
+        await routeWaitsForDevice();
         await move(tx, s, { orgId: other.id, siteId: otherSite!.id });
       });
       ws.work.push(moved);
@@ -294,18 +312,35 @@ describe.each(DISCOVERIES)('a $name reads the device again after the wait', (rou
     expect(await route.stored(s.deviceId)).toEqual([]);
   }, 30_000);
 
-  runDb('and stores nothing when the device was removed', async () => {
+  runDb('and stores nothing when the device was removed before the answer was read', async () => {
+    const s = await seed();
+    ws.device = async () => {
+      await pause(DEVICE_TAKES_MS);
+      await getTestDb().transaction((tx) => remove(tx, s));
+    };
+    const res = await request(s.token, 'POST', route.path(s));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    expect(await route.stored(s.deviceId)).toEqual([]);
+  }, 30_000);
+
+  runDb('and waits for a removal that is under way, then stores nothing', async () => {
     const s = await seed();
     ws.device = async (frame) => {
       await pause(DEVICE_TAKES_MS);
-      await complete(frame, route.stdout);
-      await rows(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${s.deviceId}`);
-      await rows(sql`DELETE FROM hyperv_vms WHERE device_id = ${s.deviceId}`);
-      await rows(sql`DELETE FROM device_commands WHERE device_id = ${s.deviceId}`);
-      await rows(sql`DELETE FROM devices WHERE id = ${s.deviceId}`);
+      await getTestDb().transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM devices WHERE id = ${s.deviceId} FOR UPDATE`);
+        // On another connection: the answer is there, and the removal is not over.
+        await complete(frame, route.stdout);
+        await routeWaitsForDevice();
+        await remove(tx, s);
+      });
     };
     const res = await request(s.token, 'POST', route.path(s));
-    expect(res.status, await res.text()).toBeGreaterThanOrEqual(400);
+    const text = await res.text();
+    expect(res.status, text).toBe(404);
+    expect(text).not.toContain('Found VM');
+    expect(text).not.toContain('SQLEXPRESS');
     expect(await route.stored(s.deviceId)).toEqual([]);
   }, 30_000);
 

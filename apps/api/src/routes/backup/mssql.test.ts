@@ -1418,6 +1418,38 @@ describe('mssql routes', () => {
         expect(await res.json()).toMatchObject({ code: 'command_timeout' });
       });
 
+    // The entry that goes with the command says only "dispatched", and it switches off
+    // the general entry of the request, which used to name the caller and the outcome.
+    it.each([
+      ['a stored list', LIST, { result: 'success', details: { outcome: 'stored', instanceCount: 1 } }],
+      ['an unreadable answer', { status: 'completed', stdout: 'not json' }, { result: 'success', details: { outcome: 'unreadable' } }],
+      ['no answer', { status: 'timeout', error: 'timed out' }, { result: 'dispatched', details: { code: 'command_timeout' } }],
+      ['a failure on the device', { status: 'failed', error: 'no SQL Server', provenance: 'agent_result' }, { result: 'failure', details: { code: 'command_failed' } }],
+      ['a command that was never sent', { status: 'timeout', neverSent: true, provenance: 'server_outcome' }, { result: 'failure', details: { code: 'command_not_sent' } }],
+    ])('records the outcome of a discovery: %s', async (_name, answer, entry) => {
+      insertMock.mockImplementation(() => chainMock([]));
+      executeCommandMock.mockResolvedValueOnce(answer);
+      await discover();
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        orgId: ORG_ID, action: 'mssql.discover', resourceType: 'device', resourceId: DEVICE_ID, ...entry,
+      });
+    });
+
+    it('records a discovery whose list could not be saved as a failure', async () => {
+      insertMock.mockImplementation(() => { throw new Error('insert failed'); });
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      expect((await discover()).status).toBe(200);
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        action: 'mssql.discover', result: 'failure', details: { code: 'result_not_saved' },
+      }));
+    });
+
+    it('leaves a discovery without a command to the general entry of the request', async () => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'Device is offline', provenance: 'no_row' });
+      await discover();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
     it.each(ACTIONS)('says that a %s was never sent', async (_name, act) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'timeout', neverSent: true, provenance: 'server_outcome' });
       const res = await act();
