@@ -48,42 +48,42 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/FlowRunsTab.tsx:12` and `:35-37`; the total comes back (`components/flows/api.ts:130`) and is not used, verified in code.
 - Cost: A. Size: M.
 - Belongs to: C2b.
-- Fix: "Load more" as in the webhook deliveries, with the total. Filed: . Fixed: .
+- Fix: "Load more" as in the webhook deliveries, with the total. Filed: . Fixed: #15210.
 
 ### F2. When the runs cannot be read after a filter change, the runs of the old filter stay in the table under the new one.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/flows/FlowRunsTab.tsx:42-43`; the table is drawn below the error (`:99-106`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: C2b.
-- Fix: clear the rows when the filter changes, and use the shared error state. Filed: . Fixed: .
+- Fix: clear the rows when the filter changes, and use the shared error state. Filed: . Fixed: #15210.
 
 ### F3. The script and the notification channel of a step are plain text; to open the script the technician searches for it.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/flows/FlowStepList.tsx:99-103` and `:112-116`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: C2b.
-- Fix: `EntityLink`, which has no kind for a script yet (`components/shared/EntityLink.tsx:5`). Filed: . Fixed: .
+- Fix: `EntityLink`, which has no kind for a script yet (`components/shared/EntityLink.tsx:5`). Filed: . Fixed: #15210.
 
 ### F4. A failed "Load more" in the webhook deliveries replaces every row already loaded with an error.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/flows/FlowDeliveriesList.tsx:65-67`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: C2b.
-- Fix: keep the rows and show the error with Retry below them. Filed: . Fixed: .
+- Fix: keep the rows and show the error with Retry below them. Filed: . Fixed: #15210.
 
 ### F5. With an organization selected in the header, the runs of a flow for all organizations are only that organization's, and the tab does not say so.
 - Rule: 6. Mark: Partial.
 - Evidence: the selected organization is added to the request (`stores/auth.ts:1700-1701`) and the server applies it (`apps/api/src/routes/flows.ts:264-267`); the tab names only its status filter (`components/flows/FlowRunsTab.tsx:83-97`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: C2b.
-- Fix: name the organization the runs are limited to, with a way to see all. Filed: . Fixed: .
+- Fix: name the organization the runs are limited to, with a way to see all. Filed: . Fixed: #15210.
 
 ### F6. The status filter of the Runs tab is lost on reload and is not in a shared link.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/flows/FlowRunsTab.tsx:19`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: C2b.
-- Fix: `useHashState`. Filed: . Fixed: .
+- Fix: `useHashState`. Filed: . Fixed: #15210.
 
 ### F7. A flow cannot be found by its name in search.
 - Rule: 11. Mark: Partial.
@@ -97,7 +97,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/TriggerSummary.tsx:25-26`, verified in code.
 - Cost: C. Size: M.
 - Belongs to: C2b.
-- Fix: a schedule in words. The helper of the job form knows only a few patterns (`components/automations/AutomationForm.tsx:41-64`). Filed: . Fixed: .
+- Fix: a schedule in words. The helper of the job form knows only a few patterns (`components/automations/AutomationForm.tsx:41-64`). Filed: . Fixed: #15210.
 
 ### F9. The tabs and the row of buttons are written by hand.
 - Rule: 13. Mark: Partial.
@@ -111,4 +111,4 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/FlowDetailPage.tsx:202`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: C2b.
-- Fix: a link for the person who started the chat; others cannot open it. Filed: . Fixed: .
+- Fix: a link for the person who started the chat; others cannot open it. Filed: . Fixed: #15210.
