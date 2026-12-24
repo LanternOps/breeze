@@ -28,8 +28,8 @@ type lateLink struct {
 type setAside struct{ place, aside string }
 
 // findLateLinks finds the late links by their index in files. It runs before
-// the first file, once, and puts no link in place: one that leads through a
-// recorded link that is still missing comes late too.
+// the first file, once. One that leads through a recorded link that is still
+// missing comes late too.
 func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
 	if len(r.makers) == 0 {
 		return nil
@@ -57,7 +57,7 @@ func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
 		}
 		users := r.users(rt.path)
 		l := &lateLink{recordedLink: recordedLink{dest: filepath.Clean(rt.path), target: f.LinkTarget}}
-		if len(users) == 0 || l.standsAt(l.dest) || r.leadsHome(l.dest, l.target, users, missing) {
+		if len(users) == 0 || l.standsAt(r.realPath(l.dest)) || r.leadsHome(l.dest, l.target, users, missing) {
 			continue
 		}
 		k := r.key(l.dest)
@@ -134,7 +134,7 @@ func (r *recoveryLinks) uses(f manifestFile) {
 		return
 	}
 	mark := func(place string) (known bool) {
-		for _, l := range slices.Concat(r.recordedAt(place), r.soonAt[r.key(longNames(place))]) {
+		for _, l := range r.belongAt(place) {
 			if late := r.late[r.key(l.dest)]; late != nil {
 				late.used, known = true, true
 			}
@@ -163,7 +163,7 @@ func (r *recoveryLinks) uses(f manifestFile) {
 
 // givesWay leaves the late link l of the entry f out if it was used.
 func (r *recoveryLinks) givesWay(l *lateLink, f manifestFile) bool {
-	if !l.used || l.standsAt(l.dest) {
+	if !l.used || l.standsAt(r.realPath(l.dest)) {
 		return false
 	}
 	e, _, ok := r.place(f)

@@ -89,11 +89,12 @@ func TestRecoveryLinks_WhichLinksCarryWithRealOwners(t *testing.T) {
 	}
 }
 
-func check(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
+// Another link at the place of a recorded one, with real accounts.
+func TestRecoveryLinks_AnotherLinkWithRealOwners(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root can give a folder to another account")
 	}
+	anotherLinkAtARecordedPlace(t, func(t *testing.T, name string, uid int) { check(t, os.Lchown(name, uid, uid)) })
 }
 
 // A folder that the account cannot open for reading gets its mode as well.

@@ -170,7 +170,7 @@ func (r *recoveryLinks) follows(place string, at func(place string) error) bool 
 	}
 	r.followed[k] = true // A link that leads back to itself leads nowhere.
 	makers, recorded := []maker(nil), false
-	for _, l := range r.recordedAt(place) {
+	for _, l := range r.belongAt(place) {
 		if l.standsAt(place) {
 			makers, recorded = append(makers, r.makers[r.key(l.dest)]...), true
 		}
@@ -221,6 +221,18 @@ func (r *recoveryLinks) leadsHome(dest, target string, users []string, at func(p
 	return owner != unknownOwner && !slices.ContainsFunc(users, func(u string) bool { return u != owner })
 }
 
+// replaceAt puts the recorded link at place before its turn if it may carry
+// content and its folder is there. Another link stands at place, and content
+// may not go through that one.
+func (r *recoveryLinks) replaceAt(place string) bool {
+	l := r.missingAt(place)
+	if l == nil || r.refused(l.dest) || !r.leadsHome(l.dest, l.target, r.users(l.dest), r.passes) {
+		return false
+	}
+	info, err := statFn(linkDestination(place, l.target))
+	return err == nil && info.IsDir() && r.create(l) == nil
+}
+
 // look goes through the folder parent of an entry, link by link, and notes
 // where it really is, and why nothing may be written there.
 func (r *recoveryLinks) look(parent string) {
@@ -233,11 +245,10 @@ func (r *recoveryLinks) look(parent string) {
 		if err != nil || !isLink(place, info) {
 			return nil
 		}
-		for _, l := range r.recordedAt(place) {
-			if l.standsAt(place) && !r.follows(place, r.passes) {
-				r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it belongs to the system or leads to a folder of its owner. To get this content, recover it to another folder", l.orig, l.target)
-				return errUsersLink
-			}
+		if links := r.belongAt(place); len(links) > 0 && !r.follows(place, r.passes) && !r.replaceAt(place) {
+			leads, _ := os.Readlink(place)
+			r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it belongs to the system or leads to a folder of its owner. To get this content, recover it to another folder", links[0].orig, leads)
+			return errUsersLink
 		}
 		for _, l := range r.soonAt[r.key(longNames(place))] {
 			if !l.standsAt(place) {

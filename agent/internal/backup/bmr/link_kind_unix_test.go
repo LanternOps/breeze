@@ -106,6 +106,7 @@ func TestRecoveryLinks_WithWindowsLinks(t *testing.T) {
 		"a right link, no content":    TestRecoveryLinks_ARightLinkWithoutContentIsNotTouched,
 		"one place under two names":   TestRecoveryLinks_ARestoredFileIsNotReplacedByALink,
 		"a right link":                TestRecoveryLinks_ARightLinkIsNotTouched,
+		"another link":                TestRecoveryLinks_AnotherLinkAtARecordedPlace,
 	} {
 		t.Run(name, func(t *testing.T) {
 			emulateWindowsLinks(t)

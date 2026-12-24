@@ -194,14 +194,15 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 	for _, k := range slices.Sorted(maps.Keys(r.carriers)) {
 		c := r.carriers[k]
 		n := r.depth(c.dest)
-		if info, err := os.Lstat(c.dest); n == layer {
-			c.stood = err == nil && c.stands(info)
+		blocked := n == layer && (r.refused(c.dest) || r.blocked(c.dest, false) != "")
+		if n == layer {
+			c.stood = c.standsAt(r.realPath(c.dest))
 		}
 		switch {
 		case n > layer:
 			last = false
 		case n < layer:
-		case r.refused(c.dest):
+		case blocked:
 			c.state = carries // The link and its content are refused in their turn.
 		case c.stood && !r.follows(r.realPath(c.dest), r.putLinkAt):
 			c.state = carries // It stays, and its content is refused (look).
@@ -421,6 +422,12 @@ func (r *recoveryLinks) recordedAt(place string) []*recordedLink {
 		r.findPlaces()
 	}
 	return r.placeOf[r.key(longNames(place))]
+}
+
+// belongAt is recordedAt with the links behind undecided carriers.
+func (r *recoveryLinks) belongAt(place string) []*recordedLink {
+	links := r.recordedAt(place) // It brings soonAt up to date.
+	return slices.Concat(links, r.soonAt[r.key(longNames(place))])
 }
 
 // missingAt returns the link that is to come to place and does not stand
