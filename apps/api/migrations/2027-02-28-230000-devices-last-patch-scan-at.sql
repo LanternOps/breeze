@@ -1,5 +1,5 @@
 -- devices.last_patch_scan_at: when the device last reported a full patch scan
--- that looked at one or more sources, also one that found nothing.
+-- that looked at the updates of its operating system, also one that found nothing.
 --
 -- An up to date Linux device leaves no device_patches row, because its
 -- installed packages are not stored. The agent now reports such a scan

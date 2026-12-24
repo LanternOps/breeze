@@ -37,45 +37,60 @@ function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
 }
 
+/** The source of the operating system's own updates, by `devices.os_type`. */
+const OS_PATCH_SOURCE: Readonly<Record<string, PatchSource>> = { windows: 'microsoft', macos: 'apple', linux: 'linux' };
+
 /**
- * Whether a pending report proves a patch scan of the whole device, for
- * `devices.last_patch_scan_at`: a full one that names one or more sources it
- * looked at, all of whose rows were accepted and stored. An empty list proves
- * it too. "Whole device" means every source the agent could look at: one that
- * failed beside a source that worked is only absent from `coveredSources`.
+ * Whether a stored pending report proves a patch scan of the device, for
+ * `devices.last_patch_scan_at`: a full one that looked at the operating
+ * system's own updates, all of whose rows were accepted and stored. An empty
+ * list proves it too.
  *
- * `allGranted` is false when the new catalog row allowance refused a row: that
- * update was found and is not stored. With the time set, a device whose updates
- * were all deferred would read as scanned with nothing outstanding.
+ * A source that could not be looked at is only absent from `coveredSources`.
+ * Third-party sources may be absent: they are often not there at all, and a
+ * failed one is shown beside the scan. Without the system's own source the
+ * report says nothing about the updates that matter most, so a device whose
+ * Windows Update scan fails while its package manager is clean is not scanned.
  *
- * Not a proof: a report limited to one source, one whose providers were all
- * skipped or failed (`coveredSources: []`), and a full one without coverage
+ * `storedRows` is smaller than the list when the new catalog row allowance
+ * deferred an update, or a row could not be written: that update was found and
+ * is not stored. With the time set, a device with only such updates would read
+ * as scanned with nothing outstanding.
+ *
+ * Not a proof: a report limited to one source, and a full one without coverage
  * (agents before #2217), which looks the same when a provider failed. The
  * combined `PUT /:id/patches` of the oldest agents is never one, for the same
  * reason: its body has neither `full` nor coverage, so an empty list there can
  * be a failed scan.
  */
 function provesFullScan(
-  data: { source?: string; full: boolean; coveredSources?: string[] },
+  data: { source?: string; full: boolean; coveredSources?: PatchSource[] },
   admission: PatchAdmission<unknown>,
-  allGranted: boolean,
+  osType: string | null,
+  storedRows: number,
 ): boolean {
-  return data.full && data.source === undefined && (data.coveredSources?.length ?? 0) > 0
-    && sweepIsSafe(admission) && allGranted;
+  const osSource = OS_PATCH_SOURCE[osType ?? ''];
+  return data.full && data.source === undefined
+    && osSource !== undefined && (data.coveredSources ?? []).includes(osSource)
+    && sweepIsSafe(admission) && storedRows === admission.admitted.length;
 }
 
 /**
- * Set the device's last patch scan time, on the report's own transaction, and
- * as its first statement: other writers that lock this device's rows take the
- * device row first (see agentOwnDeviceRow.ts, "LOCK ORDER").
+ * Set the device's last patch scan time, once the report is stored and
+ * committed, in a context of its own. Setting it with the rows would lock the
+ * device row for as long as the report is written, one statement after another
+ * for each patch, and every heartbeat of the device waits for that lock. Alone
+ * it also cannot invert the lock order (agentOwnDeviceRow.ts, "LOCK ORDER").
+ *
+ * In between, the device only reads as not scanned yet. An error is not caught:
+ * the agent then sends the report again. A new install that took the row over
+ * meanwhile has another agent id, so its row is left alone.
  */
-async function stampLastPatchScan(
-  executor: PatchIngestExecutor,
-  identity: { deviceId: string; agentId: string },
-): Promise<void> {
-  const stamped = await updateOwnDeviceRow(executor, identity, { lastPatchScanAt: new Date() });
+async function stampLastPatchScan(agent: AgentAuthContext, identity: { deviceId: string; agentId: string }): Promise<void> {
+  const stamped = await withDbAccessContext(agentOrgDbContext(agent), () =>
+    updateOwnDeviceRow(db, identity, { lastPatchScanAt: new Date() }));
   if (stamped.length === 0) {
-    console.warn(`[PATCHES] Agent ${identity.agentId}: last patch scan time not set, the device row no longer carries this agent id`);
+    console.warn(`[PATCHES] Agent ${identity.agentId}: last patch scan time not set, the device row is no longer this agent's`);
   }
 }
 
@@ -451,22 +466,15 @@ function deferredKeys(ordered: ReadonlyArray<Parameters<typeof catalogKeyOf>[0]>
  * the sweep makes such a key writable again instead of deferring it. In the
  * first context nothing is deferred, so the earlier read serves.
  *
- * `allGranted` tells `store`, before it writes, whether every key was in the
- * catalog or granted, so that nothing will be deferred.
- *
  * Returns null when the device is not visible.
  */
 async function storePatchReport<T>(
   agent: AgentAuthContext,
   agentId: string,
   keys: readonly CatalogKey[],
-  store: (
-    device: PatchIngestDevice,
-    loadPlan: (executor: PatchIngestExecutor) => Promise<CatalogPlan>,
-    allGranted: boolean,
-  ) => Promise<T>,
+  store: (device: PatchIngestDevice, loadPlan: (executor: PatchIngestExecutor) => Promise<CatalogPlan>) => Promise<T>,
 ): Promise<T | null> {
-  const attempt = (granted: ReadonlySet<string> | null, allGranted: boolean) =>
+  const attempt = (granted: ReadonlySet<string> | null) =>
     withDbAccessContext(agentOrgDbContext(agent), async () => {
       const device = await getDeviceForPatchIngest(agentId);
       if (!device) return { step: 'device_missing' as const };
@@ -475,21 +483,20 @@ async function storePatchReport<T>(
         const result = await store(device, async (executor) => ({
           existing: await loadExistingCatalogRows(executor, keys),
           granted,
-        }), allGranted);
+        }));
         return { step: 'stored' as const, result };
       }
 
       const existing = await loadExistingCatalogRows(db, keys);
       const newKeys = keys.map(catalogRowKey).filter((key) => !existing.has(key));
       if (newKeys.length > 0) return { step: 'needs_grant' as const, deviceId: device.id, newKeys };
-      const result = await store(device, async () => ({ existing, granted: new Set<string>() }), allGranted);
+      const result = await store(device, async () => ({ existing, granted: new Set<string>() }));
       return { step: 'stored' as const, result };
     });
 
-  let outcome = await attempt(null, true);
+  let outcome = await attempt(null);
   if (outcome.step === 'needs_grant') {
-    const granted = await new NewCatalogRowAllowance(outcome.deviceId).admit(outcome.newKeys);
-    outcome = await attempt(granted, outcome.newKeys.every((key) => granted.has(key)));
+    outcome = await attempt(await new NewCatalogRowAllowance(outcome.deviceId).admit(outcome.newKeys));
   }
   return outcome.step === 'stored' ? outcome.result : null;
 }
@@ -945,9 +952,8 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
 
   // Sorted before any context opens: see patchCatalogWrites.ts.
   const ordered = sortByCatalogKey(pending.admitted);
-  const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan, allGranted) => {
+  const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan) => {
     const counts = await db.transaction(async (tx) => {
-      if (provesFullScan(data, pending, allGranted)) await stampLastPatchScan(tx, { deviceId: device.id, agentId });
       if (!sweepIsSafe(pending)) {
         console.warn(`[PATCHES] Agent ${agentId} pending scan had refused rows — skipping tombstone sweep this cycle`);
       } else if (data.full) {
@@ -977,12 +983,13 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
       return upsertPendingPatches(tx, device, ordered, await loadPlan(tx));
     });
     await pruneStaleTombstones(db, device.id, device.orgId);
-    return { deviceId: device.id, ...counts };
+    return { deviceId: device.id, osType: device.osType, ...counts };
   });
   if (!stored) {
     return c.json({ error: 'Device not found' }, 404);
   }
-  const { deviceId, processed: pendingCount, deferred } = stored;
+  const { deviceId, osType, processed: pendingCount, deferred } = stored;
+  if (provesFullScan(data, pending, osType, pendingCount)) await stampLastPatchScan(agent, { deviceId, agentId });
   logDeferred(agentId, deferred);
 
   writeAuditEvent(c, {

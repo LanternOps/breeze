@@ -12,9 +12,10 @@ const SCANNABLE_LINUX = '^(linux )?(debian|ubuntu|raspbian|linuxmint|pop|kali|rh
 /**
  * Whether the device of the outer statement ever sent a patch scan:
  *
- * - it reported a full scan (`devices.last_patch_scan_at`), also one that found
- *   nothing. Tested first: it reads nothing but the device row. The other two
- *   are for agents that do not send such a report; or
+ * - it reported a full scan that covered the updates of its operating system
+ *   (`devices.last_patch_scan_at`), also one that found nothing. Tested first:
+ *   it reads nothing but the device row. The other two are for agents that do
+ *   not send such a report; or
  * - it has a `device_patches` row, installed or outstanding, from any source; or
  * - a scan that someone asked for completed and found nothing. It leaves no
  *   row: an up to date Linux device has none, because its installed packages

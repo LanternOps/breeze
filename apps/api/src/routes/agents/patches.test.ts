@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withDbAccessContext } from '../../db';
 import { devices, patches } from '../../db/schema';
 import * as enrichmentModule from '../../services/thirdPartyEnrichment';
 import * as auditEvents from '../../services/auditEvents';
@@ -77,6 +77,8 @@ vi.mock('../../db', () => ({
     transaction: vi.fn(),
     // tombstone prune (#1004) runs after the scan txn via db.delete(...).where(...)
     delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+    // The last patch scan time, set on its own once a report is stored.
+    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => updateResult()) })) })),
   },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -943,19 +945,30 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     return calls;
   }
 
-  /** Every UPDATE of one request, in order: the table, what it set and its condition. */
+  /**
+   * Every UPDATE of one request, in order: the table, what it set, its condition,
+   * and the number of the request's database contexts it ran in and that were done.
+   */
   async function updatesOf(body: Record<string, unknown>, path = 'patches/pending', stampedRows?: unknown[]) {
     const { tx } = mockPatchInsertTx();
-    const updates: Array<{ table: unknown; set: Record<string, unknown>; where: unknown }> = [];
+    const contexts = { opened: 0, done: 0 };
+    const updates: Array<{ table: unknown; set: Record<string, unknown>; where: unknown; context: number; done: number }> = [];
     const update = vi.fn((table: unknown) => ({
       set: vi.fn((set: Record<string, unknown>) => ({
         where: vi.fn((where: unknown) => {
-          updates.push({ table, set, where });
+          updates.push({ table, set, where, context: contexts.opened, done: contexts.done });
           return updateResult(stampedRows);
         }),
       })),
     }));
     tx.update = update as never;
+    vi.mocked(db.update).mockImplementation(update as never);
+    vi.mocked(withDbAccessContext).mockImplementation(async (_ctx, fn) => {
+      contexts.opened += 1;
+      const result = await fn();
+      contexts.done += 1;
+      return result;
+    });
     vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
     const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/${path}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -964,15 +977,41 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     return updates;
   }
 
-  it('a full scan with a covered source sets the device\'s last patch scan time first, on its own row only', async () => {
-    const updates = await updatesOf({ full: true, coveredSources: ['linux'], patches: [] });
-    expect(updates.map((u) => u.table)).toEqual([tables.devices, tables.devicePatches]);
-    expect(updates[0]!.set).toEqual({ lastPatchScanAt: expect.any(Date) });
-    expect(JSON.stringify(updates[0]!.where)).toContain(DEVICE_ID);
-    expect(JSON.stringify(updates[0]!.where)).toContain(AGENT_ID);
+  // The device row stays locked until the transaction that updates it ends, and
+  // the device's heartbeats wait for that lock.
+  it('sets the last patch scan time in a context of its own, after the one that stored the report', async () => {
+    const updates = await updatesOf({
+      full: true, coveredSources: ['microsoft'], patches: [{ name: 'KB5000001', source: 'microsoft', externalId: 'KB5000001' }],
+    });
+    expect(updates.map((u) => u.table)).toEqual([tables.devicePatches, tables.devices]);
+    const stamp = updates[1]!;
+    expect(stamp.context).toBeGreaterThan(updates[0]!.context);
+    expect(stamp.done).toBe(stamp.context - 1);
+    expect(stamp.set).toEqual({ lastPatchScanAt: expect.any(Date) });
+    expect(JSON.stringify(stamp.where)).toContain(DEVICE_ID);
+    expect(JSON.stringify(stamp.where)).toContain(AGENT_ID);
+  });
+
+  it.each([
+    ['windows', ['microsoft'], true],
+    ['windows', ['microsoft', 'third_party'], true],
+    ['windows', ['third_party'], false],
+    ['macos', ['apple'], true],
+    ['macos', ['third_party'], false],
+    ['linux', ['linux'], true],
+    ['linux', ['custom', 'third_party'], false],
+    // The operating system decides, not the first source that is one.
+    ['linux', ['microsoft'], false],
+  ])('an empty full scan of a %s device that covered %j sets the time: %s', async (osType, coveredSources, wanted) => {
+    mockDeviceLookup(osType);
+    const updated = (await updatesOf({ full: true, coveredSources, patches: [] })).map((u) => u.table);
+    expect(updated.includes(tables.devices)).toBe(wanted);
+    // The sweep of the sources that were looked at does not depend on it.
+    expect(updated).toContain(tables.devicePatches);
   });
 
   it('a report that does not prove a full scan does not touch the device row', async () => {
+    mockDeviceLookup('linux');
     const refused = { name: 'x', source: 'linux', externalId: 'x\u0000y' };
     for (const [name, body, path] of [
       ['one source', { source: 'linux', patches: [] }],
@@ -988,9 +1027,9 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     }
   });
 
-  it('says so in the log when the device row no longer carries the agent id', async () => {
+  it('says so in the log when the device row is no longer this agent\'s', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await updatesOf({ full: true, coveredSources: ['linux'], patches: [] }, undefined, []);
+    await updatesOf({ full: true, coveredSources: ['microsoft'], patches: [] }, undefined, []);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('last patch scan time not set'));
     warn.mockRestore();
   });

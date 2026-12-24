@@ -8,7 +8,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemDbAccessContext } from '../../db';
@@ -19,6 +19,7 @@ import { NewCatalogRowAllowance } from '../../routes/agents/patchCatalogAllowanc
 import { deviceRoutes } from '../../routes/devices';
 import { patchRoutes } from '../../routes/patches';
 import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
+import * as enrichment from '../../services/thirdPartyEnrichment';
 import {
   createDevice,
   createIntegrationTestClient,
@@ -170,13 +171,14 @@ describe('an empty full patch scan report', () => {
     expect(new Date(row.lastScannedAt).toISOString()).toBe(at.toISOString());
   });
 
-  it('sets the time only for a full scan that looked at a source and whose rows were all accepted', async () => {
+  it('sets the time only for a full scan that looked at the updates of the system itself and whose rows were all accepted', async () => {
     const device = await linuxDevice();
     const refused = { ...item('linux'), externalId: 'x\u0000y' };
     for (const [name, body, path] of [
       ['one source', { source: 'linux', patches: [] }],
       ['one source, marked full', { source: 'linux', full: true, coveredSources: ['linux'], patches: [] }],
       ['no covered source', { full: true, coveredSources: [], patches: [] }],
+      ['not the source of the operating system itself', { full: true, coveredSources: ['third_party'], patches: [] }],
       ['full without coverage (older agent)', { full: true, patches: [] }],
       ['not full', { coveredSources: ['linux'], patches: [] }],
       ['a refused row', { full: true, coveredSources: ['linux'], patches: [refused] }],
@@ -208,6 +210,28 @@ describe('an empty full patch scan report', () => {
     await stored(device, body);
     expect(await lastScan(device)).not.toBeNull();
     expect(await devicePage(device)).toMatchObject({ compliancePercent: 0 });
+  });
+
+  it('does not hold the device row while the rows are stored, so a heartbeat does not wait for a long report', async () => {
+    const device = await linuxDevice();
+    const lockedAt: string[] = [];
+    const probe = async (at: string) => {
+      const [row] = await getTestDb().execute(sql`SELECT 1 FROM ${devices} WHERE id = ${device.id} FOR NO KEY UPDATE SKIP LOCKED`);
+      if (!row) lockedAt.push(at);
+    };
+    // Called once for each row, while the report is being written.
+    const original = enrichment.enrichFromCatalog;
+    let calls = 0;
+    const enrich = vi.spyOn(enrichment, 'enrichFromCatalog')
+      .mockImplementation(async (input) => { await probe(`row ${++calls}`); return original(input); });
+    try {
+      await stored(device, { full: true, coveredSources: ['linux'], patches: [item('linux'), item('linux'), item('linux')] });
+    } finally {
+      enrich.mockRestore();
+    }
+    expect(calls).toBe(3);
+    expect(lockedAt).toEqual([]);
+    expect(await lastScan(device)).not.toBeNull();
   });
 
   it('changes nothing for a device of another organization', async () => {
