@@ -1116,14 +1116,15 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
     document.title = 'Policy | Breeze RMM';
     readsInTurn([good, () => answer(status)]);
     await open();
-    expect(document.title).toBe('Test Policy · Policy | Breeze RMM');
+    // The title is set after the page is drawn, so a slow machine can see the page first.
+    await waitFor(() => expect(document.title).toBe('Test Policy · Policy | Breeze RMM'));
     await closeDrawer();
     expect(await screen.findByTestId(testId)).toBeInTheDocument();
     expect(screen.queryByTestId('patch-tab-editor')).toBeNull();
     expect(screen.queryByTestId('config-policy-reread-refused')).toBeNull();
     expect(guarded()).toBe(false);
     // The browser tab no longer names a policy that is not shown.
-    expect(document.title).toBe('Policy | Breeze RMM');
+    await waitFor(() => expect(document.title).toBe('Policy | Breeze RMM'));
   });
 
   it.each([
