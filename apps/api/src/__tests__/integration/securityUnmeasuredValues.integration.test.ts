@@ -224,7 +224,7 @@ describe('the securityStatus projection of the device list', () => {
     }, '/query/export');
     expect(res.status).toBe(200);
     const rows = (await res.text()).trim().split('\n').slice(1).map((line) => line.trim().split(',').map((cell) => cell.replace(/^"|"$/g, '')));
-    expect(Object.fromEntries(rows.map(([host, ...cells]) => [host, cells]))).toEqual({
+    expect(Object.fromEntries(rows.map(([host, , ...cells]) => [host, cells]))).toEqual({
       good: ['encrypted', 'Yes'], bad: ['unencrypted', 'No'], blank: ['unknown', 'Unknown'],
       partly: ['encrypted', 'Unknown'], silent: ['Not reported', 'Not reported'],
     });
