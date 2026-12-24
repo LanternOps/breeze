@@ -11,6 +11,8 @@ COPY packages/extension-sdk/package.json ./packages/extension-sdk/
 COPY packages/extension-web-sdk/package.json ./packages/extension-web-sdk/
 COPY packages/extension-testkit/package.json ./packages/extension-testkit/
 COPY ee/workspace/package.json ./ee/workspace/
+COPY ee/cipp/package.json ./ee/cipp/
+COPY ee/hudu/package.json ./ee/hudu/
 RUN pnpm install --frozen-lockfile
 
 FROM base AS builder
@@ -22,9 +24,13 @@ COPY --from=deps /app/packages/extension-sdk/node_modules ./packages/extension-s
 COPY --from=deps /app/packages/extension-web-sdk/node_modules ./packages/extension-web-sdk/node_modules
 COPY --from=deps /app/packages/extension-testkit/node_modules ./packages/extension-testkit/node_modules
 COPY --from=deps /app/ee/workspace/node_modules ./ee/workspace/node_modules
+COPY --from=deps /app/ee/cipp/node_modules ./ee/cipp/node_modules
+COPY --from=deps /app/ee/hudu/node_modules ./ee/hudu/node_modules
 COPY . .
 RUN pnpm --filter @breeze/api build
 RUN pnpm --filter @breeze/ext-workspace build:web
+RUN pnpm --filter @breeze/ext-cipp build:web
+RUN pnpm --filter @breeze/ext-hudu build:web
 # Create a self-contained deployment (resolves pnpm symlinks).
 # pnpm 10's deploy command requires workspace deps be declared injected.
 # TODO: declare @breeze/shared (and other workspace deps) as injected in
@@ -91,6 +97,12 @@ COPY --from=builder --chown=hono:nodejs /app/apps/api/assets ./assets
 COPY --from=builder --chown=hono:nodejs /app/ee/workspace/migrations ./ee/workspace/migrations
 COPY --from=builder --chown=hono:nodejs /app/ee/workspace/manifest.json ./ee/workspace/manifest.json
 COPY --from=builder --chown=hono:nodejs /app/ee/workspace/dist ./ee/workspace/dist
+COPY --from=builder --chown=hono:nodejs /app/ee/cipp/migrations ./ee/cipp/migrations
+COPY --from=builder --chown=hono:nodejs /app/ee/cipp/manifest.json ./ee/cipp/manifest.json
+COPY --from=builder --chown=hono:nodejs /app/ee/cipp/dist ./ee/cipp/dist
+COPY --from=builder --chown=hono:nodejs /app/ee/hudu/migrations ./ee/hudu/migrations
+COPY --from=builder --chown=hono:nodejs /app/ee/hudu/manifest.json ./ee/hudu/manifest.json
+COPY --from=builder --chown=hono:nodejs /app/ee/hudu/dist ./ee/hudu/dist
 
 # YARA pre-check binary (services/yaraPrecheck.ts default path), root-owned.
 COPY --from=yarac /out/breeze-yarac /usr/local/bin/breeze-yarac
