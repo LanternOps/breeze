@@ -125,7 +125,6 @@
     "viewTicket": "Voir le ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Mettez cette alerte en silence — arrête les notifications sans la résoudre",
     "suppress": "Masquer",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignorer définitivement — masque définitivement cette alerte (l’expiration de la garantie ne déclenchera pas de nouvelle alerte pour la même date de fin ; les autres conditions peuvent toujours ouvrir une nouvelle alerte si elles se reproduisent)",
     "dismiss": "Ignorer",
     "markAsSeenStopsEscalationButKeeps": "Marquer comme vu — arrête l’escalade mais reste en alerte active",
     "acknowledge": "Accuser réception",
@@ -150,7 +149,8 @@
       "sent": "Envoyé",
       "failed": "Échec",
       "pending": "En attente"
-    }
+    },
+    "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée ; filtrez par statut pour la voir."
   },
   "alertFilters": {
     "category": "Alerte",
@@ -210,7 +210,6 @@
     "ack": "Acquitter",
     "closeThisAlertMarksTheIssueAs": "Fermez cette alerte — marque le problème comme résolu",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Mettez cette alerte en silence — arrête les notifications sans la résoudre",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignorer définitivement — masque définitivement cette alerte (l’expiration de la garantie ne déclenchera pas de nouvelle alerte pour la même date de fin ; les autres conditions peuvent toujours ouvrir une nouvelle alerte si elles se reproduisent)",
     "dismiss": "Ignorer",
     "selectAlert": "Sélectionner {{title}}",
     "openIncidentGroup": "Groupe d’incident ouvert {{groupId}}",
@@ -234,7 +233,8 @@
       "resolved": "Résolu",
       "suppressed": "Masqué",
       "dismissed": "Ignoré"
-    }
+    },
+    "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée ; filtrez par statut pour la voir."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Règle d’alerte de chargement...",
@@ -467,7 +467,6 @@
     "tryAgain": "Réessayer",
     "alerts": "Alertes",
     "alert": "alerte",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Les alertes ignorées sont définitivement cachées. L’expiration de la garantie ne se réalerte pas pour la même date de fin ; D’autres alertes peuvent toujours être déclenchées à neuf si leur état réapparaît.",
     "allClear": "Tout est clair",
     "noActiveAlertsYourFleetIsHealthy": "Aucune alerte active. Votre flotte est en bonne santé.",
     "noDevicesTitle": "Aucun appareil pour le moment",
@@ -513,10 +512,11 @@
     "bulkNoneLeft": "Aucune de ces alertes n’est restée telle qu’au moment de la question. Il n’y a rien à confirmer.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerte ?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
-    "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>."
+    "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
+    "failedToFetchSummary": "Le nombre d’alertes n’a pas pu être lu.",
+    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin ; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit."
   },
   "alertsSummary": {
-    "activeAlerts": "Alertes actives",
     "vsYesterday": "contre hier :",
     "total": "Total",
     "alerts": "Alertes",
@@ -531,7 +531,8 @@
       "info": "Information"
     },
     "severityAlertCount_one": "{{count}} {{severity}} alerte",
-    "severityAlertCount_other": "{{count}} {{severity}} alertes"
+    "severityAlertCount_other": "{{count}} {{severity}} alertes",
+    "activeAndAcknowledged": "Alertes actives et acquittées"
   },
   "alertsTabStrip": {
     "alertsSections": "Sections Alertes",

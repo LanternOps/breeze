@@ -44,14 +44,25 @@
       "codeValidationFailed": "Le impostazioni salvate non sono più valide",
       "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
       "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
-      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta."
+      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_other": "Disattivare {{formatted}} monitor?",
+      "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
+      "attached_one": "{{formatted}} di questi è associato a criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_other": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri.",
+      "disableTitle": "Disattivare {{formatted}} monitor?",
+      "attached": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri."
     },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
       "description": "Associa i monitor integrati a una policy."
-    }
+    },
+    "attachedOne_one": "È associato a {{formatted}} criterio: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
+    "attachedOne_other": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
+    "attachedOne": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
   "lifecycle": {
     "autoResolveOn": "Attivo",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Impossibile caricare i valori predefiniti del ciclo di vita.",
       "save": "Impossibile salvare i valori predefiniti del ciclo di vita."
-    }
+    },
+    "readOnlyOrg": "Non hai l’autorizzazione per modificare questi valori predefiniti."
   },
   "editor": {
     "attachedToPolicy": "Monitor creato e collegato alla policy",

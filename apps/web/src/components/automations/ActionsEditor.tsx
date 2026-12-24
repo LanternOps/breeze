@@ -5,6 +5,10 @@ import { useChannelTypeLabel } from './channelTypeLabel';
 import type { TFunction } from 'i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { RunContextSelect } from '../common/RunContext';
+import InlineEntityPicker from '../configurationPolicies/featureTabs/InlineEntityPicker';
+import type { ScriptParameter } from '../scripts/ScriptFormSchema';
+import ScriptParametersForm from '../scripts/ScriptParametersForm';
+import { shownParameters } from './actionParameters';
 
 type ScriptsT = TFunction<'scripts'>;
 
@@ -12,7 +16,14 @@ type ScriptsT = TFunction<'scripts'>;
 // module for its default export) — a back-edge there would recreate the
 // circular-init hazard `automationActions.ts` documents for the shared
 // validators. Trivial one-line shapes; duplication is cheaper than the risk.
-export type Script = { id: string; name: string; orgId?: string | null; runAs?: 'system' | 'user' | 'elevated' };
+export type Script = {
+  id: string;
+  name: string;
+  orgId?: string | null;
+  runAs?: 'system' | 'user' | 'elevated';
+  /** What the script asks for. Absent or null: nothing. */
+  parameters?: ScriptParameter[] | null;
+};
 export type NotificationChannel = { id: string; name: string; type: string; orgId?: string | null };
 export type SoftwareCatalogItem = { id: string; name: string; vendor?: string; orgId?: string | null };
 
@@ -57,6 +68,10 @@ export interface ActionsEditorProps {
   scriptsNotice?: ReactNode;
   softwareNotice?: ReactNode;
   channelsNotice?: ReactNode;
+  /** Save is held while an action names a channel that does not exist any more: said at the field. */
+  holdsRemovedChannels?: boolean;
+  /** Per row, what is missing from the script's parameters: said below them. */
+  parameterProblems?: ReadonlyMap<number, string>;
 }
 
 /**
@@ -91,6 +106,8 @@ export default function ActionsEditor({
   scriptsNotice,
   softwareNotice,
   channelsNotice,
+  holdsRemovedChannels = false,
+  parameterProblems,
 }: ActionsEditorProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -114,6 +131,10 @@ export default function ActionsEditor({
     const name = stored.find((entry) => entry.id === id)?.name ?? String(id);
     return loaded ? t('automationForm.notInList', { name }) : name;
   };
+
+  const channelRemoved = (id: unknown) =>
+    holdsRemovedChannels && Boolean(id) && !notificationChannels.some((channel) => channel.id === id);
+  const scriptOf = (id: unknown) => [...scripts, ...storedScripts].find((script) => script.id === id);
 
   // `errors` is keyed by the same dotted path react-hook-form uses to
   // register fields, so a nested field-array name (e.g. 'recurrenceActions')
@@ -163,28 +184,43 @@ export default function ActionsEditor({
 
                   {watchActions?.[index]?.type === 'run_script' && (
                     <div className="space-y-2">
-                      <label htmlFor={`action-${index}-script`} className="text-xs font-medium text-muted-foreground">
-                        {t('automationForm.fields.script')}
-                      </label>
-                      <select
+                      <InlineEntityPicker
                         id={`action-${index}-script`}
-                        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                        {...register(`${name}.${index}.scriptId`)}
+                        testId={`action-${index}-script`}
+                        label={t('automationForm.fields.script')}
+                        placeholder={t('automationForm.placeholders.selectScript')}
+                        items={scripts}
                         value={(watchActions?.[index]?.scriptId as string | undefined) ?? ''}
-                      >
-                        <option value="">{t('automationForm.placeholders.selectScript')}</option>
-                        <UnlistedOption
-                          value={watchActions?.[index]?.scriptId}
-                          items={scripts}
-                          label={unlistedLabel(watchActions?.[index]?.scriptId, storedScripts, scriptsLoaded)}
-                        />
-                        {scripts.map((script) => (
-                          <option key={script.id} value={script.id}>
-                            {script.name}
-                          </option>
-                        ))}
-                      </select>
+                        unlistedLabel={unlistedLabel(watchActions?.[index]?.scriptId, storedScripts, scriptsLoaded)}
+                        onChange={(id) => {
+                          setValue(`${name}.${index}.scriptId`, id, { shouldDirty: true });
+                          // The answers to one script's questions are none to another's.
+                          setValue(`${name}.${index}.parameters`, {}, { shouldDirty: true }); // not undefined: the form library cannot compare that
+                        }}
+                      />
                       {scriptsNotice}
+                      {(scriptOf(watchActions?.[index]?.scriptId)?.parameters?.length ?? 0) > 0 && (
+                        <div className="rounded-md border bg-background p-3" data-testid={`action-${index}-parameters`}>
+                          <ScriptParametersForm
+                            parameters={scriptOf(watchActions?.[index]?.scriptId)!.parameters!}
+                            values={shownParameters(
+                              scriptOf(watchActions?.[index]?.scriptId)!.parameters!,
+                              (watchActions?.[index]?.parameters as Record<string, unknown> | undefined) ?? {},
+                            )}
+                            onChange={(parameter, value) => {
+                              const { [parameter]: _old, ...rest } = (watchActions?.[index]?.parameters as Record<string, unknown> | undefined) ?? {};
+                              // An emptied field is no value: the script's own default is used then.
+                              const next = value === '' ? rest : { ...rest, [parameter]: value };
+                              setValue(`${name}.${index}.parameters`, next, { shouldDirty: true });
+                            }}
+                          />
+                          {parameterProblems?.has(index) && (
+                            <p role="alert" data-testid={`action-${index}-parameters-problem`} className="mt-2 text-sm text-destructive">
+                              {parameterProblems.get(index)}
+                            </p>
+                          )}
+                        </div>
+                      )}
                       <label
                         htmlFor={`action-${index}-run-as`}
                         className="text-xs font-medium text-muted-foreground"
@@ -194,8 +230,7 @@ export default function ActionsEditor({
                       <RunContextSelect
                         allowScriptDefault
                         scriptDefault={
-                          [...scripts, ...storedScripts].find((s) => s.id === (watchActions?.[index]?.scriptId as string | undefined))
-                            ?.runAs ?? null
+                          scriptOf(watchActions?.[index]?.scriptId)?.runAs ?? null
                         }
                         value={(watchActions?.[index]?.runAs as 'system' | 'user' | 'elevated' | null) ?? null}
                         onChange={(next) =>
@@ -250,6 +285,8 @@ export default function ActionsEditor({
                             id={`action-${index}-notification-channel`}
                             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             value={channelField.value ?? ''}
+                            aria-invalid={channelRemoved(channelField.value) || undefined}
+                            aria-describedby={channelRemoved(channelField.value) ? `action-${index}-channel-removed` : undefined}
                           >
                             <option value="">{t('automationForm.placeholders.selectChannel')}</option>
                             <UnlistedOption
@@ -265,6 +302,11 @@ export default function ActionsEditor({
                           </select>
                         )}
                       />
+                      {channelRemoved(watchActions?.[index]?.notificationChannelId) && (
+                        <p id={`action-${index}-channel-removed`} data-testid={`action-${index}-channel-removed`} className="text-sm text-destructive">
+                          {t('automationForm.channels.removedAction')}
+                        </p>
+                      )}
                       {channelsNotice}
                     </div>
                   )}

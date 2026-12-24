@@ -14,6 +14,7 @@ vi.mock('./ScriptExecutionModal', () => ({
 }));
 
 import ScriptExecutionsPage from './ScriptExecutionsPage';
+import { useAuthStore } from '../../stores/auth';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 type Run = { id: string; deviceId: string; deviceHostname: string; status: string; startedAt: string };
@@ -41,6 +42,7 @@ const deferred = () => { let open!: () => void; const wait = new Promise<void>((
 
 beforeEach(() => {
   window.location.hash = '';
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'execute' }] } as never });
   runs = { s1: Array.from({ length: 120 }, (_, i) => run(i + 1, i % 40 === 5 ? 'failed' : 'completed')) };
   hold = null;
   failing = null;

@@ -14,7 +14,7 @@ import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
-import { showBulkResult } from '../shared/list/bulkResultToast';
+import { showBulkResult, type BulkResultAction } from '../shared/list/bulkResultToast';
 import type { ObjectAction } from '../shared/list/types';
 import { formatNumber } from '../../lib/i18n/format';
 import { getFlow } from './api';
@@ -23,6 +23,8 @@ import { FlowEnableDialog } from './FlowEnableDialog';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export type FlowBulkAction = 'enable' | 'disable' | 'delete_draft';
+
+const DONE: Record<FlowBulkAction, BulkResultAction> = { enable: 'enabled', disable: 'disabled', delete_draft: 'deleted' };
 
 type FlowAction = ObjectAction<FlowSummaryDto, unknown>;
 type Translate = (key: string) => string;
@@ -181,7 +183,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
           friendly: (code) => (code === 'interactive_session_required' ? t('enable.interactiveRequired') : undefined),
           parseSuccess: parseResult,
         });
-        showBulkResult(result, codeLabels(t));
+        showBulkResult(result, codeLabels(t), { action: DONE[action], nameOf: (id) => rows.find((row) => row.id === id)?.name });
         return rows.filter(({ id }) => result.results.some((item) => item.id === id && item.outcome === 'succeeded'));
       } catch (err) {
         if (err instanceof ActionError) return []; // 401: the auth redirect handles it; others: runAction toasted

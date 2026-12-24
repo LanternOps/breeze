@@ -207,6 +207,10 @@ export default function AutomationList({
   const totalPages = Math.ceil(filteredAutomations.length / pageSize);
   // Fewer jobs than before (another read, a deleted one): the last page, not an empty one.
   const page = Math.min(currentPage, Math.max(1, totalPages));
+  // As the number on the Jobs tab: a job that lives on as a flow, or that an AI agent keeps, is listed beside them.
+  const isOwn = (automation: Automation) => automation.conversion?.state !== 'switched' && typeof automation.managedByAgentId !== 'string';
+  const movedCount = automations.filter((automation) => automation.conversion?.state === 'switched').length;
+  const agentCount = automations.filter((automation) => !isOwn(automation)).length - movedCount;
   const startIndex = (page - 1) * pageSize;
   const paginatedAutomations = filteredAutomations.slice(startIndex, startIndex + pageSize);
 
@@ -216,8 +220,15 @@ export default function AutomationList({
         <div>
           <h2 className="text-lg font-semibold">{t('automationList.title')}</h2>
           {whole ? (
-            <p className="text-sm text-muted-foreground">
-              {t('automationList.summary', { shown: filteredAutomations.length, total: automations.length })}
+            <p data-testid="automations-summary" className="text-sm text-muted-foreground">
+              {[
+                t('automationList.summary', {
+                  shown: formatNumber(filteredAutomations.filter(isOwn).length),
+                  total: formatNumber(automations.filter(isOwn).length),
+                }),
+                movedCount > 0 && t('automationList.movedToFlows', { count: movedCount, formatted: formatNumber(movedCount) }),
+                agentCount > 0 && t('automationList.managedByAgents', { count: agentCount, formatted: formatNumber(agentCount) }),
+              ].filter(Boolean).join(' · ')}
             </p>
           ) : read?.state === 'reading' ? (
             <p role="status" data-testid="automations-reading" className="text-sm text-muted-foreground">
@@ -393,6 +404,8 @@ export default function AutomationList({
                       >
                         <input
                           type="checkbox"
+                          role="switch"
+                          aria-label={t('automationList.actions.enabledNamed', { name: automation.name })}
                           checked={automation.enabled}
                           onChange={e => onToggle?.(automation, e.target.checked)}
                           disabled={locked}
@@ -447,6 +460,7 @@ export default function AutomationList({
                           type="button"
                           onClick={() => onRun?.(automation)}
                           disabled={!automation.enabled || locked || running?.has(automation.id)}
+                          aria-label={running?.has(automation.id) ? t('automationsPage.run.starting') : t('automationList.actions.runNowNamed', { name: automation.name })}
                           aria-busy={running?.has(automation.id) || undefined}
                           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                           title={locked ? lockedHint : running?.has(automation.id) ? t('automationsPage.run.starting') : t('automationList.actions.runNow')}
@@ -457,6 +471,7 @@ export default function AutomationList({
                         <button
                           type="button"
                           onClick={() => onEdit?.(automation)}
+                          aria-label={t('automationList.actions.editNamed', { name: automation.name })}
                           disabled={locked}
                           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                           title={locked ? lockedHint : t('common:actions.edit')}
@@ -468,6 +483,8 @@ export default function AutomationList({
                           <button
                             type="button"
                             onClick={() => setMenuOpenId(menuOpenId === automation.id ? null : automation.id)}
+                            aria-label={t('automationList.actions.moreNamed', { name: automation.name })}
+                            aria-expanded={menuOpenId === automation.id}
                             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                             data-testid={`automation-menu-${automation.id}`}
                           >

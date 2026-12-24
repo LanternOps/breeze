@@ -44,14 +44,25 @@
       "codeValidationFailed": "As configurações salvas não são mais válidas",
       "deleteConfirm": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
       "deleteConfirm_one": "Excluir {{formatted}} monitor? A regra de alerta e a automação de resposta dele também são removidas.",
-      "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas."
+      "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
+      "disableTitle_one": "Desativar este monitor?",
+      "disableTitle_other": "Desativar {{formatted}} monitores?",
+      "disableMessage": "Um monitor desativado não gera alertas até ser ativado de novo.",
+      "attached_one": "{{formatted}} deles está anexado a políticas: os alertas dele param nos dispositivos dessas políticas.",
+      "attached_other": "{{formatted}} deles estão anexados a políticas: os alertas deles param nos dispositivos dessas políticas.",
+      "disableTitle": "Desativar {{formatted}} monitores?",
+      "attached": "{{formatted}} deles estão anexados a políticas: os alertas deles param nos dispositivos dessas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {
       "title": "Recomendados",
       "description": "Anexe os monitores integrados a uma política."
-    }
+    },
+    "attachedOne_one": "Está anexado a {{formatted}} política: os alertas dele param nos dispositivos dessa política.",
+    "attachedOne_other": "Está anexado a {{formatted}} políticas: os alertas dele param nos dispositivos dessas políticas.",
+    "readOnly": "Você não tem permissão para alterar monitores.",
+    "attachedOne": "Está anexado a {{formatted}} políticas: os alertas dele param nos dispositivos dessas políticas."
   },
   "lifecycle": {
     "autoResolveOn": "Ativado",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Não foi possível carregar os padrões do ciclo de vida.",
       "save": "Não foi possível salvar os padrões do ciclo de vida."
-    }
+    },
+    "readOnlyOrg": "Você não tem permissão para alterar estes padrões."
   },
   "editor": {
     "attachedToPolicy": "Monitor criado e anexado à política",

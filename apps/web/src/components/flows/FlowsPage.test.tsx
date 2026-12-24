@@ -134,7 +134,7 @@ describe('FlowsPage', () => {
     await screen.findByTestId('flow-table-row-9f1c0f4e-0000-4000-8000-000000000001');
     const link = screen.getByTestId('flows-new');
     expect(link.getAttribute('href')).toBe('/flows/new');
-    expect(link.textContent).toBe('New Automation');
+    expect(link.textContent).toBe('New automation');
     unmount();
 
     perms.write = false;

@@ -150,15 +150,15 @@ describe('FlowStepList step badges and defaults (#9937)', () => {
   it('shows the schema defaults when a stored step omits onFailure and timeoutSec', () => {
     const bare = { id: 'clean', tool: 'run_script', input: {}, approval: 'default' } as never;
     render(<FlowStepList steps={[bare]} summaries={[summary('clean', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('stop');
-    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('300s');
+    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('Stop');
+    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('5 minutes');
   });
 
   it('shows the stored onFailure and timeoutSec when present', () => {
     const custom = { id: 'go', tool: 'run_script', input: {}, approval: 'default', onFailure: 'continue', timeoutSec: 900 } as never;
     render(<FlowStepList steps={[custom]} summaries={[summary('go', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('continue');
-    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('900s');
+    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('Continue');
+    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('15 minutes');
   });
 });
 
@@ -205,7 +205,7 @@ describe('FlowStepList names instead of ids', () => {
     expect(channel.textContent).toBe('Open delivery settings');
     expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
     expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
-    expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain(`Script ${other}`);
+    expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
   });
 
   it('links the script of a run_script step, and leaves a value from the run as text', async () => {
@@ -282,12 +282,12 @@ describe('FlowStepList names instead of ids', () => {
     warn.mockRestore();
   });
 
-  it('falls back to the id when the list loads but does not contain it', async () => {
+  it('says that the script is not there when the list loads but does not contain it, with the id on hover', async () => {
     fetchWithAuth.mockResolvedValue(json({ data: [{ id: 'other', name: 'Other' }] }));
     render(runStep());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('A script that was deleted or that you cannot see'));
+    expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
   it('follows pagination so a script beyond the first page still resolves', async () => {

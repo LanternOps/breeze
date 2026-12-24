@@ -337,7 +337,7 @@ export default function AutomationTriggerList({
             className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
             data-testid="flow-editor-event-unavailable"
           >
-            {w.message}
+            {tFlows("enable.eventNotDurable")}
           </p>
         ))}
 

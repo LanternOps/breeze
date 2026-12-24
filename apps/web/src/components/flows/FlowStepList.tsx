@@ -4,6 +4,7 @@ import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
 import { EntityLink } from '../shared/EntityLink';
+import { formatSeconds } from './flowRunFormat';
 import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
 
 const STEP_HASH_PREFIX = 'step-';
@@ -99,6 +100,8 @@ function ScriptLine({ id, names }: { id: string; names: FlowStepNames }) {
   const text = (scriptId: string) => t('step.fleet.script', { scriptId });
   const name = names.scripts.get(id);
   const [before, after] = text(SLOT).split(SLOT);
+  // The id stays on the line around it, as its title. A value that the run fills in is no id.
+  if (name === undefined && names.scriptsRead && id && !id.includes('{{')) return <span className="font-sans">{t('step.fleet.scriptUnknown')}</span>;
   return <>{name === undefined ? text(id) : <>{before}<EntityLink kind="script" id={id} name={name} />{after}</>}</>;
 }
 
@@ -270,14 +273,16 @@ export function FlowStepList({
                 )}
                 <div>
                   <dt className="text-muted-foreground">{t('step.onFailure')}</dt>
-                  <dd className="font-mono" data-testid={`flow-step-${step.id}-on-failure`}>
-                    {step.onFailure ?? FLOW_STEP_DEFAULTS.onFailure}
+                  <dd data-testid={`flow-step-${step.id}-on-failure`}>
+                    {(step.onFailure ?? FLOW_STEP_DEFAULTS.onFailure) === 'continue'
+                      ? t('flowEditor.form.onFailure.continue')
+                      : t('flowEditor.form.onFailure.stop')}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">{t('step.timeout')}</dt>
-                  <dd className="font-mono" data-testid={`flow-step-${step.id}-timeout`}>
-                    {step.timeoutSec ?? FLOW_STEP_DEFAULTS.timeoutSec}s
+                  <dd data-testid={`flow-step-${step.id}-timeout`}>
+                    {formatSeconds(step.timeoutSec ?? FLOW_STEP_DEFAULTS.timeoutSec)}
                   </dd>
                 </div>
               </dl>

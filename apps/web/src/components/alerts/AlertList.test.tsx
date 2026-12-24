@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '../../lib/i18n';
 import type { ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
@@ -54,14 +54,13 @@ describe('AlertList — Organization column follows fleet view', () => {
 
   it('renders an em-dash for an alert with no org name in fleet view', () => {
     render(<AlertList alerts={[{ ...baseAlert, orgName: null }]} showOrgColumn />);
-    // Two em-dashes: org name is null AND this alert carries no aiVerdict.
-    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.getAllByText('—')).toHaveLength(1);
   });
 
   it('spans the empty-state row across the extra column when the org column is shown', () => {
     const { container } = render(<AlertList alerts={[]} showOrgColumn />);
     const emptyCell = container.querySelector('td[colspan]');
-    expect(emptyCell?.getAttribute('colspan')).toBe('9');
+    expect(emptyCell?.getAttribute('colspan')).toBe('8');
   });
 });
 
@@ -89,9 +88,11 @@ describe('AlertList — AI verdict column', () => {
   });
 
   it('renders an em-dash when the alert has no aiVerdict', () => {
-    render(<AlertList alerts={[baseAlert]} />);
-    expect(screen.queryByTestId('alert-verdict-badge')).toBeNull();
-    expect(screen.getByText('—')).toBeTruthy();
+    const judged = { ...baseAlert, id: 'a-2', aiVerdict: baseVerdict };
+    render(<AlertList alerts={[baseAlert, judged]} />);
+    const row = within(screen.getByTestId('alert-row-a-1'));
+    expect(row.queryByTestId('alert-verdict-badge')).toBeNull();
+    expect(row.getByText('—')).toBeTruthy();
   });
 });
 
@@ -131,6 +132,34 @@ describe('AlertList org subjects', () => {
   });
 });
 
+describe('AlertList on a narrow screen', () => {
+  it('has a column for AI verdicts only when a row has one', () => {
+    render(<AlertList alerts={[baseAlert]} />);
+    expect(screen.queryByRole('columnheader', { name: 'AI verdict' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Triggered' })).toBeInTheDocument();
+  });
+
+  it('draws a row as a card below sm, with its status and actions in it, and keeps the actions in sight above', () => {
+    render(<AlertList alerts={[baseAlert]} />);
+    const row = screen.getByTestId('alert-row-a-1');
+    expect(row).toHaveClass('max-sm:flex', 'max-sm:flex-wrap');
+    const actions = screen.getByTestId('alert-menu-a-1').closest('td')!;
+    expect(actions).toHaveClass('max-sm:w-full', 'sm:sticky', 'sm:right-0');
+  });
+
+  it('the bulk menu closes with Escape and gives the focus back', async () => {
+    const onBulkAction = vi.fn();
+    render(<AlertList alerts={[baseAlert]} onBulkAction={onBulkAction} />);
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    const trigger = screen.getByRole('button', { name: /bulk actions/i });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Resolve' }), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(onBulkAction).not.toHaveBeenCalled();
+  });
+});
+
 describe('AlertList e2e hooks (#10040)', () => {
   it('exposes the count and per-alert rows', () => {
     render(<AlertList alerts={[baseAlert, { ...baseAlert, id: 'a-2' }]} />);
@@ -153,7 +182,7 @@ describe('AlertList e2e hooks (#10040)', () => {
     const { rerender } = render(<AlertList alerts={[]} total={60} rowsCurrent={false} onClearFilters={vi.fn()} />);
     expect(screen.queryByTestId('alert-list-count')).toBeNull();
     expect(screen.queryByText('No alerts match your filters.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next page' })).toHaveAttribute('aria-disabled', 'true');
     const live = screen.getByTestId('alert-list-live');
     expect(live).toBeEmptyDOMElement();
     rerender(<AlertList alerts={[]} total={0} onClearFilters={vi.fn()} />);

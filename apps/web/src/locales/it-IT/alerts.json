@@ -125,7 +125,6 @@
     "viewTicket": "Visualizza ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Metti in silenzio questo avviso - interrompe le notifiche senza risolverlo",
     "suppress": "Sopprimi",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignora definitivamente - nasconde questo avviso in modo permanente (la scadenza della garanzia non genererà un nuovo avviso per la stessa data di fine; altre condizioni possono comunque aprire un nuovo avviso se si ripresentano)",
     "dismiss": "Ignora",
     "markAsSeenStopsEscalationButKeeps": "Segna come visto - interrompe l'escalation ma mantiene l'avviso attivo",
     "acknowledge": "Conferma",
@@ -150,7 +149,8 @@
       "sent": "Inviata",
       "failed": "Non riuscita",
       "pending": "In sospeso"
-    }
+    },
+    "dismissHint": "Ignora: toglie questo avviso dall’elenco. Non può essere riattivato; filtra per Stato per vederlo."
   },
   "alertFilters": {
     "category": "Avviso",
@@ -210,7 +210,6 @@
     "ack": "Conf.",
     "closeThisAlertMarksTheIssueAs": "Chiudi questo avviso - segna il problema come risolto",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Metti in silenzio questo avviso - interrompe le notifiche senza risolverlo",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignora definitivamente - nasconde questo avviso in modo permanente (la scadenza della garanzia non genererà un nuovo avviso per la stessa data di fine; altre condizioni possono comunque aprire un nuovo avviso se si ripresentano)",
     "dismiss": "Ignora",
     "selectAlert": "Seleziona {{title}}",
     "openIncidentGroup": "Apri gruppo incidente {{groupId}}",
@@ -234,7 +233,8 @@
       "resolved": "Risolto",
       "suppressed": "Soppresso",
       "dismissed": "Ignorato"
-    }
+    },
+    "dismissHint": "Ignora: toglie questo avviso dall’elenco. Non può essere riattivato; filtra per Stato per vederlo."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Caricamento regola avviso...",
@@ -467,7 +467,6 @@
     "tryAgain": "Riprova",
     "alerts": "Avvisi",
     "alert": "avviso",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Gli avvisi ignorati vengono nascosti definitivamente. La scadenza della garanzia non genererà un nuovo avviso per la stessa data di fine; altri avvisi possono comunque attivarsi di nuovo se la relativa condizione si ripresenta.",
     "allClear": "Tutto regolare",
     "noActiveAlertsYourFleetIsHealthy": "Nessun avviso attivo. La flotta è operativa.",
     "noDevicesTitle": "Nessun dispositivo ancora",
@@ -513,10 +512,11 @@
     "bulkNoneLeft": "Nessuno di questi avvisi è rimasto com'era al momento della domanda. Non c'è nulla da confermare.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} avviso?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} avvisi?",
-    "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>."
+    "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>.",
+    "failedToFetchSummary": "Impossibile leggere il numero di avvisi.",
+    "dismissedAlertsAreHiddenWarranty": "Gli avvisi ignorati escono dall’elenco e non possono essere riattivati. Per vederli, filtra per Stato. La scadenza della garanzia non genera un altro avviso per la stessa data di fine; altri avvisi possono ripresentarsi come nuovi se la loro condizione si ripete."
   },
   "alertsSummary": {
-    "activeAlerts": "Avvisi attivi",
     "vsYesterday": "rispetto a ieri:",
     "total": "totale",
     "alerts": "Avvisi",
@@ -531,7 +531,8 @@
       "info": "Info"
     },
     "severityAlertCount_one": "{{count}} avviso {{severity}}",
-    "severityAlertCount_other": "{{count}} avvisi {{severity}}"
+    "severityAlertCount_other": "{{count}} avvisi {{severity}}",
+    "activeAndAcknowledged": "Avvisi attivi e confermati"
   },
   "alertsTabStrip": {
     "alertsSections": "Sezioni avvisi",
