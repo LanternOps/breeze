@@ -56,6 +56,7 @@
  * children are re-homed onto the surviving definition (after recipient
  * collisions are deduplicated).
  */
+import { foldedAlertRuleCount, mergeAlertRules, resolveAlertRules } from './orgMergeAlertRules';
 import { autopayMergeExecutors } from './autopay/merge';
 import { sql, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
@@ -2226,6 +2227,7 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   tool_source_tools: mergeToolSourceTools,
   flows: mergeFlows,
   contacts: mergeContacts,
+  alert_rules: mergeAlertRules,
   backup_configs: mergeBackupConfigs,
   trust_pages: mergeTrustPages,
   audit_baselines: mergeAuditBaselines,
@@ -2282,6 +2284,7 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
   // Must run in resolve: both colliding identities are revoked before the
   // move pass repoints, so the canonical partial unique indexes cannot 23505.
   caller_verification_subject_bindings: resolveBindingMerge,
+  alert_rules: resolveAlertRules,
   backup_configs: resolveBackupConfigs,
   discovered_assets: resolveDiscoveredAssets,
   // Must run in resolve: identical fingerprints are folded while every row is still under the loser, so the
@@ -2396,6 +2399,7 @@ export const CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS: Readonly<Record<string, Surviv
  * so they are a loss all the same and are counted here as `loserRows`.
  */
 export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, survivor: string) => SQL>> = {
+  alert_rules: foldedAlertRuleCount,
   ticket_drafts: (loser) => sql`SELECT count(*)::int AS n FROM ticket_drafts WHERE org_id = ${uuid(loser)}`,
   // mergeTrustPages deletes the loser's page unconditionally (no collision
   // key), so the mirror is plain loserRows, like ticket_drafts.
