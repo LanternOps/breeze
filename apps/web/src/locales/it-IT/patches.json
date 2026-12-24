@@ -660,7 +660,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Blocca le versioni che falliscono",
-        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla ovunque."
+        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla in quell'organizzazione, e in tutte le organizzazioni quando una seconda lo segnala."
       },
       "restorePrevious": {
         "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
