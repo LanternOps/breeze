@@ -59,6 +59,7 @@ const TAB_PAGES = [
   'pam/PamPage',
   'remote/RemoteToolsPage',
   'security/EdrPage',
+  'security/SecurityScansPage',
   'sensitiveData/SensitiveDataPage',
   'settings/OrgSettingsPage',
   'settings/PartnerSettingsPage',
