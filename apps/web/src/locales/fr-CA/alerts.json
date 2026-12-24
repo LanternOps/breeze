@@ -152,6 +152,20 @@
     },
     "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée; filtrez par statut pour la voir."
   },
+  "alertStale": {
+    "badge": "Appareil hors ligne",
+    "since": "Hors ligne depuis le {{date}}",
+    "explain": "Aucune nouvelle mesure n’arrive tant que l’appareil est hors ligne : cette alerte n’est peut-être plus à jour.",
+    "filter": "Non vérifiée tant que hors ligne",
+    "filterActive": "Alertes non vérifiées tant que hors ligne uniquement",
+    "yes": "oui",
+    "no": "non",
+    "summary_one": "{{count}} sur un appareil hors ligne",
+    "summary_other": "{{count}} sur des appareils hors ligne",
+    "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
+    "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
+    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
+  },
   "alertFilters": {
     "category": "Alerte",
     "ofDevice": "Appareil : {{name}}",

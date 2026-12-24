@@ -103,6 +103,19 @@ export function normalizeAlertFilter(filter: FilterConditionGroup | null): Filte
   return { ...filter, conditions: filter.conditions.map((entry) => (isText(entry) ? { ...entry, value: false } : entry)) as Entry[] };
 }
 
+// ---- alerts on offline devices ----
+
+/** The alerts that get no new readings because their device is offline. */
+export const STALE_ONLY: FilterCondition = { field: 'stale', operator: 'equals', value: 'true' };
+const STALE_VALUES = ['true', 'false'];
+
+/** Whether every row the filter leaves is a stale alert. */
+export const showsStaleOnly = (filter: FilterConditionGroup | null): boolean => holds(filter, STALE_ONLY, HOLDS_ONE);
+
+/** The filter after a press on the strip's number of stale alerts. */
+export const toggleStaleOnly = (filter: FilterConditionGroup | null): FilterConditionGroup | null =>
+  withCondition(filter, STALE_ONLY, HOLDS_ONE, !showsStaleOnly(filter));
+
 // ---- time range ----
 
 const UNIT_MS: Record<string, number> = { minutes: 60_000, hours: 3_600_000, days: 86_400_000, weeks: 7 * 86_400_000 };
@@ -145,6 +158,8 @@ function isSendable(condition: FilterCondition, onlyOrgId: string | null): boole
       return condition.operator === 'equals' && UUID.test(String(condition.value)) && (onlyOrgId === null || condition.value === onlyOrgId);
     case 'aiNoise':
       return condition.operator === 'equals' && (condition.value === false || condition.value === 'false');
+    case 'stale':
+      return condition.operator === 'equals' && STALE_VALUES.includes(condition.value as string);
     case 'triggeredAt':
       return condition.operator === 'withinLast' && rangeStart(condition.value, Date.now()) !== null;
     default:
@@ -193,7 +208,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices, onlyOrgId = 
   };
 }
 
-export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'orgId' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise', string>>;
+export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'orgId' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise' | 'stale', string>>;
 
 /**
  * The filter as parameters of GET /alerts, for one `alertFilterSupports`
@@ -207,6 +222,7 @@ export function alertFilterParams(filter: FilterConditionGroup | null, now: numb
     else if (field === 'orgId' || field === 'deviceId') params[field] = String(value);
     else if (field === 'triggeredAt') params.startDate = rangeStart(value, now)?.toISOString();
     else if (field === 'aiNoise') params.hideAiNoise = 'true';
+    else if (field === 'stale') params.stale = String(value);
   }
   const part = devicePartOf(filter);
   if (part) params.deviceFilter = JSON.stringify(part);

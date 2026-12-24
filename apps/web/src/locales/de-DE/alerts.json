@@ -152,6 +152,20 @@
     },
     "dismissHint": "Verwerfen: nimmt diese Warnung aus der Liste. Sie kann nicht wieder aktiviert werden; filtern Sie nach Status, um sie zu sehen."
   },
+  "alertStale": {
+    "badge": "Gerät offline",
+    "since": "Offline seit {{date}}",
+    "explain": "Solange das Gerät offline ist, kommen keine neuen Messwerte an. Dieser Alarm ist möglicherweise nicht mehr aktuell.",
+    "filter": "Offline nicht geprüft",
+    "filterActive": "Nur offline nicht geprüfte Alarme",
+    "yes": "ja",
+    "no": "nein",
+    "summary_one": "{{count}} auf einem Offline-Gerät",
+    "summary_other": "{{count}} auf Offline-Geräten",
+    "notStaleCount_one": "{{count}} bleibt offen, weil das Gerät nicht mehr offline ist",
+    "notStaleCount_other": "{{count}} bleiben offen, weil die Geräte nicht mehr offline sind",
+    "bulkResolve": "Ein Alarm, dessen Gerät bis dahin wieder online ist, bleibt offen. Eine Bedingung, die bei der Rückkehr des Geräts noch zutrifft, löst nach der Abklingzeit einen neuen Alarm aus. Ein Alarm zu einem Ereignis kommt nur wieder, wenn es erneut eintritt."
+  },
   "alertFilters": {
     "category": "Warnung",
     "ofDevice": "Gerät: {{name}}",

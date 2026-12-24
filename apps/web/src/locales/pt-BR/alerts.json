@@ -152,6 +152,20 @@
     },
     "dismissHint": "Dispensar: tira este alerta da lista. Ele não pode ser reativado; filtre por Status para vê-lo."
   },
+  "alertStale": {
+    "badge": "Dispositivo offline",
+    "since": "Offline desde {{date}}",
+    "explain": "Nenhuma leitura nova chega enquanto o dispositivo está offline, então este alerta pode estar desatualizado.",
+    "filter": "Sem verificação enquanto offline",
+    "filterActive": "Só alertas sem verificação enquanto offline",
+    "yes": "sim",
+    "no": "não",
+    "summary_one": "{{count}} em um dispositivo offline",
+    "summary_other": "{{count}} em dispositivos offline",
+    "notStaleCount_one": "{{count}} continua aberto porque o dispositivo não está mais offline",
+    "notStaleCount_other": "{{count}} continuam abertos porque os dispositivos não estão mais offline",
+    "bulkResolve": "Um alerta cujo dispositivo já tiver voltado a ficar online continua aberto. Uma condição que ainda for verdadeira quando o dispositivo voltar gera um novo alerta após o intervalo de espera. Um alerta sobre um evento só volta quando ele acontecer de novo."
+  },
   "alertFilters": {
     "category": "Alerta",
     "ofDevice": "Dispositivo: {{name}}",
