@@ -334,6 +334,20 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     expect(await left()).toEqual(['F2', 'D2', 'D1', 'F1']);
   });
 
+  it('gives an expired backup that others need no place in the version count', async () => {
+    const { linkId } = await addBackupPolicy(t, { selections: SQL_SERVER, retention: { maxVersions: 4 } });
+    // Kept longer than the others, of any kind: one count for the device and destination.
+    await full('MONTHLY', 10, { age: 60, expired: false });
+    await addSnapshot(t, 'FILES', { ageDays: 50, expired: false });
+    await full('F1', 100, { age: 34 });
+    await log('L1', 95, 110, { age: 33 });
+    await log('L2', 110, 120, { age: 29 });
+    await full('F2', 200, { age: 27 });
+    await getTestDb().update(backupJobs).set({ featureLinkId: linkId });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 2 });
+    expect(await left()).toEqual(['F2', 'L2', 'L1', 'F1', 'FILES', 'MONTHLY']);
+  });
+
   it('keeps a differential instead of the logs before it against the version count too', async () => {
     const { linkId } = await addBackupPolicy(t, { selections: SQL_SERVER, retention: { maxVersions: 2 } });
     await full('F1', 100, { age: 9 });

@@ -66,7 +66,8 @@ The storage configuration wizard walks you through four steps:
      (next paragraph). Otherwise the newest restore point still inside its retention window is
      the one kept, and retention removes what the retention window and version count say, with two
      exceptions. A SQL Server backup stays as long as another stored one
-     [cannot be restored without it](/backup/sql-server/#how-long-backups-are-kept). And newer restore points
+     [cannot be restored without it](/backup/sql-server/#how-long-backups-are-kept). Past its retention window
+     it then takes no place in the version count. And newer restore points
      that have expired but cannot be removed yet (their immutability window has not ended, or they are in
      use, for example as the base of an active backup chain or by a restore)
      keep their places in the version count, and the restore point kept behind them stays as well, even past

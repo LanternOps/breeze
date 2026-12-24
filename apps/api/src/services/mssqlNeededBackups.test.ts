@@ -50,7 +50,9 @@ describe('neededBackups', () => {
     const old = (id: string, type: StoredBackup['type'], taken: number, o: Given = {}) => backup(id, type, { taken, ...o });
     expect(needed([
       old('F0', 'full', 5), old('F1', 'full', 10), old('L1', 'log', 20), old('D1', 'differential', 30), old('L2', 'log', 40), log('L3', 45, 50, live),
-    ])).toEqual(['F1', 'L1', 'L2']);
+    ])).toEqual(['F1', 'L1', 'D1', 'L2']);
+    // Of the logs before the differential one can be missing: nothing tells that either.
+    expect(needed([old('F1', 'full', 10), old('D1', 'differential', 30), log('L1', 45, 50, live)])).toEqual(['F1', 'D1']);
     // Nothing tells what a log backup without positions continues.
     expect(needed([old('F1', 'full', 10), old('L1', 'log', 20), old('L2', 'log', 30, live)])).toEqual([]);
     expect(needed([old('F0', 'full', 5), old('F1', 'full', 10), old('D1', 'differential', 20, live)])).toEqual(['F1']);

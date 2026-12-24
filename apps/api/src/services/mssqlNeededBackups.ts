@@ -207,8 +207,11 @@ function addNeeded(needed: Set<string>, ordered: StoredBackup[], fulls: StoredBa
         if (named.length > 0) setSure(backup, named);
         else routes.set(backup, { sure: false, after: [base], length: 0 });
         // Whether the logs before it can go would be a guess, so it does not
-        // take over from them, and is not needed itself.
-        if (backup.last === null) return;
+        // take over from them: the next log may go on from either.
+        if (backup.last === null) {
+          before = [...before, backup];
+          return;
+        }
       }
       before = backup.unsure || base?.unsure ? [...before, backup] : [backup];
     }
@@ -323,8 +326,9 @@ function toStoredBackup(
  * it is at. A database can have hundreds of expired log backups that are all
  * still needed, and reading it for each of them would read it hundreds of times.
  *
- * That the pass removes a backup changes nothing in what was read: it removes
- * only what no other backup needs, and that releases none.
+ * That the pass removes a backup is not told to it: it removes only what no
+ * other backup needs. Where the way to one is a guess that can still release
+ * another, which then goes in the next run.
  */
 export class ReadMssqlBackups {
   private deviceId: string | null = null;

@@ -1233,10 +1233,11 @@ export async function cleanupExpiredSnapshots(
   // Read only when something has expired: each group's keeper.
   const expiryGroups = expired.length > 0 ? await loadRetentionGroups(orgId, cutoff) : new Map<string, RetentionGroup>();
   const mssqlBackups = new ReadMssqlBackups(keepersOf(expiryGroups));
-  // Rows the age pass kept only as their group's last restorable snapshot:
-  // the version pass gives them no slot and does not nominate them, so they
-  // never push out a row the version pass would otherwise keep.
-  const keptAsLastRestorable = new Set<string>();
+  // Rows the age pass kept only as their group's last restorable snapshot, or
+  // only for another SQL Server backup: the version pass gives them no slot
+  // and does not nominate them, so they never push out a row the version pass
+  // would otherwise keep.
+  const keptPastExpiry = new Set<string>();
   // Marked in this pass and counted, so not counted again with the marked rows.
   const keptComplete = new Set<string>();
   for (const snap of expired) {
@@ -1249,11 +1250,12 @@ export async function cleanupExpiredSnapshots(
     const keeperId = group?.keeperId ?? null;
     if (keeperId === snap.id) {
       result.skippedLastRestorable++;
-      keptAsLastRestorable.add(snap.id);
+      keptPastExpiry.add(snap.id);
       continue;
     }
     if (mssqlBackups.keeps(snap.id)) {
       result.skippedNeededBackup++;
+      keptPastExpiry.add(snap.id);
       continue;
     }
     const outcome = await tryDeleteSnapshotRow({
@@ -1271,7 +1273,7 @@ export async function cleanupExpiredSnapshots(
       newestCompleteId: group?.newestCompleteIds.get(snap.id) ?? null,
       mssqlBackups,
     });
-    if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
+    if (outcome === 'lastRestorable' || outcome === 'neededBackup') keptPastExpiry.add(snap.id);
     if (outcome === 'newestComplete') keptComplete.add(snap.id);
     applyDeleteOutcome(result, outcome);
   }
@@ -1280,7 +1282,7 @@ export async function cleanupExpiredSnapshots(
   // slot.
   const versionGroups = await loadRetentionGroups(orgId, cutoff);
   const beyondCount = [...versionGroups.values()].flatMap((group) => {
-    const groupRows = group.rows.filter((row) => !row.marked && !keptAsLastRestorable.has(row.id));
+    const groupRows = group.rows.filter((row) => !row.marked && !keptPastExpiry.has(row.id));
     const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
     const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
     if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) return [];

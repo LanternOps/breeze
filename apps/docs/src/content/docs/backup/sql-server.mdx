@@ -97,7 +97,7 @@ A SQL Server backup can stay longer than the retention period and the version co
 
 For example, with a weekly full backup, daily differentials, and 30 days of retention, the full backup stays up to 6 days longer: until the last differential on it has expired.
 
-Such a backup is removed by the first cleanup after the last backup that needs it has expired or is beyond the version count. No backup is kept for one that has expired itself, unless that one stays because of its own legal hold or immutability. None is kept either for a log backup that cannot be restored anyway because a log backup before it is missing.
+Such a backup is removed by the first cleanup after the last backup that needs it has expired or is beyond the version count. No backup is kept for one that has expired itself, unless that one stays because of its own legal hold or immutability, or as the last restore point of its device and configuration. None is kept either for a log backup that cannot be restored anyway because a log backup before it is missing.
 
 Schedule full backups even if you rely on log backups. While no new full or differential backup is made, every log backup needs all the ones before it, so none of them can be removed.
 
