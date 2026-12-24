@@ -726,7 +726,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       )}
 
       {savedNotice && !showWebhookNext && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{t('toast.draftSaved')}</p>
+        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}
       {showWebhookNext && (
         <p role="status" className="rounded border p-3 text-sm" data-testid="flow-editor-webhook-next">

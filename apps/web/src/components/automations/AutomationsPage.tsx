@@ -26,7 +26,8 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWholeList } from '@/lib/readWholeList';
 import { wasNeverSent } from '@/lib/neverSent';
-import { ErrorState } from '../shared/states';
+import { ErrorState, LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { JOBS_CHANGED_EVENT } from './AutomationsTabStrip';
 
 type ModalMode = 'closed' | 'delete' | 'history' | 'run';
 
@@ -175,7 +176,7 @@ export default function AutomationsPage() {
   // The list on screen is a finished one, but reading it again did not succeed.
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
   const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
@@ -218,7 +219,7 @@ export default function AutomationsPage() {
     const wanted = () => mine === list.asked;
     const behind = list.settled;
     list.reading = true;
-    setError(undefined);
+    setError(null);
     setRefreshFailed(false);
     if (!behind) {
       setRead((prev) => ({ ...prev, state: 'reading' }));
@@ -241,7 +242,7 @@ export default function AutomationsPage() {
     try {
       const answer = await readWholeList<unknown>(async (page, limit) => {
         const response = await fetchWithAuth(`/automations?page=${page}&limit=${limit}`);
-        if (!response.ok) throw new Error(stableT('automationsPage.errors.fetch'));
+        if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
         return response.json();
       }, {
         id: (row) => (isPlainRecord(row) ? asString(row.id) : undefined) ?? '',
@@ -265,7 +266,7 @@ export default function AutomationsPage() {
       if (behind) setRefreshFailed(true);
       else {
         setRead((prev) => ({ ...prev, state: 'failed' }));
-        if (list.rows === 0) setError(err instanceof Error ? err.message : stableT('automationsPage.errors.generic'));
+        if (list.rows === 0) setError(loadErrorFromThrown(err));
       }
     } finally {
       if (wanted()) {
@@ -381,6 +382,9 @@ export default function AutomationsPage() {
             body: JSON.stringify({ enabled })
           }),
         errorFallback: fallback,
+        successMessage: enabled
+          ? t('automationsPage.toast.enabled', { name: automation.name })
+          : t('automationsPage.toast.disabled', { name: automation.name }),
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });
@@ -422,12 +426,14 @@ export default function AutomationsPage() {
             method: 'DELETE'
           }),
         errorFallback: t('automationsPage.errors.delete'),
+        successMessage: t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });
       const deletedId = selectedAutomation.id;
       setAutomations((prev) => prev.filter((a) => a.id !== deletedId));
       handleCloseModal();
+      window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
       void fetchAutomations();
     } catch (err) {
       // runAction already toasted; keep the confirmation modal open so the
@@ -491,18 +497,18 @@ export default function AutomationsPage() {
     );
   }
 
+  // A denied read names no job to run or edit, and offers no Retry: the same words as /flows.
   if (error && automations.length === 0) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchAutomations()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
+      <StateRegion label={t('automationsPage.title')} className="space-y-6">
+        <h1 className="text-xl font-semibold tracking-tight">{t('automationsPage.title')}</h1>
+        <LoadErrorState
+          error={error.kind === 'forbidden' ? error : { ...error, message: undefined }}
+          title={t('automationsPage.errors.fetch')}
+          onRetry={() => void fetchAutomations()}
+          testId="automations-load-failed"
+        />
+      </StateRegion>
     );
   }
 
@@ -530,6 +536,7 @@ export default function AutomationsPage() {
           canWrite={canWrite}
           orgId={currentOrgId}
           onConverted={() => {
+            window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
             void fetchAutomations();
             void fetchConversions();
           }}
@@ -600,6 +607,7 @@ export default function AutomationsPage() {
           canWrite={canWrite}
           onClose={closeConversion}
           onChanged={() => {
+            window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
             void fetchAutomations();
             void fetchConversions();
             setLinkedTry((n) => n + 1);

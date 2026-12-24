@@ -71,9 +71,9 @@ describe('DeploymentWizard review step', () => {
     serveWizard(fetchMock);
     const { container } = await openConfigure();
     fireEvent.click(screen.getByRole('radio', { name: /Schedule for later/ }));
-    fireEvent.change(container.querySelector('input[type="datetime-local"]')!, { target: { value: '2027-03-04T21:30' } });
+    fireEvent.change(container.querySelector('input[type="datetime-local"]')!, { target: { value: '2099-03-04T21:30' } });
     next();
-    expect(screen.getByTestId('deployment-review-schedule')).toHaveTextContent(`Starts at ${formatDateTime(new Date('2027-03-04T21:30'))}.`);
+    expect(screen.getByTestId('deployment-review-schedule')).toHaveTextContent(`Starts at ${formatDateTime(new Date('2099-03-04T21:30'))}.`);
   });
 
   it('shows the forced reinstall when it is on, and does not keep it for the next deployment', async () => {

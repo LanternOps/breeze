@@ -14,7 +14,7 @@ import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
 import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
-import { ALERTS_LEGACY_KEYS, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, withoutAlertId, withoutSite } from './alertsHash';
+import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
@@ -101,23 +101,22 @@ const NOTIFICATION_STATUSES = ['sent', 'failed', 'pending'] as const;
 // newest 50 alerts once and filter them in the browser, so any alert outside
 // that window (in the All-organizations view, a device's current alert behind
 // newer alerts from other orgs) could never be shown.
-const ALERTS_PAGE_SIZE = 25;
 /** The longest `search` GET /alerts takes. */
 const MAX_SEARCH_LENGTH = 200;
 
-function alertsListParams(filter: FilterConditionGroup | null, search: string, page: number, siteId: string | undefined): string {
+function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
   const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
-  const params = Object.entries({ page: String(page), limit: String(ALERTS_PAGE_SIZE), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
+  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 }
 
 /** `pagination.total` of a GET /alerts body, else the row count. */
-function readListTotal(body: unknown, rowCount: number): number {
+function readListTotal(body: unknown, rowCount: number, pageSize: number): number {
   const total = (body as { pagination?: { total?: unknown } } | null)?.pagination?.total;
   const n = Number(total);
   if (total !== undefined && total !== null && Number.isFinite(n) && n >= 0) return n;
   // A full page with no total may hide later pages; say so rather than guess.
-  if (rowCount >= ALERTS_PAGE_SIZE) console.warn('GET /alerts returned no pagination.total; paging may be incomplete');
+  if (rowCount >= pageSize) console.warn('GET /alerts returned no pagination.total; paging may be incomplete');
   return rowCount;
 }
 
@@ -180,11 +179,14 @@ export default function AlertsPage() {
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [bulkDone, setBulkDone] = useState<readonly string[]>([]);
   const [listTotal, setListTotal] = useState(0);
+  // The filter in its scope that the total is of.
+  const [totalOf, setTotalOf] = useState<string | null>(null);
   // The view (filter, search, page and scope) the rows are of, and the last one
   // whose read failed. Rows of another view stay on screen until the next
   // answer, and nothing acts on them.
   const [loadedView, setLoadedView] = useState<string | null>(null);
   const [failedView, setFailedView] = useState<string | null>(null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
   const [openSeverityCounts, setOpenSeverityCounts] = useState<{ severity: AlertSeverity; count: number }[] | null>(null);
   // Every alert in scope, any status (summary `total`). The default list
   // hides dismissed alerts, so an empty list is not proof the scope has none:
@@ -284,14 +286,36 @@ export default function AlertsPage() {
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
   const scopeKey = `${currentOrgId}:${allOrgs}:${siteId ?? ''}`;
-  // The page of this filter in this scope: any other one starts at page 1, in
-  // the same render, so no request goes out for the old page.
+  const scopeSettled = readsAllowed && !orgScopeResolving && !orgIdParamPending;
+  // The page and size live in the hash. Another filter or scope starts at page 1,
+  // in the same render, so no request goes out for the old page.
   const filterKey = JSON.stringify([filter, filterHash.unreadableFilter ?? null, search, scopeKey]);
-  const [paged, setPaged] = useState({ of: filterKey, page: 1 });
-  const page = paged.of === filterKey ? paged.page : 1;
-  if (paged.of !== filterKey) setPaged({ of: filterKey, page: 1 });
-  const setPage = useCallback((next: number) => setPaged({ of: filterKey, page: next }), [filterKey]);
-  const view = `${page}:${filterKey}`;
+  const [hashPlace, setHashPlace] = useHashState<AlertsPlace>(FIRST_PLACE, parseAlertsPlace);
+  const [placed, setPlaced] = useState<{ of: string; settledScope: string | null }>({ of: filterKey, settledScope: null });
+  const settledScope = scopeSettled ? scopeKey : placed.settledScope;
+  let place = hashPlace;
+  if (placed.of !== filterKey || placed.settledScope !== settledScope) {
+    setPlaced({ of: filterKey, settledScope });
+    if (placed.of !== filterKey) {
+      // The scope that is only being found out on load is the one the page was in.
+      const leftScope = placed.settledScope !== null && placed.settledScope !== scopeKey;
+      // A filter that is changed here takes the page out of the hash; a link may name both.
+      place = leftScope ? { ...hashPlace, page: 1 } : parseAlertsPlace(window.location.hash);
+      setHashPlace(place);
+    }
+  }
+  const { page, pageSize } = place;
+  const setPlace = useCallback((next: AlertsPlace) => {
+    setHashPlace(next);
+    replaceUrl(window.location.pathname + window.location.search + withPlace(window.location.hash, next));
+  }, [setHashPlace]);
+  const hashReady = filterHash.ready;
+  useEffect(() => {
+    // The page that a change of scope left behind is not in the address either.
+    if (!hashReady || JSON.stringify(parseAlertsPlace(window.location.hash)) === JSON.stringify({ page, pageSize })) return;
+    replaceUrl(window.location.pathname + window.location.search + withPlace(window.location.hash, { page, pageSize }));
+  }, [hashReady, page, pageSize, filterKey]);
+  const view = `${page}:${pageSize}:${filterKey}`;
   const rowsCurrent = loadedView === view && !held;
   const listFailed = failedView === view;
   // A refusal was of the filter it was asked with; this one is asked for itself.
@@ -316,13 +340,13 @@ export default function AlertsPage() {
     setListTotal(0);
     setLoading(true);
     setOpenSeverityCounts(null);
+    setSummaryFailed(false);
     setScopeAlertTotal(null);
     // An open drawer holds an alert of the old scope.
     setDetailOpen(false);
     setSelectedAlert(null);
   }
   // Nothing is read for a filter that is held, or before the scope is known.
-  const scopeSettled = readsAllowed && !orgScopeResolving && !orgIdParamPending;
   const listAllowed = filterHash.ready && !held && !waitsForPermissions && !searchTooLong && scopeSettled;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
 
@@ -354,7 +378,7 @@ export default function AlertsPage() {
       if (!opts?.background) setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth(
-        `/alerts?${alertsListParams(filter, search, page, siteId)}`
+        `/alerts?${alertsListParams(filter, search, { page, pageSize }, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
       // About the site only when the request names nothing else that can be refused.
@@ -380,7 +404,8 @@ export default function AlertsPage() {
       if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
       setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
-      setListTotal(readListTotal(data, raw.length));
+      setListTotal(readListTotal(data, raw.length, pageSize));
+      setTotalOf(filterKey);
       setLoadedView(view);
       setFailedView(null);
     } catch (err) {
@@ -428,12 +453,14 @@ export default function AlertsPage() {
       const counts = readOpenSeverityCounts(body);
       if (!counts) throw new Error('alerts summary: no openBySeverity');
       setOpenSeverityCounts(counts);
+      setSummaryFailed(false);
       const total = Number((body as { total?: unknown }).total);
       setScopeAlertTotal(Number.isFinite(total) && total >= 0 ? total : null);
     } catch (err) {
       if (fetchId !== summaryFetchId.current) return;
-      // Hide the strip rather than show zeros the server never reported.
+      // Say so rather than show zeros the server never reported.
       console.error('Failed to fetch alert summary:', err);
+      setSummaryFailed(true);
       setOpenSeverityCounts(null);
       setScopeAlertTotal(null);
     }
@@ -519,14 +546,6 @@ export default function AlertsPage() {
   useLayoutEffect(() => {
     activeDetailIdRef.current = null;
   }, [readsAllowed, scopeKey]);
-
-  // A page past the end (its last rows were just resolved or dismissed): go
-  // to the last page that has rows.
-  useEffect(() => {
-    if (loading || !rowsCurrent || alerts.length > 0 || page <= 1 || listTotal === 0) return;
-    const lastPage = Math.max(1, Math.ceil(listTotal / ALERTS_PAGE_SIZE));
-    if (lastPage < page) setPage(lastPage);
-  }, [alerts.length, listTotal, page, setPage, loading, rowsCurrent]);
 
   const actionsBlocked = !rowsCurrent;
   // A site narrows the list, so the empty states' whole-fleet claims do not apply.
@@ -747,7 +766,11 @@ export default function AlertsPage() {
   const noDevices = showEmptyState && noDevicesKnown;
   // Nothing to show yet for this filter: not an empty list, and not the failure of the read before.
   const waitsForRows = loading || waitsForPermissions || (alerts.length === 0 && !rowsCurrent && !listFailed);
-  const retryList = () => void fetchAlerts({ background: true, newView: true });
+  const retryList = () => {
+    void fetchAlerts({ background: true, newView: true });
+    // One notice for both: a failed list leaves out that the numbers failed too.
+    if (summaryFailed) void fetchSummary();
+  };
 
   return (
     <div className="space-y-5">
@@ -762,6 +785,18 @@ export default function AlertsPage() {
             onRetry={() => fetchAlerts({ background: true })}
             testId="alerts-refresh-failed"
             retryTestId="alerts-refresh-retry"
+          />
+        )}
+      </StateRegion>
+
+      <StateRegion label={t('alertsSummary.activeAndAcknowledged')} className="empty:!mt-0">
+        {!siteHeld && !held && summaryFailed && !listFailed && (
+          <ReadFailed
+            variant="warning"
+            message={t('alertsPage.failedToFetchSummary')}
+            onRetry={fetchSummary}
+            testId="alerts-summary-failed"
+            retryTestId="alerts-summary-retry"
           />
         )}
       </StateRegion>
@@ -879,10 +914,11 @@ export default function AlertsPage() {
             submittingIds={actions.submittingIds}
             alertCorrelationDisabled={alertCorrelationDisabled}
             showOrgColumn={isFleetView}
-            total={listTotal}
+            total={totalOf === filterKey ? listTotal : null}
             page={page}
-            onPageChange={setPage}
-            pageSize={ALERTS_PAGE_SIZE}
+            onPageChange={(next) => setPlace({ page: next, pageSize })}
+            pageSize={pageSize}
+            onPageSizeChange={(size) => setPlace({ page: 1, pageSize: size })}
             rowsCurrent={rowsCurrent}
             onClearFilters={filter !== null || search !== '' ? clearFilters : undefined}
           />

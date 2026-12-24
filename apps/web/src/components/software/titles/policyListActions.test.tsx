@@ -23,14 +23,15 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 const navigateMock = vi.hoisted(() => vi.fn(async () => 'soft'));
 vi.mock('../../../lib/navigation', () => ({ navigateTo: navigateMock }));
 // #14794: whether a title keeps removing, as the row's status line read it.
-const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>() }));
+const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>(), inactive: false }));
 vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../removal/TitleRemovalStatus')>()),
   knownTitleRemovalSummary: (_orgId: string | null, title: { name: string }) =>
-    keepRemovingOn.names.has(title.name) ? { keepRemoving: true } : undefined,
+    keepRemovingOn.names.has(title.name) ? { keepRemoving: true, keepRemovingInactive: keepRemovingOn.inactive } : undefined,
 }));
 
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
+import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { gateBulkAction } from '../../shared/list/BulkBar';
 import { usePolicyListTitleActions } from './policyListActions';
@@ -78,10 +79,20 @@ const runOn = (c: SoftwareTitleActionContext, id: string, r: SoftwareTitleRow) =
 
 describe('software title row actions', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     navigateMock.mockClear();
     runActionSpy.calls = [];
+  });
+
+  it.each([
+    ['no permission', []],
+    ['only what a removal needs', [{ resource: 'devices', action: 'execute' }]],
+  ])('Approve, Deny and Clear Status are not offered to a user with %s', (_name, permissions) => {
+    useAuthStore.setState({ user: { permissions } as never });
+    const { result } = renderHook(() => usePolicyListTitleActions(ctx()));
+    expect(result.current.actions).toEqual([]);
   });
 
   it('Approve, Deny, Clear and Create policy appear in the row menu', () => {
@@ -344,6 +355,7 @@ const bulkCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/softwar
 
 describe('software title bulk actions', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     runActionSpy.calls = [];
@@ -633,10 +645,12 @@ describe('Clear on a title with keep removing on', () => {
   const CANCELLED_DETAIL = 'Automatic uninstalls cancelled before delivery: 2.';
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     runActionSpy.calls = [];
     keepRemovingOn.names = new Set(['Zoom']);
+    keepRemovingOn.inactive = false;
     useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
   });
 
@@ -695,6 +709,15 @@ describe('Clear on a title with keep removing on', () => {
     expect(c.refresh).not.toHaveBeenCalled();
   });
 
+  it('a Clear does not say that keep removing ends on a deactivated list, which it leaves as it is', async () => {
+    keepRemovingOn.inactive = true;
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json({ success: true, cleared: true }));
+    await runOn(c, 'clear', row({ policyStatus: 'allowed' }));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument();
+  });
+
   it('a title without keep removing clears at once, and the toast still counts what was cancelled', async () => {
     keepRemovingOn.names = new Set();
     const c = ctx({ orgId: ORG_A });
@@ -743,6 +766,19 @@ describe('Clear on a title with keep removing on', () => {
     fetchMock.mockResolvedValueOnce(json(resolution()));
     await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
     expect(await screen.findByTestId('software-titles-bulk-confirm')).toHaveTextContent('Keep removing ends');
+  });
+
+  it.each([
+    ['titles of other pages that keep removing', 3, true],
+    ['none that does', 0, false],
+  ])('the "all matching" Clear confirm goes by the server\'s count: %s', async (_name, keepRemovingCount, warns) => {
+    keepRemovingOn.names = new Set();
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json({ ...resolution(), keepRemovingCount }));
+    await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    if (warns) expect(dialog).toHaveTextContent('Keep removing ends');
+    else expect(dialog).not.toHaveTextContent('Keep removing ends');
   });
 
   it('Approve and Deny never ask, keep removing or not', async () => {

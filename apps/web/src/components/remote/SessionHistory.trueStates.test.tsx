@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionHistory from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -97,6 +98,37 @@ describe('SessionHistory in the address', () => {
     const stats = await screen.findByTestId('session-stats');
     expect(stats).not.toHaveTextContent('<1s');
     expect(stats).toHaveTextContent('Total Duration-');
+  });
+});
+
+describe('SessionHistory and the organization in the header', () => {
+  it('reads the list again from its first page when another organization is chosen', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a' });
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('2'));
+
+    fetchMock.mockImplementation(async () => answer([row('b')]));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    await screen.findByText('host-b');
+    expect(lastQuery().get('page')).toBe('1');
+    expect(screen.queryByText('host-a')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the page of a link when the first organization arrives after the page', async () => {
+    window.location.hash = '#page=2&type=desktop';
+    useOrgStore.setState({ currentOrgId: null });
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await screen.findByText('host-a');
+    expect(Object.fromEntries(lastQuery())).toMatchObject({ type: 'desktop', page: '2' });
+    expect(window.location.hash).toBe('#page=2&type=desktop');
   });
 });
 

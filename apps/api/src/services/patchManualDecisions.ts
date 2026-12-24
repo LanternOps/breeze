@@ -1,6 +1,6 @@
 /**
  * Manual patch decisions (`patch_approvals`) — the ONE latest-wins resolution
- * between `approved` and `rejected` rows (#9369, #9485).
+ * between `approved`, `rejected` and `deferred` rows (#9369, #9485).
  *
  * A partner can hold several decision rows per patch: a blanket row
  * (`ring_id IS NULL`) and one per ring. A decline is a TERMINAL deny — it must
@@ -8,12 +8,18 @@
  * rows through `resolveLatestManualDecisions` rather than selecting
  * `status = 'approved'` alone. Readers:
  *
+ * A deferral is "not approved until its date" for the ring (or, with no ring, all
+ * rings) it was made for. It ends by itself: from `defer_until` on, the row counts
+ * for nothing, so an older decision or the ring's own rules decide again and no job
+ * rewrites it. A row without a date (older rows, or the assistant given none) waits
+ * until somebody decides. Readers that ask in SQL use `approvalNotDeferredSql`.
+ *
  *  - `patchEligibility.ts` (ring-aware; scope = the device's ring)
  *  - `readManualInstallApprovedPatchIds` below: the manual-install gate of
  *    `routes/devices/patches.ts` and of `POST /patches/install` (ring-agnostic)
  *  - `vulnerabilityRemediation.ts` (ring-agnostic)
  */
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
 import { patchApprovals } from '../db/schema';
@@ -23,6 +29,8 @@ export interface ManualDecisionRow {
   status: string;
   ringId: string | null;
   updatedAt: Date | string | null;
+  /** Read for `deferred` rows only; null or absent = no end date. */
+  deferUntil?: Date | string | null;
 }
 
 /**
@@ -38,39 +46,111 @@ export type ManualDecisionScope = { ringId: string | null } | 'any';
 export interface ManualDecisions {
   approved: Set<string>;
   declined: Set<string>;
+  /** Waiting patches and when their deferral ends (null = until somebody decides). Always empty for `'any'`. */
+  deferred: Map<string, Date | null>;
 }
+
+/** The row's deferral as of `now`: when it ends (null = no end), or undefined when it is not a running deferral. */
+export function runningDeferralEnd(row: Pick<ManualDecisionRow, 'status' | 'deferUntil'>, now: Date): Date | null | undefined {
+  if (row.status !== 'deferred') return undefined;
+  if (row.deferUntil === null || row.deferUntil === undefined) return null;
+  const until = new Date(row.deferUntil);
+  // An unreadable date is no end date: keep waiting rather than install.
+  if (!Number.isFinite(until.getTime())) return null;
+  return until.getTime() > now.getTime() ? until : undefined;
+}
+
+/** On a timestamp tie the more cautious decision wins. */
+const TIE_RANK: Record<string, number> = { rejected: 2, deferred: 1, approved: 0 };
 
 /**
  * Latest decision wins (`updatedAt`); a TIE resolves to the decline
- * (fail-closed). A missing/invalid timestamp counts as time 0 (oldest) —
- * unreachable in practice, `updated_at` is NOT NULL. Rows with a status other
- * than approved/rejected are ignored.
+ * (fail-closed), then to the deferral. A missing/invalid timestamp counts as
+ * time 0 (oldest) — unreachable in practice, `updated_at` is NOT NULL. Rows with
+ * another status, and deferrals whose date has come, are ignored.
+ *
+ * `'any'` ignores deferrals: it is the gate of a technician's install, which a
+ * waiting patch does not stop when it is approved (a deferral belongs to a ring's
+ * scheduled runs, and this scope knows no ring).
  */
 export function resolveLatestManualDecisions(
   rows: readonly ManualDecisionRow[],
   scope: ManualDecisionScope,
+  now: Date = new Date(),
 ): ManualDecisions {
-  const latest = new Map<string, { status: string; at: number }>();
+  const latest = new Map<string, { status: string; at: number; until: Date | null }>();
   for (const row of rows) {
-    if (row.status !== 'approved' && row.status !== 'rejected') continue;
+    let until: Date | null = null;
+    if (row.status === 'deferred') {
+      if (scope === 'any') continue;
+      const end = runningDeferralEnd(row, now);
+      if (end === undefined) continue;
+      until = end;
+    } else if (row.status !== 'approved' && row.status !== 'rejected') continue;
     if (scope !== 'any' && row.ringId !== scope.ringId && row.ringId !== null) continue;
     const t = row.updatedAt ? new Date(row.updatedAt).getTime() : 0;
     const at = Number.isFinite(t) ? t : 0;
     const prev = latest.get(row.patchId);
-    if (!prev || at > prev.at || (at === prev.at && row.status === 'rejected')) {
-      latest.set(row.patchId, { status: row.status, at });
+    if (!prev || at > prev.at || (at === prev.at && TIE_RANK[row.status]! > TIE_RANK[prev.status]!)) {
+      latest.set(row.patchId, { status: row.status, at, until });
     }
   }
-  const approved = new Set<string>();
-  const declined = new Set<string>();
+  const decisions: ManualDecisions = { approved: new Set(), declined: new Set(), deferred: new Map() };
   for (const [patchId, d] of latest) {
-    (d.status === 'rejected' ? declined : approved).add(patchId);
+    if (d.status === 'deferred') decisions.deferred.set(patchId, d.until);
+    else (d.status === 'rejected' ? decisions.declined : decisions.approved).add(patchId);
   }
-  return { approved, declined };
+  return decisions;
 }
 
 /**
- * The partner's approved/rejected decision rows for these patches. Returns the
+ * The status a patch list shows for each patch: its newest row, whatever the
+ * status, with the end of a running deferral; a tie resolves as above. A deferral
+ * whose date has come is left out, so the patch reads as waiting for a decision
+ * again. One ring's deferral does not stand for the other rings: beside another
+ * decision it does not count here (the ring's own list shows it).
+ */
+export function listedApprovals(
+  rows: readonly ManualDecisionRow[],
+  now: Date = new Date(),
+): Map<string, { status: string; deferUntil: string | null }> {
+  type Listed = { at: number; status: string; deferUntil: string | null };
+  const newest = new Map<string, Listed>();
+  const ringDeferrals = new Map<string, Listed>();
+  for (const row of rows) {
+    const end = runningDeferralEnd(row, now);
+    if (row.status === 'deferred' && end === undefined) continue;
+    const into = row.status === 'deferred' && row.ringId !== null ? ringDeferrals : newest;
+    const t = row.updatedAt ? new Date(row.updatedAt).getTime() : 0;
+    const at = Number.isFinite(t) ? t : 0;
+    const prev = into.get(row.patchId);
+    const rank = (status: string) => TIE_RANK[status] ?? -1;
+    if (!prev || at > prev.at || (at === prev.at && rank(row.status) > rank(prev.status))) {
+      into.set(row.patchId, { at, status: row.status, deferUntil: end ? end.toISOString() : null });
+    }
+  }
+  return new Map([...ringDeferrals, ...newest].map(([patchId, { status, deferUntil }]) => [patchId, { status, deferUntil }]));
+}
+
+/**
+ * The same rule for a reader that asks in SQL whether an approval row stands: no
+ * running deferral of the row's patch, partner-wide or for `ringId`, is as new as
+ * or newer than the approval. `approval` names the columns of the approval row.
+ */
+export function approvalNotDeferredSql(
+  approval: { partnerId: SQL; patchId: SQL; updatedAt: SQL },
+  ringId: SQL | null,
+): SQL {
+  const ring = ringId ? sql`(deferral.ring_id IS NULL OR deferral.ring_id = ${ringId})` : sql`deferral.ring_id IS NULL`;
+  return sql`NOT EXISTS (SELECT 1 FROM patch_approvals deferral
+    WHERE deferral.partner_id = ${approval.partnerId} AND deferral.patch_id = ${approval.patchId}
+      AND deferral.status = 'deferred' AND ${ring}
+      AND (deferral.defer_until IS NULL OR deferral.defer_until > (now() AT TIME ZONE 'UTC'))
+      AND deferral.updated_at >= ${approval.updatedAt})`;
+}
+
+/**
+ * The partner's approved/rejected/deferred decision rows for these patches. Returns the
  * query itself so a caller can wrap it (e.g. `readOwnPartnerAxisRows`).
  */
 export function selectManualDecisionRows(partnerId: string, patchIds: string[]) {
@@ -80,13 +160,14 @@ export function selectManualDecisionRows(partnerId: string, patchIds: string[]) 
       status: patchApprovals.status,
       ringId: patchApprovals.ringId,
       updatedAt: patchApprovals.updatedAt,
+      deferUntil: patchApprovals.deferUntil,
     })
     .from(patchApprovals)
     .where(
       and(
         eq(patchApprovals.partnerId, partnerId),
         inArray(patchApprovals.patchId, patchIds),
-        inArray(patchApprovals.status, ['approved', 'rejected']),
+        inArray(patchApprovals.status, ['approved', 'rejected', 'deferred']),
       ),
     );
 }
@@ -116,7 +197,7 @@ export function manualDecisionScope(
   rows: readonly ManualDecisionRow[],
   ringId: string,
   patchId: string,
-  verdict: 'approved' | 'rejected',
+  verdict: 'approved' | 'rejected' | 'deferred',
 ): 'ring' | 'partner' {
   // The winner is the NEWEST applicable row carrying the winning status (a
   // newer opposite-status row would have changed the verdict). A timestamp tie
@@ -147,6 +228,7 @@ export function selectRingScopedApprovalRows(partnerId: string, ringId: string, 
       status: patchApprovals.status,
       ringId: patchApprovals.ringId,
       updatedAt: patchApprovals.updatedAt,
+      deferUntil: patchApprovals.deferUntil,
     })
     .from(patchApprovals)
     .where(

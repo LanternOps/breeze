@@ -150,6 +150,17 @@ describe('shared hook stays feature-neutral', () => {
     expect(messages).toHaveLength(2);
     for (const message of messages) expect(message).not.toMatch(/monitor/i);
   });
+  it('says what a remove and a reset to parent did', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.mocked(showToast).mockClear();
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { await result.current.remove(LINK); });
+    await act(async () => { await result.current.remove(LINK, { toParent: true }); });
+    expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast.message)).toEqual([
+      'Removed from this policy',
+      "Reset: the parent policy's settings apply again",
+    ]);
+  });
   it('toasts success on remove by default; successMessage overrides and null silences', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
     const { result } = renderHook(() => useFeatureLink(POLICY));

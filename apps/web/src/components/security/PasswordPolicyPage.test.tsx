@@ -192,7 +192,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
     expect(within(drawer).getByText('host-2')).toBeInTheDocument();
     expect(within(drawer).getAllByTestId(/^password-check-/).map((r) => r.textContent)).toEqual([
       'Minimum lengthFail612',
-      'ComplexityPass--',
+      'ComplexityPassNot reportedNot reported',
       // A setting the agent did not read is Unknown, not Fail.
       'LockoutUnknownUnknown1-5',
     ]);

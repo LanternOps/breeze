@@ -20,8 +20,10 @@ import EndpointMessageDetailView from './EndpointMessageDetailView';
 import { RetractBadge, SeverityBadge, StatusSummary } from './messageBadges';
 import { randomUuid } from '@/lib/randomUuid';
 import MaturityBadge from '../shared/MaturityBadge';
+import { AccessDenied, loadErrorFromThrown, LoadErrorState, type LoadError } from '../shared/states';
 
 const PAGE_SIZE = 50;
+const UNREAD: LoadError = { kind: 'error', retryable: true };
 const RESEND_ERROR_CODES = new Set(['retracted', 'body_purged', 'in_progress', 'idempotency_conflict', 'nothing_to_resend']);
 
 // The selected batch lives in the URL hash (`#<id>`), per CLAUDE.md.
@@ -42,10 +44,12 @@ export default function EndpointMessagesPage() {
   const [items, setItems] = useState<EndpointMessageListItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [listError, setListError] = useState<LoadError>(UNREAD);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedId, setSelectedId] = useHashState<string | null>(null, idFromHash);
   const [detail, setDetail] = useState<EndpointMessageDetail | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'error' | 'missing'>('idle');
+  const [detailError, setDetailError] = useState<LoadError>(UNREAD);
   const [confirmRetract, setConfirmRetract] = useState(false);
   const [busy, setBusy] = useState(false);
   const detailSeq = useRef(0);
@@ -60,7 +64,8 @@ export default function EndpointMessagesPage() {
       setItems(page.items);
       setNextCursor(page.nextCursor);
       setListState('ready');
-    } catch {
+    } catch (err) {
+      setListError(loadErrorFromThrown(err) ?? UNREAD);
       setListState('error');
     }
   }, []);
@@ -99,8 +104,10 @@ export default function EndpointMessagesPage() {
       setDetailState('ready');
       // Keep the list row's counts and retracted flag in step with the detail.
       setItems((prev) => prev.map((i) => (i.id === d.id ? toListItem(d) : i)));
-    } catch {
-      if (seq === detailSeq.current) setDetailState('error');
+    } catch (err) {
+      if (seq !== detailSeq.current) return;
+      setDetailError(loadErrorFromThrown(err) ?? UNREAD);
+      setDetailState('error');
     }
   }, []);
 
@@ -168,12 +175,8 @@ export default function EndpointMessagesPage() {
     }
   };
 
-  if (!canRead) {
-    return (
-      <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm" data-testid="endpoint-messages-no-access">
-        {t('endpointMessages.history.noAccess')}
-      </p>
-    );
+  if (!canRead || (listState === 'error' && listError.kind === 'forbidden')) {
+    return <AccessDenied message={t('endpointMessages.history.noAccess')} testId="endpoint-messages-no-access" />;
   }
 
   return (
@@ -190,12 +193,12 @@ export default function EndpointMessagesPage() {
         <div className="space-y-2">
           {listState === 'loading' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.loading')}</p>}
           {listState === 'error' && (
-            <div className="space-y-2 text-sm">
-              <p className="text-destructive">{t('endpointMessages.history.loadFailed')}</p>
-              <button type="button" onClick={() => { setListState('loading'); void loadFirstPage(); }} className="h-8 rounded-md border px-3 hover:bg-muted">
-                {t('endpointMessages.history.retry')}
-              </button>
-            </div>
+            <LoadErrorState
+              error={listError}
+              title={t('endpointMessages.history.loadFailed')}
+              onRetry={() => { setListState('loading'); void loadFirstPage(); }}
+              testId="endpoint-messages-error"
+            />
           )}
           {listState === 'ready' && items.length === 0 && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.empty')}</p>}
           <ul className="space-y-2">
@@ -239,7 +242,14 @@ export default function EndpointMessagesPage() {
           {detailState === 'idle' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.selectPrompt')}</p>}
           {detailState === 'loading' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.loading')}</p>}
           {detailState === 'missing' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.notFound')}</p>}
-          {detailState === 'error' && <p className="text-sm text-destructive">{t('endpointMessages.history.detailLoadFailed')}</p>}
+          {detailState === 'error' && selectedId && (
+            <LoadErrorState
+              error={detailError}
+              title={t('endpointMessages.history.detailLoadFailed')}
+              onRetry={() => { setDetailState('loading'); void loadDetail(selectedId); }}
+              testId="endpoint-message-error"
+            />
+          )}
           {detailState === 'ready' && detail && (
             <EndpointMessageDetailView
               detail={detail}

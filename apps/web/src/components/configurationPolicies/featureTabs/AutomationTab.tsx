@@ -448,13 +448,13 @@ export default function AutomationTab({
   const handleRemove = async () => {
     if (!existingLink) return;
     setLastWrite("remove");
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "automation");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
     setLastWrite("remove");
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "automation");
   };
   // Run history is a read, so it is an anchor: a viewer's body is a disabled
@@ -1000,7 +1000,7 @@ export default function AutomationTab({
                       {onFailureOptions.map((opt) => (
                         <label
                           key={opt.value}
-                          className={`flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
+                          className={`relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition ${
                             item.onFailure === opt.value
                               ? "border-primary/40 bg-primary/10 text-primary"
                               : "border-muted text-muted-foreground hover:text-foreground"
@@ -1014,7 +1014,7 @@ export default function AutomationTab({
                             onChange={() =>
                               updateItem(index, { onFailure: opt.value })
                             }
-                            className="hidden"
+                            className="sr-only"
                           />
                           <span className="font-medium text-foreground">
                             {t(/* i18n-dynamic */ opt.labelKey)}

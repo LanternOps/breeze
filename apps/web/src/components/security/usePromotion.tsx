@@ -1,0 +1,134 @@
+import { useState, type JSX } from 'react';
+import { Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { navigateTo } from '@/lib/navigation';
+import { promoteToIncident, type CreateIncidentInput } from '../../lib/incidents';
+import { usePermissions } from '../../lib/permissions';
+import { ActionError, handleActionError } from '../../lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
+
+export interface PromotionRequest {
+  /** The row's id in its list. */
+  id: string;
+  threat: string | null | undefined;
+  device: string | null | undefined;
+  input: CreateIncidentInput;
+}
+
+export interface PromotionActionProps {
+  /** Built when the button is pressed. */
+  request: () => PromotionRequest;
+  id: string;
+  /** The incident the server already links to this finding. */
+  incidentId?: string | null;
+}
+
+/**
+ * "Promote to incident" of the EDR lists. It asks first, and then the row links
+ * to the incident. `prefix` starts the test ids: `<prefix>-promote-<id>`,
+ * `<prefix>-promoted-<id>`, `<prefix>-already-promoted-<id>`.
+ */
+export function usePromotion(prefix: string): {
+  renderAction: (props: PromotionActionProps) => JSX.Element | null;
+  dialog: JSX.Element | null;
+} {
+  const { t } = useTranslation('security');
+  const { can } = usePermissions();
+  // What POST /incidents asks for.
+  const canPromote = can('alerts', 'write');
+  const [question, setQuestion] = useState<PromotionRequest | null>(null);
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const [created, setCreated] = useState<ReadonlyMap<string, string>>(new Map());
+  // The server says that there is an incident, not which one.
+  const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
+
+  const promote = async ({ id, input }: PromotionRequest) => {
+    setSending((ids) => new Set(ids).add(id));
+    try {
+      const incident = await promoteToIncident(input, {
+        errorFallback: t('securityOtherEdr.promoteFailed'),
+        suppressErrorToast: (status) => status === 409,
+      });
+      setCreated((ids) => new Map(ids).set(id, incident.id));
+      showToast({
+        type: 'success',
+        message: t('securityPromotion.created'),
+        action: { label: t('securityPromotion.open'), onClick: () => void navigateTo(`/incidents/${incident.id}`) },
+      });
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 409) setConflicts((ids) => new Set(ids).add(id));
+      else handleActionError(err, t('securityOtherEdr.promoteFailed'));
+    } finally {
+      setSending((ids) => new Set([...ids].filter((other) => other !== id)));
+    }
+  };
+
+  const renderAction = ({ request, id, incidentId }: PromotionActionProps) => {
+    const incident = incidentId ?? created.get(id);
+    if (incident) {
+      return (
+        <a
+          href={`/incidents/${incident}`}
+          data-testid={`${prefix}-promoted-${id}`}
+          onClick={(event) => event.stopPropagation()}
+          className="text-xs font-medium text-primary hover:underline"
+        >
+          {t('securityPromotion.open')}
+        </a>
+      );
+    }
+    if (conflicts.has(id)) {
+      return (
+        <span data-testid={`${prefix}-already-promoted-${id}`} className="text-xs text-muted-foreground">
+          {t('securityOtherEdr.alreadyPromoted')}
+        </span>
+      );
+    }
+    if (!canPromote) return null;
+    const busy = sending.has(id);
+    return (
+      <button
+        type="button"
+        data-testid={`${prefix}-promote-${id}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (!busy) setQuestion(request());
+        }}
+        // Not `disabled`: the question returns the focus here.
+        aria-disabled={busy}
+        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      >
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {t('securityOtherEdr.promoteToIncident')}
+      </button>
+    );
+  };
+
+  const dialog = question && (
+    <ConfirmDialog
+      open
+      variant="warning"
+      onClose={() => setQuestion(null)}
+      onConfirm={() => {
+        setQuestion(null);
+        void promote(question);
+      }}
+      title={t('securityPromotion.title')}
+      message={t('securityPromotion.message')}
+      confirmLabel={t('securityPromotion.confirm')}
+      confirmTestId="promotion-confirm"
+      dialogTestId="promotion-dialog"
+    >
+      <p className="wrap-break-word text-sm">
+        {t('threatActionDialog.target', {
+          threat: question.threat || t('threatActionDialog.unknownThreat'),
+          device: question.device || t('threatActionDialog.unknownDevice'),
+        })}
+      </p>
+    </ConfirmDialog>
+  );
+
+  return { renderAction, dialog };
+}

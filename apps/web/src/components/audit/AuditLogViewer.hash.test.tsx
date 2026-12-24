@@ -1,0 +1,142 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import AuditLogViewer from './AuditLogViewer';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const DANA = { id: 'u1', name: 'Dana Reed', email: 'dana@example.com' };
+
+const entry = (id: string) => ({
+  id,
+  timestamp: '2026-10-01T12:00:00.000Z',
+  user: { name: `Person ${id}`, email: '', role: 'user' },
+  action: 'user.login',
+  resource: 'Item',
+  resourceType: 'user',
+  details: '{}',
+  changes: { before: {}, after: {} },
+});
+
+const respond = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+
+const listQueries = () => fetchMock.mock.calls
+  .map(([url]) => String(url))
+  .filter((url) => /^\/audit-logs(\/search)?\?/.test(url))
+  .map((url) => new URLSearchParams(url.split('?')[1]));
+const lastQuery = () => listQueries().at(-1)!;
+
+const openPanel = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /^Filters/ }));
+  await screen.findByTestId('audit-date-preset-custom');
+};
+const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+const goBack = async (hash: string) => {
+  act(() => window.history.back());
+  await waitFor(() => expect(window.location.hash).toBe(hash));
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/audit');
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url) => {
+    const [path, query] = String(url).split('?');
+    if (path === '/api/users') return respond({ data: [DANA] });
+    const page = new URLSearchParams(query).get('page');
+    return respond({ data: [entry(`p${page}`)], pagination: { total: 60, totalPages: 3 } });
+  });
+});
+
+describe('the audit trail keeps its filters and page in the hash', () => {
+  it('writes them, and a reload shows the same view', async () => {
+    render(<AuditLogViewer />);
+    await openPanel();
+    fireEvent.click(screen.getByTestId('audit-date-preset-7d'));
+    fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
+    fireEvent.change(screen.getByTestId('audit-details-search'), { target: { value: 'disk & fan' } });
+    fireEvent.change(screen.getByPlaceholderText('Search users'), { target: { value: DANA.email } });
+    fireEvent.focus(screen.getByPlaceholderText('Search users'));
+    await screen.findByText(DANA.name);
+    apply();
+    await screen.findByText('Person p1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Person p2');
+
+    expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('#range=7d&user=u1&action=script&q=disk%20%26%20fan&page=2');
+    expect(window.location.hash).not.toContain('example.com');
+
+    cleanup();
+    fetchMock.mockClear();
+    render(<AuditLogViewer />);
+    await screen.findByText('Person p2');
+    expect(listQueries()).toHaveLength(1);
+    const query = lastQuery();
+    expect(query.get('page')).toBe('2');
+    expect(query.get('userId')).toBe('u1');
+    expect(query.get('action')).toBe('script');
+    expect(query.get('q')).toBe('disk & fan');
+    expect(query.get('from')).toBeTruthy();
+    expect(screen.getByTestId('audit-filter-count')).toHaveTextContent('4');
+
+    await openPanel();
+    expect(await screen.findByText(DANA.name)).toBeInTheDocument();
+    expect(screen.getByTestId('audit-date-preset-7d')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('audit-details-search')).toHaveValue('disk & fan');
+  });
+
+  it('Back shows the view before', async () => {
+    window.history.replaceState(null, '', '/audit#action=script');
+    render(<AuditLogViewer />);
+    await screen.findByText('Person p1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Person p2');
+    expect(window.location.hash).toBe('#action=script&page=2');
+
+    await goBack('#action=script');
+    expect(await screen.findByText('Person p1')).toBeInTheDocument();
+    expect(lastQuery().get('page')).toBe('1');
+    expect(lastQuery().get('action')).toBe('script');
+  });
+
+  it('Clear leaves no filter in the hash', async () => {
+    window.history.replaceState(null, '', '/audit#range=custom&from=2026-10-01&to=2026-10-05&page=2');
+    render(<AuditLogViewer />);
+    await screen.findByText('Person p2');
+    fireEvent.click(screen.getByTestId('audit-clear-filters'));
+    await screen.findByText('Person p1');
+    expect(window.location.hash).toBe('');
+    expect(lastQuery().has('from')).toBe(false);
+  });
+
+  it('reads the present hash when another arrives while an answer is on its way', async () => {
+    let finish!: (value: Response) => void;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (String(url).includes('page=1')
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : answer(url, init)));
+    render(<AuditLogViewer />);
+    await waitFor(() => expect(listQueries()).toHaveLength(1));
+    act(() => { window.location.hash = '#page=2'; });
+    await screen.findByText('Person p2');
+    await act(async () => finish(respond({ data: [entry('late')], pagination: { total: 60, totalPages: 3 } })));
+    expect(screen.queryByText('Person late')).toBeNull();
+    expect(screen.getByText('Person p2')).toBeInTheDocument();
+  });
+
+  it('on an organization record neither reads nor writes the hash of that page', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#activity&page=3&action=device');
+    render(<AuditLogViewer orgId="o1" />);
+    await screen.findByText('Person p1');
+    expect(lastQuery().has('action')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Person p2');
+    expect(window.location.hash).toBe('#activity&page=3&action=device');
+  });
+});

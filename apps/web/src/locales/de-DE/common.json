@@ -459,7 +459,7 @@
       "title": "Patch-Compliance",
       "installed": "Installiert",
       "failed": "Fehlgeschlagen",
-      "devicesCompliant": "{{compliant}} von {{total}} Geräten vollständig gepatcht",
+      "devicesCompliant": "{{compliant}} von {{total}} gescannten Geräten vollständig gepatcht",
       "criticalPending": "{{count}} kritische Patches ausstehend",
       "criticalPending_one": "{{count}} kritischer Patch ausstehend",
       "criticalPending_other": "{{count}} kritische Patches ausstehend",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} Geräte benötigen Patches",
       "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
       "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
-      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen"
+      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen",
+      "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
+      "devicesNotScanned_one": "{{count}} Gerät nicht gescannt",
+      "devicesNotScanned_other": "{{count}} Geräte nicht gescannt"
     },
     "vuln": {
       "title": "Schwachstellen",
@@ -544,7 +547,11 @@
       "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein.",
       "conditionRequired": "Fügen Sie mindestens eine Filterbedingung hinzu oder wählen Sie ein anderes Ziel.",
       "conditionIncompleteNext": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“, bevor Sie fortfahren.",
-      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren."
+      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren.",
+      "selectedGroups_one": "{{count}} Gruppe ausgewählt",
+      "selectedGroups_other": "{{count}} Gruppen ausgewählt",
+      "selectedDevices_one": "{{count}} Gerät ausgewählt",
+      "selectedDevices_other": "{{count}} Geräte ausgewählt"
     },
     "preview": {
       "title": "Übereinstimmende Geräte",
@@ -2992,7 +2999,7 @@
           "accepted": "akzeptiert",
           "edited": "bearbeitet",
           "rejected": "abgelehnt",
-          "executed": "hingerichtet",
+          "executed": "ausgeführt",
           "failed": "gescheitert"
         },
         "statusLine": "Status: {{status}}",
@@ -3412,7 +3419,28 @@
       "failed_other": "{{formatted}} konnten nicht geändert werden",
       "unchanged": "{{formatted}} bereits so eingestellt",
       "unchanged_one": "{{formatted}} bereits so eingestellt",
-      "unchanged_other": "{{formatted}} bereits so eingestellt"
+      "unchanged_other": "{{formatted}} bereits so eingestellt",
+      "done": {
+        "deleted_one": "{{formatted}} gelöscht",
+        "deleted_other": "{{formatted}} gelöscht",
+        "enabled_one": "{{formatted}} aktiviert",
+        "enabled_other": "{{formatted}} aktiviert",
+        "disabled_one": "{{formatted}} deaktiviert",
+        "disabled_other": "{{formatted}} deaktiviert",
+        "moved_one": "{{formatted}} in die Kategorie verschoben",
+        "moved_other": "{{formatted}} in die Kategorie verschoben",
+        "deleted": "{{formatted}} gelöscht",
+        "enabled": "{{formatted}} aktiviert",
+        "disabled": "{{formatted}} deaktiviert",
+        "moved": "{{formatted}} in die Kategorie verschoben"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} von {{total}} gelöscht",
+        "enabled": "{{changed}} von {{total}} aktiviert",
+        "disabled": "{{changed}} von {{total}} deaktiviert",
+        "moved": "{{changed}} von {{total}} in die Kategorie verschoben"
+      },
+      "namesMore": "{{names}} und {{more}} weitere"
     }
   },
   "stateParts": {

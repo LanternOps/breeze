@@ -30,6 +30,9 @@ function everyLeaf(args: unknown): Array<[string, SQL]> {
   for (const operator of ['equals', 'notEquals']) {
     for (const value of [true, false]) leaves.push([`patch.compliant ${operator} ${value}`, fields['patch.compliant']!.compile(operator, value, args)]);
   }
+  for (const operator of ['isNull', 'isNotNull']) {
+    leaves.push([`patch.compliant ${operator}`, fields['patch.compliant']!.compile(operator, null, args)]);
+  }
   for (const field of TIME_FIELDS) {
     leaves.push([`${field} before`, fields[field]!.compile('before', '2026-12-01T00:00:00Z', args)]);
     leaves.push([`${field} after`, fields[field]!.compile('after', '2026-12-01', args)]);
@@ -72,7 +75,7 @@ describe('patch projection: the lateral', () => {
       'staleImages', 'compliant', 'installable', 'lastInstalledAt', 'lastScannedAt', 'lastActivity'];
     expect(Object.keys(patchProjection.select).sort()).toEqual([...keys].sort());
     expect(Object.keys(PATCH_PROJECTION_EMPTY).sort()).toEqual([...keys].sort());
-    expect(PATCH_PROJECTION_EMPTY).toMatchObject({ pending: 0, failed: 0, staleImages: 0, compliant: true, installable: false, lastActivity: null });
+    expect(PATCH_PROJECTION_EMPTY).toMatchObject({ pending: 0, failed: 0, staleImages: 0, compliant: null, installable: false, lastActivity: null });
   });
 
   it('declares every patch sort key the shared whitelist lists, each with a SQL type', () => {

@@ -43,6 +43,8 @@ export type EventLogLevel = 'info' | 'warning' | 'error' | 'critical';
 export type EventLogCategory = 'security' | 'hardware' | 'application' | 'system';
 
 export interface LogSearchInput {
+  /** One organization of the caller; the route checks the access. Unset = all of them. */
+  orgId?: string;
   query?: string;
   timeRange?: {
     start?: string;
@@ -77,6 +79,8 @@ export interface LogSearchInput {
 }
 
 export interface LogAggregationInput {
+  /** See LogSearchInput.orgId. */
+  orgId?: string;
   start?: string;
   end?: string;
   bucket?: 'hour' | 'day';
@@ -95,6 +99,8 @@ export interface LogAggregationInput {
 }
 
 export interface LogTrendsInput {
+  /** See LogSearchInput.orgId. */
+  orgId?: string;
   start?: string;
   end?: string;
   minLevel?: EventLogLevel;
@@ -334,6 +340,8 @@ export function buildSearchConditions(
   if (orgCondition) {
     conditions.push(orgCondition);
   }
+
+  if (filters.orgId) conditions.push(eq(deviceEventLogs.orgId, filters.orgId));
 
   conditions.push(gte(deviceEventLogs.timestamp, timeRange.start));
   conditions.push(lte(deviceEventLogs.timestamp, timeRange.end));
@@ -606,6 +614,8 @@ export async function getLogAggregation(auth: AuthContext, input: LogAggregation
     conditions.push(orgCondition);
   }
 
+  if (input.orgId) conditions.push(eq(deviceEventLogs.orgId, input.orgId));
+
   conditions.push(gte(deviceEventLogs.timestamp, start));
   conditions.push(lte(deviceEventLogs.timestamp, end));
 
@@ -719,6 +729,8 @@ export async function getLogTrends(auth: AuthContext, input: LogTrendsInput) {
   if (orgCondition) {
     conditions.push(orgCondition);
   }
+
+  if (input.orgId) conditions.push(eq(deviceEventLogs.orgId, input.orgId));
 
   conditions.push(gte(deviceEventLogs.timestamp, start));
   conditions.push(lte(deviceEventLogs.timestamp, end));

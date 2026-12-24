@@ -56,7 +56,7 @@
       "binding_drift": "Önceden onaylanmış bir betik veya hedef değiştiği için duraklatıldı.",
       "delegator_inactive": "Adına çalıştığı kişi artık etkin olmadığı için duraklatıldı.",
       "org_merged": "Kuruluş birleştirildiği için duraklatıldı.",
-      "event_dispatch_not_durable": "Bu sunucuda olay teslimi kalıcı olmadığı için duraklatıldı."
+      "event_dispatch_not_durable": "Bu sunucu her olayı güvenilir şekilde teslim edecek biçimde ayarlanmadığı için duraklatıldı."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Çevrimdışı cihazlar: kuyruğa alındı",
       "offlineSkip": "Çevrimdışı cihazlar: atlandı",
-      "alert": "Önem derecesi {{severity}}"
+      "alert": "Önem derecesi {{severity}}",
+      "scriptUnknown": "Silinmiş veya göremediğiniz bir betik"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Olay akışları, nedeni ne olursa olsun platform olaylarına tepki verir; buna kişilerin, diğer akışların veya otomasyonların eylemleri de dahildir. Etkinleştirmeden önce tetikleyici filtresini kontrol edin.",
     "missingPermissions": "Bu akışın adımlarının gerektirdiği bazı izinlere sahip değilsiniz:",
-    "eventNotDurable": "Bu sunucuda olay teslimi kalıcı değil, bu nedenle olay akışları şu anda etkinleştirilemez.",
+    "eventNotDurable": "Bu sunucu her olayı güvenilir şekilde teslim edecek biçimde ayarlanmamış; bu nedenle bir olayla başlayan akış şu anda etkinleştirilemez.",
     "confirm": "Akışı etkinleştir",
     "tier3Heading": "Onay gerektiren adımlar",
     "noTier3": "Bu akıştaki hiçbir adım onay gerektirmiyor.",
@@ -393,7 +394,8 @@
     "runStarted": "Çalıştırma başlatıldı",
     "runCancelled": "Çalıştırma iptal edildi",
     "draftSaved": "Taslak kaydedildi",
-    "draftDeleted": "Taslak silindi"
+    "draftDeleted": "Taslak silindi",
+    "saved": "Akış kaydedildi"
   },
   "disable": {
     "title_one": "Akışı devre dışı bırak",
@@ -999,7 +1001,9 @@
         "every6Hours": "Her 6 saatte bir",
         "dailyAtMidnight": "Her gün gece yarısı",
         "weekdaysAt9am": "Hafta içi sabah 9'da",
-        "weeklySunday": "Haftalık (Pazar)"
+        "weeklySunday": "Haftalık (Pazar)",
+        "quietPeriodSkipsRuns": "Zamanlamanın iki çalıştırması arasında yalnızca {{distance}} olabilir. Cihaz, bekleme süresi bitmeden gelen her çalıştırmayı atlar.",
+        "quietPeriodSetZero": "Bekleme süresini 0 yap"
       }
     },
     "disableWebhookNote": "Bu akışın tetikleyicisi bir webhook. Düzenledikten sonra yeniden etkinleştirmek webhook gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",

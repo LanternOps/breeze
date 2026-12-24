@@ -95,7 +95,7 @@ describe.each(['terminal', 'files'] as const)('RemoteDeviceLauncherPage (%s) fol
     expect(server.queries.length).toBeGreaterThan(0);
     for (const q of server.queries) expect(q.scope).toEqual({ orgIds: [ORG_A] });
     // The online preset still applies.
-    expect(server.queries[0]!.filter?.conditions).toContainEqual({ field: 'status', operator: 'equals', value: 'online' });
+    expect(server.queries[0]!.filter?.conditions).toContainEqual({ field: 'status', operator: 'in', value: ['online', 'maintenance'] });
 
     fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
@@ -108,7 +108,7 @@ describe.each(['terminal', 'files'] as const)('RemoteDeviceLauncherPage (%s) fol
     expect(targetsCalls(server).some((b) => b.action === 'run-script')).toBe(true);
     for (const body of targetsCalls(server)) {
       expect(body.query.scope).toEqual({ orgIds: [ORG_A] });
-      expect(body.query.filter?.conditions).toContainEqual({ field: 'status', operator: 'equals', value: 'online' });
+      expect(body.query.filter?.conditions).toContainEqual({ field: 'status', operator: 'in', value: ['online', 'maintenance'] });
     }
     // One organization's devices: no Organization column.
     expect(organizationHeader()).toHaveLength(0);

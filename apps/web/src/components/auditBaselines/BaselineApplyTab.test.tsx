@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineApplyTab from './BaselineApplyTab';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (state: { currentOrgId: string; organizations: never[] }) => unknown) =>
     selector({ currentOrgId: 'org-1', organizations: [] }),
@@ -17,6 +20,14 @@ const response = (payload: unknown): Response => ({
   status: 200,
   json: vi.fn().mockResolvedValue(payload),
 }) as unknown as Response;
+
+/** Presses Execute and says yes. */
+async function execute() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Execute' }));
+  const confirm = await screen.findByTestId('baseline-execute-confirm');
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+}
 
 describe('BaselineApplyTab device options', () => {
   beforeEach(() => {
@@ -202,7 +213,8 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
     fetchMock.mockImplementation(async (input, init) =>
       (init as RequestInit | undefined)?.method === 'POST' ? answer : response({ data: [row(status)] }));
     render(<BaselineApplyTab mode="approvals-only" />);
-    fireEvent.click(await screen.findByRole('button', { name }));
+    if (name.test('execute')) await execute();
+    else fireEvent.click(await screen.findByRole('button', { name }));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     return showToast.mock.calls[0]![0] as { type: string; message: string; detail?: string };
   }
@@ -265,7 +277,7 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
         : Promise.resolve(response({ data: [row('approved')] })));
     render(<BaselineApplyTab mode="approvals-only" />);
     const button = await screen.findByRole('button', { name: /execute/i });
-    fireEvent.click(button);
+    await execute();
     await waitFor(() => expect(button).toBeDisabled());
     fireEvent.click(button);
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
@@ -273,5 +285,83 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
     finish(response({ queued: [{ deviceId: 'd1' }], skipped: [], failed: [] }));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole('button', { name: /execute/i })).toBeEnabled());
+  });
+});
+
+describe('BaselineApplyTab: who and what a request is for', () => {
+  const D1 = '11111111-1111-4111-8111-111111111111';
+  const D2 = '22222222-2222-4222-8222-222222222222';
+  const GONE = '33333333-3333-4333-8333-333333333333';
+  const row = (status: string, over: Record<string, unknown> = {}) => ({
+    id: 'approval-1', orgId: 'org-1', baselineId: 'baseline-1', baselineName: 'Windows audit',
+    requestedBy: 'user-2', approvedBy: null, status, requestPayload: { deviceIds: [D1, D2, GONE] },
+    expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+    createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z', baselineMatch: 'matches', ...over,
+  });
+  const option = (id: string, hostname: string, displayName: string | null) =>
+    ({ id, hostname, displayName, osType: 'windows', status: 'online', siteId: null, siteName: null });
+  const signIn = (id: string, ...permissions: Array<{ resource: string; action: string }>) =>
+    useAuthStore.setState({ user: { id, name: 'Me', permissions } } as never);
+  const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+
+  function serve(rows: unknown[]) {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if ((init as RequestInit | undefined)?.method === 'POST') return response({ queued: [], skipped: [], failed: [] });
+      if (url.startsWith('/audit-baselines/apply-requests?')) return response({ data: rows });
+      if (url === '/users/user-2') return response({ id: 'user-2', name: 'Robin Requester', email: 'robin@example.test' });
+      // The endpoint also answers a device of its own list, which is not part of the request.
+      if (url.startsWith('/devices/options?')) return response({
+        data: [option(D1, 'pc-01', 'Front desk'), option(D2, 'pc-02', null), option('other', 'pc-99', null)],
+        page: { nextCursor: null, returned: 3, total: 3, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
+      });
+      return response({ data: [] });
+    });
+  }
+
+  it('asks before Execute, with the number and the names of the devices, and sends nothing on Cancel', async () => {
+    signIn('user-1');
+    serve([row('approved')]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Execute' }));
+    const dialog = await screen.findByTestId('baseline-execute-dialog');
+    expect(dialog).toHaveTextContent('3 devices');
+    expect(dialog).toHaveTextContent('Windows audit');
+    expect(await within(dialog).findByText('Front desk')).toBeInTheDocument();
+    expect(within(dialog).getByText('pc-02')).toBeInTheDocument();
+    expect(within(dialog).queryByText('pc-99')).toBeNull();
+    expect(dialog).toHaveTextContent('1 more device');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('baseline-execute-dialog')).toBeNull();
+    expect(posts()).toHaveLength(0);
+
+    await execute();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(String((posts()[0]![1] as RequestInit).body))).toMatchObject({ approvalRequestId: 'approval-1', deviceIds: [D1, D2, GONE] });
+  });
+
+  it('shows the approver the devices and who asked', async () => {
+    signIn('user-1', { resource: 'users', action: 'read' });
+    serve([row('pending')]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    expect(await within(await screen.findByTestId('apply-request-devices-approval-1')).findByText('Front desk')).toBeInTheDocument();
+    expect(await screen.findByText('Robin Requester')).toBeInTheDocument();
+  });
+
+  it('reads no user without users:read, and says that the name is missing', async () => {
+    signIn('user-1');
+    serve([row('pending')]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    expect(await screen.findByTestId('apply-request-requester-approval-1')).toHaveTextContent('Another user (name not available)');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/users/'))).toBe(false);
+  });
+
+  it('calls the own request that', async () => {
+    signIn('user-2', { resource: 'users', action: 'read' });
+    serve([row('pending')]);
+    render(<BaselineApplyTab mode="approvals-only" />);
+    expect(await screen.findByTestId('apply-request-requester-approval-1')).toHaveTextContent('You');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/users/'))).toBe(false);
   });
 });

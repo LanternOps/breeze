@@ -76,6 +76,7 @@ describe("DeploymentList", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     showToast.mockReset();
+    window.history.replaceState(null, "", "/software");
   });
 
   it("fetches page 1 from the API and renders the returned rows", async () => {
@@ -169,7 +170,8 @@ describe("DeploymentList", () => {
     // It asks first, and says what a cancellation does not stop.
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Cancel Zoom Update?");
-    expect(dialog).toHaveTextContent("4 devices have no result yet");
+    expect(dialog).toHaveTextContent("4 devices are still pending. They are cancelled");
+    expect(dialog).not.toHaveTextContent("already running");
     expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/cancel"), expect.anything());
     fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
@@ -289,6 +291,38 @@ describe("DeploymentList", () => {
       expect(screen.getByText("Firefox Patch")).toBeInTheDocument();
     });
 
+    it("reads the filters and the page from the address, once, and writes them there", async () => {
+      answers(() => listPayload([DEP_COMPLETED], 90));
+      window.history.replaceState(null, "", "/software#deployments&status=failed&type=scheduled&from=2026-07-01&to=2026-07-20&page=2");
+      const { container } = render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      expect(listReads()).toHaveLength(1);
+      expect(listReads()[0]).toMatchObject({ page: "2", status: "failed", scheduleType: "scheduled" });
+      expect(listReads()[0]).toHaveProperty("createdFrom");
+      expect(listReads()[0]).toHaveProperty("createdBefore");
+      expect(screen.getByTestId("deployment-status-filter")).toHaveValue("failed");
+      expect([...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((input) => input.value)).toEqual(["2026-07-01", "2026-07-20"]);
+
+      fireEvent.click(screen.getByTestId("deployment-page-next"));
+      expect(window.location.hash).toBe("#deployments&status=failed&type=scheduled&from=2026-07-01&to=2026-07-20&page=3");
+      choose("deployment-status-filter", "completed");
+      expect(window.location.hash).toBe("#deployments&status=completed&type=scheduled&from=2026-07-01&to=2026-07-20");
+      choose("deployment-status-filter", "all");
+      choose("deployment-type-filter", "all");
+      for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: "" } });
+      expect(window.location.hash).toBe("#deployments");
+    });
+
+    it("follows Back and Forward, and takes nothing from an address it cannot read", async () => {
+      answers(() => listPayload([DEP_COMPLETED], 90));
+      window.history.replaceState(null, "", "/software#deployments&status=nonsense&type=x&from=2026-99-99&to=soon&page=-3");
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      expect(listReads()).toEqual([{ page: "1", limit: "20" }]);
+      window.location.hash = "deployments&status=pending&page=2";
+      await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "2", limit: "20", status: "pending" }));
+    });
+
     it("tells no match from no deployment at all, and clears the filters", async () => {
       answers((params) => listPayload(params.has("status") ? [] : [DEP_COMPLETED]));
       render(<DeploymentList />);
@@ -375,6 +409,13 @@ describe("DeploymentList", () => {
     });
   });
 
+  it("offers no Cancel to a user who may not deploy", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([DEP_PENDING])));
+    render(<DeploymentList canDeploy={false} />);
+    expect(await screen.findByText("Zoom Update")).toBeInTheDocument();
+    expect(screen.queryByTestId("deployment-cancel-dep-2")).toBeNull();
+  });
+
   it("does not take an answer without a list for an empty list", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
     render(<DeploymentList />);
@@ -408,7 +449,8 @@ describe("DeploymentList", () => {
   it("does not speak of started installs when all of them have ended, some of them cancelled before", async () => {
     // The server still calls this mix in progress.
     const mixed = { ...DEP_PENDING, status: "in_progress", counts: counts({ completed: 3, cancelled: 1 }) };
-    const { counts: before } = mixed;
+    // What the list showed when the question was asked: it was read before the rest ended.
+    const before = counts({ pending: 3, cancelled: 1 });
     fetchMock.mockImplementation(async (url: string) =>
       jsonResponse(url.includes("/cancel") ? { data: mixed, cancelledQueuedCommands: 0 } : listPayload([{ ...DEP_PENDING, counts: before }])));
     render(<DeploymentList />);
@@ -445,7 +487,48 @@ describe("DeploymentList", () => {
     await screen.findByText("Chrome Rollout");
 
     fireEvent.click(screen.getByTestId("deployment-row-dep-1"));
-    expect(onSelectDeployment).toHaveBeenCalledWith("dep-1");
+    expect(onSelectDeployment).toHaveBeenCalledWith("dep-1", "org-1");
+  });
+
+  it("has a link on the name that opens the deployment once, and leaves a new tab to the browser", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([DEP_IN_PROGRESS])));
+    const onSelectDeployment = vi.fn();
+    render(<DeploymentList onSelectDeployment={onSelectDeployment} />);
+    const link = await screen.findByRole("link", { name: "Chrome Rollout" });
+    expect(link).toHaveAttribute("href", "/software#deployment=dep-1&org=org-1");
+    // Ctrl-click: neither the link nor the row under it opens the deployment here.
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onSelectDeployment).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onSelectDeployment).toHaveBeenCalledTimes(1);
+    expect(onSelectDeployment).toHaveBeenCalledWith("dep-1", "org-1");
+  });
+
+  it("says how many installs run on when only running ones are left, and offers no cancellation", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([
+      { ...DEP_IN_PROGRESS, counts: { pending: 0, inProgress: 6, completed: 0, failed: 0, cancelled: 0, total: 6 } },
+    ])));
+    render(<DeploymentList />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-1"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("No device is pending any more, so there is nothing left to cancel.");
+    expect(dialog).toHaveTextContent("6 devices are already running the install and are not cancelled.");
+    expect(screen.getByTestId("confirm-cancel-deployment")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows a deployment that waits for its maintenance window as that, and as pending once it was sent", async () => {
+    const waiting = { ...DEP_PENDING, scheduleType: "maintenance", scheduledAt: null, dispatchedAt: null };
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([
+      waiting,
+      { ...waiting, id: "dep-5", dispatchedAt: "2026-08-01T09:00:00Z" },
+      { ...DEP_PENDING, id: "dep-6" },
+    ])));
+    render(<DeploymentList />);
+    expect(await screen.findByTestId("deployment-row-dep-2")).toHaveTextContent("Waiting for the maintenance window");
+    for (const id of ["dep-5", "dep-6"]) {
+      expect(screen.getByTestId(`deployment-row-${id}`)).toHaveTextContent("Pending");
+      expect(screen.getByTestId(`deployment-row-${id}`)).not.toHaveTextContent("Waiting");
+    }
   });
 
   it("refetches when refreshToken changes", async () => {

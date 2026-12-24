@@ -17,6 +17,7 @@ import type {
 import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
+import { shownDeviceStatus } from '@/lib/maintenanceResource';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatDateOnly } from '@/lib/dateOnly';
@@ -248,14 +249,15 @@ export function headlessCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
   const { t } = env;
-  const label = KNOWN_STATUSES.has(row.status)
-    ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${row.status}`)
-    : row.status;
+  const status = shownDeviceStatus(row);
+  const label = KNOWN_STATUSES.has(status)
+    ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${status}`)
+    : status;
   // #8407: the primary status, at most one secondary pill (the rest behind "+N"), the reboot dot.
   return (
     <div className="flex items-center gap-1">
       <span
-        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[row.status] ?? NEUTRAL_STATUS}`}
+        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[status] ?? NEUTRAL_STATUS}`}
         title={label}
       >
         {label}

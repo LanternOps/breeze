@@ -5,7 +5,8 @@ import { ArrowLeft, Play } from 'lucide-react';
 import ExecutionHistory, { EXECUTION_STATUS_FILTERS, type ExecutionStatusFilter, type ScriptExecution } from './ExecutionHistory';
 import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
 import { FINISHED_STATUSES, isExecutionFinished } from './executionStatus';
-import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { useRunSites } from './useRunSites';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth } from '../../stores/auth';
@@ -106,7 +107,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
 
 function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const { t } = useTranslation('scripts');
-  const { permissions } = usePermissions();
+  const { permissions, can } = usePermissions();
+  const canRun = can('scripts', 'execute'); // UX gate; the API enforces it
   const [script, setScript] = useState<ScriptWithDetails | null>(null);
   const [view, setView] = useHashState<RunsView>(FIRST_RUNS, parseRunsView);
   const changeView = (next: RunsView) => {
@@ -131,7 +133,6 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const total = runs && (known || (runs.status === view.status && runs.pageSize === view.pageSize)) ? runs.total : null;
   // This page is gone, and the pager steps back to the last one.
   const pastEnd = known && runs.total > 0 && view.page > Math.ceil(runs.total / view.pageSize);
-  const [sites, setSites] = useState<Site[]>([]);
   // The read of the script itself; what the page shows of it is `script`.
   const [scriptRead, setScriptRead] = useState<'loading' | 'ready' | LoadError>('loading');
   // Once runs were read, their filter and pager stay in reach, also when a page of them is empty or fails.
@@ -144,6 +145,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const [detailRead, setDetailRead] = useState<{ id: string; state: ExecutionOutputState; ended: boolean } | null>(null);
   const detailReadSeq = useRef(0);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
+  const sites = useRunSites(showExecuteModal ? script : null);
   // #4885 "Run again" — carries the clicked execution's device + parameters
   // into the next open of the execute modal. Cleared on close so a later
   // "Run Script" from the toolbar (not tied to any past execution) opens
@@ -228,22 +230,9 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     void fetchExecutions();
   };
 
-  const fetchSites = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/orgs/sites');
-      if (response.ok) {
-        const data = await response.json();
-        setSites(asList(data, 'sites'));
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
   useEffect(() => {
     fetchScript();
-    fetchSites();
-  }, [fetchScript, fetchSites]);
+  }, [fetchScript]);
   useEffect(() => { void fetchExecutions(); }, [fetchExecutions, path]);
 
   // #4767 — poll while a Stop is in flight (or a run is simply still going) so
@@ -499,7 +488,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
             </p>
           </div>
         </div>
-        {script && (
+        {script && canRun && (
           <button
             type="button"
             onClick={() => { setRunAgainSeed(null); setShowExecuteModal(true); }}
@@ -550,7 +539,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">{t('common:labels.status')}</p>
-              <p className="text-sm font-medium capitalize">{script.status ? t(/* i18n-dynamic */ `scriptExecutionsPage.status.${script.status}`) : t('common:states.unknown')}</p>
+              <p className="text-sm font-medium capitalize">{t(/* i18n-dynamic */ `scriptExecutionsPage.status.${script.status ?? 'active'}`)}</p>
             </div>
           </div>
           {script.description && (
@@ -585,7 +574,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
           execution={selectedExecution}
           isOpen={true}
           onClose={handleCloseDetails}
-          onRunAgain={handleRunAgain}
+          onRunAgain={canRun ? handleRunAgain : undefined}
           onCancel={handleCancel}
           permissions={permissions}
           outputState={outputState}

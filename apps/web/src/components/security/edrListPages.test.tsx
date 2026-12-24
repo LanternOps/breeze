@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { useAuthStore } from '../../stores/auth';
 import S1ThreatList from './S1ThreatList';
 import HuntressIncidentList from './HuntressIncidentList';
 
@@ -132,6 +133,10 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
 });
 
 describe('S1ThreatList action on a later page', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  });
+
   it('goes to the row that the question names, and the page stays', async () => {
     const { row, answer } = LISTS[0]!;
     fetchMock.mockReset();

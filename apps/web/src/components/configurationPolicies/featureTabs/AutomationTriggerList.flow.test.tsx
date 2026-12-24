@@ -209,7 +209,7 @@ describe('FlowTriggerList (host flow)', () => {
   it('shows a non-durable event delivery warning from validation', () => {
     const issues: FlowIssue[] = [{ code: 'event_dispatch_not_durable', severity: 'warning', message: 'Events are not durable here.' }];
     render(<Harness initial={[{ kind: 'event', eventType: 'device.online', filter: {} }]} issues={issues} />);
-    expect(screen.getByTestId('flow-editor-event-unavailable').textContent).toBe('Events are not durable here.');
+    expect(screen.getByTestId('flow-editor-event-unavailable').textContent).toMatch(/^This server is not set up to deliver every event reliably/);
   });
 
   it('the quiet period refuses a value out of range', () => {

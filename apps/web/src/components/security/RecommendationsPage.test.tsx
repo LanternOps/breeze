@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 fetchWithAuth.mockImplementation(async () => ({
@@ -10,14 +10,20 @@ fetchWithAuth.mockImplementation(async () => ({
   json: async () => ({ data: [] }),
 }));
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth,
-  registerOrgIdProvider: vi.fn(),
 }));
 
+import { useAuthStore } from '@/stores/auth';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 
 import RecommendationsPage from './RecommendationsPage';
+
+const signIn = (...permissions: Array<[string, string]>) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
+beforeEach(() => signIn(['*', '*']));
 
 describe('RecommendationsPage filter selects accessible name (#7156)', () => {
   it('gives the priority/category/status filter selects a real accessible name', async () => {
@@ -207,5 +213,44 @@ describe('RecommendationsPage: devices with no data', () => {
     serve({ data: [], summary: { total: 0, open: 0, completed: 0, dismissed: 0, criticalAndHigh: 0, noDataDevices: null, noData: [] } });
     render(<RecommendationsPage />);
     expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
+});
+
+describe('RecommendationsPage permission and words', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const serveTwo = () => fetchWithAuth.mockImplementation((async () => ({
+    ok: true, status: 200, statusText: 'OK',
+    json: async () => ({ data: [
+      { id: 'r1', title: 'Enable firewall', description: 'd', priority: 'critical', category: 'firewall', status: 'open',
+        impact: 'high', effort: 'low', affectedDevices: 1, steps: [], orgs: [{ orgId: 'org-a', status: 'open', affectedDevices: 1 }] },
+      { id: 'r2', title: 'Encrypt disks', description: 'd', priority: 'low', category: 'encryption', status: 'dismissed',
+        impact: 'high', effort: 'low', affectedDevices: 1, steps: [], orgs: [{ orgId: 'org-a', status: 'dismissed', affectedDevices: 1 }] },
+    ] }),
+  })) as never);
+
+  it.each([
+    ['offers no action to a viewer', ['devices', 'read'], 0],
+    ['offers them with devices:write', ['devices', 'write'], 1],
+  ] as Array<[string, [string, string], number]>)('%s', async (_name, permission, count) => {
+    signIn(permission);
+    serveTwo();
+    render(<RecommendationsPage />);
+    await screen.findByText('Enable firewall');
+    for (const name of ['Mark Complete', 'Dismiss', 'Reopen']) {
+      expect(screen.queryAllByRole('button', { name })).toHaveLength(count);
+    }
+  });
+
+  it('shows priority, status, impact and effort in the language of the console', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    serveTwo();
+    render(<RecommendationsPage />);
+    const card = await screen.findByTestId('recommendation-card-r2');
+    expect(card).toHaveTextContent('Verworfen');
+    expect(card).toHaveTextContent('Hoch');
+    expect(card).toHaveTextContent('Niedrig');
+    expect(card).not.toHaveTextContent(/dismissed|high|low/);
   });
 });

@@ -23,6 +23,7 @@ import {
 } from '../shared/states';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import type { ListPageSize } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
@@ -312,6 +313,20 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
   // Everyone seen so far: a filter on one user must not take the others out of the menu.
   const [users, setUsers] = useState<ReadonlyMap<string, string>>(new Map());
   const requestRef = useRef(0);
+  // fetchWithAuth sends the organization chosen in the header; another one is another list.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const [listOrgId, setListOrgId] = useState(currentOrgId);
+  if (listOrgId !== currentOrgId) {
+    setListOrgId(currentOrgId);
+    setSessions([]);
+    setTotals(null);
+    setUsers(new Map());
+    // The first organization of a visit is the one the address was opened for: its page and user stay.
+    if (listOrgId) setView({ filters: { ...filters, userId: 'all' }, page: 1, pageSize });
+  }
+  useIsomorphicLayoutEffect(() => {
+    if (ready) writeHistoryHash(shown.current);
+  }, [listOrgId]);
 
   const changeView = (change: Partial<HistoryView>) => {
     const next = { filters, page: 1, pageSize, ...change };
@@ -366,7 +381,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
     return () => {
       requestRef.current += 1;
     };
-  }, [ready, filters, page, pageSize, reload]);
+  }, [ready, filters, page, pageSize, reload, listOrgId]);
 
   const stats = totals?.for === filters ? totals.stats : null;
   const total = totals?.for === filters ? totals.total : null;

@@ -44,14 +44,25 @@
       "codeValidationFailed": "Les paramètres enregistrés ne sont plus valides",
       "deleteConfirm": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées.",
       "deleteConfirm_one": "Supprimer {{formatted}} moniteur ? Sa règle d'alerte et son automatisation de réponse sont également supprimées.",
-      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées."
+      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées.",
+      "disableTitle_one": "Désactiver ce moniteur ?",
+      "disableTitle_other": "Désactiver {{formatted}} moniteurs ?",
+      "disableMessage": "Un moniteur désactivé ne déclenche aucune alerte tant qu'il n'est pas réactivé.",
+      "attached_one": "{{formatted}} d'entre eux est rattaché à des politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
+      "attached_other": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques.",
+      "disableTitle": "Désactiver {{formatted}} moniteurs ?",
+      "attached": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques."
     },
     "builtIn": "Intégré",
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {
       "title": "Recommandés",
       "description": "Rattachez les moniteurs intégrés à une politique."
-    }
+    },
+    "attachedOne_one": "Il est rattaché à {{formatted}} politique : ses alertes s'arrêtent sur les appareils de cette politique.",
+    "attachedOne_other": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
+    "readOnly": "Vous n’avez pas l’autorisation de modifier les moniteurs.",
+    "attachedOne": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
   "lifecycle": {
     "autoResolveOn": "Activé",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Impossible de charger les valeurs par défaut du cycle de vie.",
       "save": "Impossible d’enregistrer les valeurs par défaut du cycle de vie."
-    }
+    },
+    "readOnlyOrg": "Vous n’avez pas l’autorisation de modifier ces valeurs par défaut."
   },
   "editor": {
     "attachedToPolicy": "Moniteur créé et attaché à la politique",

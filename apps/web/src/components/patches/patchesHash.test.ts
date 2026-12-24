@@ -35,6 +35,34 @@ describe('parsePatchesHash', () => {
   });
 });
 
+describe('the ring and the search text', () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+
+  it('reads the ring on the two tabs it narrows, and the search text on the patches tab', () => {
+    expect(parsePatchesHash(`#patches&ring=${RING}&q=Edge%2C%20stable%20%26%20beta`)).toMatchObject({ ringId: RING, search: 'Edge, stable & beta' });
+    expect(parsePatchesHash(`#compliance&ring=${RING}&q=x`)).toMatchObject({ ringId: RING, search: '' });
+    expect(parsePatchesHash(`#ring=${RING}`).ringId).toBe(RING);
+    expect(parsePatchesHash(`#jobs&ring=${RING}`).ringId).toBeNull();
+    expect(parsePatchesHash('#patches&ring=not-a-ring').ringId).toBeNull();
+  });
+
+  it('a held link names its ring', () => {
+    expect(parsePatchesHash(`#patches&held=${RING}`)).toMatchObject({ ringId: RING, heldRingId: RING });
+  });
+
+  it('writes both beside the open patch, and the held ring only once', () => {
+    expect(encodePatchListHash({ patchId: 'p1', ringId: RING, search: 'a,b' })).toBe(`#patches/p1&ring=${RING}&q=a%2Cb`);
+    expect(encodePatchListHash({ ringId: RING, heldRingId: RING })).toBe(`#patches&held=${RING}`);
+    expect(encodePatchListHash({})).toBe('#patches');
+  });
+
+  it('keeps the partner-level ring across an organization switch, not the search text', () => {
+    expect(orgAgnosticPatchesHash(`#patches/p1&ring=${RING}&q=edge`)).toBe(`patches&ring=${RING}`);
+    expect(orgAgnosticPatchesHash(`#compliance&ring=${RING}&status=failed`)).toBe(`compliance&status=failed&ring=${RING}`);
+    expect(orgAgnosticPatchesHash(`#ring=${RING}`)).toBe(`compliance&ring=${RING}`);
+  });
+});
+
 describe('encodePatchesHash', () => {
   it('builds the compliance tab hash with a status', () => {
     expect(encodePatchesHash({ status: 'compliant' })).toBe('#compliance&status=compliant');
@@ -230,6 +258,6 @@ describe('the held filter (#13079)', () => {
   });
 
   it('does not follow an organization switch', () => {
-    expect(orgAgnosticPatchesHash(`#patches&held=${ring}`)).toBe('patches');
+    expect(orgAgnosticPatchesHash(`#patches&held=${ring}`)).toBe(`patches&ring=${ring}`);
   });
 });

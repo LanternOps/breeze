@@ -225,7 +225,9 @@
         "continueHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes ainda serão executadas nesse dispositivo.",
         "stopAndNotify": "Parar e notificar",
         "stopAndNotifyHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo e os canais das etapas “Enviar notificação” desta automação serão avisados. Sem uma etapa desse tipo, ninguém é notificado.",
-        "failedStepMeaning": "Só conta como falha uma etapa que não pode ser iniciada ou enviada; uma etapa ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma etapa faz depois no dispositivo não interrompe nada e não notifica ninguém."
+        "failedStepMeaning": "Só conta como falha uma etapa que não pode ser iniciada ou enviada; uma etapa ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma etapa faz depois no dispositivo não interrompe nada e não notifica ninguém.",
+        "quietPeriodSkipsRuns": "Entre duas execuções do agendamento pode haver apenas {{distance}}. Um dispositivo ignora cada execução que chega antes do fim do período de silêncio.",
+        "quietPeriodSetZero": "Definir o período de silêncio como 0"
       },
       "backupTab": {
         "daily": "Diário",
@@ -586,7 +588,6 @@
         "addComplianceRule": "Adicionar regra de conformidade",
         "noComplianceRuleSetsConfiguredYet": "Nenhum conjunto de regras de conformidade configurado ainda.",
         "addComplianceRule2": "Adicionar regra de conformidade",
-        "rule": "regra",
         "ruleSetName": "Nome do conjunto de regras",
         "eGRequiredSecuritySoftware": "ex.: Software de segurança obrigatório",
         "complianceRules": "Regras de conformidade",
@@ -623,7 +624,6 @@
         "checkIntervalMinutes": "Intervalo de verificação (minutos)",
         "untitledRuleSet": "Conjunto de regras sem título",
         "duplicateRuleSetName": "Mais de um conjunto de regras se chama \"{{name}}\". Dê a cada conjunto de regras um nome próprio.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -639,7 +639,9 @@
         "ruleVersionRequired": "Insira uma versão ou escolha “Qualquer versão”.",
         "ruleNumberRequired": "Insira um número. Sem ele, esta regra falha em todos os dispositivos.",
         "rulesIncomplete": "Falta um dado necessário em uma regra de “{{name}}”, que só poderia falhar. Preencha os campos marcados.",
-        "ruleSetIncomplete": "Incompleto"
+        "ruleSetIncomplete": "Incompleto",
+        "ruleCount_one": "{{count}} regra",
+        "ruleCount_other": "{{count}} regras"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Excluir permanentemente os dispositivos removidos",
@@ -978,7 +980,8 @@
         "rebootPreviewPostponeUntil": "Adiar até as {{time}}",
         "rebootPreviewDeadline": "Adiar nunca leva a reinicialização para depois das {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "O anel vinculado a esta política é mantido."
+        "linkedRingKept": "O anel vinculado a esta política é mantido.",
+        "updateRingsDenied": "Você não tem acesso aos anéis de atualização. Seu provedor de serviços os gerencia."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Vincular política de periféricos",
@@ -1007,10 +1010,11 @@
         "chooseAScriptToRunWhenThis": "Escolha um script para executar quando esta regra falhar na conformidade",
         "searchScripts": "Pesquisar scripts...",
         "allCategories": "Todas as categorias",
-        "scriptSAvailable": "script(s) disponível(is)",
         "noScriptsAvailable": "Nenhum script disponível",
         "noScriptsMatchYourSearch": "Nenhum script corresponde à sua pesquisa",
-        "partial": "Mostra os primeiros {{shown}} scripts. Os demais não podem ser escolhidos aqui."
+        "partial": "Mostra os primeiros {{shown}} scripts. Os demais não podem ser escolhidos aqui.",
+        "scriptsAvailable_one": "{{count}} script disponível",
+        "scriptsAvailable_other": "{{count}} scripts disponíveis"
       },
       "remoteAccessTab": {
         "desktopAccess": "Acesso ao desktop",
@@ -1476,65 +1480,86 @@
         "notInFirst": "Escolha salva {{id}}, fora dos primeiros {{shown}}",
         "nameNotRead": "Escolha salva, não foi possível ler o nome"
       },
+      "removedDone": "Removido desta política",
+      "resetToParentDone": "Redefinido: as configurações da política principal voltam a valer",
       "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
     },
     "featureNames": {
       "patch": {
-        "label": "Correções"
+        "label": "Correções",
+        "description": "Configurações de gerenciamento de patches"
       },
       "monitors": {
-        "label": "Monitores"
+        "label": "Monitores",
+        "description": "Monitores desta política: condição, resposta, entrega e escalonamento em um só objeto"
       },
       "backup": {
-        "label": "Backup"
+        "label": "Backup",
+        "description": "Agendamento e retenção de backups"
       },
       "security": {
-        "label": "Segurança"
+        "label": "Segurança",
+        "description": "Configurações de segurança"
       },
       "maintenance": {
-        "label": "Manutenção"
+        "label": "Manutenção",
+        "description": "Configurações da janela de manutenção"
       },
       "compliance": {
-        "label": "Conformidade"
+        "label": "Conformidade",
+        "description": "Regras de conformidade e sua aplicação"
       },
       "automation": {
-        "label": "Automações"
+        "label": "Automações",
+        "description": "Tarefas e respostas automatizadas"
       },
       "event_log": {
-        "label": "Logs de eventos"
+        "label": "Logs de eventos",
+        "description": "Coleta e retenção de logs de eventos"
       },
       "software_policy": {
-        "label": "Política de software"
+        "label": "Política de software",
+        "description": "Regras de software permitido e bloqueado"
       },
       "sensitive_data": {
-        "label": "Descoberta de dados"
+        "label": "Descoberta de dados",
+        "description": "Busca de dados confidenciais"
       },
       "peripheral_control": {
-        "label": "Controle de periféricos"
+        "label": "Controle de periféricos",
+        "description": "Políticas de dispositivos USB, Bluetooth e Thunderbolt"
       },
       "warranty": {
-        "label": "Garantia"
+        "label": "Garantia",
+        "description": "Limites de alerta de vencimento da garantia"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Aplicativo Breeze Assist na bandeja do usuário"
       },
       "remote_access": {
-        "label": "Acesso remoto"
+        "label": "Acesso remoto",
+        "description": "Área de trabalho remota, túneis de proxy e limites de sessão"
       },
       "pam": {
-        "label": "Acesso privilegiado"
+        "label": "Acesso privilegiado",
+        "description": "Captura de solicitações de elevação do UAC do Windows (PAM)"
       },
       "vulnerability": {
-        "label": "Verificação de vulnerabilidades"
+        "label": "Verificação de vulnerabilidades",
+        "description": "Correlação de CVE por dispositivo (detecção de vulnerabilidades)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Entrar no OneDrive silenciosamente, exigir Arquivos sob demanda e a movimentação de pastas conhecidas e montar bibliotecas do SharePoint por usuário."
       },
       "device_lifecycle": {
-        "label": "Ciclo de vida do dispositivo"
+        "label": "Ciclo de vida do dispositivo",
+        "description": "Excluir definitivamente os dispositivos removidos após um prazo de retenção"
       },
       "hardware_monitoring": {
-        "label": "Monitoramento de hardware"
+        "label": "Monitoramento de hardware",
+        "description": "Intervalos de coleta da integridade de RAID e discos"
       }
     },
     "levelNames": {
@@ -2164,7 +2189,8 @@
       "deploymentCancelled": "Implantação cancelada",
       "pageOf": "Página {{page}} de {{pages}}",
       "policyOwned": "Gerenciado por política",
-      "policyOwnedTooltip": "Criado automaticamente pela remediação de instalação automática de uma política de software"
+      "policyOwnedTooltip": "Criado automaticamente pela remediação de instalação automática de uma política de software",
+      "waitingForWindow": "Aguardando a janela de manutenção"
     },
     "deploymentProgress": {
       "queued": "Na fila",
@@ -2369,7 +2395,9 @@
         "unnamedDevices_other": "Não foi possível ler os nomes de {{count}} dispositivos.",
         "unnamedGroups_one": "Não foi possível ler o nome de {{count}} grupo.",
         "unnamedGroups_other": "Não foi possível ler os nomes de {{count}} grupos."
-      }
+      },
+      "startInThePast": "Este horário já passou. Escolha um posterior.",
+      "noFleetPackageOnPage": "Nenhum pacote desta página pode ser usado em uma implantação de frota."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",
@@ -2736,7 +2764,15 @@
         "cancelled": "{{formatted}} cancelados"
       },
       "waitingForWindow": "{{formatted}} aguardando uma janela de manutenção",
-      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})"
+      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})",
+      "listInactive": "A lista de bloqueio padrão não está ativa: nada é removido até que ela volte a ficar ativa.",
+      "givenUpRestarted_one": "A desinstalação automática havia desistido em {{count}} dispositivo e recomeça nele.",
+      "givenUpRestarted_other": "A desinstalação automática havia desistido em {{count}} dispositivos e recomeça neles.",
+      "keepRemovingNotEnforced": "Continuar removendo: ativado, mas a aplicação forçada está desativada, então nada é removido",
+      "keepRemovingGaveUp_one": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivo",
+      "keepRemovingGaveUp_other": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivos",
+      "notKept": "\"Continuar removendo\" não está ativado",
+      "keepRemovingInactive": "Continuar removendo: ativado, mas a lista de bloqueio padrão não está ativa, então nada é removido"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2938,18 +2974,22 @@
       "stopFailed": "Não foi possível interromper a remoção",
       "summaryFailed": "Não foi possível ler o progresso da remoção.",
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
-      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
+      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
+      "allSkipped": "Todos os dispositivos com este aplicativo foram ignorados. Os motivos estão abaixo."
     },
     "cancelDeployment": {
       "title": "Cancelar {{name}}?",
-      "waiting_one": "{{count}} dispositivo ainda não tem resultado. Ele será mostrado como cancelado, e uma instalação que ainda não foi enviada não será enviada.",
-      "waiting_other": "{{count}} dispositivos ainda não têm resultado. Eles serão mostrados como cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",
+      "waiting_one": "{{count}} dispositivo ainda está pendente. Ele é cancelado, e uma instalação que ainda não foi enviada não será enviada.",
+      "waiting_other": "{{count}} dispositivos ainda estão pendentes. Eles são cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",
       "started": "Uma instalação que já foi enviada a um dispositivo ou que já começou nele não é interrompida: ela vai até o fim, e o resultado não é registrado aqui.",
       "confirm": "Cancelar implantação",
       "keep": "Manter implantação",
       "nothingEnded": "Nada foi cancelado: a implantação já havia terminado.",
       "nothingAllStarted": "Nada foi cancelado: todas as instalações restantes já começaram.",
-      "notKnown": "O servidor não respondeu, portanto não se sabe se a implantação foi cancelada. O status dela é lido novamente."
+      "notKnown": "O servidor não respondeu, portanto não se sabe se a implantação foi cancelada. O status dela é lido novamente.",
+      "running_one": "{{count}} dispositivo já está executando a instalação e não é cancelado.",
+      "running_other": "{{count}} dispositivos já estão executando a instalação e não são cancelados.",
+      "nonePending": "Não há mais nenhum dispositivo pendente, então não resta nada para cancelar."
     },
     "switchOnPolicy": {
       "forAll": "Ela se aplica aos dispositivos de todas as organizações do seu parceiro aos quais uma política de configuração a atribui, a menos que outra política de software prevaleça neles.",
@@ -2968,6 +3008,18 @@
       "versionLimits": "Uma versão fora dos limites da sua lista conta como ausente da lista.",
       "approvesRequests": "Ela aprova automaticamente as solicitações para executar como administrador os programas da sua lista.",
       "deniesRequests": "Ela recusa automaticamente as solicitações para executar como administrador os programas da sua lista."
+    },
+    "installRefusal": {
+      "decommissioned": "O dispositivo está desativado, então nada foi enviado a ele.",
+      "quarantined": "O dispositivo está em quarentena, então nada foi enviado a ele.",
+      "offline": "O dispositivo estava offline, então nada foi enviado a ele.",
+      "notFound": "O dispositivo não foi encontrado, então nada foi enviado a ele.",
+      "unassigned": "O dispositivo ainda não está atribuído a uma organização, então nada foi enviado a ele.",
+      "tenantInactive": "A organização ou o parceiro do dispositivo não está ativo, então nada foi enviado a ele.",
+      "trustDenied": "A conta do parceiro não tem permissão para executar comandos em dispositivos, então nada foi enviado a este.",
+      "deviceNotEligible": "O dispositivo não podia mais receber instalações quando chegou a vez dele, então nada foi enviado a ele.",
+      "movedOrganization": "O dispositivo foi movido para outra organização, então nada foi enviado a ele.",
+      "requesterInactive": "O usuário que criou a implantação não está mais ativo, então nada foi enviado ao dispositivo."
     }
   },
   "policyRecord": {

@@ -74,7 +74,8 @@ export default function SecurityPostureCard({
     );
   }
 
-  const band = scoreBand(data.securityScore);
+  const { securityScore } = data;
+  const band = securityScore === null ? null : scoreBand(securityScore);
 
   return (
     <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="dashboard-security-card">
@@ -82,24 +83,34 @@ export default function SecurityPostureCard({
         <DashboardMetric metric="security.title" className="text-sm font-semibold no-underline transition-colors hover:text-primary">
           {t('dashboard.security.title')}
         </DashboardMetric>
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <span className={cn('h-2 w-2 rounded-full', band.dotClass)} aria-hidden="true" />
-          {band.tone === 'good'
-            ? t('dashboard.security.good')
-            : band.tone === 'fair'
-              ? t('dashboard.security.fair')
-              : t('dashboard.security.poor')}
-        </span>
+        {band && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <span className={cn('h-2 w-2 rounded-full', band.dotClass)} aria-hidden="true" />
+            {band.tone === 'good'
+              ? t('dashboard.security.good')
+              : band.tone === 'fair'
+                ? t('dashboard.security.fair')
+                : t('dashboard.security.poor')}
+          </span>
+        )}
       </div>
 
-      <div className="flex items-baseline gap-1.5">
-        <DashboardMetric metric="security.score">
-          <span className="text-3xl font-semibold tracking-tight">{Math.round(data.securityScore)}</span>
-          <span className="text-sm text-muted-foreground">/100</span>
-        </DashboardMetric>
-      </div>
+      {securityScore === null ? (
+        // The sentence of /security/score: nothing was measured, which is not a score of 0.
+        <div data-testid="dashboard-security-not-measured">
+          <p className="text-sm font-medium">{t('security:securityScoreDetailPage.notMeasuredTitle')}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t('security:securityScoreDetailPage.notMeasuredDescription')}</p>
+        </div>
+      ) : (
+        <div className="flex items-baseline gap-1.5">
+          <DashboardMetric metric="security.score">
+            <span className="text-3xl font-semibold tracking-tight">{Math.round(securityScore)}</span>
+            <span className="text-sm text-muted-foreground">/100</span>
+          </DashboardMetric>
+        </div>
+      )}
 
-      {trendPoints.length >= 2 && (
+      {band && trendPoints.length >= 2 && (
         <div className="mt-3">
           <Sparkline points={trendPoints} color={band.color} min={0} max={100} />
           <p className="mt-1 text-[11px] text-muted-foreground/70">
@@ -109,11 +120,13 @@ export default function SecurityPostureCard({
       )}
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
-        <span className={cn(data.atRiskDevices > 0 && 'text-warning-strong')}>
-          <DashboardMetric metric="security.atRisk">
-            {t('dashboard.security.atRiskCount', { count: data.atRiskDevices })}
-          </DashboardMetric>
-        </span>
+        {securityScore !== null && (
+          <span className={cn(data.atRiskDevices > 0 && 'text-warning-strong')}>
+            <DashboardMetric metric="security.atRisk">
+              {t('dashboard.security.atRiskCount', { count: data.atRiskDevices })}
+            </DashboardMetric>
+          </span>
+        )}
         <span className={cn(data.activeThreats > 0 && 'font-medium text-destructive')}>
           <DashboardMetric metric="security.threats">
             {t('dashboard.security.threatsCount', { count: data.activeThreats })}

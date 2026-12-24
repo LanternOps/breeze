@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { and } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 
 // The held-indefinitely routes' own work (#13079): validation, ring access and
@@ -7,6 +9,7 @@ import { Hono } from 'hono';
 
 const RING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
+const ORG_ID = '55555555-5555-4555-8555-555555555555';
 const DEVICES = new Map([['policy-1', ['device-1']]]);
 
 vi.mock('../services', () => ({}));
@@ -60,8 +63,8 @@ describe('update ring held-indefinitely routes', () => {
     vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
       c.set('auth', {
         user: { id: 'user-1', email: 'partner@example.com', name: 'Partner User' },
-        scope: 'partner', orgId: null, partnerId: PARTNER_ID, accessibleOrgIds: ['org-1'],
-        ...buildOrgAccessClosures(['org-1']),
+        scope: 'partner', orgId: null, partnerId: PARTNER_ID, accessibleOrgIds: [ORG_ID],
+        ...buildOrgAccessClosures([ORG_ID]),
       });
       return next();
     });
@@ -101,6 +104,22 @@ describe('update ring held-indefinitely routes', () => {
     selectReturns([{ ...ring, partnerId: '44444444-4444-4444-8444-444444444444' }]);
     expect((await preview({ deferralDays: 7 })).status).toBe(403);
     expect(loadRingHeldIndefinitely).not.toHaveBeenCalled();
+  });
+
+  // The rings tab links its count to the list, and both follow the header's organization.
+  it.each([
+    ['the counts', (orgId: string) => app.request(`/update-rings/held-indefinitely?orgId=${orgId}`)],
+    ['the list', (orgId: string) => app.request(`/update-rings/${RING_ID}/patches?held=indefinitely&orgId=${orgId}`)],
+  ])('refuses %s for an organization outside the caller\'s access, before any read', async (_label, send) => {
+    expect((await send('99999999-9999-4999-8999-999999999999')).status).toBe(403);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('counts only the devices of the organization in the header', async () => {
+    selectReturns([ring]);
+    await app.request(`/update-rings/held-indefinitely?orgId=${ORG_ID}`);
+    const scope = vi.mocked(loadRingHeldIndefinitely).mock.calls[0]![0].deviceScope!;
+    expect(new PgDialect().sqlToQuery(and(...scope)!).sql.match(/"devices"\."org_id" = \$/g)).toHaveLength(2);
   });
 
   it.each([

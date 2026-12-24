@@ -21,6 +21,7 @@ import { StateRegion } from "../shared/states/StateRegion";
 import { readBody, useRead } from "../shared/states/useRead";
 import { deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import { encryptionStatusLabel } from "./encryptionLabels";
+import { scanTypeLabel } from "./securityLabels";
 // Provider 'unknown' = collection failed (#8538): render the localized
 // unknown-provider copy instead of the server's English fallback name.
 function knownProvider<T extends { id?: string }>(p: T | null): T | null {
@@ -186,10 +187,8 @@ function SecurityStatusDetails({
       setScanning(false);
     }
   };
-  const formatDate = (value: string | null): string => {
-    if (!value) return "-";
-    return formatDateTime(value, { fallback: "-" });
-  };
+  const notReported = t("securityDeviceList.notReported");
+  const formatDate = (value: string | null): string => formatDateTime(value, { fallback: notReported });
   const encryptionLabel =
     data.reported === false
       ? t("securityDeviceList.notReported")
@@ -353,7 +352,7 @@ function SecurityStatusDetails({
             {t("securityDeviceSecurityStatus.agentDefinitions")}
           </p>
           <p className="mt-2 text-sm font-medium">
-            {data.providerVersion ?? data.definitionsVersion ?? "-"}
+            {data.providerVersion ?? data.definitionsVersion ?? notReported}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {t("securityDeviceSecurityStatus.definitionsUpdated", {
@@ -365,8 +364,8 @@ function SecurityStatusDetails({
           <p className="text-xs uppercase text-muted-foreground">
             {t("securityDeviceSecurityStatus.lastScan")}
           </p>
-          <p className="mt-2 text-sm font-medium capitalize">
-            {data.lastScanType ?? "-"}
+          <p className="mt-2 text-sm font-medium">
+            {data.lastScanType ? scanTypeLabel(data.lastScanType, t) : notReported}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {formatDate(data.lastScanAt)}

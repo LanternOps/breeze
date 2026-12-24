@@ -239,6 +239,26 @@ describe('PatchTab', () => {
     );
   });
 
+  it('an organization user, whom the ring list refuses, reads that access is missing, without Retry', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: vi.fn().mockResolvedValue({ error: 'Partner access required' }) } as unknown as Response);
+    render(
+      <PatchTab
+        {...baseProps}
+        existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: STORED_LEGACY_INLINE }}
+      />,
+    );
+    const denied = await screen.findByTestId('patch-rings-denied');
+    expect(denied).toHaveTextContent('You don\'t have access to the update rings');
+    expect(denied).toHaveTextContent('The ring linked to this policy is kept.');
+    expect(screen.queryByText('Failed to load update rings')).toBeNull();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /new ring/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].featurePolicyId).toBe('ring-1');
+  });
+
   it('shows an error with Retry, never "No ring", when the rings cannot be read, and keeps the stored ring', async () => {
     const reporter = vi.fn();
     fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: vi.fn() } as unknown as Response);
@@ -877,6 +897,9 @@ describe('PatchTab', () => {
     const editable = render(<PatchTab {...baseProps} existingLink={link} />);
     expect(await screen.findByTestId('patch-edit-ring')).toBeInTheDocument();
     expect(screen.getByTestId('patch-new-ring')).toBeInTheDocument();
+    // On a narrow page the buttons go under the field, not out of the card.
+    expect(screen.getByTestId('approval-ring-select')).toHaveClass('min-w-0', 'flex-1');
+    expect(screen.getByTestId('patch-new-ring').parentElement).toHaveClass('flex-wrap');
     editable.unmount();
 
     render(

@@ -41,6 +41,7 @@ import {
   organizations,
   sites,
 } from '../../db/schema';
+import { shownDeviceStatusSql } from '../deviceMaintenanceStatus';
 import { jsTrimSql, softwareVersionKeySql } from '../filterEngine';
 import { listKeyId, listKeyValue } from './candidates';
 import { getCustomFieldKey } from '../filterFieldCatalog';
@@ -130,7 +131,7 @@ function buildAgentSort(): Record<DeviceListAgentSortKey, SQL | null> {
   architecture: blankless(sql`${devices.architecture}`),
   role: blankless(sql`${devices.deviceRole}`),
   isHeadless: sql`(CASE WHEN ${devices.isHeadless} THEN 1 ELSE 0 END)`,
-  status: rankCase(sql`${devices.status}::text`, STATUS_RANK),
+  status: rankCase(shownDeviceStatusSql(), STATUS_RANK),
   pendingReboot: sql`(CASE WHEN ${devices.pendingReboot} THEN 1 END)`,
   cpu: onlineLatestMetric('cpuPercent'),
   ram: onlineLatestMetric('ramPercent'),

@@ -91,6 +91,17 @@ describe('FleetStatusCard links', () => {
     ]);
   });
 
+  it('leaves a device in maintenance out of the offline rows, as the Offline count does', () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    render(<FleetStatusCard
+      devices={loaded(stats)}
+      offline={loaded([{ id: 'm', name: 'in-maintenance', maintenanceUntil: at(3_600_000) }, { id: 'o', name: 'plain-offline', maintenanceUntil: at(-1000) }])}
+      alerts={loaded(openAlerts({}))}
+    />);
+    expect(screen.queryByText('in-maintenance')).toBeNull();
+    expect(screen.getByText('plain-offline')).toBeInTheDocument();
+  });
+
   it('"View N offline" decodes to status equals offline + agent (the old ?status=offline href was dead)', () => {
     renderCard();
     const href = screen.getByTestId('dashboard-fleet-view-offline-link').getAttribute('href');

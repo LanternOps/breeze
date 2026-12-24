@@ -142,6 +142,8 @@ export type ListSource<Row, Q> =
 export interface RowFacts {
   class: DeviceRowClass;
   status: string;
+  /** The end of the maintenance lease: while it runs the device is in maintenance whatever `status` says. */
+  maintenanceUntil?: string | null;
   orgId: string;
   siteId: string | null;
   decommissioned: boolean;

@@ -93,8 +93,9 @@ export interface PatchIneligibleEntry {
   patchId: string;
   reason: PatchIneligibleReason;
   /**
-   * Present only for `held_by_deferral`: ISO time the deferral window ends,
-   * or null when the patch cannot prove its age (#7625). And for
+   * For `held_by_deferral`: ISO time the deferral window ends,
+   * or null when the patch cannot prove its age (#7625). For
+   * `deferred_by_decision`: the date chosen, or null without one. And for
    * `held_version`: when the hold expires, or null when it lasts until
    * released (#14133).
    */
@@ -402,8 +403,9 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
   // auto-approve, which never sees it otherwise. Latest decision wins among
   // this ring's rows and partner-wide (null ringId) rows; see
   // patchManualDecisions.ts.
-  const { approved: manualApprovalSet, declined: declinedSet } =
-    resolveLatestManualDecisions(manualApprovals, { ringId: ringConfig.ringId });
+  const now = new Date();
+  const { approved: manualApprovalSet, declined: declinedSet, deferred } =
+    resolveLatestManualDecisions(manualApprovals, { ringId: ringConfig.ringId }, now);
 
   // 3. Build category rules index
   const categoryRules = Array.isArray(ringConfig.categoryRules) ? ringConfig.categoryRules : [];
@@ -421,9 +423,8 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
     ringConfig.ringId ? `ring ${ringConfig.ringId}` : undefined
   );
 
-  const now = new Date();
   for (const patch of finalCandidates) {
-    const decision = decidePatchApproval(patch, ringConfig, manualApprovalSet, categoryRuleMap, ringAutoApprove, now, declinedSet, { quiet: logLabel === null });
+    const decision = decidePatchApproval(patch, ringConfig, manualApprovalSet, categoryRuleMap, ringAutoApprove, now, declinedSet, { quiet: logLabel === null, deferred });
     if ('approved' in decision && awaitingFeatureReport.has(patch)) {
       warn(
         `patch ${patch.patchId} has no title from this device to say which release it is; the ring feature-update policy (${featurePolicy.mode}) leaves it out until its next scan`
@@ -431,10 +432,10 @@ export async function judgeOutstandingPatches<R extends OutstandingPatchRow>(
       deny(patch, 'awaiting_device_report');
     } else if ('approved' in decision) {
       eligible.push({ row: patch, approvalReason: decision.approved });
-    } else if (decision.denied === 'held_by_deferral') {
+    } else if (decision.denied === 'held_by_deferral' || decision.denied === 'deferred_by_decision') {
       ineligible.push({
         row: patch,
-        reason: 'held_by_deferral',
+        reason: decision.denied,
         holdUntil: decision.holdUntil ? decision.holdUntil.toISOString() : null,
       });
     } else {
@@ -591,13 +592,19 @@ export async function resolveApprovedPatchesForDevice(
   deviceId: string,
   orgId: string,
   ringConfig: ApprovalEvaluationConfig,
-  requested?: { patchIds: string[]; excludeSuperseded: boolean }
+  requested?: {
+    patchIds: string[];
+    excludeSuperseded: boolean;
+    /** Told once, with every requested patch the gates left out and why. */
+    onLeftOut?: (entries: PatchIneligibleEntry[]) => void;
+  }
 ): Promise<ApprovedPatch[]> {
   // Belt and braces: an empty list means "install nothing", never "everything".
   if (requested && requested.patchIds.length === 0) return [];
   const verdict = await evaluatePatchInstallEligibility(requested
     ? { deviceId, orgId, config: ringConfig, patchIds: requested.patchIds, excludeSuperseded: requested.excludeSuperseded }
     : { deviceId, orgId, config: ringConfig });
+  requested?.onLeftOut?.(verdict.ineligible);
   return verdict.eligible.map((e) => ({
     patchId: e.patchId,
     devicePatchId: e.devicePatchId,

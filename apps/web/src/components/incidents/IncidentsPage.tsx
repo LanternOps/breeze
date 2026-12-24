@@ -1,10 +1,12 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { edrProviderLabel } from '@/lib/edrProviders';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -91,6 +93,23 @@ const fallbackStatusBadge = 'bg-gray-100 text-gray-800 dark:bg-gray-700/40 dark:
 
 const NO_ROWS: IncidentFeedRow[] = [];
 
+interface FeedView { kind: FeedFilter; page: number }
+
+const FIRST_VIEW: FeedView = { kind: '', page: 1 };
+
+function parseFeedHash(hash: string): FeedView {
+  const { params } = parseHashGrammar(hash, []);
+  const kind = params.kind?.[0];
+  const page = Number(params.page?.[0]);
+  return {
+    kind: kind === 'tracked' || kind === 'finding' ? kind : '',
+    page: Number.isSafeInteger(page) && page > 1 ? page : 1,
+  };
+}
+
+const feedHash = ({ kind, page }: FeedView): string =>
+  writeHashKeys(window.location.hash, { kind: kind ? [kind] : null, page: page > 1 ? [String(page)] : null }, []);
+
 interface IncidentsAnswer { rows: IncidentFeedRow[]; pagination: Pagination }
 
 export default function IncidentsPage() {
@@ -100,12 +119,12 @@ export default function IncidentsPage() {
     (hasOwn(sourceLabels, source) ? sourceLabels[source] : null) ??
     edrProviderLabel(source) ??
     t('longTail.incidents.IncidentsPage.genericEdrProvider');
-  const [kindFilter, setKindFilter] = useState<FeedFilter>('');
-  const [page, setPage] = useState(1);
-  const chooseKind = (kind: FeedFilter) => {
-    setPage(1);
-    setKindFilter(kind);
+  const [{ kind: kindFilter, page }, setView] = useHashState<FeedView>(FIRST_VIEW, parseFeedHash);
+  const showView = (view: FeedView) => {
+    window.location.hash = feedHash(view);
+    setView(view);
   };
+  const chooseKind = (kind: FeedFilter) => showView({ kind, page: 1 });
 
   const params = new URLSearchParams({ page: String(page), limit: '25' });
   if (kindFilter) params.set('kind', kindFilter);
@@ -116,7 +135,12 @@ export default function IncidentsPage() {
   const { read, totalPages, known } = useListPaging(answer, {
     listKey: kindFilter,
     page,
-    goToPage: setPage,
+    // Back must not lead to the page that does not exist.
+    goToPage: (lastPage) => {
+      const view = { kind: kindFilter, page: lastPage };
+      replaceUrl(`${window.location.pathname}${window.location.search}${feedHash(view)}`);
+      setView(view);
+    },
     rowsOf: (data: IncidentsAnswer) => data.rows.length,
     pagesOf: ({ pagination }: IncidentsAnswer) => Math.ceil(pagination.total / pagination.limit),
   });
@@ -301,7 +325,7 @@ export default function IncidentsPage() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setPage(page - 1)}
+              onClick={() => showView({ kind: kindFilter, page: page - 1 })}
               disabled={page <= 1}
               className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
             >
@@ -309,7 +333,7 @@ export default function IncidentsPage() {
             </button>
             <button
               type="button"
-              onClick={() => setPage(page + 1)}
+              onClick={() => showView({ kind: kindFilter, page: page + 1 })}
               disabled={page >= totalPages}
               className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted"
             >
