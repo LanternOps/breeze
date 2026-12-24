@@ -110,6 +110,8 @@ import { automationRowInEffect } from './configPolicyAutomationRows';
 import {
   readItemTriggers,
   resolveItemTriggers,
+  automationItemName,
+  matchLiveAutomationItems,
   type ConfigPolicyTrigger,
   type LiveItemTriggers,
   type StoredTriggerRow,
@@ -2414,29 +2416,21 @@ async function normalizeConfigPolicyAutomationSettings(
   const rows = sourceItems.map((item) => (
     item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {}
   ));
-  const names = rows.map((row, index) => String(row.name ?? `Automation ${index + 1}`));
-  const liveKeys = options.liveItems ? new Set(options.liveItems.map((live) => live.itemKey)) : null;
+  const names = rows.map(automationItemName);
 
-  // Pass 1: keys the caller sent that may be kept.
+  // The key each item keeps: with the live rows at hand, the one of the live
+  // item it is; without them, a well-formed key the caller sent, once each.
   const usedKeys = new Set<string>();
-  const keys: (string | null)[] = rows.map((row) => {
-    if (options.freshKeys) return null;
-    const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
-    if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
-    if (liveKeys && !liveKeys.has(sent)) return null;
-    usedKeys.add(sent);
-    return sent;
-  });
-
-  // Pass 2: an item without a kept key takes a live item's key by unique
-  // name, else a new one.
-  const countBy = (list: readonly string[]) => list.reduce(
-    (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1),
-    new Map<string, number>(),
-  );
-  const incomingNameCounts = countBy(names);
-  const liveNameCounts = countBy(options.liveItems?.map((live) => live.name) ?? []);
-  const liveKeyByName = new Map(options.liveItems?.map((live) => [live.name, live.itemKey]) ?? []);
+  const keys: Array<string | null> = options.freshKeys
+    ? rows.map(() => null)
+    : options.liveItems
+      ? matchLiveAutomationItems(rows.map((row, index) => ({ itemKey: row.itemKey, name: names[index]! })), options.liveItems)
+      : rows.map((row) => {
+        const sent = typeof row.itemKey === 'string' ? row.itemKey.toLowerCase() : null;
+        if (!sent || !AUTOMATION_ITEM_KEY_PATTERN.test(sent) || usedKeys.has(sent)) return null;
+        usedKeys.add(sent);
+        return sent;
+      });
   const liveTriggersByKey = new Map<string, LiveItemTriggers>();
   for (const live of options.liveItems ?? []) {
     if (live.legacy) {
@@ -2451,16 +2445,7 @@ async function normalizeConfigPolicyAutomationSettings(
   const items = rows.map((row, index) => {
     const normalizedActions = normalizeAutomationActions(row.actions ?? []);
     actions.push(...normalizedActions);
-    let itemKey = keys[index];
-    if (!itemKey && !options.freshKeys) {
-      const name = names[index]!;
-      const byName = liveKeyByName.get(name);
-      if (byName && incomingNameCounts.get(name) === 1 && liveNameCounts.get(name) === 1 && !usedKeys.has(byName)) {
-        itemKey = byName;
-      }
-    }
-    itemKey ??= randomUUID();
-    usedKeys.add(itemKey);
+    const itemKey = keys[index] ?? randomUUID();
     // The item's trigger list and its keys, judged against the live item that
     // has the same key (none for a new link or a new item).
     const live = options.freshKeys ? undefined : liveTriggersByKey.get(itemKey);

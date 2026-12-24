@@ -9,7 +9,11 @@ import {
   patches,
   devicePatches,
 } from '../db/schema';
-import { resolveRingDeviceCountsWithWarnings, resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
+import {
+  resolveRingDeviceCountsWithWarnings,
+  resolveRingDeviceIdsWithWarnings,
+  resolveRingDevicesByPolicy,
+} from './updateRingsHelpers';
 import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
 import {
@@ -20,7 +24,7 @@ import {
 } from '../services/patchReportedAttributes';
 import { resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
 import { SHARED_PATCH_CATEGORY_SQL, SHARED_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
   cancelQueuedRingPatchWork,
@@ -32,7 +36,8 @@ import {
   resolveLatestManualDecisions,
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
 import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   canManagePartnerWidePolicies,
@@ -132,6 +137,28 @@ function resolveListPartnerIds(
   return { error: 'partnerId is required', status: 400 };
 }
 
+/**
+ * The patches a ring holds forever, over the devices THIS caller may count: the
+ * ring's devices under the caller's RLS context, narrowed to their accessible
+ * organizations and site restriction (#13079). The caller has access-checked
+ * the ring.
+ */
+async function ringHeldIndefinitely(
+  c: { get(key: 'auth'): AuthContext; get(key: 'permissions'): unknown },
+  ring: { id: string; partnerId: string; deferralDays: number },
+  devicesByPolicy: Map<string, string[]> | undefined,
+  draft?: RingHeldDraft,
+): Promise<RingHeldIndefinitely> {
+  return loadRingHeldIndefinitely({
+    ring,
+    devicesByPolicy: devicesByPolicy ?? new Map(),
+    deviceScope: resolveOutstandingDeviceScope(c.get('auth'), {
+      allowedSiteIds: (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds,
+    }),
+    draft,
+  });
+}
+
 // ============================================
 // Schemas
 // ============================================
@@ -198,6 +225,15 @@ const updateRingSchema = z.object({
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
+// The unsaved ring settings that decide what the ring holds (#13079).
+const heldIndefinitelyPreviewSchema = updateRingSchema.pick({
+  deferralDays: true,
+  autoApprove: true,
+  categoryRules: true,
+  appRules: true,
+  featureUpdates: true,
+});
+
 const ringIdParamSchema = z.object({
   id: z.string().guid(),
 });
@@ -207,6 +243,8 @@ const ringPatchesQuerySchema = z.object({
   limit: z.string().optional(),
   source: z.enum(['microsoft', 'apple', 'linux', 'third_party', 'custom']).optional(),
   severity: z.enum(['critical', 'important', 'moderate', 'low', 'unknown']).optional(),
+  // Only the patches this ring holds with no end date (#13079).
+  held: z.literal('indefinitely').optional(),
 });
 
 // ============================================
@@ -342,6 +380,70 @@ updateRingRoutes.post(
     });
 
     return c.json(ring, 201);
+  }
+);
+
+// GET /update-rings/held-indefinitely — per ring, the patches its deferral
+// window holds with no end date because they have no release date (#13079).
+// Apart from GET / on purpose: every Patches page load reads that list, and this
+// scans the rings' outstanding patches. Registered before /:id.
+updateRingRoutes.get(
+  '/held-indefinitely',
+  requireScope('partner', 'system'),
+  requireUpdateRingRead,
+  zValidator('query', listRingsSchema),
+  async (c) => {
+    const listResult = resolveListPartnerIds(c.get('auth'), c.req.valid('query').partnerId);
+    if ('error' in listResult) return c.json({ error: listResult.error }, listResult.status);
+    const { partnerIds } = listResult;
+
+    const rings = await db
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
+      .from(patchPolicies)
+      .where(and(
+        eq(patchPolicies.kind, 'ring'),
+        eq(patchPolicies.enabled, true),
+        ...(partnerIds ? [inArray(patchPolicies.partnerId, partnerIds)] : []),
+      ))
+      .orderBy(asc(patchPolicies.ringOrder), asc(patchPolicies.createdAt));
+
+    const devicesByRing = await resolveRingDevicesByPolicy(rings.map((ring) => ring.id));
+    const data: Array<{ ringId: string; patchCount: number; deviceCount: number }> = [];
+    for (const ring of rings) {
+      const held = await ringHeldIndefinitely(c, ring, devicesByRing.get(ring.id));
+      data.push({ ringId: ring.id, patchCount: held.patchIds.length, deviceCount: held.deviceCount });
+    }
+    return c.json({ data });
+  }
+);
+
+// POST /update-rings/:id/held-indefinitely/preview — the same count for ring
+// settings that are not saved yet. Reads only; POST because the settings do not
+// fit a query string.
+updateRingRoutes.post(
+  '/:id/held-indefinitely/preview',
+  requireScope('partner', 'system'),
+  requireUpdateRingRead,
+  zValidator('param', ringIdParamSchema),
+  zValidator('json', heldIndefinitelyPreviewSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+
+    const [ring] = await db
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
+      .from(patchPolicies)
+      .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
+      .limit(1);
+
+    if (!ring) return c.json({ error: 'Update ring not found' }, 404);
+    if (auth.scope !== 'system' && auth.partnerId !== ring.partnerId) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+
+    const devicesByRing = await resolveRingDevicesByPolicy([id]);
+    const held = await ringHeldIndefinitely(c, ring, devicesByRing.get(id), c.req.valid('json'));
+    return c.json({ data: { patchCount: held.patchIds.length, deviceCount: held.deviceCount } });
   }
 );
 
@@ -594,7 +696,7 @@ updateRingRoutes.get(
     const query = c.req.valid('query');
 
     const [ring] = await db
-      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId })
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
       .limit(1);
@@ -698,6 +800,12 @@ updateRingRoutes.get(
     const callerDeviceScope = resolveOutstandingDeviceScope(auth, {});
     if (auth.scope !== 'system') {
       conditions.push(catalogRowVisibleSql(callerDeviceScope));
+    }
+    // The rows behind the ring list's "held indefinitely" count, by the same
+    // judgement. One bound array: the list can exceed a page.
+    if (query.held) {
+      const held = await ringHeldIndefinitely(c, ring, (await resolveRingDevicesByPolicy([id])).get(id));
+      conditions.push(sql`${patches.id} = ANY(${sql.param(held.patchIds)}::uuid[])`);
     }
     // Reboot flag and description from this ring's own devices' reports (the
     // reboot flag else the shared value, the description else none); a ring

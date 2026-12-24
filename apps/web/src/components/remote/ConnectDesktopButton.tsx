@@ -181,6 +181,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const [vncFallback, setVncFallback] = useState<{ tunnelId: string } | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const readyAgainTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const goneRef = useRef(false);
   const sessionIdRef = useRef<string | null>(null);
   const onPreparingChangeRef = useRef(onPreparingChange);
   onPreparingChangeRef.current = onPreparingChange;
@@ -211,9 +213,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   // Clean up timers on unmount
   useEffect(() => {
+    goneRef.current = false;
     return () => {
+      goneRef.current = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
       if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
+      clearTimeout(readyAgainTimerRef.current);
     };
   }, []);
 
@@ -377,7 +382,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         } else {
           tryDeepLink(url);
         }
-        setTimeout(() => setStatus('idle'), 1500);
+        // The answer may come after the button has gone: then no timer is left behind.
+        if (!goneRef.current) readyAgainTimerRef.current = setTimeout(() => setStatus('idle'), 1500);
         onConnectedRef.current?.(inTab ? 'tab' : undefined);
         return;
       }

@@ -505,6 +505,10 @@
       "installsAllApproved": "Ogni dispositivo riceve tutte le patch approvate previste per esso, non solo questa scelta.",
       "listNotNarrowed": "L'elenco non può essere filtrato per patch, quindi mostra anche dispositivi che non hanno bisogno di questa scelta.",
       "dismiss": "Dimentica le patch scelte"
+    },
+    "heldNotice": {
+      "message": "Sono mostrate solo le patch in sospeso che questo anello trattiene a tempo indeterminato: non hanno una data di rilascio, quindi il rinvio non termina mai. Approvale manualmente per sbloccarle.",
+      "showAll": "Mostra tutte le patch"
     }
   },
   "patchJobsList": {
@@ -710,6 +714,10 @@
         "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
         "description": "Se un aggiornamento lascia l'app mancante, l'agent reinstalla la versione che il dispositivo aveva prima."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Patch in sospeso senza data di rilascio: {{patches}} (dispositivi in attesa: {{devices}})",
+      "explanation": "Il periodo si conta dalla data di rilascio, quindi con queste impostazioni non termina mai per loro. Restano trattenute finché non le approvi manualmente."
     }
   },
   "updateRingList": {
@@ -732,7 +740,8 @@
       "compliance": "Conformità",
       "updated": "Aggiornato",
       "actions": "Azioni",
-      "autoApprove": "Approvazione automatica"
+      "autoApprove": "Approvazione automatica",
+      "heldIndefinitely": "Trattenute a tempo indeterminato"
     },
     "badges": {
       "manual": "Manuale",
@@ -742,7 +751,9 @@
       "appRules_other": "{{count}} regole app",
       "featureUpdatesNewest": "Aggiornamenti funzionalità: più recente",
       "featureUpdatesPinned": "Aggiornamenti funzionalità: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} trattenute a tempo indeterminato in {{ring}} (dispositivi in attesa: {{devices}}). Mostra queste patch.",
+    "heldIndefinitelyHint": "Patch in sospeso senza data di rilascio. Il rinvio dell’anello non termina mai per loro, quindi attendono l’approvazione manuale."
   },
   "ringAppRules": {
     "applicationRules": "Regole applicazioni",

@@ -212,7 +212,7 @@
         "unknownTriggerType": "Cette automatisation a un type de déclencheur que cette version ne reconnaît pas (« {{type}} »). Il est conservé tel qu'enregistré; ajoutez un déclencheur pour le remplacer.",
         "removeLastConfirm": "Supprimer le déclencheur",
         "quietPeriod": "Période de silence (minutes)",
-        "quietPeriodHelp": "Minutes d’attente après une exécution sur un appareil avant qu’un déclencheur puisse y relancer cette automatisation. 0 désactive la période.",
+        "quietPeriodHelp": "Un appareil exécute cette automatisation au plus une fois pendant ce nombre de minutes, compté à partir de l’heure planifiée ou de l’événement. 0 : chaque déclencheur lance une exécution.",
         "errTriggerLimit": "Une automatisation peut avoir jusqu’à {{max}} déclencheurs.",
         "errScheduleLimit": "Une automatisation peut avoir jusqu’à {{max}} déclencheurs de calendrier.",
         "errCron": "Saisissez une expression cron à cinq champs, par exemple 0 */6 * * *.",

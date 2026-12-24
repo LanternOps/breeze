@@ -10,6 +10,8 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import HashLink from '../shared/HashLink';
+import { encodePatchListHash } from './patchesHash';
 import type { RingAppRule } from './RingAppRulesSection';
 
 export type UpdateRingStatus = 'active' | 'disabled';
@@ -49,6 +51,9 @@ export type RingFeatureUpdates =
 
 export const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
+/** Distinct patches a ring holds with no end date, and the devices waiting for them. */
+export type RingHeldCount = { patchCount: number; deviceCount: number };
+
 export type UpdateRingItem = {
   id: string;
   name: string;
@@ -70,6 +75,8 @@ export type UpdateRingItem = {
   restorePreviousOnMissing?: boolean;
   compliancePercent?: number;
   deviceCount?: number;
+  /** Patches the ring holds with no end date (#13079). Absent: not read, or the read failed. */
+  heldIndefinitely?: RingHeldCount;
   updatedAt?: string;
 };
 
@@ -183,6 +190,29 @@ function AutoApproveBadges({ ring, t }: { ring: UpdateRingItem; t: TFunction<'pa
   );
 }
 
+// The count links to the patches it counts.
+function HeldIndefinitelyCell({ ring, t }: { ring: UpdateRingItem; t: TFunction<'patches'> }) {
+  const held = ring.heldIndefinitely;
+  if (!held) return <>{t('updateRingList.emptyValue')}</>;
+  if (held.patchCount === 0) return <>0</>;
+  const label = t('updateRingList.heldIndefinitely', {
+    ring: ring.name,
+    patches: held.patchCount,
+    devices: held.deviceCount,
+  });
+  return (
+    <HashLink
+      hash={encodePatchListHash({ heldRingId: ring.id })}
+      data-testid={`ring-held-indefinitely-${ring.id}`}
+      title={label}
+      aria-label={label}
+      className="font-medium text-warning-ink underline underline-offset-2 hover:text-foreground"
+    >
+      {held.patchCount}
+    </HashLink>
+  );
+}
+
 export default function UpdateRingList({
   rings,
   onEdit,
@@ -246,6 +276,7 @@ export default function UpdateRingList({
               <th className="px-4 py-3">{t('updateRingList.table.deferral')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.deadline')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.autoApprove')}</th>
+              <th className="px-4 py-3" title={t('updateRingList.heldIndefinitelyHint')}>{t('updateRingList.table.heldIndefinitely')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.devices')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.compliance')}</th>
               <th className="px-4 py-3">{t('updateRingList.table.updated')}</th>
@@ -256,7 +287,7 @@ export default function UpdateRingList({
             {paginatedRings.length === 0 ? (
               <tr>
                 <td
-                  colSpan={9}
+                  colSpan={10}
                   className="px-4 py-6 text-center text-sm text-muted-foreground"
                 >
                   {t('updateRingList.empty')}
@@ -298,6 +329,9 @@ export default function UpdateRingList({
                   </td>
                   <td className="px-4 py-3">
                     <AutoApproveBadges ring={ring} t={t} />
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    <HeldIndefinitelyCell ring={ring} t={t} />
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {ring.deviceCount ?? t('updateRingList.emptyValue')}

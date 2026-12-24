@@ -576,12 +576,12 @@ describe('keep removing (#14640 W4b)', () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     const { onClose, onQueued } = renderDialog();
     fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
-    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST' }, 409));
+    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST', titles: [{ name: 'Paused App' }, { name: 'Other App' }] }, 409));
     fireEvent.click(confirm());
     await screen.findByTestId('software-removal-keep-refused');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error',
-      message: expect.stringContaining('Turning on keep removing would remove every application on it'),
+      message: expect.stringMatching(/would start removing them too.*\(Paused App, Other App\)/),
     }));
     expect(onClose).not.toHaveBeenCalled();
     expect(onQueued).not.toHaveBeenCalled();
