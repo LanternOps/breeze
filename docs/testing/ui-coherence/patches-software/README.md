@@ -47,7 +47,7 @@ Faults that repeat on these pages. They are not counted under "Open findings".
 - Rule: 15. Cost: B. Size: S. Belongs to: S1.
 - A bare line of text instead of the shared empty and error states; often without a next step or a Retry. Where this misleads the user, it is a finding of its own on the page.
 - Pages: [`/patches`](patches.md), [`/software-inventory` and `/software-policies`](software-inventory.md), [`/software`](software.md).
-- Fix: the shared state parts. Filed: .
+- Fix: the shared state parts. Filed: . Fixed: #15225.
 
 ## Findings by order of work
 
