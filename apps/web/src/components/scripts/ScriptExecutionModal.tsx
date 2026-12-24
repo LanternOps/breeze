@@ -415,6 +415,8 @@ export default function ScriptExecutionModal({
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    // The values were checked when the question was asked; another value is checked and asked about again.
+    setShowConfirm(false);
     // What was said about the value before is not about this one. While Execute
     // stays locked, the text is the reason for that and stays too.
     if (executionState === 'idle') setErrorMessage(undefined);

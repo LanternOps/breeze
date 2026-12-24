@@ -54,6 +54,15 @@ describe('the parameters of a script in a job', () => {
     expect(sent().parameters).toEqual({ days: 7, force: false });
   });
 
+  it('sends no value for a field that was emptied, so that the run takes the default of the script', async () => {
+    const { onSubmit, save, sent } = open({ type: 'run_script', scriptId: 's1', parameters: { days: 3, folder: '/data', force: true } });
+    fireEvent.change(screen.getByLabelText(/^folder/), { target: { value: '' } });
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    // An empty text would be a value for the server, and the script would get it in place of "/tmp".
+    expect(sent().parameters).toEqual({ days: 3, force: true });
+  });
+
   it('shows the stored values, and drops them with the script they belong to', async () => {
     const { onSubmit, save, sent } = open({ type: 'run_script', scriptId: 's1', parameters: { days: 3, force: true } });
     expect(screen.getByLabelText(/^days/)).toHaveValue(3);

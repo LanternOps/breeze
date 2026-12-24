@@ -884,6 +884,20 @@ it('the text about a missing parameter goes when it is filled in', async () => {
   expect(screen.queryByTestId('script-execute-error')).toBeNull();
 });
 
+it('a value that is emptied after the question is checked again before anything is sent', async () => {
+  const { onExecute } = renderModal([{ name: 'days', type: 'string', required: true }]);
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+  expect(screen.getByRole('button', { name: 'Confirm Execute' })).toBeEnabled();
+
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '' } });
+  expect(screen.queryByRole('button', { name: 'Confirm Execute' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+  expect(screen.getByTestId('script-execute-error')).toHaveTextContent('days');
+  expect(onExecute).not.toHaveBeenCalled();
+});
+
 it('says for how many of the devices the run waits', async () => {
   vi.clearAllMocks();
   const target = (n: number, delivery: 'delivered' | 'queued_offline') => ({ ...admittedResult.targets[0]!, requestedDeviceId: `d-${n}`, delivery });

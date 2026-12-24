@@ -150,7 +150,7 @@
       "failed": "Fallido",
       "pending": "Pendiente"
     },
-    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtra por Estado para verla."
+    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtre por Estado para verla."
   },
   "alertFilters": {
     "category": "Alerta",
@@ -163,7 +163,7 @@
     },
     "aiNoiseHidden": "oculto",
     "deviceIs": "El dispositivo es {{name}}",
-    "defaultStatus": "Las alertas descartadas están ocultas. Filtra por Estado para verlas.",
+    "defaultStatus": "Las alertas descartadas están ocultas. Filtre por Estado para verlas.",
     "saveAsGroup": "Guardar condiciones de dispositivo como grupo",
     "saveAsGroupTitle": "Guarda las condiciones de dispositivo de este filtro como un grupo de dispositivos",
     "sitesFailed": "No se pudieron cargar los sitios",
@@ -234,7 +234,7 @@
       "suppressed": "suprimido",
       "dismissed": "Descartado"
     },
-    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtra por Estado para verla."
+    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtre por Estado para verla."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Cargando regla de alerta...",
@@ -514,7 +514,7 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
     "subtitle": "Supervise las alertas en sus dispositivos. Los umbrales se definen en <monitors>Monitores</monitors>; impleméntelos en los clientes con <policies>Políticas de configuración</policies>.",
     "failedToFetchSummary": "No se pudo leer la cantidad de alertas.",
-    "dismissedAlertsAreHiddenWarranty": "Las alertas descartadas salen de la lista y no se pueden volver a activar. Para verlas, filtra por Estado. El vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras alertas pueden volver a surgir como nuevas si su condición se repite."
+    "dismissedAlertsAreHiddenWarranty": "Las alertas descartadas salen de la lista y no se pueden volver a activar. Para verlas, filtre por Estado. El vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras alertas pueden volver a surgir como nuevas si su condición se repite."
   },
   "alertsSummary": {
     "vsYesterday": "vs ayer:",

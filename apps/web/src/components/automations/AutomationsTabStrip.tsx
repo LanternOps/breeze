@@ -30,11 +30,11 @@ function useCurrentPath(initialPath: string): string {
   return path;
 }
 
-// Standalone Jobs that have not moved to Flows. `null` = unknown (request
-// failed or the API predates the field): the tab then renders no count.
 /** Told by the Jobs page after it deleted or moved a job: the number on the tab is read again. */
 export const JOBS_CHANGED_EVENT = 'breeze:jobs-changed';
 
+// Standalone Jobs that have not moved to Flows. `null` = unknown (request
+// failed or the API predates the field): the tab then renders no count.
 function useNotMovedJobCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {

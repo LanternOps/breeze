@@ -219,7 +219,7 @@
     "acknowledgeAlert": "Quittieren: {{title}}",
     "resolveAlert": "Entschlossenheit: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
-    "dismissAlert": "Ausblenden: {{title}}",
+    "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
       "high": "Hoch",
@@ -490,7 +490,7 @@
     "noAlertsBulkActioned": "Keine Warnungen {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
-      "dismiss": "Endgültig ausblenden",
+      "dismiss": "Endgültig verwerfen",
       "resolve": "Lösen",
       "acknowledge": "Bestätigen"
     },
@@ -503,7 +503,7 @@
       "acknowledged": "anerkannt",
       "resolved": "gelöst",
       "suppressed": "unterdrückt",
-      "dismissed": "ausgeblendet"
+      "dismissed": "verworfen"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} Alarm?",
     "bulkLeftOut": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
@@ -1081,8 +1081,8 @@
     "suppressionPassed": "Die Unterdrückung endete am {{date}}",
     "suppressedForever": "Ohne Enddatum unterdrückt",
     "dismissTitle": "Diese Warnung endgültig verwerfen?",
-    "dismissed": "„{{title}}“ ausgeblendet",
-    "dismissFailed": "Der Alarm konnte nicht ausgeblendet werden"
+    "dismissed": "„{{title}}“ verworfen",
+    "dismissFailed": "Die Warnung konnte nicht verworfen werden"
   },
   "templates": {
     "frozen": {
