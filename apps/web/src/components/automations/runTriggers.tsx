@@ -89,7 +89,7 @@ export function hasRecentDrops(counters: TriggerCounter[] | null, now: Date = ne
   return counters.some((counter) => counter.day === latest && counter.dropped > 0);
 }
 
-/** Event triggers are rate limited; shown in the editor of an item with only event triggers. */
+/** Event triggers are rate limited; shown in the editor of an item with a quiet period and only event triggers. */
 export function EventRateLimitNote({ className }: { className?: string }) {
   const { t } = useTranslation('scripts');
   return (

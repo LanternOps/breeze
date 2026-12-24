@@ -212,7 +212,7 @@
         "unknownTriggerType": "Diese Automatisierung hat einen Trigger-Typ, den diese Version nicht kennt (\"{{type}}\"). Er bleibt unverändert gespeichert; füge einen Trigger hinzu, um ihn zu ersetzen.",
         "removeLastConfirm": "Auslöser entfernen",
         "quietPeriod": "Ruhezeit (Minuten)",
-        "quietPeriodHelp": "Minuten, die nach einem Lauf auf einem Gerät gewartet werden, bevor ein Auslöser diese Automatisierung dort erneut starten kann. 0 schaltet die Ruhezeit aus.",
+        "quietPeriodHelp": "Ein Gerät führt diese Automatisierung in so vielen Minuten höchstens einmal aus, gezählt ab der geplanten Zeit oder dem Ereignis. 0: Jeder Auslöser startet einen Lauf.",
         "errTriggerLimit": "Eine Automatisierung kann bis zu {{max}} Auslöser haben.",
         "errScheduleLimit": "Eine Automatisierung kann bis zu {{max}} Zeitplan-Auslöser haben.",
         "errCron": "Geben Sie einen Cron-Ausdruck mit fünf Feldern ein, zum Beispiel 0 */6 * * *.",

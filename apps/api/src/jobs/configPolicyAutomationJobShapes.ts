@@ -54,6 +54,25 @@ export function legacyConfigPolicyEventOccurrence(automationId: string, deviceId
   return `${automationId}:event:${deviceId}:${eventId}`;
 }
 
+/** `<itemKey>:<triggerKey>:schedule:<slot>` or `<automationId>:schedule:<slot>`, the slot as `YYYYMMDDHHmm` in UTC. */
+const SCHEDULE_OCCURRENCE_RE = /^[^:]+(?::[^:]+)?:schedule:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/;
+
+/**
+ * The time of the slot a schedule occurrence key names (either of the two
+ * shapes above), or null for an event's key and for anything else. The quiet
+ * period counts from it (services/automationQuietPeriod.ts).
+ */
+export function configPolicyOccurrenceSlotInstant(occurrenceKey: string): Date | null {
+  const match = SCHEDULE_OCCURRENCE_RE.exec(occurrenceKey);
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  // Date.UTC rolls an out-of-range field over; a real slot round-trips.
+  const real = at.getUTCMonth() === month - 1 && at.getUTCDate() === day
+    && at.getUTCHours() === hour && at.getUTCMinutes() === minute;
+  return real ? at : null;
+}
+
 /** Whether an occurrence key is one of this item's: its own key's or (compatibility, remove with B3) the row's legacy key. */
 export function isConfigPolicyOccurrenceOf(key: string, cpAutomation: { id: string; itemKey: string }): boolean {
   return key.startsWith(`${cpAutomation.itemKey}:`) || key.startsWith(`${cpAutomation.id}:`);

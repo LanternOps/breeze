@@ -212,7 +212,7 @@
         "unknownTriggerType": "Esta automatización tiene un tipo de disparador que esta versión no reconoce (\"{{type}}\"). Se conserva tal como está guardado; agrega un disparador para reemplazarlo.",
         "removeLastConfirm": "Quitar desencadenador",
         "quietPeriod": "Período de espera (minutos)",
-        "quietPeriodHelp": "Minutos de espera tras una ejecución en un dispositivo antes de que un desencadenador pueda iniciar de nuevo esta automatización allí. 0 lo desactiva.",
+        "quietPeriodHelp": "Un dispositivo ejecuta esta automatización como máximo una vez en esta cantidad de minutos, contados desde la hora programada o el evento. 0: se ejecuta con cada desencadenador.",
         "errTriggerLimit": "Una automatización puede tener hasta {{max}} desencadenadores.",
         "errScheduleLimit": "Una automatización puede tener hasta {{max}} desencadenadores de cronograma.",
         "errCron": "Ingrese una expresión cron de cinco campos, por ejemplo 0 */6 * * *.",
