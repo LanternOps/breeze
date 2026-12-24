@@ -234,7 +234,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
       const chains = rows.map((row) => {
         const state = mssqlChainState(row);
         // The stored state can be older than the loss of the full backup.
-        const metadata = { ...(row.chainMetadata ?? {}) as Record<string, unknown>, ...state };
+        const metadata: Record<string, unknown> = { ...(row.chainMetadata as Record<string, unknown> | null), ...state };
         return {
           id: row.id,
           deviceId: row.deviceId,
