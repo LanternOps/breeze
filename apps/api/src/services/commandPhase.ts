@@ -7,12 +7,17 @@
  * An error of the insert does not prove that there is no command: a lost
  * connection can hide a commit. A timeout while waiting for a connection does.
  */
-const beforeCommand = new WeakSet<object>();
+const beforeCommand = new WeakMap<object, 'precheck' | 'insert'>();
 
-export function noteBeforeCommand(err: unknown): void {
-  if (typeof err === 'object' && err !== null) beforeCommand.add(err);
+export function noteBeforeCommand(err: unknown, step: 'precheck' | 'insert' = 'insert'): void {
+  if (typeof err === 'object' && err !== null) beforeCommand.set(err, step);
 }
 
 export function wasBeforeCommand(err: unknown): boolean {
   return typeof err === 'object' && err !== null && beforeCommand.has(err);
+}
+
+/** From the checks, which come before the insert: there is certainly no command. */
+export function wasInPrecheck(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && beforeCommand.get(err) === 'precheck';
 }

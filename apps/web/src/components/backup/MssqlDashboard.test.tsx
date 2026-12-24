@@ -333,8 +333,17 @@ describe('MssqlDashboard', () => {
       expect(screen.getByRole('button', { name: 'Discover' })).toBeDisabled();
     });
 
+    it('does not call a discovery failed when the API broke off', async () => {
+      discover = async () => makeJsonResponse({ error: 'Internal Server Error' }, false, 500);
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      expect(await screen.findByTestId('mssql-discovery-result')).toBeInTheDocument();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
     it('shows the server\'s message when the discovery failed', async () => {
-      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off' }, false, 500);
+      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off', code: 'command_failed' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);
       await choose('device-2');
       fireEvent.click(button());
@@ -596,7 +605,7 @@ describe('MssqlDashboard', () => {
 
     it('shows the text of a SQL error as the device sent it', async () => {
       const error = 'Msg 3201, Level 16, State 1: Cannot open backup device. Operating system error 5 (Access is denied.).';
-      backup = async () => makeJsonResponse({ error }, false, 500);
+      backup = async () => makeJsonResponse({ error, code: 'command_failed' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);
       await press();
       const said = await screen.findByTestId('mssql-backup-result');
