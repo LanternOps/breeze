@@ -785,6 +785,26 @@
         "replaces": "“{{name}}” kullanan yeni teklifler {{current}}. sürüm yerine {{number}}. sürümü alır. Şablonu zaten içeren teklifler kendi sürümlerini korur. Yayımlanmış bir sürüm artık değiştirilemez.",
         "older": "“{{name}}” şablonunun {{number}}. sürümü kullanılan sürümden daha eski: yeni teklifler {{current}}. sürümü kullanmaya devam eder. Yayımlanmış bir sürüm artık değiştirilemez."
       },
+      "version": {
+        "open": "v{{number}} sürümünü aç",
+        "title": "Sürüm {{number}}",
+        "unknownTitle": "Sürüm bulunamadı",
+        "unknown": "Bu şablonun böyle bir sürümü yok.",
+        "notEdited": "Salt okunur. Düzenlenen sürüm bu değil.",
+        "edited": "Salt okunur. Düzenleyicideki metin bu sürümden başladı; burada kaydedilen metin yer alır.",
+        "saved": "Kaydedildi",
+        "published": "Yayımlandı",
+        "notPublished": "Yayımlanmadı",
+        "author": "Yazan",
+        "authorHidden": "Size gösterilmiyor",
+        "authorLoading": "Ad yükleniyor…",
+        "authorUnknown": "Ad okunamadı",
+        "readFailed": "Bu sürümün metni okunamadı",
+        "empty": "Bu sürümde metin yok.",
+        "uploaded": "Bu sürüm, yüklenmiş bir PDF dosyasıdır.",
+        "download": "PDF’yi indir",
+        "fileFailed": "Bu sürümün PDF dosyası okunamadı"
+      },
       "details": {
         "title": "Ad ve açıklama",
         "success": "Şablon ayrıntıları kaydedildi",

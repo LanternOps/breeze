@@ -428,7 +428,7 @@ const RUNS: Run[] = [
   },
   { label: 'Deploy software', goesTo: `/software#deploy=${ID}` },
   {
-    label: 'Install Homebrew', os: 'macos', asks: ['Install Homebrew', 'Installs Homebrew as the currently signed-in user using a pinned, checksum-verified copy of the official installer.'],
+    label: 'Install Homebrew', os: 'macos', asks: ['Install Homebrew', 'Installs Homebrew on alpha-01 as the currently signed-in user using a pinned, checksum-verified copy of the official installer.'],
     answer: press('Install Homebrew'), sends: { method: 'POST', path: `/devices/${ID}/homebrew-bootstrap`, body: undefined },
     says: { type: 'success', message: 'Homebrew install queued for alpha-01. It runs as the signed-in console user.' },
   },

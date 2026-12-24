@@ -172,7 +172,7 @@ describe('an offline shift', () => {
 
   it('sends a fast phone\'s span shifted into the past, with its duration exact', async () => {
     // Device clock is three hours ahead of the server. Unshifted, the create is
-    // a permanent 400 (notFarFuture) and the technician's real work is parked.
+    // a permanent 400 (start in the future) and the technician's real work is parked.
     vi.setSystemTime(new Date('2026-08-30T12:00:00.000Z'));
     const started = await startForTicket('T', startDeps(false));
     vi.advanceTimersByTime(40 * 60_000);
