@@ -1465,7 +1465,8 @@
         "notInList": "Kayıtlı seçim, bu listede yok",
         "notInFirst": "Kayıtlı seçim {{id}}, ilk {{shown}} öğe arasında yok",
         "nameNotRead": "Kayıtlı seçim, adı okunamadı"
-      }
+      },
+      "linkedPolicyFailed": "Bağlı ilke yüklenemedi."
     },
     "featureNames": {
       "patch": {
@@ -2203,7 +2204,8 @@
       "managerUnavailableSummary_other": "{{count}} cihazda paket yöneticisi eksik. Bu, tek seferlik bir cihaz kurulum işidir — o cihazlara winget (Windows) veya Homebrew (macOS) yükleyin; o zamana kadar bu cihazlara yapılan her paket yöneticisi dağıtımı başarısız olacaktır.",
       "countedOnThisPage": "Yalnızca bu sayfada sayıldı.",
       "managerUnavailableNoneOnPage": "Bu sayfadaki hiçbir cihazın paket yöneticisi eksik değil. Diğer sayfalar sayılmadı.",
-      "deviceOutputTail": "Cihaz çıktısı (son satırlar)"
+      "deviceOutputTail": "Cihaz çıktısı (son satırlar)",
+      "object": "dağıtım"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",

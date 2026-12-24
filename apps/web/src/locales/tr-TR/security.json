@@ -2349,15 +2349,10 @@
       "apply": "Başvuru"
     },
     "messages": {
-      "fetchFailed": "Taban çizgisi getirilemedi",
-      "notFound": "Taban çizgisi bulunamadı",
-      "genericError": "Bir hata oluştu"
+      "fetchFailed": "Taban çizgisi getirilemedi"
     },
     "loading": "Temel yükleniyor...",
     "backToAuditBaselines": "Denetim Esaslarına Geri Dön",
-    "actions": {
-      "tryAgain": "Tekrar deneyin"
-    },
     "breadcrumbs": {
       "auditBaselines": "Denetim Esasları",
       "baseline": "Temel"
@@ -2365,7 +2360,8 @@
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
-    }
+    },
+    "object": "taban çizgisi"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Temel Ayrıntılar",

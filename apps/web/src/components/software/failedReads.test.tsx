@@ -276,3 +276,52 @@ describe('RemediateConfirmDialog', () => {
     expect(screen.queryByTestId('software-remediate-preview-error-retry')).toBeNull();
   });
 });
+
+describe.each([
+  ['the deployment list', () => <DeploymentList />],
+  ['the numbers above it', () => <DeploymentSummaryCards />],
+])('%s without a known organization', (_name, page) => {
+  const unknown = (status: string, error: string | null = null) => ({ ready: false, status, scope: null, orgId: null, org: null, error });
+
+  it.each([['loading', null], ['error', 'Failed to fetch organizations'], ['empty', null]])('reads nothing while the scope is "%s"', async (status, error) => {
+    h.scope = unknown(status, error);
+    if (status !== 'loading') useOrgStore.setState({ organizations: [] } as never);
+    render(page());
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('deployment-list-error')).toBeNull();
+    expect(screen.queryByTestId('deployment-summary-failed')).toBeNull();
+  });
+
+  it('reads once the scope is known', async () => {
+    h.scope = unknown('loading');
+    const { rerender } = render(page());
+    h.scope = oneOrg('org-1');
+    rerender(page());
+    await waitFor(() => expect(readsOf(/^\/software\/deployments[?/]/)).toBe(1));
+  });
+});
+
+describe('DeploymentList without a known organization', () => {
+  const show = (status: string, error: string | null = null) => {
+    h.scope = { ready: false, status, scope: null, orgId: null, org: null, error };
+    render(<DeploymentList />);
+  };
+
+  it('loads while the scope is not known', async () => {
+    show('loading');
+    expect(await screen.findByTestId('deployment-list-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-list-needs-org')).toBeNull();
+  });
+
+  it('says that an organization is needed when there is none', () => {
+    show('empty');
+    expect(screen.getByTestId('deployment-list-needs-org')).toBeInTheDocument();
+  });
+
+  it('says that the organizations could not be loaded', () => {
+    show('error', 'Failed to fetch organizations');
+    expect(screen.getByTestId('org-load-failed-state')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-list-loading')).toBeNull();
+  });
+});

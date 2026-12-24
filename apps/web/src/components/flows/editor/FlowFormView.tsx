@@ -53,7 +53,8 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
   const { rows: scriptRows, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
-  const { rows: channelRows, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const channelsRead = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const { rows: channelRows, failed: channelsFailed } = channelsRead;
   const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
   const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
   const listsFailed = scriptsFailed || channelsFailed;
@@ -145,7 +146,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
       <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} channels={channels} readOnly={readOnly} />
 
       {values.actions.some((a) => a.type === 'run_script') && (
-        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} readOnly={readOnly} />
+        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} channelsRead={channelsRead} readOnly={readOnly} />
       )}
     </fieldset>
   );

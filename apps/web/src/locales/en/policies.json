@@ -1465,7 +1465,8 @@
         "notInList": "Stored choice, not in this list",
         "notInFirst": "Stored choice {{id}}, not in the first {{shown}}",
         "nameNotRead": "Stored choice, its name could not be read"
-      }
+      },
+      "linkedPolicyFailed": "The linked policy could not be loaded."
     },
     "featureNames": {
       "patch": {
@@ -2203,7 +2204,8 @@
       "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail.",
       "countedOnThisPage": "Counted on this page only.",
       "managerUnavailableNoneOnPage": "No device on this page is missing its package manager. The other pages are not counted.",
-      "deviceOutputTail": "Device output (last lines)"
+      "deviceOutputTail": "Device output (last lines)",
+      "object": "deployment"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} preselected device was left out: it is quarantined.",

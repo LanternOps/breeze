@@ -1,13 +1,17 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
+import { useOrgStore } from "../../stores/orgStore";
 import DeploymentList from "./DeploymentList";
 import { fetchWithAuth } from "../../stores/auth";
+
+// These read for one organization, which is known.
+beforeEach(() => useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false } as never));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const jsonResponse = (payload: unknown): Response =>

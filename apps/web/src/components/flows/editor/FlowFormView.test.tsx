@@ -9,7 +9,7 @@ import { CHANNEL, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 import { FlowFormView, targetForTriggers } from './FlowFormView';
 import { resetFlowLookups } from '../flowLookups';
@@ -265,6 +265,37 @@ describe('FlowFormView', () => {
     await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+
+  it.each([
+    ['a fault', 500],
+    ['a refusal', 403],
+  ])('%s of the channels is not "there are none" under On failure', async (_name, status) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let failing = true;
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') ? json({ data: [] }) : failing ? new Response('{}', { status }) : json({ data: [{ id: CHANNEL, name: 'Ops', type: 'email' }] }),
+    );
+    render(<Harness initial={base} onValues={() => {}} />);
+    expect(screen.queryByTestId('flow-form-onfailure-no-channels')).toBeNull(); // not known yet
+    if (status === 403) {
+      expect(await screen.findByTestId('flow-form-onfailure-channels-denied')).toHaveTextContent(/permission/i);
+      expect(screen.queryByTestId('flow-form-onfailure-channels-retry')).toBeNull();
+    } else {
+      expect(await screen.findByTestId('flow-form-onfailure-channels-failed')).toBeInTheDocument();
+      failing = false;
+      fireEvent.click(screen.getByTestId('flow-form-onfailure-channels-retry'));
+      await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
+      expect(screen.queryByTestId('flow-form-onfailure-channels-failed')).toBeNull();
+    }
+    expect(screen.queryByTestId('flow-form-onfailure-no-channels')).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  it('a read list without channels still says so', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+    render(<Harness initial={base} onValues={() => {}} />);
+    expect(await screen.findByTestId('flow-form-onfailure-no-channels')).toBeInTheDocument();
   });
 
   it('requests the script list with built-in scripts included', async () => {

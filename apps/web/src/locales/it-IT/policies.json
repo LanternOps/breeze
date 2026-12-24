@@ -1465,7 +1465,8 @@
         "notInList": "Scelta salvata, non in questo elenco",
         "notInFirst": "Scelta salvata {{id}}, non tra i primi {{shown}}",
         "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
-      }
+      },
+      "linkedPolicyFailed": "Impossibile caricare il criterio collegato."
     },
     "featureNames": {
       "patch": {
@@ -2203,7 +2204,8 @@
       "managerUnavailableSummary_other": "Su {{count}} dispositivi manca il gestore di pacchetti. È una configurazione una tantum dei dispositivi: installa winget (Windows) o Homebrew (macOS); fino ad allora ogni distribuzione tramite gestore di pacchetti fallirà.",
       "countedOnThisPage": "Conteggio relativo solo a questa pagina.",
       "managerUnavailableNoneOnPage": "A nessun dispositivo di questa pagina manca il gestore di pacchetti. Le altre pagine non sono conteggiate.",
-      "deviceOutputTail": "Output del dispositivo (ultime righe)"
+      "deviceOutputTail": "Output del dispositivo (ultime righe)",
+      "object": "distribuzione"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo preselezionato è stato escluso: è in quarantena.",

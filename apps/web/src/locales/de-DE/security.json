@@ -2349,15 +2349,10 @@
       "apply": "Anwenden"
     },
     "messages": {
-      "fetchFailed": "Die Baseline konnte nicht abgerufen werden",
-      "notFound": "Baseline nicht gefunden",
-      "genericError": "Es ist ein Fehler aufgetreten"
+      "fetchFailed": "Die Baseline konnte nicht abgerufen werden"
     },
     "loading": "Baseline wird geladen...",
     "backToAuditBaselines": "Zurück zu Audit-Baselines",
-    "actions": {
-      "tryAgain": "Versuchen Sie es erneut"
-    },
     "breadcrumbs": {
       "auditBaselines": "Audit-Baselines",
       "baseline": "Baseline"
@@ -2365,7 +2360,8 @@
     "status": {
       "active": "Aktiv",
       "inactive": "Inaktiv"
-    }
+    },
+    "object": "Baseline"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Baseline-Details",

@@ -2349,15 +2349,10 @@
       "apply": "Apply"
     },
     "messages": {
-      "fetchFailed": "Failed to fetch baseline",
-      "notFound": "Baseline not found",
-      "genericError": "An error occurred"
+      "fetchFailed": "Failed to fetch baseline"
     },
     "loading": "Loading baseline...",
     "backToAuditBaselines": "Back to Audit Baselines",
-    "actions": {
-      "tryAgain": "Try again"
-    },
     "breadcrumbs": {
       "auditBaselines": "Audit Baselines",
       "baseline": "Baseline"
@@ -2365,7 +2360,8 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    }
+    },
+    "object": "baseline"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Baseline Details",

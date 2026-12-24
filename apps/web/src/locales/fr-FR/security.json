@@ -2349,15 +2349,10 @@
       "apply": "Appliquer"
     },
     "messages": {
-      "fetchFailed": "Impossible de récupérer la base",
-      "notFound": "Référence non trouvée",
-      "genericError": "Une erreur s’est produite"
+      "fetchFailed": "Impossible de récupérer la base"
     },
     "loading": "Chargement de la ligne de base...",
     "backToAuditBaselines": "Retour aux références d’audit",
-    "actions": {
-      "tryAgain": "Réessayer"
-    },
     "breadcrumbs": {
       "auditBaselines": "Références d’audit",
       "baseline": "Référence"
@@ -2365,7 +2360,8 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    }
+    },
+    "object": "référence"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Détails de référence",

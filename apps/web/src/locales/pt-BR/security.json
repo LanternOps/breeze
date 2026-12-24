@@ -2349,15 +2349,10 @@
       "apply": "Aplicar"
     },
     "messages": {
-      "fetchFailed": "Falha ao buscar linha de base",
-      "notFound": "Linha de base não encontrada",
-      "genericError": "Ocorreu um erro"
+      "fetchFailed": "Falha ao buscar linha de base"
     },
     "loading": "Carregando linha de base...",
     "backToAuditBaselines": "Voltar para Linhas de base de auditoria",
-    "actions": {
-      "tryAgain": "Tentar novamente"
-    },
     "breadcrumbs": {
       "auditBaselines": "Linhas de base de auditoria",
       "baseline": "Linha de base"
@@ -2365,7 +2360,8 @@
     "status": {
       "active": "Ativa",
       "inactive": "Inativa"
-    }
+    },
+    "object": "linha de base"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Detalhes da linha de base",

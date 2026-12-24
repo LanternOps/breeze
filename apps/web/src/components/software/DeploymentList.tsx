@@ -12,6 +12,7 @@ import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
+import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import {
   listFleetRequests,
   type FleetRequestRow,
@@ -166,9 +167,10 @@ export default function DeploymentList({
   // Fleet view (#13183): a full-access partner on "All organizations" sees fleet
   // requests, one row each, instead of one organization's deployments.
   const { active: fleetView, pending: fleetPending } = useFleetDeploymentMode();
-  // Outside the fleet view the list is of one organization: without one it is not asked for.
+  // Outside the fleet view the list is of one organization: without one, or before
+  // the organizations are known, it is not asked for.
   const scope = useDeploymentsScope();
-  const withoutOrg = !fleetView && scope.needsOrg;
+  const withoutOrg = !fleetView && scope.status !== "ready";
 
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
@@ -256,7 +258,9 @@ export default function DeploymentList({
         </p>
       </div>
 
-      {withoutOrg && !fleetPending ? (
+      {withoutOrg && scope.status === "failed" ? (
+        <OrgLoadFailedState />
+      ) : withoutOrg && scope.status === "needsOrg" && !fleetPending ? (
         <OrgRequiredState
           testId="deployment-list-needs-org"
         />
