@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import BillingRatesTab from './BillingRatesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 let canManagePartnerWide: boolean | undefined = true;
 let hasWriteGrant = true;
 vi.mock('../../stores/auth', () => ({
@@ -436,4 +437,18 @@ it('keeps Save reachable: fields scroll in their own body while the footer stays
   expect(form).toContainElement(footer);
   expect(form.className).toContain('min-h-0');
   expect(form.className).toContain('flex-col');
+});
+
+it('asks before leaving while the open profile is changed, not once it is put back or closed', async () => {
+  render(<PageWithGuard><BillingRatesTab /></PageWithGuard>);
+  fireEvent.click(await screen.findByTestId('billing-profile-edit-p1'));
+  expect(asksBeforeLeaving()).toBe(false);
+  const name = screen.getByTestId('billing-profile-name');
+  fireEvent.change(name, { target: { value: 'Revised' } });
+  expect(asksBeforeLeaving()).toBe(true);
+  fireEvent.change(name, { target: { value: 'Standard' } });
+  expect(asksBeforeLeaving()).toBe(false);
+  fireEvent.change(name, { target: { value: 'Revised' } });
+  fireEvent.click(screen.getByTestId('billing-profile-cancel'));
+  expect(asksBeforeLeaving()).toBe(false);
 });

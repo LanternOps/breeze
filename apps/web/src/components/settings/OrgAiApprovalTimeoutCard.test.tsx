@@ -91,4 +91,14 @@ describe('OrgAiApprovalTimeoutCard', () => {
 
     expect(screen.getByTestId('org-ai-approval-timeout-select')).not.toHaveTextContent(/partner/i);
   });
+
+  it('tells the page when a choice is unsaved, and when it was put back', () => {
+    const onDirty = vi.fn();
+    render(<OrgAiApprovalTimeoutCard effective={null} onSave={vi.fn()} onDirty={onDirty} />);
+    const select = screen.getByTestId('org-ai-approval-timeout-select');
+    fireEvent.change(select, { target: { value: '30' } });
+    expect(onDirty.mock.calls).toEqual([[true]]);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onDirty.mock.calls).toEqual([[true], [false]]);
+  });
 });

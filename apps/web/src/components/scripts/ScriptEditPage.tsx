@@ -11,7 +11,7 @@ import { RecordState } from '../shared/record';
 import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
 import { draftPrompt, takeScriptDraft } from '@/lib/scriptDraftHandoff';
@@ -60,7 +60,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     useScriptAiStore.getState().setDraftInput(draftPrompt(draft));
   }, [draft]);
   const { organizations } = useOrgStore();
-  const { scope: jwtScope } = getJwtClaims();
+  const jwt = useJwtClaims();
+  const jwtScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
 
   // An answer that a newer read has overtaken is dropped.
   const readSeq = useRef(0);

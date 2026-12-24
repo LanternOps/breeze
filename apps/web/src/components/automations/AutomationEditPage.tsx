@@ -15,7 +15,7 @@ import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
 import JobListNotice from './JobListNotice';
 import { fetchWithAuth } from '../../stores/auth';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { nameWithOrg } from '@/lib/nameWithOrg';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { NewRecordListsFailed, NewRecordOrgField } from '../shared/NewRecordOrgField';
@@ -107,7 +107,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   useEffect(() => setMounted(true), []);
 
   // A new job belongs to the organization in view when the page opened, or to the one chosen in the form.
-  const newOrg = useNewRecordOrg(getJwtClaims().scope === 'organization');
+  const jwt = useJwtClaims();
+  const newOrg = useNewRecordOrg(jwt.status === 'resolved' && jwt.claims.scope === 'organization');
   const [partnerOwned, setPartnerOwned] = useState(false);
   const orgUnset = isNew && !partnerOwned && newOrg.asks && newOrg.orgId === null;
   // Save was held because no organization is chosen.

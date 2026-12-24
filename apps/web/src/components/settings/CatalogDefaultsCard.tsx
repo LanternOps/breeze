@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
+import { useUnsavedForm } from './unsavedForms';
 
 interface PartnerCatalogDefaults {
   currencyCode: string; invoiceNumberPrefix: string; invoiceTermsDays: number;
@@ -23,6 +24,9 @@ export default function CatalogDefaultsCard() {
   const [markupPercent, setMarkupPercent] = useState('');
   const [autoTaxHardware, setAutoTaxHardware] = useState(true);
   const [aiStyle, setAiStyle] = useState('');
+  const [saved, setSaved] = useState({ markup: '', autoTax: true, aiStyle: '' });
+  useUnsavedForm(base !== null
+    && (markupPercent.trim() !== saved.markup || autoTaxHardware !== saved.autoTax || aiStyle.trim() !== saved.aiStyle));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -32,9 +36,13 @@ export default function CatalogDefaultsCard() {
       if (!res.ok) throw new Error('load failed');
       const p = (await res.json()) as PartnerCatalogDefaults;
       setBase({ currencyCode: p.currencyCode, invoiceNumberPrefix: p.invoiceNumberPrefix, invoiceTermsDays: p.invoiceTermsDays });
-      setMarkupPercent(p.defaultMarkupPercent != null ? String(Number(p.defaultMarkupPercent)) : '');
-      setAutoTaxHardware(p.autoTaxHardware ?? true);
-      setAiStyle(p.catalogAiStyle ?? '');
+      const markup = p.defaultMarkupPercent != null ? String(Number(p.defaultMarkupPercent)) : '';
+      const autoTax = p.autoTaxHardware ?? true;
+      const style = p.catalogAiStyle ?? '';
+      setMarkupPercent(markup);
+      setAutoTaxHardware(autoTax);
+      setAiStyle(style);
+      setSaved({ markup, autoTax, aiStyle: style.trim() });
     } catch {
       setLoadError(true);
     } finally {

@@ -9,6 +9,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/authScope', async () => ({
   ...(await vi.importActual<object>('@/lib/authScope')),
   getJwtClaims: () => ({ scope: 'partner', partnerId: 'p1', orgId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', partnerId: 'p1', orgId: null } }),
 }));
 vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: false, loaded: true }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));

@@ -18,6 +18,7 @@ vi.mock("@/lib/navigation", () => ({
 vi.mock("../../lib/authScope", () => ({
   loginPathWithNext: () => "/login?next=/integrations",
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
 }));
 
 import Pax8Integration from "./Pax8Integration";

@@ -6,6 +6,7 @@ import { MCP_UNATTENDED_PROPOSAL_CEILINGS, type McpUnattendedProposalCeiling } f
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
+import { useUnsavedForm } from './unsavedForms';
 
 const OPTION_KEYS: Record<McpUnattendedProposalCeiling, string> = {
   none: 'scriptAuthoringPage.mcpCeiling.options.none',
@@ -47,6 +48,7 @@ export default function McpProposalCeilingCard({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => setDraft(value), [value]);
+  useUnsavedForm(canManage && draft !== value);
 
   const usableTier = reauthTier === 'totp' || reauthTier === 'passkey';
 

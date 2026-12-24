@@ -10,6 +10,7 @@ import type { TicketConfig } from '@/lib/ticketConfigApi';
 import { priorityConfig } from '../tickets/ticketConfig';
 import type { TicketPriority } from '../tickets/ticketConfig';
 import InheritedField from '../shared/InheritedField';
+import { useReportDirty } from './useReportDirty';
 import type { BusinessCalendarDto, ResolvedBusinessCalendarDto } from '@breeze/shared';
 
 const PRIORITIES = Object.keys(priorityConfig) as TicketPriority[];
@@ -28,6 +29,27 @@ type DraftSlaRow = {
   responseMinutes: string;
   resolutionMinutes: string;
 };
+
+function rowsFrom(overrides: OrgTicketSettings['slaOverrides'] | undefined): Record<TicketPriority, DraftSlaRow> {
+  return Object.fromEntries(PRIORITIES.map(p => [p, {
+    responseMinutes: String(overrides?.[p]?.responseMinutes ?? ''),
+    resolutionMinutes: String(overrides?.[p]?.resolutionMinutes ?? '')
+  }])) as Record<TicketPriority, DraftSlaRow>;
+}
+
+/** All non-blank cells: a blank one means absent, which clears the override. */
+function overridesFrom(rows: Record<TicketPriority, DraftSlaRow>): OrgTicketSettings['slaOverrides'] {
+  const overrides: OrgTicketSettings['slaOverrides'] = {};
+  for (const p of PRIORITIES) {
+    const { responseMinutes, resolutionMinutes } = rows[p];
+    if (responseMinutes.trim() === '' && resolutionMinutes.trim() === '') continue;
+    overrides[p] = {
+      ...(responseMinutes.trim() !== '' ? { responseMinutes: Number(responseMinutes) } : {}),
+      ...(resolutionMinutes.trim() !== '' ? { resolutionMinutes: Number(resolutionMinutes) } : {}),
+    };
+  }
+  return overrides;
+}
 
 // Customer work approval overrides (#8196). Blank string = inherit; the API
 // returns the RESOLVED value + source, so a field is an override iff source==='org'.
@@ -66,7 +88,7 @@ type CalendarEnvelope<T> = { data?: T };
 
 type OrgTicketSettingsEditorProps = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   onSave: () => void;
@@ -94,8 +116,15 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
   const [calendarLoadFailed, setCalendarLoadFailed] = useState(false);
 
   // Draft state for the form
-  const [slaRows, setSlaRows] = useState<Record<TicketPriority, DraftSlaRow>>(
-    () => Object.fromEntries(PRIORITIES.map(p => [p, { responseMinutes: '', resolutionMinutes: '' }])) as Record<TicketPriority, DraftSlaRow>
+  const [slaRows, setSlaRows] = useState<Record<TicketPriority, DraftSlaRow>>(() => rowsFrom(undefined));
+
+  useReportDirty(
+    !loading && settings !== null && (
+      JSON.stringify(overridesFrom(slaRows)) !== JSON.stringify(overridesFrom(rowsFrom(settings.slaOverrides)))
+      || (approvalResolved !== null && APPROVAL_FIELDS.some(field => approval[field] !== approvalBase[field]))
+      || (calendarResolved !== null && calendarDraft !== calendarBase)
+    ),
+    onDirty,
   );
 
   const load = useCallback(async () => {
@@ -115,19 +144,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
       const data = body.data;
       setSettings(data);
       setPartnerConfig(config);
-
-      // Populate draft fields from fetched settings
-      const newRows = Object.fromEntries(
-        PRIORITIES.map(p => {
-          const override = data.slaOverrides?.[p];
-          return [p, {
-            responseMinutes: override?.responseMinutes != null ? String(override.responseMinutes) : '',
-            resolutionMinutes: override?.resolutionMinutes != null ? String(override.resolutionMinutes) : ''
-          }];
-        })
-      ) as Record<TicketPriority, DraftSlaRow>;
-      setSlaRows(newRows);
-
+      setSlaRows(rowsFrom(data.slaOverrides));
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] load failed', err);
       setLoadError(true);
@@ -210,19 +227,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
     setSaving(true);
     onSaving?.();
     try {
-      // Build slaOverrides from all non-blank cells (blank means absent = cleared)
-      const slaOverrides: Partial<Record<TicketPriority, SlaOverride>> = {};
-      for (const p of PRIORITIES) {
-        const row = slaRows[p];
-        const responseMinutes = row.responseMinutes.trim() !== '' ? Number(row.responseMinutes) : undefined;
-        const resolutionMinutes = row.resolutionMinutes.trim() !== '' ? Number(row.resolutionMinutes) : undefined;
-        if (responseMinutes !== undefined || resolutionMinutes !== undefined) {
-          slaOverrides[p] = {};
-          if (responseMinutes !== undefined) slaOverrides[p]!.responseMinutes = responseMinutes;
-          if (resolutionMinutes !== undefined) slaOverrides[p]!.resolutionMinutes = resolutionMinutes;
-        }
-      }
-
+      const slaOverrides = overridesFrom(slaRows);
       const patch = { slaOverrides };
 
       // Only changed fields go out; `null` clears an override (= inherit).
@@ -249,6 +254,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
         successMessage: hasApprovalPatch || hasCalendarPatch ? undefined : t('orgTicketSettingsEditor.toasts.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      setSettings(current => (current ? { ...current, slaOverrides } : current));
       if (hasApprovalPatch) {
         await runAction({
           request: () => fetchWithAuth(`/orgs/${orgId}/ticketing/approval-settings`, {

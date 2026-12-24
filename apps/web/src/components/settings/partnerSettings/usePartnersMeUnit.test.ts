@@ -10,24 +10,58 @@ import {
 } from './usePartnersMeUnit';
 import { PARTNERS_ME_FIXTURE } from './partnersMeFixture';
 
-// Captured by running the pre-W2 `PartnerSettingsPage.handleSave` once against
-// PARTNERS_ME_FIXTURE with the company name edited to "Acme MSP!". Never
-// regenerate this from the new code.
-const PRE_W2_PAYLOAD = '{"settings":{"timezone":"Europe/Berlin","dateFormat":"DD/MM/YYYY","timeFormat":"24h","language":"de-DE","contact":{"name":"Ada","email":"ada@example.com","website":"https://acme.example"},"address":{"street1":"1 Main St","city":"Springfield","country":"US"},"security":{"minLength":12,"sessionTimeout":720,"requireMfa":true,"ipAllowlist":[],"complexity":null,"expirationDays":null,"maxSessions":null},"notifications":{"fromAddress":"noc@example.com"},"eventLogs":{"retentionDays":30},"defaults":{"maintenanceWindow":"Sun 02:00-04:00"},"branding":{"primaryColor":"#123456"},"aiBudgets":{"enabled":true,"monthlyBudgetCents":5000,"alertThresholdPercents":[50,80]},"aiApprovals":{"timeoutMinutes":15},"remoteAccessProviders":{"teamviewer":{"enabled":true}},"networkProxy":{"dedicatedTunnelOrigin":false}},"name":"Acme MSP!","emailSignature":"Thanks,\\nAcme"}';
-
 const fixtureState = () => stateFromPartner(PARTNERS_ME_FIXTURE as unknown as Partner);
 
 describe('partners/me unit', () => {
-  it('payload unchanged', () => {
-    const state = { ...fixtureState(), companyName: 'Acme MSP!' };
-    expect(JSON.stringify(buildPartnersMePayload(state))).toBe(PRE_W2_PAYLOAD);
+  it('sends only the edited field, so another administrator\'s sections stay', () => {
+    const base = fixtureState();
+    expect(buildPartnersMePayload(base, base)).toEqual({});
+    expect(buildPartnersMePayload({ ...base, companyName: 'Acme MSP!' }, base)).toEqual({ name: 'Acme MSP!' });
+    expect(buildPartnersMePayload({ ...base, timezone: 'Europe/London' }, base)).toEqual({ settings: { timezone: 'Europe/London' } });
+  });
+
+  it('sends a changed block complete, because the API replaces it', () => {
+    const base = fixtureState();
+    const edited = { ...base, contact: { ...base.contact, phone: '123' }, aiBudgets: { ...base.aiBudgets, dailyBudgetCents: 100 } };
+    expect(JSON.parse(JSON.stringify(buildPartnersMePayload(edited, base)))).toEqual({
+      settings: {
+        contact: { name: 'Ada', email: 'ada@example.com', phone: '123', website: 'https://acme.example' },
+        aiBudgets: { ...PARTNERS_ME_FIXTURE.settings.aiBudgets, dailyBudgetCents: 100 },
+      },
+    });
+  });
+
+  it('sends security field by field, null for one put back to "not set"', () => {
+    const base = { ...fixtureState(), security: { minLength: 12, requireMfa: true, sessionTimeout: 720, ipAllowlist: ['203.0.113.0/24'] } };
+    const edited = { ...base, security: { ...base.security, minLength: 14, requireMfa: undefined, ipAllowlist: [] } };
+    expect(buildPartnersMePayload(edited, base)).toEqual({
+      settings: { security: { minLength: 14, requireMfa: null, ipAllowlist: null } },
+    });
+  });
+
+  it('keeps unset regional settings unset, and removes a stored one with null', () => {
+    const unset = stateFromPartner({ ...PARTNERS_ME_FIXTURE, settings: { timezone: 'UTC' } } as unknown as Partner);
+    expect(unset).toMatchObject({ dateFormat: undefined, timeFormat: undefined, language: undefined });
+    const base = fixtureState();
+    const cleared = { ...base, dateFormat: undefined, timeFormat: undefined, language: undefined };
+    expect(buildPartnersMePayload(cleared, base)).toEqual({ settings: { dateFormat: null, timeFormat: null, language: null } });
+  });
+
+  it('a value typed and put back leaves its tab clean', () => {
+    const base = { ...fixtureState(), address: {}, contact: {} };
+    const back = {
+      ...base,
+      address: { street1: '' },
+      contact: { supportPhone: '' },
+      security: { ...base.security, maxSessions: undefined },
+    };
+    expect(tabSnapshots(back)).toEqual(tabSnapshots(base));
+    expect(buildPartnersMePayload(back, base)).toEqual({});
   });
 
   it('omits networkProxy when the partner never chose and sends a null signature when cleared', () => {
-    const state = { ...fixtureState(), networkProxy: {}, emailSignature: '   ' };
-    const payload = buildPartnersMePayload(state) as { settings: Record<string, unknown>; emailSignature: unknown };
-    expect(payload.settings).not.toHaveProperty('networkProxy');
-    expect(payload.emailSignature).toBeNull();
+    const base = { ...fixtureState(), networkProxy: {} };
+    expect(buildPartnersMePayload({ ...base, emailSignature: '   ' }, base)).toEqual({ emailSignature: null });
   });
 
   it('a loaded state is valid and every tab matches its own baseline', () => {
@@ -71,7 +105,7 @@ describe('partners/me unit', () => {
     const base = fixtureState();
     const edited = { ...base, aiBudgetsThresholdsRaw: '50,abc' };
     expect(tabSnapshots(edited).aiBudgets).not.toBe(tabSnapshots(base).aiBudgets);
-    expect(buildPartnersMePayload(edited)).toEqual(buildPartnersMePayload(base));
+    expect(buildPartnersMePayload(edited, base)).toEqual({});
   });
 
   // Approval mode is stored in `aiBudgets` but edited on the AI Approvals tab,
@@ -81,7 +115,7 @@ describe('partners/me unit', () => {
     const edited = { ...base, aiBudgets: { ...base.aiBudgets, approvalMode: 'auto_approve' as const } };
     expect(tabSnapshots(edited).aiApprovals).not.toBe(tabSnapshots(base).aiApprovals);
     expect(tabSnapshots(edited).aiBudgets).toBe(tabSnapshots(base).aiBudgets);
-    expect(buildPartnersMePayload(edited)).toMatchObject({ settings: { aiBudgets: { approvalMode: 'auto_approve' } } });
+    expect(buildPartnersMePayload(edited, base)).toMatchObject({ settings: { aiBudgets: { approvalMode: 'auto_approve' } } });
   });
 
   // #9666: the threshold box no longer hides behind the AI switch, so bad text

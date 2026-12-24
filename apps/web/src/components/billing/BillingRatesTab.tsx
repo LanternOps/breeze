@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { ErrorState } from '../shared/states/ErrorState';
 import WorkTypesCard, { type WorkTypesCardHandle } from '../settings/WorkTypesCard';
 import type { WorkTypeOption } from '../shared/WorkTypeSelect';
@@ -30,6 +31,11 @@ const buttonClass = 'rounded-md border px-3 py-2 text-sm font-medium hover:bg-mu
 const unauthorized = () => void navigateTo(loginPathWithNext(), { replace: true });
 const metadata = (p: Profile) => ({ name: p.name.trim(), notes: p.notes, currencyCode: p.currencyCode, roundingIncrementMinutes: p.roundingIncrementMinutes, baseCoverage: p.baseCoverage, baseHourlyRate: p.baseHourlyRate, baseMinimumMinutes: p.baseMinimumMinutes, ...aiUsageRequestFields(p) });
 
+// Taking a rule out and putting it back moves it to the end, which is no change.
+const formKey = ({ rules, ...profile }: Profile) => JSON.stringify([profile, rules
+  .map((rule) => [rule.workTypeId, rule.coverage, rule.hourlyRate, rule.minimumMinutes, rule.notes ?? null])
+  .sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+
 /** The profile drawer saves its metadata, base pricing and rules atomically. */
 export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode?: string }) {
   const { t, i18n } = useTranslation('billing');
@@ -48,6 +54,9 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Profile | null>(null);
+  // The drawer's form as it was opened.
+  const [opened, setOpened] = useState<string | null>(null);
+  useUnsavedForm(draft !== null && formKey(draft) !== opened);
   const [original, setOriginal] = useState<Profile | null>(null);
   const [cloneId, setCloneId] = useState<string | null>(null);
   const [archiving, setArchiving] = useState<Profile | null>(null);
@@ -88,13 +97,16 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   useEffect(() => { void load(); }, [load]);
   const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => { setWorkTypes(types); setWorkTypesFailed(false); }, []);
   const workTypesUnread = useCallback(() => setWorkTypesFailed(true), []);
+  const openForm = (source: Profile | null, form: Profile) => {
+    setOriginal(source); setDraft(form); setOpened(formKey(form));
+  };
   const edit = (p: Profile, clone = false) => {
-    setOriginal(p); setDraft({ ...p, name: clone ? '' : p.name, rules: p.rules.map(rule => ({ ...rule })), aiRates: p.aiRates.map(rate => ({ ...rate })) });
+    openForm(p, { ...p, name: clone ? '' : p.name, rules: p.rules.map(rule => ({ ...rule })), aiRates: p.aiRates.map(rate => ({ ...rate })) });
     setCloneId(clone ? p.id : null);
   };
   const create = () => {
-    setOriginal(null); setCloneId(null);
-    setDraft({ id: '', name: '', notes: null, currencyCode, isDefault: false, isActive: true, baseCoverage: 'billable', baseHourlyRate: null, baseMinimumMinutes: null, roundingIncrementMinutes: null, rules: [], aiCoverage: 'non_billable', aiMarkupPercent: null, aiRates: [] });
+    setCloneId(null);
+    openForm(null, { id: '', name: '', notes: null, currencyCode, isDefault: false, isActive: true, baseCoverage: 'billable', baseHourlyRate: null, baseMinimumMinutes: null, roundingIncrementMinutes: null, rules: [], aiCoverage: 'non_billable', aiMarkupPercent: null, aiRates: [] });
   };
   const request = (url: string, method: string, body?: unknown) => runAction<{ profile: Profile }>({
     request: () => fetchWithAuth(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),

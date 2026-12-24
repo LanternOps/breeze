@@ -474,3 +474,26 @@ describe('OrgAiBudgetSettings: clearing clears', () => {
     await waitFor(() => expect(budgetPut().body).toEqual({ [field]: null }));
   });
 });
+
+describe('OrgAiBudgetSettings: tells the page what is unsaved', () => {
+  it('a typed cap is unsaved until it is put back or saved, and stays so after a failed save', async () => {
+    mockEffective({ ...DEFAULT_BUDGET, monthlyBudgetCents: 9900 });
+    const onDirty = vi.fn();
+    const { container } = render(<OrgAiBudgetSettings orgId="org-1" onDirty={onDirty} />);
+    const page = within(container);
+    const monthly = await page.findByTestId('org-ai-budget-monthly');
+    expect(onDirty).not.toHaveBeenCalled();
+    fireEvent.change(monthly, { target: { value: '120' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(monthly, { target: { value: '99.00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+
+    fireEvent.change(monthly, { target: { value: '120' } });
+    fetchWithAuth.mockImplementationOnce(() => Promise.resolve(jsonRes({ error: 'x' }, 500)));
+    fireEvent.click(page.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(page.getByTestId('org-ai-budget-save')).toBeEnabled());
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(page.getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+  });
+});

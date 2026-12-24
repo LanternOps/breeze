@@ -11,6 +11,7 @@ const claimsMock = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/authScope')>()),
   getJwtClaims: claimsMock,
+  useJwtClaims: () => ({ status: 'resolved', claims: claimsMock() }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 

@@ -5,7 +5,7 @@ import type { ListPageSize } from '@breeze/shared';
 import { createPortal } from 'react-dom';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
+import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { formatMoney } from '../billing/shared/format';
 import { usePartnerCurrency } from '../../lib/usePartnerCurrency';
@@ -76,7 +76,8 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
   // that here so org-scope users get a clear message instead of a misleading
   // load error; only a confirmed 'organization' scope is blocked (a missing or
   // undecodable token falls through and the server re-checks).
-  const isOrgScoped = getJwtClaims().scope === 'organization';
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
 
   const { can } = usePermissions();
   const canWrite = can('catalog', 'write');

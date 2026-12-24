@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FileText, Plus } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
@@ -41,8 +41,8 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { scope, partnerId } = getJwtClaims();
-  const isPartnerScope = scope === 'partner' && !!partnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
@@ -113,14 +113,15 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   // /agreements/templates/new renders this list with the create dialog already
   // open — openDialog resets every field, so this is exactly the "New" button.
-  // Deliberately keyed on `openCreate` alone: openDialog is recreated every
-  // render and re-running this on identity change would reopen the dialog the
-  // user just dismissed.
-  const openCreateRef = useRef(openCreate);
-  openCreateRef.current = openCreate;
+  // It opens once, when the scope is known: the owner's default follows from it,
+  // and a second run would reopen the dialog the user just dismissed.
+  const createPending = useRef(openCreate);
+  const scopeKnown = jwt.status === 'resolved';
   useEffect(() => {
-    if (openCreateRef.current) openDialog();
-  }, []);
+    if (!createPending.current || !scopeKnown) return;
+    createPending.current = false;
+    openDialog();
+  }, [scopeKnown]);
 
   const submitCreate = async () => {
     const name = formName.trim();

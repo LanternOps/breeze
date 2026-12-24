@@ -13,7 +13,8 @@
         "duration": "Duração"
       },
       "showCost": "Mostrar custo",
-      "hideCost": "Ocultar custo"
+      "hideCost": "Ocultar custo",
+      "notStarted": "Não iniciada"
     },
     "detail": {
       "notFoundDescription": "Esta execução pode ter sido excluída, ou o link pode estar desatualizado.",
@@ -183,7 +184,6 @@
     "saveFailed": "Falha ao salvar a entidade de serviço",
     "loading": "Carregando entidades de serviço…",
     "loadFailed": "Falha ao carregar as entidades de serviço.",
-    "retry": "Tentar novamente",
     "empty": "Nenhuma entidade de serviço ainda. Crie uma para começar.",
     "name": "Nome",
     "principalDescription": "Descrição",
@@ -316,7 +316,8 @@
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
-      "languageDescription": "Idioma padrão das configurações do parceiro."
+      "languageDescription": "Idioma padrão das configurações do parceiro.",
+      "notSet": "Não definido"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Provedor de acesso remoto padrão"
       }
+    },
+    "orgChoice": {
+      "notSet": "Não definido, cada organização decide",
+      "yes": "Sim, para todas as organizações",
+      "no": "Não, para todas as organizações"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "suporte@seumsp.com",
     "displayName": "Nome de exibição (opcional)",
     "namePlaceholder": "Suporte",
-    "connect": "Conectar"
+    "connect": "Conectar",
+    "loadFailed": "Não foi possível carregar as caixas de correio."
   },
   "imapMailbox": {
     "title": "Caixas de correio IMAP",
@@ -2695,7 +2702,6 @@
     "dueToday": "Vencimento hoje",
     "pleaseReviewAllItemsBeforeCompleting": "Revise todos os itens antes de concluir",
     "loadingAccessReviews": "Carregando avaliações de acesso...",
-    "tryAgain": "Tente novamente",
     "accessReviews": "Revisões de acesso",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Conduza revisões periódicas do acesso e das permissões dos usuários para garantir a conformidade.",
     "reviewHistory": "Histórico de revisões",
@@ -5555,7 +5561,8 @@
     "selectOrganization": "Selecione uma organização…",
     "organizationRequired": "Escolha a organização à qual esta chave pertence",
     "readCustomFieldValues": "Ler os valores dos campos personalizados dos dispositivos",
-    "writeCustomFieldValues": "Alterar os valores dos campos personalizados dos dispositivos"
+    "writeCustomFieldValues": "Alterar os valores dos campos personalizados dos dispositivos",
+    "closeWithoutCopying": "Fechar sem copiar a chave?"
   },
   "apiKeyList": {
     "aPIKeys": "Chaves de API",
@@ -6947,7 +6954,8 @@
         "autoReissueDescription": "O agente recebe automaticamente um novo certificado quando o atual expira. Isso garante conectividade ininterrupta.",
         "quarantineDescription": "O dispositivo será colocado em quarentena quando seu certificado expirar. Um administrador deve aprovar manualmente o dispositivo antes que ele possa se reconectar."
       }
-    }
+    },
+    "notSet": "Não definido"
   },
   "orgAiBudgetSettings": {
     "title": "Orçamento e limites de IA",
@@ -8151,7 +8159,8 @@
     },
     "edit": {
       "title": "Editar usuário",
-      "description": "Atualize a função e as permissões para {{name}}."
+      "description": "Atualize a função e as permissões para {{name}}.",
+      "roleHint": "Mudar a função encerra todas as sessões do usuário."
     },
     "fields": {
       "email": "E-mail",
@@ -8171,7 +8180,7 @@
       "copied": "Copiado!",
       "copyLink": "Copiar link",
       "mfaReset": "MFA redefinida para {{email}}",
-      "roleUpdated": "Função atualizada",
+      "roleUpdated": "Função atualizada. Todas as sessões do usuário foram encerradas.",
       "orgAccessUpdated": "Acesso às organizações atualizado",
       "userRemoved": "Usuário {{name}} removido"
     },
@@ -8924,6 +8933,15 @@
       "description": "Um administrador da plataforma ativou estes recursos para a sua conta antes de ficarem prontos.",
       "unsupported": "Prévia sem suporte: pode não funcionar e pode mudar.",
       "since": "Desde {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Verificações por execução",
+      "maxRepairsPerStep": "Tentativas de reparo por etapa",
+      "perRunCostCents": "Custo máximo por execução",
+      "maxVerifiedPackages": "Pacotes verificados",
+      "maxGrants": "Número de Wisps",
+      "budgetCentsPerDayCeiling": "Orçamento diário máximo",
+      "minFloorTickMinutes": "Intervalo mínimo entre verificações (minutos)"
     }
   },
   "ticketRouting": {
@@ -9595,5 +9613,21 @@
     "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
     "link": "Abrir a entrega de alertas",
     "partnerText": "As configurações de remetente, servidor de e-mail e Slack são salvas aqui, mas ainda não são usadas: o Breeze não envia nada com elas. As configurações do Pushover são usadas. Os alertas saem pelos canais de notificação."
+  },
+  "discardChanges": {
+    "title": "Descartar as alterações não salvas?",
+    "message": "O que você inseriu não foi salvo. Fechar a janela descarta essas informações.",
+    "confirm": "Descartar"
+  },
+  "remoteToolSettings": {
+    "title": "Ferramenta remota preferida",
+    "description": "A ferramenta de acesso remoto que “Conectar” usa para você. Afeta apenas as suas próprias sessões.",
+    "loadFailed": "Não foi possível carregar as ferramentas remotas disponíveis. Recarregue a página para tentar novamente.",
+    "noneConfigured": "Ainda não há ferramentas remotas configuradas para a sua organização.",
+    "useDefault": "Usar o padrão da organização",
+    "useDefaultNamed": "Usar o padrão da organização ({{name}})",
+    "savedToolGone": "A ferramenta salva não está mais disponível, por isso as sessões usam o padrão da organização.",
+    "saved": "Ferramenta remota preferida salva.",
+    "saveFailed": "Não foi possível salvar a sua ferramenta remota preferida"
   }
 }

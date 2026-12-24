@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useReportDirty } from './useReportDirty';
 import { MASKED_SECRET, isMaskedSecret } from '@/lib/redactedSecret';
 
 type LogForwardingData = {
@@ -25,7 +26,7 @@ type AuthMethod = 'apiKey' | 'basic';
 type OrgEventLogSettingsProps = {
   /** The org being edited — the settings page's, never the header switcher's. */
   orgId: string;
-  onDirty?: () => void;
+  onDirty?: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   /** Fired after log forwarding saved through its own route. */
@@ -54,6 +55,9 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
   const [indexPrefix, setIndexPrefix] = useState('breeze-logs');
 
+  // The readable fields as loaded or saved, in the order of `formState`.
+  const [storedForm, setStoredForm] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -61,6 +65,12 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
   // the whole set-up, so Save over unread values would switch forwarding off.
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadSeq = useRef(0);
+  const formState = JSON.stringify([enabled, elasticsearchUrl, indexPrefix, authMethod, elasticsearchUsername]);
+  useReportDirty(
+    !loading && loadError === null
+      && (formState !== storedForm || elasticsearchApiKey !== '' || elasticsearchPassword !== ''),
+    onDirty,
+  );
 
   const load = useCallback(async () => {
     // An answer for the organization shown before must not fill this form.
@@ -80,15 +90,20 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
       if (!response.ok) throw new Error(extractApiError(data, stableT('orgEventLogSettings.errors.load')));
       if (!data?.settings) throw new Error(stableT('orgEventLogSettings.errors.load'));
       const lf = data.settings.logForwarding as LogForwardingData | undefined;
+      const url = lf?.elasticsearchUrl || '';
+      const prefix = lf?.indexPrefix || 'breeze-logs';
+      const username = lf?.elasticsearchUsername || '';
+      const method: AuthMethod = username ? 'basic' : 'apiKey';
+      setStoredForm(JSON.stringify([lf?.enabled ?? false, url, prefix, method, username]));
       setEnabled(lf?.enabled ?? false);
-      setElasticsearchUrl(lf?.elasticsearchUrl || '');
-      setIndexPrefix(lf?.indexPrefix || 'breeze-logs');
+      setElasticsearchUrl(url);
+      setIndexPrefix(prefix);
       setHasSavedApiKey(isMaskedSecret(lf?.elasticsearchApiKey));
       setHasSavedPassword(isMaskedSecret(lf?.elasticsearchPassword));
       setElasticsearchApiKey('');
       setElasticsearchPassword('');
-      setElasticsearchUsername(lf?.elasticsearchUsername || '');
-      setAuthMethod(lf?.elasticsearchUsername ? 'basic' : 'apiKey');
+      setElasticsearchUsername(username);
+      setAuthMethod(method);
     } catch (err) {
       if (seq !== loadSeq.current) return;
       setLoadError(err instanceof Error ? err.message : stableT('orgEventLogSettings.errors.load'));
@@ -135,6 +150,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         throw new Error(extractApiError(data, t('orgEventLogSettings.errors.saveForwarding')));
       }
 
+      setStoredForm(formState);
       const saved = await response.json().catch(() => ({}));
       const savedForwarding = saved?.settings?.logForwarding as LogForwardingData | undefined;
       if (savedForwarding) {

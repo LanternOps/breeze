@@ -6,6 +6,7 @@ import { isMaskedListEntry } from '@/lib/redactedSecret';
 import NotificationSettingsUnusedNote from './NotificationSettingsUnusedNote';
 import SavedSecretInput from './SavedSecretInput';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
+import { useReportDirty } from './useReportDirty';
 
 type NotificationsData = {
   fromAddress?: string;
@@ -24,7 +25,7 @@ type NotificationsData = {
 
 type OrgNotificationSettingsProps = {
   notifications?: NotificationsData;
-  onDirty?: () => void;
+  onDirty?: (dirty?: boolean) => void;
   /** Saves the edited fields; `false` when they were not stored. */
   onSave?: (changes: SettingsPatch<NotificationsData>) => Promise<boolean> | boolean | void;
   locked?: string[];
@@ -71,6 +72,7 @@ export default function OrgNotificationSettings({
   // A stored channel may be any text (the partner types it), so keep it selectable.
   const channelChoices = slackChannel && !slackChannels.includes(slackChannel) ? [slackChannel, ...slackChannels] : slackChannels;
   const [newWebhook, setNewWebhook] = useState('');
+  useReportDirty(form.hasEdits || newWebhook.trim() !== '', onDirty);
 
   const handleAddWebhook = () => {
     if (!newWebhook.trim()) {

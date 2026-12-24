@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { loginPathWithNext, getJwtClaims } from '../../lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { useOrgStore } from '@/stores/orgStore';
 import { fetchWithAuth } from '../../stores/auth';
@@ -120,8 +120,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // from a system-scope-only endpoint, so a real partner-scope user gets an empty
   // array and the section would never render (#1368).
   const { organizations } = useOrgStore();
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerScope = jwtScope === 'partner' && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   // Partner currency drives the default price-book row, the cost currency
   // default and the margin preview. Null until GET /orgs/partners/me resolves —
   // never assumed (a USD default would mint USD rows for a non-USD partner).

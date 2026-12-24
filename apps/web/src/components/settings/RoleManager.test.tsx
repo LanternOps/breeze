@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
+import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, RoleUsersModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
@@ -626,5 +626,82 @@ describe('RoleFormModal — submits catalog-valid pairs', () => {
       expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Role B');
     });
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('B');
+  });
+});
+
+describe('PermissionMatrix — accessible names', () => {
+  it('names every checkbox by its resource and action', () => {
+    render(<PermissionMatrix catalog={sampleCatalog} permissions={[{ resource: 'devices', action: 'write' }]} onChange={() => {}} />);
+    expect(screen.getByRole('checkbox', { name: 'Devices: Write' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Alerts: Acknowledge' })).not.toBeChecked();
+  });
+});
+
+describe('role windows are dialogs', () => {
+  const role: Role = {
+    id: 'custom-1', name: 'Technician', description: null, scope: 'partner', isSystem: false,
+    userCount: 0, createdAt: '2026-05-21T00:00:00Z', updatedAt: '2026-05-21T00:00:00Z', permissions: [],
+  };
+  const escape = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape' });
+  const hasFocus = (el: HTMLElement) => waitFor(() => expect(el.contains(document.activeElement)).toBe(true));
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(sampleCatalog));
+  });
+
+  function openForm(loading = false) {
+    const onCancel = vi.fn();
+    render(<RoleFormModal isOpen mode="edit" role={role} onSubmit={vi.fn()} onCancel={onCancel} loading={loading} />);
+    return { onCancel, dialog: screen.getByRole('dialog', { name: 'Edit Role' }) };
+  }
+
+  it('the form takes the focus, and Escape closes it while nothing was changed', async () => {
+    const { onCancel, dialog } = openForm();
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape asks before typed input is lost', async () => {
+    const { onCancel, dialog } = openForm();
+    const name = within(dialog).getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'Senior technician' } });
+    escape(dialog);
+    const question = (await screen.findByTestId('settings-discard-dialog')).closest<HTMLElement>('[role="dialog"]')!;
+    expect(onCancel).not.toHaveBeenCalled();
+
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(name).toHaveValue('Senior technician');
+    expect(onCancel).not.toHaveBeenCalled();
+
+    escape(dialog);
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape does nothing while the role is being saved', () => {
+    const { onCancel, dialog } = openForm(true);
+    escape(dialog);
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('the delete window closes on Escape', async () => {
+    const onCancel = vi.fn();
+    render(<DeleteRoleModal isOpen role={role} onConfirm={vi.fn()} onCancel={onCancel} />);
+    const dialog = screen.getByRole('dialog', { name: 'Delete role' });
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('the users window closes on Escape and its close button has a name', async () => {
+    const onClose = vi.fn();
+    render(<RoleUsersModal isOpen role={role} users={[]} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    await hasFocus(dialog);
+    escape(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

@@ -11,6 +11,7 @@ import { CustomerDomainsCard } from './CustomerDomainsCard';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import MaturityBadge from '../shared/MaturityBadge';
+import { useUnsavedForm } from './unsavedForms';
 
 // The self-hosted setup section added in #3586.
 const INBOUND_DOCS_URL = 'https://docs.breezermm.com/deploy/environment/#inbound-email-to-ticket-mailgun';
@@ -38,6 +39,9 @@ export default function InboundEmailCard() {
   const [saving, setSaving] = useState(false);
   const [localPartDraft, setLocalPartDraft] = useState('');
   const [askAddress, setAskAddress] = useState(false);
+
+  const savedLocalPart = cfg?.inboundLocalPart ?? cfg?.address?.split('@')[0] ?? '';
+  useUnsavedForm(cfg !== null && localPartDraft.trim().toLowerCase() !== savedLocalPart);
 
   const loadConfig = useCallback(async () => {
     let nextCfg: InboundConfig;
@@ -145,9 +149,8 @@ export default function InboundEmailCard() {
 
   const askSaveLocalPart = useCallback(() => {
     if (!cfg) return;
-    const current = cfg.inboundLocalPart ?? cfg.address.split('@')[0];
-    if (localPartDraft.trim().toLowerCase() !== current) setAskAddress(true);
-  }, [cfg, localPartDraft]);
+    if (localPartDraft.trim().toLowerCase() !== savedLocalPart) setAskAddress(true);
+  }, [cfg, localPartDraft, savedLocalPart]);
 
   // The server keeps the original address (the slug) and one chosen address.
   // A second choice replaces the first, so mail to that one is lost.

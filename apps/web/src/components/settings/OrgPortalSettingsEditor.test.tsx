@@ -169,8 +169,11 @@ describe('OrgPortalSettingsEditor', () => {
     mockApi();
     render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-portal-toggle-enableTickets')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('org-portal-toggle-enableTickets'));
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId('org-portal-toggle-enableTickets'));
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('saves via PATCH with empty strings normalized to null, then calls onSave', async () => {
