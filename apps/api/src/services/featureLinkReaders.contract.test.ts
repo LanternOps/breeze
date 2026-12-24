@@ -192,6 +192,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'services/configPolicyPamLink.ts',
   // Partner API exports the AUTHORED form; consumers derive the effective set.
   'routes/partnerApi/configuration.ts',
+  // Erasing and merging organizations change the AUTHORED rows themselves: an
+  // erasure deletes the links of the organization's own policies together with
+  // what they name, a merge points a link at the alert rule that is kept. They
+  // resolve nothing per device, and a view cannot be written to.
+  'services/tenantCascade.ts',
+  'services/orgMergeAlertRules.ts',
 ]);
 
 const SRC = join(__dirname, '..');
