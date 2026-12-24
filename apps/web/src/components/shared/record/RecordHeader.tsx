@@ -170,9 +170,11 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <header
         data-testid={slot('header', 'header')}
-        className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"
+        // Side by side while the title keeps 20rem beside the actions in one line. Measured on the
+        // header, not on the window: the sidebar and a docked panel take their part of that.
+        className="flex flex-wrap items-start justify-between gap-4"
       >
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 flex-[1_1_20rem] space-y-1">
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
             <Heading title={spec.title} heading={spec.heading} testId={slot('title', 'title')} />
             {spec.status && (
@@ -199,7 +201,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
           )}
         </div>
         {(spec.aside || actions.length > 0) && (
-          <div data-testid={slot('actions', 'actions')} className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+          <div data-testid={slot('actions', 'actions')} className="flex max-w-full flex-wrap items-center gap-2">
             {spec.aside}
             {primary && (
               <div className="flex flex-col gap-1">

@@ -34447,6 +34447,16 @@
   }
 }
 
+/* A scroll frame holds what is absolute inside it. `sr-only` is absolute: in a
+   frame without a position it belongs to a box further out, the frame does not
+   clip it, and the whole page scrolls sideways into an empty area. Any position
+   class (sticky, absolute, fixed) still wins over this layer. */
+@layer base {
+  :where([class*='overflow-auto'], [class*='overflow-x-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-x-scroll'], [class*='overflow-y-scroll']) {
+    position: relative;
+  }
+}
+
 @layer components {
   /* Button press feedback — subtle scale on click */
   button {

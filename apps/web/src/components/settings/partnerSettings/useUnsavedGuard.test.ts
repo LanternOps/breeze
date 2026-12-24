@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { usePageHistory } from '@/lib/usePageHistory';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useUnsavedGuard } from './useUnsavedGuard';
 
 const MESSAGE = 'You have unsaved changes. Leave and discard them?';
@@ -160,17 +165,23 @@ describe('useUnsavedGuard (#12622)', () => {
   });
 
   describe('browser Back and Forward', () => {
-    // Stands in for Astro's router: it takes every popstate that reaches it.
+    // Stands in for Astro's router: it takes every popstate that reaches it. Chromium calls the
+    // listeners on window in the order they were added, capture or not, so the router goes before
+    // any listener of a page. jsdom calls capture first: the router is one here, to go as early.
     const router = vi.fn();
     const settled = () => new Promise((done) => setTimeout(done, 50));
+    const SCRIPT = readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8');
 
     beforeEach(() => {
+      delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
+      // eslint-disable-next-line no-new-func -- the shipped script, which every layout loads before the router
+      new Function(SCRIPT)();
       router.mockReset();
-      window.addEventListener('popstate', router);
+      window.addEventListener('popstate', router, true);
       history.pushState({ index: 1 }, '', '/list');
       history.pushState({ index: 2 }, '', '/new');
     });
-    afterEach(() => window.removeEventListener('popstate', router));
+    afterEach(() => window.removeEventListener('popstate', router, true));
 
     it('Cancel asks once and leaves the page and its address as they were', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -186,6 +197,90 @@ describe('useUnsavedGuard (#12622)', () => {
       await settled();
       expect(confirm).toHaveBeenCalledTimes(2);
       expect(location.pathname).toBe('/new');
+    });
+
+    it('asks again after Stay on a page that keeps its tab in the hash', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => {
+        usePageHistory();
+        useUnsavedGuard(true, MESSAGE);
+      });
+      for (const attempt of [1, 2, 3]) {
+        history.back();
+        await settled();
+        expect(confirm).toHaveBeenCalledTimes(attempt);
+        expect(location.pathname).toBe('/new');
+      }
+      expect(router).not.toHaveBeenCalled();
+    });
+
+    it('asks once for two guards that both hold work', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      renderHook(() => useUnsavedGuard(true, 'the second one'));
+      history.back();
+      await settled();
+      expect(location.pathname).toBe('/list');
+      expect(router).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls).toEqual([[MESSAGE]]);
+    });
+
+    it('goes back to the very entry by the browser navigation, whatever number the state holds', async () => {
+      // An entry that a plain hash write made is numbered 0 later; stepping by that number would miss it.
+      history.replaceState({ index: 0 }, '', '/new#patch');
+      const keys: Record<string, string> = { '/new': 'here', '/list': 'before' };
+      const traverseTo = vi.fn(() => {
+        history.forward();
+        return { committed: Promise.resolve(), finished: Promise.reject(new Error('overtaken')) };
+      });
+      vi.stubGlobal('navigation', {
+        get currentEntry() { return { key: keys[location.pathname] }; },
+        entries: () => Object.values(keys).map((key) => ({ key })),
+        traverseTo,
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      history.back();
+      await settled();
+      vi.unstubAllGlobals();
+      expect(traverseTo).toHaveBeenCalledWith('here');
+      expect(location.pathname + location.hash).toBe('/new#patch');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(router).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Forward', 2, { '/new': 'here' }],
+      ['Back', -1, { '/list': 'before' }],
+    ])('finds the way back when the browser navigation has lost the entries ahead: %s', async (_name, by, keys: Record<string, string>) => {
+      // Firefox drops them from its list after some full loads. On such an entry it has no current entry.
+      history.replaceState({ index: 0 }, '', '/new');
+      history.pushState({ index: 3 }, '', '/next');
+      history.pushState({ index: 4 }, '', '/after');
+      history.go(-2);
+      await settled();
+      router.mockReset();
+      const listed: Record<string, string> = { '/new': 'here', '/list': 'before' };
+      const traverseTo = vi.fn();
+      vi.stubGlobal('navigation', {
+        get currentEntry() { return listed[location.pathname] ? { key: listed[location.pathname] } : null; },
+        entries: () => Object.values(listed).map((key) => ({ key })),
+        traverseTo,
+      });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      delete listed['/new'];
+      delete listed['/list'];
+      Object.assign(listed, keys);
+      for (const attempt of [1, 2]) {
+        history.go(by);
+        await settled();
+        expect(location.pathname).toBe('/new');
+        expect(confirm).toHaveBeenCalledTimes(attempt);
+      }
+      vi.unstubAllGlobals();
+      expect(traverseTo).not.toHaveBeenCalled();
+      expect(router).not.toHaveBeenCalled();
     });
 
     it('Leave goes back, asked once', async () => {
@@ -224,5 +319,25 @@ describe('useUnsavedGuard (#12622)', () => {
       expect(location.pathname).toBe('/list');
       expect(confirm).not.toHaveBeenCalled();
     });
+  });
+
+  it('asks once when code asks before it navigates, and the router and the browser after it', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderHook(() => useUnsavedGuard(true, MESSAGE));
+    renderHook(() => useUnsavedGuard(true, 'the second one'));
+    expect(confirmLeave()).toBe(true);
+    expect(isBlocked('astro:before-preparation')).toBe(false);
+    expect(isBlocked('beforeunload')).toBe(false);
+    expect(confirm.mock.calls).toEqual([[MESSAGE]]);
+  });
+
+  it('forgets a confirmed Leave once the next page is there', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderHook(() => useUnsavedGuard(true, MESSAGE));
+    expect(clickLink('/devices')).toBe(true);
+    expect(isBlocked('astro:before-preparation')).toBe(false);
+    document.dispatchEvent(new Event('astro:after-swap'));
+    expect(isBlocked('beforeunload')).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
   });
 });

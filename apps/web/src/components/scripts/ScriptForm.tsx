@@ -31,7 +31,7 @@ import {
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
 
@@ -364,29 +364,9 @@ export default function ScriptForm({
     },
   }), [getValues, setValue, scriptId]);
 
-  // Warn before leaving with unsaved changes (browser close/refresh + Astro SPA nav)
-  const isDirtyRef = useRef(false);
-  const skipGuardRef = useRef(false);
-  isDirtyRef.current = isDirty;
-  useRegisterDirtyForm(isDirty);
-
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirtyRef.current) e.preventDefault();
-    };
-    const onAstroNav = (e: Event) => {
-      if (skipGuardRef.current) { skipGuardRef.current = false; return; }
-      if (isDirtyRef.current && !window.confirm(stableT('scriptForm.unsavedConfirm'))) {
-        e.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('astro:before-preparation', onAstroNav);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('astro:before-preparation', onAstroNav);
-    };
-  }, [stableT]);
+  // Set while the form is saved: the navigation that follows a save asks nothing.
+  const [saving, setSaving] = useState(false);
+  useUnsavedGuard(isDirty && !saving, t('scriptForm.unsavedConfirm'));
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -612,9 +592,7 @@ export default function ScriptForm({
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
       onSubmit={handleSubmit(async values => {
-        // Allow the post-save navigation through the guard. Set BEFORE
-        // onSubmit so it's true before navigateTo dispatches the event.
-        skipGuardRef.current = true;
+        setSaving(true);
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
           const submitValues: ScriptSubmitValues = {
@@ -624,7 +602,7 @@ export default function ScriptForm({
           await onSubmit?.(submitValues);
         } catch {
           // Save failed — re-arm the nav guard so user doesn't lose work
-          skipGuardRef.current = false;
+          setSaving(false);
         }
       }, onInvalid)}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"

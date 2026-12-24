@@ -1,6 +1,7 @@
 import { useOrgStore } from '../stores/orgStore';
 import { waitForPendingRefresh } from '../stores/auth';
 import { navigateTo } from './navigation';
+import { confirmLeave } from './unsavedWork';
 import { showToast } from '../components/shared/Toast';
 
 // Switching org/scope re-navigates the page. Stash a confirmation message so
@@ -134,6 +135,9 @@ export async function applyOrgSwitch(
   // click time, and a tab change during the refresh must not turn "stay"
   // into a navigation back to the old hash.
   const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  const inPlace = destination !== undefined && destination === here && here.includes('#');
+  // Before the switch: whoever stays with unsaved work keeps the organization too.
+  if (!inPlace && !confirmLeave()) return;
   const store = useOrgStore.getState();
   if (orgId) {
     store.selectOrganization(orgId);
@@ -146,7 +150,7 @@ export async function applyOrgSwitch(
   // swaps, so navigating would report 'hard' and strand the toast. The caller
   // owns re-rendering here — its view must already be independent of the
   // ambient org, as the org record's (every read pinned to the URL's org) is.
-  if (destination !== undefined && destination === here && here.includes('#')) {
+  if (inPlace) {
     const message = consumeSwitchToast();
     if (message) showToast({ type: 'success', message });
     return;
@@ -170,7 +174,7 @@ export async function applyOrgSwitch(
   } finally {
     document.removeEventListener('astro:after-swap', restoreHash);
   }
-  if (mode !== 'soft') return; // a full load is under way; the next mount pops the stash
+  if (mode === 'hard') return; // a full load is under way; the next mount pops the stash
   if (restoredFrom !== null) {
     window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: restoredFrom, newURL: window.location.href }));
   }

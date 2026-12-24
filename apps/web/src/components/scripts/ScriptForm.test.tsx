@@ -75,6 +75,7 @@ vi.mock('@/stores/auth', async () => {
 });
 
 import ScriptForm from './ScriptForm';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useAuthStore } from '@/stores/auth';
 
 describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
@@ -1104,4 +1105,34 @@ it('shows a category that the bulk action set as free text', async () => {
   const select = await screen.findByLabelText<HTMLSelectElement>('Category');
   expect(select).toHaveValue('Onboarding');
   expect([...select.options].map((option) => option.value)).toEqual(expect.arrayContaining(['Onboarding', 'Maintenance']));
+});
+
+describe('ScriptForm unsaved changes', () => {
+  beforeEach(() => {
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    orgStoreMock.mockReturnValue({ organizations: [], partners: [], sites: [] });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+  });
+
+  it('asks before the page is left with an edit, not for the step after a save, and again after a save that failed', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    let settle: { ok: () => void; fail: (err: Error) => void } | undefined;
+    const onSubmit = vi.fn(() => new Promise<void>((ok, fail) => { settle = { ok, fail }; }));
+    render(
+      <ScriptForm onSubmit={onSubmit} defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', content: 'exit 0' }} />,
+    );
+    expect(confirmLeave()).toBe(true);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Edited' } });
+    await waitFor(() => expect(confirmLeave()).toBe(false));
+
+    fireEvent.click(screen.getByRole('button', { name: /save (script|changes)/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    confirm.mockClear();
+    expect(confirmLeave()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+
+    await act(async () => settle!.fail(new Error('refused')));
+    expect(confirmLeave()).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
 });

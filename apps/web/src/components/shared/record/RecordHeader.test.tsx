@@ -208,11 +208,15 @@ describe('RecordHeader: identity and scope', () => {
     expect(screen.getByTestId('rec-scope-line')).toHaveTextContent('The header shows Other Co; this page shows Acme Corp');
   });
 
-  it('below md the actions take their own line', () => {
+  // The widths are measured in a browser; here the classes stand for them.
+  it('the actions take their own line when the title has no room left beside them, at any window width', () => {
     draw({ actions: [action('Edit', { primary: true })] });
     const header = screen.getByTestId('rec-header');
-    expect(header.className).toContain('flex-col');
-    expect(header.className).toContain('md:flex-row');
+    expect(header).toHaveClass('flex', 'flex-wrap');
+    expect(header.className).not.toMatch(/\b(sm|md|lg|xl):/);
+    expect(header.firstElementChild).toHaveClass('min-w-0', 'flex-[1_1_20rem]');
+    expect(screen.getByTestId('rec-actions')).toHaveClass('flex-wrap', 'max-w-full');
+    expect(screen.getByTestId('rec-actions').className).not.toContain('shrink-0');
     expect(header.lastElementChild).toBe(screen.getByTestId('rec-actions'));
   });
 });
