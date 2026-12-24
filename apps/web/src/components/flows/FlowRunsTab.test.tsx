@@ -322,6 +322,26 @@ describe('FlowRunsTab pages', () => {
     expect(retry()).not.toHaveAttribute('aria-disabled');
   });
 
+  it('Retry pressed while a further page is read still reads the list again', async () => {
+    const store = { runs: ledger(120) };
+    store.runs[0]!.status = 'running';
+    const answer = serve(store);
+    await show();
+    api.listFlowRuns.mockRejectedValueOnce(new ActionError('boom', 500));
+    await settle(10_000);
+    const wait = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    await press('flow-runs-load-more');
+    const params = api.listFlowRuns.mock.lastCall![1] as Params;
+    await press('flow-runs-refresh-error-retry');
+    store.runs.find((r) => r.id === 'r120')!.status = 'failed';
+    await act(async () => { wait.resolve(answer('f1', params)); });
+    await settle();
+    expect(shown()).toEqual(names(120, 21));
+    expect(screen.queryByTestId('flow-runs-refresh-error')).toBeNull();
+    expect(screen.getByTestId('flow-run-status-r120').textContent).toBe('Failed');
+  });
+
   it('a re-read of five pages asks for one total, and the number stays right when runs start', async () => {
     const store = { runs: ledger(300) };
     store.runs[240]!.status = 'running'; // on the fifth page
@@ -651,6 +671,8 @@ describe('FlowRunsTab pages', () => {
     const view = await show('partner');
     expect(screen.getByTestId('flow-runs-scope').textContent).toBe('Only the runs of the selected organization are shown.');
     expect(view.container.textContent).not.toContain('org-1');
+    // Not blank: the list may never come.
+    expect(screen.getByTestId('flow-run-row-r1').lastElementChild!.textContent).toBe('Unknown');
   });
 
   it('offers no way to all organizations to a viewer who has only one', async () => {

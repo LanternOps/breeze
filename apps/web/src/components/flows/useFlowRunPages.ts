@@ -188,6 +188,8 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       }
       if (stopped) return;
       busy = false;
+      // Retry was pressed after this pass had read the list again.
+      if (refreshDue) return void work();
       retrying = false;
       if (pages.length > 0 && !moreError) {
         target = pages.length;

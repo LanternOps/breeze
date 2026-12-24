@@ -8,7 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
-import { ErrorState, LoadErrorState, LoadingState, StateRegion } from '../shared/states';
+import { ErrorState, LoadErrorState, LoadingState, MissingValue, StateRegion } from '../shared/states';
 import { useStateRegion } from '../shared/states/StateRegion';
 import { formatDurationMs, runDurationMs, statusChipClass } from './flowRunFormat';
 import { useFlowRunsHash } from './flowRunsHash';
@@ -66,7 +66,7 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
   const showingAll = allOrgs && !ownOrgOnly;
   const canSwitch = showingAll || (jwt.status === 'resolved' && !ownOrgOnly && organizations.length > 1);
   const knownOrg = (id: string | null) => organizations.find((o) => o.id === id)?.name;
-  const orgName = (id: string) => knownOrg(id) ?? (orgsPending ? '' : id);
+  const orgName = (id: string) => knownOrg(id) ?? (orgsPending ? <MissingValue reason="unknown" /> : id);
   const headerOrg = knownOrg(headerOrgId);
   const chip = (r: FlowRunSummaryDto, testId = true) => (
     <span className={statusChipClass(r.status)} data-testid={testId ? `flow-run-status-${r.id}` : undefined}>

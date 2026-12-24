@@ -34,4 +34,9 @@ describe('describeCron', () => {
       expect(describeCron(cron, t)).toBeNull();
     },
   );
+
+  it('in Turkish, a minute of the hour is not said as every minute', async () => {
+    const tr = (await import('../../locales/tr-TR/scripts.json')).default;
+    expect(tr.automationForm.cron.everyHourAtMinute).toBe('Her saat, dakika {{minute}}');
+  });
 });
