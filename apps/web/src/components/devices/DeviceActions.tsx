@@ -740,10 +740,8 @@ function DeviceRecordActions({
 
   return (
     <>
-      {/* Desktop row is right-aligned so a second row of buttons ends flush
-          with the first instead of leaving a ragged right edge beside the title. */}
       {menuOnly ? moreMenu() : isPhone ? phoneRow : (
-      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2 2xl:justify-end">
+      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2">
         {reasonSpans}
         {extraActions}
         {/* When the device is offline, Wake is the one action that matters —

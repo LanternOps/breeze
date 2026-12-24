@@ -41,15 +41,6 @@ export const deviceName = (device: Device): string => device.displayName || devi
 export const hasLastSeen = (device: Device): boolean =>
   device.lastSeen !== "" && !Number.isNaN(new Date(device.lastSeen).getTime());
 
-/**
- * The action row is much wider than other records' until its actions move into
- * More, so it stays under the title up to 2xl. The title column takes the full
- * width: the facts row in it measures how much fits on its one line.
- */
-export const DEVICE_HEADER_CLASS =
-  "[&>header]:md:flex-col [&>header]:2xl:flex-row [&>header>div:first-child]:w-full [&>header>div:first-child]:2xl:flex-1 " +
-  "[&>header>div:last-child]:md:justify-start [&>header>div:last-child]:2xl:max-w-[70%] [&>header>div:last-child]:2xl:justify-end";
-
 export interface DeviceHeaderOptions {
   /** The record is in another organization than the one the user works in (#9027). */
   scopeMismatch: boolean;

@@ -89,6 +89,7 @@ vi.mock('../../lib/authScope', () => ({
 }));
 
 import Header from './Header';
+import { guardUnsavedWork } from '../../lib/unsavedWork';
 
 describe('Header terminal logout UX', () => {
   let assign: ReturnType<typeof vi.fn>;
@@ -213,6 +214,23 @@ describe('Header terminal logout UX', () => {
       '/api/v1/auth/cf-access-logout?ticket=signed.ticket',
     ));
     expect(assign).not.toHaveBeenCalledWith('/api/v1/auth/cf-access-logout');
+  });
+
+  it('asks about unsaved work before the session ends, and keeps it when the person stays', async () => {
+    authState.apiLogout.mockResolvedValue({ kind: 'complete' });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const release = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+
+    signOut();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(authState.apiLogout).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByText('layout.header.signOut'));
+    await waitFor(() => expect(navigationState.navigate).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(authState.apiLogout).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    release();
   });
 
   it('surfaces ordinary durable failure as partial sign-out instead of claiming completion', async () => {
