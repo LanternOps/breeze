@@ -337,6 +337,7 @@
     "intervalMinutes": "Run every (minutes)",
     "timeoutSeconds": "Timeout (seconds)",
     "breachOnNonZeroExit": "Breach on non-zero exit code",
+    "scriptDurationHint": "Optional. Alerts only once the script has kept failing this long, from its first to its latest failing run. A duration shorter than the run interval means two failures in a row.",
     "checkType": "Check type",
     "target": "Target",
     "port": "Port",

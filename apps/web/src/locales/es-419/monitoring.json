@@ -337,6 +337,7 @@
     "intervalMinutes": "Ejecutar cada (minutos)",
     "timeoutSeconds": "Tiempo de espera (segundos)",
     "breachOnNonZeroExit": "Incumplimiento si el código de salida no es cero",
+    "scriptDurationHint": "Opcional. Solo alerta cuando el script lleva fallando este tiempo, desde la primera hasta la última ejecución fallida. Una duración menor que el intervalo de ejecución equivale a dos fallas seguidas.",
     "checkType": "Tipo de verificación",
     "target": "Destino",
     "port": "Puerto",

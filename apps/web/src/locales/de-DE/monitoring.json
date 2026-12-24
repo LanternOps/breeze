@@ -337,6 +337,7 @@
     "intervalMinutes": "Ausführen alle (Minuten)",
     "timeoutSeconds": "Zeitlimit (Sekunden)",
     "breachOnNonZeroExit": "Verstoß bei Exit-Code ungleich null",
+    "scriptDurationHint": "Optional. Alarmiert erst, wenn das Skript so lange durchgehend fehlschlägt, gemessen vom ersten bis zum letzten fehlgeschlagenen Lauf. Eine Dauer unter dem Ausführungsintervall bedeutet zwei Fehlschläge in Folge.",
     "checkType": "Prüfungstyp",
     "target": "Ziel",
     "port": "Portnummer",

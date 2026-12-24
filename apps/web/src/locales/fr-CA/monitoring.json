@@ -337,6 +337,7 @@
     "intervalMinutes": "Exécuter toutes les (minutes)",
     "timeoutSeconds": "Délai d’expiration (secondes)",
     "breachOnNonZeroExit": "Manquement si le code de sortie est différent de zéro",
+    "scriptDurationHint": "Facultatif. N’alerte que lorsque le script échoue depuis cette durée, de la première à la dernière exécution en échec. Une durée inférieure à l’intervalle d’exécution équivaut à deux échecs consécutifs.",
     "checkType": "Type de vérification",
     "target": "Cible",
     "port": "Numéro de port",
