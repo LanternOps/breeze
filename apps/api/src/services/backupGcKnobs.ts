@@ -59,6 +59,15 @@ export function resolveBackupBaseLeaseMs(): number {
 }
 
 /**
+ * The publish lease of a backup dispatched at `dispatchedAt`: until then its
+ * result may still be recorded, also after the job was given up as stalled.
+ * A fixed deadline; nothing renews it while the backup runs.
+ */
+export function backupPublishLeaseExpiresAt(dispatchedAt: Date): Date {
+  return new Date(dispatchedAt.getTime() + resolveBackupBaseLeaseMs());
+}
+
+/**
  * How long a restore_jobs row keeps pinning its snapshot AFTER creation,
  * covering commandless/crashed restores (never reach a terminal status until
  * staleCommandReaper's own 1h rule fires) and helpers that keep reading past

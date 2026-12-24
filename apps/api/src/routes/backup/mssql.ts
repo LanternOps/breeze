@@ -7,6 +7,7 @@ import { eq, and, getTableColumns, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { backupJobs, backupSnapshots, devices } from '../../db/schema';
+import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { sqlInstances } from '../../db/schema/applicationBackup';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -47,6 +48,7 @@ import {
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
 import { isBackupWriteHelperUpdateRequiredError } from '../../services/backupWriteHelperGate';
@@ -397,10 +399,12 @@ mssqlRoutes.post(
           status: 'pending',
           type: 'manual',
           backupType: 'database',
+          modeTargets: ON_DEMAND_BACKUP_TARGETS,
           // Stamped at creation, as the backup worker does at dispatch: the snapshot
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.
           storageIdentity: normalizeStorageIdentity(destination.provider, destination.providerConfig),
+          publishLeaseExpiresAt: backupPublishLeaseExpiresAt(new Date()),
           createdAt: new Date(),
           updatedAt: new Date(),
         })
