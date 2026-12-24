@@ -49,12 +49,12 @@ const baseDevice: Device = {
 
 const onlineDevice: Device = { ...baseDevice, status: 'online' };
 const offlineDevice: Device = { ...baseDevice, status: 'offline' };
-const maintenanceDevice: Device = { ...baseDevice, status: 'maintenance' };
+const updatingDevice: Device = { ...baseDevice, status: 'updating' };
 const decommissionedDevice: Device = { ...baseDevice, status: 'decommissioned' };
 
 const QUEUED_HINT = 'Device is offline. The script is queued and runs when the device next checks in.';
-const MAINTENANCE_QUEUED_HINT =
-  'Device is in maintenance mode. The script is queued and runs when the device next checks in.';
+const UPDATING_QUEUED_HINT =
+  'Device is updating. The script is queued and runs when the device next checks in.';
 
 const runScriptWhenOnline = () =>
   screen.queryByRole('menuitem', { name: 'Run script when online' }) ??
@@ -77,10 +77,10 @@ describe('header (md and up)', () => {
   });
 
   it('a non-offline, non-online status queues too, with a status-accurate hint', () => {
-    render(<DeviceActions device={maintenanceDevice} />);
+    render(<DeviceActions device={updatingDevice} />);
     const runScript = runScriptWhenOnline();
     expect(runScript).not.toHaveAttribute('aria-disabled');
-    expect(runScript).toHaveAttribute('title', MAINTENANCE_QUEUED_HINT);
+    expect(runScript).toHaveAttribute('title', UPDATING_QUEUED_HINT);
   });
 
   it('decommissioned: Run Script is disabled with the not-queueable reason', async () => {
@@ -166,12 +166,12 @@ describe('phone width', () => {
 
   it('a queued primary says so in plain sight (no hover on touch)', async () => {
     const onAction = vi.fn();
-    render(<DeviceActions device={maintenanceDevice} onAction={onAction} />);
+    render(<DeviceActions device={updatingDevice} onAction={onAction} />);
     const runScript = screen.getByRole('button', { name: 'Run script when online' });
     expect(runScript).not.toHaveAttribute('aria-disabled');
-    expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent(MAINTENANCE_QUEUED_HINT);
+    expect(screen.getByTestId('device-phone-primary-reason')).toHaveTextContent(UPDATING_QUEUED_HINT);
     await userEvent.click(runScript);
-    expect(onAction).toHaveBeenCalledWith('run-script', maintenanceDevice);
+    expect(onAction).toHaveBeenCalledWith('run-script', updatingDevice);
   });
 
   it('decommissioned: the primary Run Script is disabled and shows why', async () => {

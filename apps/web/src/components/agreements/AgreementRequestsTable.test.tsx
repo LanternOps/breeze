@@ -243,9 +243,19 @@ describe('AgreementRequestsTable', () => {
     expect(api.listAgreementRequests).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed draft delete does not reload the table', async () => {
+  it('reloads the table when it is not known whether the draft was deleted', async () => {
     api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ status: 'draft', sentAt: null })] }));
-    api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'nope' }, 500));
+    api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Internal Server Error' }, 500));
+    render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+    fireEvent.click(await screen.findByTestId('agreement-request-delete-r1'));
+    fireEvent.click(await screen.findByTestId('agreement-request-delete-confirm'));
+    await waitFor(() => expect(api.listAgreementRequests).toHaveBeenCalledTimes(2));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused draft delete does not reload the table', async () => {
+    api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ status: 'draft', sentAt: null })] }));
+    api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'nope', code: 'DELETE_REFUSED' }, 500));
     render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
     fireEvent.click(await screen.findByTestId('agreement-request-delete-r1'));
     fireEvent.click(await screen.findByTestId('agreement-request-delete-confirm'));

@@ -211,7 +211,7 @@ beforeEach(() => {
       linkGroupDissolved: false,
       currencyGuard: null,
       alertChildRewrite: null,
-      customFieldRehome: { rehomed: 0, dropped: 0 },
+      customFieldRehome: { rehomed: 0, dropped: 0 }, staticGroupMembershipsRemoved: 0,
       removedTicketLinks: [],
       expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
@@ -296,7 +296,7 @@ describe('assignParkedDevice', () => {
     vi.mocked(moveDeviceOrgInTransaction).mockImplementationOnce(async () => ({
       updated: { id: DEVICE, agentId: 'agent-1' } as any,
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
-      customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: removed, expiredElevationRequests: 0,
+      customFieldRehome: { rehomed: 0, dropped: 0 }, staticGroupMembershipsRemoved: 0, removedTicketLinks: removed, expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
       endedAdmissions: [],
     }));
@@ -309,7 +309,7 @@ describe('assignParkedDevice', () => {
     vi.mocked(moveDeviceOrgInTransaction).mockImplementationOnce(async () => ({
       updated: { id: DEVICE, agentId: 'agent-1' } as any,
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
-      customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: [], expiredElevationRequests: 0,
+      customFieldRehome: { rehomed: 0, dropped: 0 }, staticGroupMembershipsRemoved: 0, removedTicketLinks: [], expiredElevationRequests: 0,
       removedConfigPolicyAssignments: removedAssignments,
       endedAdmissions: [],
     }));

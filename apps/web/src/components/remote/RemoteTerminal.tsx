@@ -301,7 +301,7 @@ export default function RemoteTerminal({
       // sees the latest value at the moment init actually runs.
       const hostnameAtInit = deviceHostnameRef.current;
       terminal.writeln(`\x1b[1;34m${tRef.current('remoteTerminal.welcome')}\x1b[0m`);
-      if (hostnameAtInit) terminal.writeln(`\x1b[90m${tRef.current('remoteTerminal.connectingTo', { hostname: hostnameAtInit })}\x1b[0m`);
+      terminal.writeln(`\x1b[90m${hostnameAtInit ? tRef.current('remoteTerminal.connectingTo', { hostname: hostnameAtInit }) : tRef.current('remoteTerminal.status.connecting')}\x1b[0m`);
       terminal.writeln('');
       announcedHostnameRef.current = hostnameAtInit ?? null;
 
@@ -897,7 +897,7 @@ export default function RemoteTerminal({
   }, [initTerminal]);
 
   // The device hostname resolves asynchronously after mount (the page starts
-  // with a "Loading device..." placeholder). Once it changes to the real
+  // with an empty name, announced as "Connecting..."). Once it changes to the real
   // value, update the terminal's "connecting to" line in place rather than
   // re-initializing the terminal — the line is display-only and never
   // affects the guard above.

@@ -6,6 +6,7 @@ import { StateRegion, loadErrorFromStatus, loadErrorFromThrown } from "../shared
 import DeviceDetails from "./DeviceDetails";
 import ActiveSessionsBanner from "../remote/ActiveSessionsBanner";
 import type { Device, DeviceStatus } from "./deviceTypes";
+import { connectionStatus } from "./deviceConnection";
 import { toRecordDevice } from "./deviceRecordRead";
 import { useDeviceRecordActions } from "./useDeviceRecordActions";
 import { fetchWithAuth } from "../../stores/auth";
@@ -13,6 +14,7 @@ import { useRecentsStore } from "../../stores/recentsStore";
 import { useAiStore } from "@/stores/aiStore";
 import { navigateTo } from "@/lib/navigation";
 import { useOrgStore } from "@/stores/orgStore";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import { deviceListCrumbHref } from "./deviceListCrumbHref";
 import { applyOrgSwitch } from "@/lib/orgSwitch";
 import { deviceScriptsHash } from "@/lib/deviceScriptsLink";
@@ -25,6 +27,9 @@ import { revealDeviceTab } from "./revealDeviceTab";
 type DeviceDetailPageProps = {
   deviceId: string;
 };
+
+/** How often an agent reports. */
+const REPORT_INTERVAL_MS = 60_000;
 
 // #8982: the island used to go fully blank ~1 s after first paint — React 18
 // unmounting the root on an uncaught render error from one of the overview
@@ -63,7 +68,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // that the page may be out of date. A 403 or 404 is an answer about this
   // device, so it is shown either way. Used after an edit in the Details tab, so
   // the header picks up the new display name without unmounting the tab.
-  const fetchDevice = useCallback(async (opts?: { silent?: boolean }) => {
+  // `unasked`: the page reads by itself, so a failure without an answer is only logged.
+  const fetchDevice = useCallback(async (opts?: { silent?: boolean; unasked?: boolean }) => {
     // A late callback of the device shown before this one.
     if (currentDeviceId.current !== deviceId) return;
     const silent = opts?.silent === true;
@@ -123,7 +129,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       const answered = failure.kind === "notFound" || failure.kind === "forbidden";
       if (silent && !answered) {
         console.error("[DeviceDetailPage] refresh after edit failed", err);
-        showToast({ type: "warning", message: t("deviceDetailPage.refreshAfterEditFailed") });
+        if (!opts?.unasked) showToast({ type: "warning", message: t("deviceDetailPage.refreshAfterEditFailed") });
         // Unless this refresh took the place of a load that was still under way.
         setStatus((prev) => (prev === "loading" ? failure : prev));
         return;
@@ -140,6 +146,15 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   useEffect(() => {
     fetchDevice();
   }, [fetchDevice]);
+
+  // The status stays `maintenance` until the device reports again, which no
+  // event tells the page: without this, what needs `online` would stay refused.
+  // A read that fails leaves the same device, and so ends the asking.
+  useEffect(() => {
+    if (device?.status !== "maintenance" || connectionStatus(device) !== "online") return;
+    const timer = setTimeout(() => void fetchDevice({ silent: true, unasked: true }), REPORT_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [device, fetchDevice]);
 
   // Real-time device updates
   const handleDeviceEvent = useCallback(
@@ -338,12 +353,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           },
           // #9026: one name — the leaf matches the h1; hostname on hover.
           {
-            label: device.displayName || device.hostname || "Device",
+            label: device.displayName || device.hostname || t("deviceRecord.object"),
             title: device.hostname || undefined,
           },
         ]}
       />
-      <ActiveSessionsBanner key={device.id} deviceId={device.id} deviceStatus={device.status} />
+      <RecordOrgProvider value={device.orgId || undefined}>
+        <ActiveSessionsBanner key={device.id} deviceId={device.id} deviceStatus={device.status} />
+      </RecordOrgProvider>
       <DeviceDetails
         device={device}
         metricsSampledAt={metricsSampledAt}

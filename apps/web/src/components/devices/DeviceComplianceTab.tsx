@@ -1,6 +1,9 @@
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { readBody } from "../shared/states/useRead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
@@ -34,13 +37,6 @@ const STATUS_STYLES: Record<string, string> = {
   error: "bg-destructive/15 text-destructive border-destructive/30",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  compliant: "Compliant",
-  non_compliant: "Non-compliant",
-  pending: "Pending",
-  error: "Error",
-};
-
 function formatTimestamp(value: string | null, timezone?: string): string {
   if (!value) return "—";
   return formatDateTime(value, { timeZone: timezone });
@@ -50,38 +46,23 @@ export default function DeviceComplianceTab({
   deviceId,
   timezone,
 }: DeviceComplianceTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const [rows, setRows] = useState<ComplianceRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
 
   const fetchCompliance = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const response = await fetchWithAuth(
         `/policies/compliance/device/${deviceId}`,
       );
-      if (!response.ok) {
-        // Surface the server's specific reason (e.g. "Access to this device
-        // denied") instead of a generic message — a 403 is not retryable and
-        // should read differently from a transient 5xx.
-        const body = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(
-          body?.error ??
-            `Failed to load compliance status (${response.status})`,
-        );
-      }
-      const json = await response.json();
+      const json = await readBody<{ data?: ComplianceRow[] }>(response);
       setRows(Array.isArray(json?.data) ? json.data : []);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceComplianceTab.failedToLoadComplianceStatus"),
-      );
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -130,19 +111,12 @@ export default function DeviceComplianceTab({
 
   if (error) {
     return (
-      <div
-        data-testid="device-compliance-error"
-        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center"
-      >
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchCompliance}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceComplianceTab.retry")}{" "}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={() => void fetchCompliance()}
+        title={t("deviceComplianceTab.failedToLoadComplianceStatus")}
+        testId="device-compliance-error"
+      />
     );
   }
 
@@ -225,7 +199,7 @@ export default function DeviceComplianceTab({
                     className="text-sm hover:bg-muted/30"
                   >
                     <td className="px-4 py-3 font-medium">
-                      {row.configItemName ?? "Compliance rule"}
+                      {row.configItemName ?? t("recordWords.compliance.rule")}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -237,7 +211,7 @@ export default function DeviceComplianceTab({
                               "bg-muted text-muted-foreground border-border"
                             }`}
                           >
-                            {STATUS_LABELS[row.status] ?? row.status}
+                            {t(/* i18n-dynamic */ `recordWords.compliance.${row.status}`, { defaultValue: row.status })}
                           </span>
                         )}
                         {probeLimit ? (

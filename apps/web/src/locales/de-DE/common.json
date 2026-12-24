@@ -560,7 +560,9 @@
       "matchCount_one": "Gerät stimmt überein",
       "matchCount_other": "Geräte stimmen überein",
       "showing": "{{shown}} von {{total}} werden angezeigt",
-      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien"
+      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien",
+      "loadFailed": "Die passenden Geräte konnten nicht geladen werden",
+      "finishCondition": "Vervollständigen Sie die offene Bedingung, um passende Geräte zu sehen"
     },
     "operators": {
       "equals": "ist",
@@ -3520,5 +3522,8 @@
     },
     "incidentObject": "Sicherheitsvorfall",
     "siteObject": "Standort"
+  },
+  "stepUp": {
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
   }
 }

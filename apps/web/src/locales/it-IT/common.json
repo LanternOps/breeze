@@ -560,7 +560,9 @@
       "matchCount_one": "dispositivo corrispondente",
       "matchCount_other": "dispositivi corrispondenti",
       "showing": "Visualizzazione di {{shown}} su {{total}}",
-      "noMatches": "Nessun dispositivo corrisponde ai criteri di filtro attuali"
+      "noMatches": "Nessun dispositivo corrisponde ai criteri di filtro attuali",
+      "loadFailed": "Impossibile caricare i dispositivi corrispondenti",
+      "finishCondition": "Completa la condizione aperta per vedere i dispositivi corrispondenti"
     },
     "operators": {
       "equals": "è",
@@ -3520,5 +3522,8 @@
     },
     "incidentObject": "incidente di sicurezza",
     "siteObject": "sede"
+  },
+  "stepUp": {
+    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
   }
 }

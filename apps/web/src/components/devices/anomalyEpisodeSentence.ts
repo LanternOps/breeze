@@ -24,33 +24,19 @@ export type EpisodeSentenceInput = Pick<
 // labels (cpu_percent → "CPU") already exist in the legacy panel; families are
 // a different, smaller vocabulary (cpu, disk_write, process_ram, ...), so this
 // map is new rather than reused.
-const FAMILY_LABELS: Record<string, string> = {
-  cpu: 'CPU',
-  ram: 'RAM',
-  ram_used: 'RAM used',
-  disk: 'Disk',
-  disk_used: 'Disk used',
-  disk_read: 'Disk read',
-  disk_write: 'Disk write',
-  net_in: 'Network in',
-  net_out: 'Network out',
-  process_count: 'Process count',
-  process_cpu: 'Process CPU',
-  process_ram: 'Process RAM',
-  process_disk: 'Process disk I/O',
-  process_net: 'Process network I/O',
-  process_count_top: 'Top process count',
-};
+const METRIC_FAMILIES = new Set([
+  'ram_used', 'disk', 'disk_used', 'disk_read', 'disk_write', 'net_in', 'net_out',
+  'process_count', 'process_cpu', 'process_ram', 'process_disk', 'process_net', 'process_count_top',
+]);
 
-const DIMENSION_LABELS: Record<AttributionDimension, string> = {
-  cpu: 'CPU',
-  ramMb: 'RAM',
-  diskBps: 'disk I/O',
-  netBps: 'network I/O',
-};
+/** The same word in every language. */
+const UNIT_NAMES: Record<string, string> = { cpu: 'CPU', ram: 'RAM', ramMb: 'RAM' };
 
-export function familyLabel(metricFamily: string, _t: TFunction): string {
-  return FAMILY_LABELS[metricFamily] ?? titleCase(metricFamily.replace(/_/g, ' '));
+export function familyLabel(metricFamily: string, t: TFunction): string {
+  if (UNIT_NAMES[metricFamily]) return UNIT_NAMES[metricFamily];
+  return METRIC_FAMILIES.has(metricFamily)
+    ? t(/* i18n-dynamic */ `devices:recordWords.metric.${metricFamily}`)
+    : titleCase(metricFamily.replace(/_/g, ' '));
 }
 
 function titleCase(value: string): string {
@@ -216,7 +202,7 @@ export function formatEpisodeSentence(
       defaultValue: 'Process detail not available for this metric.',
     });
   } else {
-    const dimensionLabel = DIMENSION_LABELS[snapshot.dimension];
+    const dimensionLabel = UNIT_NAMES[snapshot.dimension] ?? t(/* i18n-dynamic */ `devices:recordWords.dimension.${snapshot.dimension}`);
     const list = snapshot.processes
       .map((p) => `${p.name} ${formatAttributionValue(snapshot.dimension, p.value)}`)
       .join(' · ');

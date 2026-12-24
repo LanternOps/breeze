@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { auditLogs, configPolicyAssignments, devices, users } from '../../db/schema';
+import { auditLogs, configPolicyAssignments, deviceGroupMemberships, deviceGroups, devices, users } from '../../db/schema';
 import { createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 import { createAccessToken } from '../../services/jwt';
@@ -123,6 +123,21 @@ describe('POST /devices/:id/move-org with a device-level config policy assignmen
       .where(eq(auditLogs.resourceId, f.device.id)), 2);
     expect(audits.map((a) => a.action).sort()).toEqual(['device.move_org.source', 'device.move_org.target']);
     expectSourceNamesTargetCounts(audits, { assignmentId: f.assignmentId, policyId: f.policyId, policyName: 'OrgOwned' });
+  });
+
+  it('answers how many static group memberships and custom field values the move ended', async () => {
+    const f = await seed('sourceOrg');
+    for (const [name, type] of [['Front desk', 'static'], ['Printers', 'static'], ['All Linux', 'dynamic']] as const) {
+      const [group] = await f.adminDb.insert(deviceGroups).values({ orgId: f.orgA.id, name, type }).returning();
+      await f.adminDb.insert(deviceGroupMemberships).values({ groupId: group.id, deviceId: f.device.id, orgId: f.orgA.id });
+    }
+
+    const res = await f.move();
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    // The dynamic group fills itself from its rule: its membership is not a loss.
+    expect(body.lost).toEqual({ customFieldValues: 0, staticGroupMemberships: 2 });
+    expect(await f.adminDb.select().from(deviceGroupMemberships).where(eq(deviceGroupMemberships.deviceId, f.device.id))).toEqual([]);
   });
 
   it('B2: keeps the assignment of a partner-owned policy when both orgs are under that partner', async () => {

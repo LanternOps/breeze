@@ -43,7 +43,7 @@ function ChatHistory({ deviceId, orgId }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    listConversations(deviceId).then(rows => {
+    listConversations(deviceId, orgId).then(rows => {
       if (!cancelled) setRows(rows);
     }).catch(() => {
       if (!cancelled) console.warn('Could not load earlier chats');
@@ -160,7 +160,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
 
   useEffect(() => {
     let cancelled = false;
-    getConversation(selectedId)
+    getConversation(selectedId, undefined, orgId)
       .then(snap => {
         if (cancelled) return;
         const c = snap.conversation;
@@ -187,6 +187,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
       conversationId: loadedId,
       initialStatus: 'open',
       initialSince: newest,
+      fetchConversation: (id, since) => getConversation(id, since, orgId),
       onError: (_err, terminal) => setPollState(terminal ? 'gone' : 'paused'),
       onUpdate: (snap) => {
         setPollState('ok');
@@ -199,7 +200,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
     });
     poller.start();
     return () => poller.stop();
-  }, [loadedId, live]);
+  }, [loadedId, live, orgId]);
 
   const bodyIssues = useMemo(() => bodyIssueKeys(body), [body]);
 
@@ -235,6 +236,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
           // every failure is rendered inline below, so runAction must not toast it too
           suppressErrorToast: () => true,
         },
+        orgId,
       );
       messageIdRef.current = null;
       setBody('');
@@ -248,7 +250,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
         setSendError(code);
         // The conversation ended or the device dropped: re-read so the panel shows the truth.
         if (code === 'conversation_not_open') {
-          getConversation(current.id)
+          getConversation(current.id, undefined, orgId)
             .then((snap) => setLoaded({ conversation: snap.conversation, messages: mergeMessages(messagesRef.current, snap.messages) }))
             .catch(() => undefined);
         }
@@ -268,7 +270,7 @@ function Transcript({ selectedId, deviceId, orgId, onBack }: Props & {
         errorFallback: t('endpointChat.errors.close_failed'),
         suppressErrorToast: (_, code, data) =>
           (code ?? (data as { error?: string } | undefined)?.error) === 'chat_retired',
-      });
+      }, orgId);
       setLoaded((prev) => (prev && prev.conversation.id === current.id ? { ...prev, conversation: res.conversation } : prev));
       setCloseNotice(res.agentNotified === false);
     } catch (err) {

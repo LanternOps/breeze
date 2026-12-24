@@ -82,6 +82,7 @@ const ISOLATING_CALLS = new Set([
   'withSystemDbAccessContext',
   'withSystemDbAccessContextIsolated',
   'withAuthDbAccessContext',
+  'storeAfterDeviceWait', // routes/backup/deviceWait.ts: runs its callback in withAuthDbAccessContext
   'runOutsideDbContext',
 ]);
 const CONSTRAINT_CHECK = /\b(isPgUniqueViolation|isPgForeignKeyViolation|pgErrorCode|customFieldWriteConflict|isAssignedContactFkViolation)\b|['"]235(05|03|14)['"]/;

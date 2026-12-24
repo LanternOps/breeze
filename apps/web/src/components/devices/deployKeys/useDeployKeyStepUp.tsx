@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError, handleActionError } from '../../../lib/runAction';
 import { mintStepUpGrant } from '../../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../../lib/stepUpErrorMessage';
 import { discoverReauthTier, ReauthDiscoveryError } from '../../../lib/reauthTier';
 import type { ReauthTier } from '../../settings/StepUpPrompt';
 import '../../../lib/i18n';
@@ -120,7 +121,7 @@ export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        if (live.current) setError(err instanceof Error ? err.message : t('deployKeys.stepUp.failed'));
+        if (live.current) setError(stepUpErrorMessage(t, err, tier === 'totp', t('deployKeys.stepUp.failed')));
         return;
       }
       if (!live.current) return;
@@ -168,6 +169,12 @@ export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              // The key form around this prompt must not be sent instead.
+              event.preventDefault();
+              if (code.length === 6) void confirm();
+            }}
             disabled={busy}
           />
         </label>

@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
 import { runAction } from './runAction';
 import { showToast } from '../components/shared/Toast';
@@ -126,7 +127,7 @@ export async function isolateDevice(
 ): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth('/s1/isolate', {
+      fetchForOrg(orgId, '/s1/isolate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, deviceIds: [deviceId], isolate }),
@@ -147,7 +148,7 @@ export async function runS1ThreatAction(
 ): Promise<void> {
   const answer = await runAction<{ warnings?: unknown } | null>({
     request: () =>
-      fetchWithAuth('/s1/threat-action', {
+      fetchForOrg(orgId, '/s1/threat-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),

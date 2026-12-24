@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { Dialog } from '../shared/Dialog';
 import { formatNumber } from '@/lib/i18n/format';
@@ -25,6 +25,8 @@ type Props = {
 type EmptyKind = null | 'none-recorded' | 'none-near-time';
 
 export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) {
+  const fetchWithAuth = useRecordFetch();
+  const recordOrgId = useRecordOrgId();
   const { t } = useTranslation('devices');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -55,7 +57,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           // On-demand process listing lives under /system-tools; the agent
           // already returns CPU-desc order by default (sortBy/sortDesc aren't
           // accepted query params here).
-          const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=16`, {}, systemToolsTimeoutMs(60));
+          const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=16`, { orgIdOverride: recordOrgId }, systemToolsTimeoutMs(60));
           if (!res.ok) throw new Error(stableT('processDrilldownPanel.errors.liveProcesses'));
           const json = await res.json();
           // The on-demand endpoint returns { data: [...processes], meta } — the
@@ -97,7 +99,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
     })();
 
     return () => { cancelled = true; };
-  }, [deviceId, at, live, stableT]);
+  }, [deviceId, at, live, recordOrgId, stableT]);
 
   const sorted = useMemo(
     () => [...rows].sort((a, b) => (sortKey === 'cpu' ? b.cpu - a.cpu : b.ramMb - a.ramMb)),

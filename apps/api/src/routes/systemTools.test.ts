@@ -9,6 +9,8 @@ const mockExecuteCommand = vi.fn();
 
 vi.mock('../services/commandQueue', () => ({
   executeCommand: (...args: unknown[]) => mockExecuteCommand(...args),
+  executeCommandWithCallerPrecheck: (deviceId: unknown, type: unknown, payload: unknown, _context: unknown, options: unknown) =>
+    mockExecuteCommand(deviceId, type, payload, options),
   DEVICE_UNREACHABLE_ERROR: 'Device is not currently reachable over the live connection. Please try again in a moment.',
   SEND_RETRY_ATTEMPTS: 3,
   CommandTypes: {
@@ -70,7 +72,8 @@ vi.mock('../db', () => ({
     delete: vi.fn()
   },
   runOutsideDbContext: vi.fn((fn: () => any) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn())
+  withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn()),
+  withDbAccessContext: vi.fn(async (_context: unknown, fn: () => any) => fn())
 }));
 
 vi.mock('../db/schema', () => ({
@@ -98,6 +101,8 @@ vi.mock('../services/remoteAccessPolicy', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  dbAccessContextFromAuth: vi.fn(() => ({})),
+  withAuthDbAccessContext: vi.fn((_auth: unknown, fn: () => Promise<unknown>) => fn()),
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
@@ -2236,7 +2241,7 @@ describe('system tools routes', () => {
         // `isCommandFailure(` reference rather than a full `if (…) {` also
         // keeps this from red-flagging the `!isCommandFailure(result)` idiom
         // fileBrowser.ts uses, which is equally correct.
-        const segments = src.split(/await execute(?:Command|Write)\(/).slice(1);
+        const segments = src.split(/await execute(?:Command(?:WithCallerPrecheck)?|Write)\(/).slice(1);
         dispatchTotal += segments.length;
 
         segments.forEach((segment, index) => {

@@ -3337,7 +3337,7 @@ orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requir
   const permissions = c.get('permissions') as UserPermissions | undefined;
   const allowedSiteIds = permissions?.allowedSiteIds;
   if (allowedSiteIds?.length === 0) {
-    return c.json({ data: [], pagination: { page, limit, total: 0 } });
+    return c.json({ data: [], pagination: { page, limit, total: 0 }, limitedToSites: true });
   }
 
   const baseCondition = conditions ?? sql`true`;
@@ -3456,7 +3456,10 @@ orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requir
   return c.json({
     data: dataWithCounts,
     pagination: { page, limit, total: Number(count) },
-    ...(enrollmentDefaults && { enrollmentDefaults })
+    ...(enrollmentDefaults && { enrollmentDefaults }),
+    // The list holds the caller's own sites only. A form that must send one of
+    // them (a new device group) asks for it.
+    ...(allowedSiteIds && { limitedToSites: true }),
   });
 });
 

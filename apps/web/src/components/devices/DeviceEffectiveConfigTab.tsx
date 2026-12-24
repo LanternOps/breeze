@@ -32,7 +32,8 @@ import {
 import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../lib/i18n";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
@@ -222,8 +223,17 @@ function orderSummaryEntries(
   return [...picked, ...entries.filter(([key]) => !pickedSet.has(key))];
 }
 
+/** The words the policy editors store as a setting's value; anything else is shown as stored. */
+const SETTING_WORDS = new Set([
+  "daily", "weekly", "monthly", "once", "never", "always", "if_required", "maintenance_window",
+  "manual", "interval", "info", "warning", "error", "critical", "monitor", "auto",
+]);
+/** A name somebody typed can equal one of those words. */
+const FREE_TEXT_SETTINGS = new Set(["name", "title", "description"]);
+
 function summarizeSettings(
   settings: Record<string, unknown> | null,
+  t: TFunction,
   pickedKeys?: readonly string[],
 ): SettingsSummaryItem[] {
   if (!settings || Object.keys(settings).length === 0) return [];
@@ -233,6 +243,8 @@ function summarizeSettings(
     const label = settingLabel(key);
     if (typeof value === "boolean") {
       items.push({ label, value: yesNo(value) });
+    } else if (typeof value === "string" && SETTING_WORDS.has(value) && !FREE_TEXT_SETTINGS.has(key)) {
+      items.push({ label, value: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.settingValue.${value}`) });
     } else if (typeof value === "string" || typeof value === "number") {
       // Values render verbatim — never CSS-title-cased. A raw id/UUID (e.g.
       // destinationConfigId) must not have its hyphen-delimited segments
@@ -318,20 +330,21 @@ function summarizeFeatureSettings(
   featureType: FeatureType,
   feature: ResolvedFeature,
   approvalItem: (ringLinked: boolean) => SettingsSummaryItem,
+  t: TFunction,
 ): SettingsSummaryItem[] {
   if (featureType === "oem_updates") return summarizeOemUpdates(feature.inlineSettings);
   const pickedKeys = FEATURE_SUMMARY_KEYS[featureType];
   if (featureType === "maintenance") {
-    return summarizeSettings(withMaintenanceDay(feature.inlineSettings), pickedKeys);
+    return summarizeSettings(withMaintenanceDay(feature.inlineSettings), t, pickedKeys);
   }
-  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, pickedKeys);
+  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, t, pickedKeys);
   const settings = feature.inlineSettings;
   const hasSettings = !!settings && Object.keys(settings).length > 0;
   if (!hasSettings && !feature.featurePolicyId) return [];
   const remaining = Object.fromEntries(
     Object.entries(settings ?? {}).filter(([key]) => !PATCH_UNUSED_APPROVAL_KEYS.has(key)),
   );
-  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, pickedKeys)].slice(0, 4);
+  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, t, pickedKeys)].slice(0, 4);
 }
 
 /**
@@ -389,6 +402,7 @@ type DeviceEffectiveConfigTabProps = {
 export default function DeviceEffectiveConfigTab({
   deviceId,
 }: DeviceEffectiveConfigTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const jwtClaims = useJwtClaims();
   const [data, setData] = useState<EffectiveConfiguration | null>(null);
@@ -531,14 +545,8 @@ export default function DeviceEffectiveConfigTab({
             {t("deviceEffectiveConfigTab.effectiveConfiguration")}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {t("deviceEffectiveConfigTab.resolvedConfigurationFrom")}{" "}
-            {assignedChain.length} {t("deviceEffectiveConfigTab.assigned")}{" "}
-            {assignedChain.length === 1
-              ? t("deviceEffectiveConfigTab.policy")
-              : t("deviceEffectiveConfigTab.policies")}{" "}
-            · {enforcedTypes.length}{" "}
-            {t("deviceEffectiveConfigTab.enforcedFeature")}
-            {enforcedTypes.length !== 1 ? t("deviceEffectiveConfigTab.s") : ""}
+            {t("deviceEffectiveConfigTab.summaryPolicies", { count: assignedChain.length })}{" "}
+            · {t("deviceEffectiveConfigTab.summaryFeatures", { count: enforcedTypes.length })}
           </p>
         </div>
         <button
@@ -587,7 +595,7 @@ export default function DeviceEffectiveConfigTab({
                   value: ringLinked
                     ? t("deviceEffectiveConfigTab.patchApproval.byRing")
                     : t("deviceEffectiveConfigTab.patchApproval.manualOnly"),
-                }));
+                }), t);
 
             return (
               <div

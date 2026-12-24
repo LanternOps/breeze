@@ -3,7 +3,7 @@ import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } fr
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
-import { fetchWithAuth } from '@/stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
@@ -143,6 +143,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
 }
 
 export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange, autoStart = false, onConnected, showReason = false }: Props) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not

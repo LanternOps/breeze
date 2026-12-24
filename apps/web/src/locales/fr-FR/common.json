@@ -560,7 +560,9 @@
       "matchCount_one": "Correspondance de dispositifs",
       "matchCount_other": "Les dispositifs correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
-      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage"
+      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
+      "loadFailed": "Impossible de charger les appareils correspondants",
+      "finishCondition": "Terminez la condition ouverte pour voir les appareils correspondants"
     },
     "operators": {
       "equals": "est",
@@ -3520,5 +3522,8 @@
     },
     "incidentObject": "incident de sécurité",
     "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
   }
 }

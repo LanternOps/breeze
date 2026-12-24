@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { runAction } from './runAction';
 
 /**
@@ -24,6 +24,8 @@ export type CancelScriptExecutionOptions = {
   /** Toast copy for the route's "already finished" 409. */
   noLongerCancellableMessage: string;
   onUnauthorized?: () => void;
+  /** The organization of the record the run is shown on; without it the header's applies. */
+  orgId?: string;
 };
 
 export function requestScriptExecutionCancel({
@@ -32,10 +34,11 @@ export function requestScriptExecutionCancel({
   errorFallback,
   noLongerCancellableMessage,
   onUnauthorized,
+  orgId,
 }: CancelScriptExecutionOptions): Promise<unknown> {
   return runAction({
     request: () =>
-      fetchWithAuth(`/scripts/executions/${executionId}/cancel`, {
+      fetchForOrg(orgId, `/scripts/executions/${executionId}/cancel`, {
         method: 'POST',
         body: JSON.stringify({ graceSeconds }),
       }),

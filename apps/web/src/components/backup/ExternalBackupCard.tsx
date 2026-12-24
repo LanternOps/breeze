@@ -12,7 +12,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '@/lib/runAction';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -54,6 +54,7 @@ export default function ExternalBackupCard({
   onUnlinked?: () => void;
   onPresenceChange?: (present: boolean) => void;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [row, setRow] = useState<ProviderDeviceRow | null>(null);
   const [error, setError] = useState<LoadError | null>(null);

@@ -1,8 +1,8 @@
 import { showToast } from '../components/shared/Toast';
-import { extractApiError, isApiFailure } from './apiError';
+import { isApiFailure } from './apiError';
+import { apiErrorMessage } from './apiErrorMessage';
 import { dispatchTrustDenied, isTrustDenial } from './trustProbation';
 import { i18n } from './i18n';
-import { isUserFacingSentence } from './userFacingSentence';
 
 export class ActionError extends Error {
   code?: string;
@@ -168,7 +168,9 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
   }
 
   if (isApiFailure(data, response.status)) {
-    let message = extractApiError(data, opts.errorFallback);
+    // The translation of the answer's `code` when there is one, else the server's text.
+    // Before the `friendly` hook, so a per-call friendly() still overrides it.
+    let message = apiErrorMessage(data, opts.errorFallback);
     const code = (data && typeof data === 'object'
       ? (data as Record<string, unknown>).code
       : undefined) as string | undefined;
@@ -180,21 +182,6 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
       ? (data as Record<string, unknown>).error
       : undefined);
     const friendlyKey = code ?? (typeof errorToken === 'string' ? errorToken : undefined);
-    // Additive i18n by error code (Phase-3 Task 3): when the API rides a `code`
-    // and we have an `errors:<CODE>` translation loaded, use it as the default
-    // message. Falls through to server prose when the key is absent. Placed
-    // BEFORE the `friendly` hook so a per-call friendly() still overrides it.
-    // CONFLICT is one code for many unrelated refusals: its translation cannot
-    // say which one, so a server text written for people is shown instead.
-    const conflictExplained =
-      code === 'CONFLICT'
-      && response.status === 409
-      && message !== opts.errorFallback
-      && isUserFacingSentence(message);
-    // i18n-dynamic: code is a runtime value, keyUsage can't scan it statically.
-    if (code && !conflictExplained && i18n.exists(`errors:${code}`)) {
-      message = i18n.t(/* i18n-dynamic */ `errors:${code}`);
-    }
     let friendlyApplied = false;
     if (friendlyKey && opts.friendly) {
       const friendly = opts.friendly(friendlyKey, message, data);
