@@ -363,3 +363,12 @@ describe('what the page says of its rows (#14888)', () => {
     expect(await screen.findByText('All clear')).toBeInTheDocument();
   });
 });
+
+describe('an answer without a list', () => {
+  it('is a failure, never "All clear"', async () => {
+    mockApi(() => json({ success: true }));
+    render(<AlertsPage />);
+    expect(await screen.findByTestId('alert-list-fetch-error')).toHaveTextContent("Couldn't load alerts");
+    expect(screen.queryByText('All clear')).toBeNull();
+  });
+});

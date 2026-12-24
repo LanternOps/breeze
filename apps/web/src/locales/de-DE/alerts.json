@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Offene Geräteanomalien",
     "linkedTickets": "Verknüpfte Tickets",
     "linkedTicketsFailedToLoad": "Verknüpfte Tickets konnten nicht geladen werden.",
-    "retry": "Versuchen Sie es noch einmal",
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
     "alertRule": "Alarmregel",

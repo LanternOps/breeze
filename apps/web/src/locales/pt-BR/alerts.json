@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Abrir anomalias do dispositivo",
     "linkedTickets": "Chamados vinculados",
     "linkedTicketsFailedToLoad": "Falha ao carregar chamados vinculados.",
-    "retry": "Tentar novamente",
     "deviceInformation": "Informações do dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regra de alerta",

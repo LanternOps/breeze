@@ -137,7 +137,8 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
         if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
         const body = (await res.json()) as { data?: Candidate[] };
         if (cancelled) return;
-        const rows = (body.data ?? [])
+        if (!Array.isArray(body.data)) throw new Error('merge candidates: malformed answer');
+        const rows = body.data
           .filter((r) => r.id !== source.id)
           // The API sorts oldest first; keep it stable client-side too (D5).
           .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());

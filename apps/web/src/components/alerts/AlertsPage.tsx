@@ -25,6 +25,7 @@ import type { SetListFilter } from '../shared/filter/types';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { EmptyState } from '../shared/EmptyState';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
+import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { navigateTo } from '@/lib/navigation';
@@ -375,6 +376,8 @@ export default function AlertsPage() {
       }
       const data = await response.json();
       if (fetchId !== alertsFetchId.current) return;
+      // Never "All clear" for an answer without a list.
+      if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
       setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
       setListTotal(readListTotal(data, raw.length));
@@ -751,11 +754,17 @@ export default function AlertsPage() {
       {pageHeading}
       {siteChip}
 
-      {!siteHeld && !held && error && !listFailed && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {t('alertsPage.failedToFetchAlerts')}
-        </div>
-      )}
+      <StateRegion label={t('alertsPage.alerts')} className="empty:!mt-0">
+        {!siteHeld && !held && error && !listFailed && (
+          <ReadFailed
+            variant="warning"
+            message={t('alertsPage.failedToFetchAlerts')}
+            onRetry={() => fetchAlerts({ background: true })}
+            testId="alerts-refresh-failed"
+            retryTestId="alerts-refresh-retry"
+          />
+        )}
+      </StateRegion>
 
       {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
 

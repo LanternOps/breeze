@@ -160,6 +160,9 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
       setLoading(false);
     }
   }, [deviceId, statusFilter, question]);
+  // An action can end after the filter changed: what it reads again is the question on screen by then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
 
   useEffect(() => {
     void load();
@@ -186,13 +189,13 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     setBusyId(id);
     try {
       await remediateVuln([id]);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, load]);
+  }, [busyId, t]);
 
   const groupPatchReadyIds = useCallback(
     (groupKey: string) =>
@@ -208,26 +211,26 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     setBulkBusy(true);
     try {
       await remediateVuln(ids);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBulkBusy(false);
     }
-  }, [groupPatchReadyIds, bulkBusy, load]);
+  }, [groupPatchReadyIds, bulkBusy, t]);
 
   const onReopen = useCallback(async (id: string) => {
     if (busyId) return;
     setBusyId(id);
     try {
       await reopenVuln(id);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.reopen'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, load]);
+  }, [busyId, t]);
 
   const onSubmitModal = useCallback(async (payload: { reason?: string; acceptedUntil?: string; note?: string }) => {
     if (!modal) return;
@@ -239,7 +242,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
         await mitigateVuln(modal.id, { note: payload.note ?? '' });
       }
       setModal(null);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, modal.kind === 'accept'
         ? t('deviceVulnerabilitiesTab.errors.acceptRisk')
@@ -247,7 +250,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     } finally {
       setBusyId(null);
     }
-  }, [modal, load]);
+  }, [modal, t]);
 
   const rowActions = useCallback(
     (v: DeviceVulnFinding) => {

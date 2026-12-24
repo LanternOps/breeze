@@ -271,4 +271,19 @@ describe('TicketImportPage — a read that failed is said', () => {
     expect(screen.queryByTestId('ticket-import-windows-failed')).toBeNull();
     expect(readPaths()).toEqual(['/migration-windows']);
   });
+
+  it('an answer for a source that was left is dropped', async () => {
+    route();
+    const base = fetchMock.getMockImplementation()!;
+    let answer: (res: Response) => void = () => {};
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => (
+      url === `/ticket-imports/sources/${SOURCE_ID}/runs` ? new Promise<Response>((resolve) => { answer = resolve; }) : base(url, init)));
+    setHash(`#source=${SOURCE_ID}&step=dry-run`);
+    render(<TicketImportPage />);
+    await screen.findByTestId('ticket-import-current-source');
+    act(() => { setHash('#step=connect'); window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await screen.findByTestId('ticket-import-connect');
+    await act(async () => { answer(json(500, { error: 'boom' })); });
+    expect(screen.queryByText(/Could not load the runs of this source/)).toBeNull();
+  });
 });

@@ -94,6 +94,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
         const body = (await res.json()) as { data: QueueRow[]; pagination: { total: number } };
         if (turn !== queueTurn.current) return;
+        if (!Array.isArray(body.data)) throw new Error('inbound queue: malformed answer');
         const pending = body.pagination.total;
         setRows(body.data);
         setTotal(pending);

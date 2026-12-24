@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Anomalías del dispositivo abierto",
     "linkedTickets": "Entradas vinculadas",
     "linkedTicketsFailedToLoad": "Los tickets vinculados no se pudieron cargar.",
-    "retry": "Reintentar",
     "deviceInformation": "Información del dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regla de alerta",

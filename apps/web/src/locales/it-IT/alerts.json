@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Apri anomalie dispositivo",
     "linkedTickets": "Ticket collegati",
     "linkedTicketsFailedToLoad": "Impossibile caricare i ticket collegati.",
-    "retry": "Riprova",
     "deviceInformation": "Informazioni dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regola avviso",

@@ -68,4 +68,28 @@ describe('DeviceVulnerabilitiesTab, failed read', () => {
     await waitFor(() => expect(screen.getByText('Firefox')).toBeInTheDocument());
     expect(screen.queryByText('Chrome')).toBeNull();
   });
+
+  it('an action that ends after the filter changed reads the filter on screen', async () => {
+    const accepted = {
+      ...software('Chrome'),
+      groups: [{ ...software('Chrome').groups[0], groupKey: 'k1' }],
+      findings: [{ id: 'v1', groupKey: 'k1', cveId: 'CVE-1', status: 'accepted', severity: 'high', patchAvailable: false }],
+    };
+    let endAction: (res: Response) => void = () => {};
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => { endAction = resolve; });
+      return Promise.resolve(respond(200, url.includes('status=accepted') ? accepted : software('Firefox')));
+    });
+    render(<DeviceVulnerabilitiesTab deviceId="d1" />);
+    await screen.findByText('Firefox');
+    fireEvent.change(screen.getByTestId('vulnerability-device-status-filter'), { target: { value: 'accepted' } });
+    fireEvent.click(await screen.findByTestId('vuln-group-toggle-k1'));
+    fireEvent.click((await screen.findAllByTestId('reopen-v1'))[0]!);
+    fireEvent.change(screen.getByTestId('vulnerability-device-status-filter'), { target: { value: 'all' } });
+    await screen.findByText('Firefox');
+    await act(async () => { endAction(respond(200, { success: true, data: {} })); });
+    await waitFor(() => expect(screen.getByText('Firefox')).toBeInTheDocument());
+    expect(screen.queryByText('Chrome')).toBeNull();
+    expect(String(fetchMock.mock.calls.at(-1)![0])).not.toContain('status=accepted');
+  });
 });

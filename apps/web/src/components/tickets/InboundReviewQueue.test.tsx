@@ -211,4 +211,11 @@ describe('InboundReviewQueue', () => {
     expect(await screen.findByTestId('inbound-review-forbidden')).toHaveTextContent('Access denied');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
+
+  it('F17: an answer without a list is a failure, not an empty queue', async () => {
+    failFor('email-inbound?', () => Promise.resolve(jsonRes({ pagination: { total: 0 } })));
+    render(<InboundReviewQueue />);
+    expect(await screen.findByTestId('inbound-review-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('inbound-review-empty')).toBeNull();
+  });
 });

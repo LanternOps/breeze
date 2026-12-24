@@ -143,7 +143,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   // A refresh of a record already on screen failed: the record stays (#14905).
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [linkedTickets, setLinkedTickets] = useState<LinkedTicket[]>([]);
-  const [linkedError, setLinkedError] = useState(false);
+  const [linkedError, setLinkedError] = useState<'refused' | 'failed' | null>(null);
   const [externalTickets, setExternalTickets] = useState<ExternalTicket[]>([]);
   const [externalTicketsError, setExternalTicketsError] = useState<'refused' | 'failed' | null>(null);
   const [psaTicketPending, setPsaTicketPending] = useState(false);
@@ -201,14 +201,17 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
     const read = ++newestTicketRead.current;
     try {
       const res = await fetchWithAuth(`/alerts/${alertId}/tickets`);
-      if (!res.ok) throw new Error('failed');
+      if (!res.ok) {
+        if (read === newestTicketRead.current) setLinkedError(res.status === 403 ? 'refused' : 'failed');
+        return;
+      }
       const tickets = (await res.json()).data ?? [];
       if (read !== newestTicketRead.current) return;
       setLinkedTickets(tickets);
-      setLinkedError(false);
+      setLinkedError(null);
     } catch {
       if (read !== newestTicketRead.current) return;
-      setLinkedError(true);
+      setLinkedError('failed');
     }
   }, [alertId]);
 
@@ -578,14 +581,18 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       )}
 
       {/* Linked Tickets */}
-      {(linkedTickets.length > 0 || linkedError) && (
+      {(linkedTickets.length > 0 || linkedError !== null) && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="alert-linked-tickets">
           <h3 className="text-sm font-semibold text-muted-foreground mb-3">{t('alertDetailPage.linkedTickets')}</h3>
-          {linkedError ? (
-            <p className="text-sm text-muted-foreground">
-              {t('alertDetailPage.linkedTicketsFailedToLoad')}{' '}
-              <button type="button" onClick={() => void fetchLinkedTickets()} className="underline hover:text-foreground">{t('alertDetailPage.retry')}</button>
-            </p>
+          {linkedError === 'refused' ? (
+            <p role="alert" data-testid="alert-linked-tickets-refused" className="text-sm text-muted-foreground">{t('common:shared.accessDenied.message')}</p>
+          ) : linkedError ? (
+            <ReadFailed
+              message={t('alertDetailPage.linkedTicketsFailedToLoad')}
+              onRetry={fetchLinkedTickets}
+              testId="alert-linked-tickets-error"
+              retryTestId="alert-linked-tickets-retry"
+            />
           ) : (
             <ul className="space-y-2">
               {linkedTickets.map((ticket) => (
@@ -700,7 +707,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           alertSeverity={alert.severity}
           hasOpenTicket={openTicket !== undefined}
           openTicketNumber={openTicket?.internalNumber ?? null}
-          duplicateCheckFailed={linkedError}
+          duplicateCheckFailed={linkedError !== null}
           onClose={() => setTicketDialogOpen(false)}
           onCreated={() => {
             setTicketDialogOpen(false);

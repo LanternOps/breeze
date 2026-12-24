@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Anomalies d’appareils ouverts",
     "linkedTickets": "Tickets liés",
     "linkedTicketsFailedToLoad": "Les tickets liés n’ont pas pu se charger.",
-    "retry": "Réessayer",
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",

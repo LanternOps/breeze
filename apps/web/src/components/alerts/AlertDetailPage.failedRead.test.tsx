@@ -25,15 +25,18 @@ type Answer = () => unknown;
 
 let alertRead: Answer;
 let externalRead: Answer;
+let linkedRead: Answer;
 const reads = (url: string) => fetchWithAuth.mock.calls.filter(([called]) => called === url).length;
 
 beforeEach(() => {
   alertRead = () => json(ALERT);
   externalRead = () => json({ data: [] });
+  linkedRead = () => json({ data: [] });
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) => {
     if (url === '/alerts/a-1') return alertRead();
     if (url.endsWith('/external-tickets')) return externalRead();
+    if (url === '/alerts/a-1/tickets') return linkedRead();
     return json({ data: [] });
   });
 });
@@ -116,6 +119,27 @@ describe('external tickets', () => {
     expect(await screen.findByText("You don't have permission to view this.")).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'CPU high' })).toBeInTheDocument();
     expect(screen.queryByText(/External tickets could not be loaded\./)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
+describe('the linked tickets', () => {
+  it.each(FAULTS)('%s offers Retry, which reads only them', async (_name, fault) => {
+    linkedRead = fault;
+    render(<AlertDetailPage alertId="a-1" />);
+    expect(await screen.findByTestId('alert-linked-tickets')).toBeInTheDocument();
+    const alertReads = reads('/alerts/a-1');
+    linkedRead = () => json({ data: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('alert-linked-tickets')).toBeNull());
+    expect(reads('/alerts/a-1/tickets')).toBe(2);
+    expect(reads('/alerts/a-1')).toBe(alertReads);
+  });
+
+  it('a refusal says that access is missing and offers no Retry', async () => {
+    linkedRead = () => json({ error: 'Forbidden' }, 403);
+    render(<AlertDetailPage alertId="a-1" />);
+    expect(await screen.findByTestId('alert-linked-tickets')).toHaveTextContent("You don't have permission to view this");
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });

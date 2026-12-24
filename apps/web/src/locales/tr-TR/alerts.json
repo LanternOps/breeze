@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Açık cihaz anormallikleri",
     "linkedTickets": "Bağlantılı Biletler",
     "linkedTicketsFailedToLoad": "Bağlantılı biletler yüklenemedi.",
-    "retry": "Tekrar dene",
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",

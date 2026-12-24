@@ -172,7 +172,9 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     try {
       const res = await fetchWithAuth(`/devices/${readyId}/alerts?status=active&limit=3`);
       if (!res.ok) throw httpFailure(res);
-      const raw = asList(await res.json(), 'data') as Array<Record<string, unknown>>;
+      const body = (await res.json()) as { data?: unknown } | null;
+      if (!Array.isArray(body) && !Array.isArray(body?.data)) throw new Error('device alerts: malformed answer');
+      const raw = asList(body) as Array<Record<string, unknown>>;
       const list = raw
         .filter((a) => typeof a?.id === 'string')
         .map((a) => ({

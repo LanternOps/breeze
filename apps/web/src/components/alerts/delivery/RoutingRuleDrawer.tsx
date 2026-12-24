@@ -4,6 +4,8 @@ import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion } from '../../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
 import type { ChannelChoice } from './useDeliveryResource';
 import { isPartnerRail, type EscalationPolicy, type EditableRoutingRule } from './deliveryActions';
@@ -99,22 +101,26 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
                 </Chip>
               ))}
             </ChipGroup>
+            <StateRegion label={t('deliveryPage.routing.sites')}>
             {values.ownerScope === 'organization' && (sites.length > 0 || sitesError) && (
               <ChipGroup label={t('deliveryPage.routing.sites')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
                 {sitesError?.kind === 'forbidden' && (
                   <p role="alert" data-testid="routing-sites-refused" className="text-xs text-destructive">{t('common:shared.accessDenied.message')}</p>
                 )}
                 {sitesError && sitesError.kind !== 'forbidden' && (
-                  <div role="alert" data-testid="routing-sites-error" className="flex items-center gap-2 text-xs text-destructive">
-                    {t('deliveryPage.routing.sitesLoadFailed')}
-                    <button type="button" data-testid="routing-sites-retry" onClick={() => setSitesAttempt((attempt) => attempt + 1)} className="rounded-md border px-2 py-1 text-xs">{t('common:actions.retry')}</button>
-                  </div>
+                  <ReadFailed
+                    message={t('deliveryPage.routing.sitesLoadFailed')}
+                    onRetry={() => setSitesAttempt((attempt) => attempt + 1)}
+                    testId="routing-sites-error"
+                    retryTestId="routing-sites-retry"
+                  />
                 )}
                 {sites.map((s) => (
                   <Chip key={s.id} active={values.siteIds.includes(s.id)} onClick={() => toggle('siteIds', s.id)} testId={`routing-rule-site-${s.id}`}>{s.name}</Chip>
                 ))}
               </ChipGroup>
             )}
+            </StateRegion>
           </>
         )}
         <div>

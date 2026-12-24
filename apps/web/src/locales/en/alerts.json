@@ -48,7 +48,6 @@
     "openDeviceAnomalies": "Open device anomalies",
     "linkedTickets": "Linked Tickets",
     "linkedTicketsFailedToLoad": "Linked tickets failed to load.",
-    "retry": "Retry",
     "deviceInformation": "Device Information",
     "device": "Device",
     "alertRule": "Alert Rule",

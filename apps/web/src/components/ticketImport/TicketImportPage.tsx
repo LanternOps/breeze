@@ -136,7 +136,6 @@ export default function TicketImportPage() {
   }, []);
 
   const sourceId = hash.sourceId;
-  // Here also for a source left behind.
   const detailSeq = useRef(0);
   const runsSeq = useRef(0);
   const loadDetail = useCallback(async () => {
@@ -185,6 +184,11 @@ export default function TicketImportPage() {
     if (!allowed || !sourceId) return;
     void loadDetail();
     void loadRuns();
+    // What is still on its way for a source left behind is dropped.
+    return () => {
+      detailSeq.current += 1;
+      runsSeq.current += 1;
+    };
   }, [allowed, sourceId, loadDetail, loadRuns]);
 
   const refreshSource = useCallback(() => {
