@@ -26,6 +26,7 @@ import {
   vulnerabilities,
 } from '../../db/schema';
 import {
+  remediationCandidates,
   resolveRemediationTargets,
   type EligibleFinding,
   type RemediationResolution,
@@ -549,5 +550,37 @@ describe('remediation candidates: approval filter', () => {
     await decide(fleet.partnerId, middle, 'approved');
     await decide(fleet.partnerId, newest, 'rejected');
     expect(await resolve(fleet, f)).toEqual({ ok: true, patchId: middle });
+  });
+});
+
+describe('remediationCandidates', () => {
+  runDb('gives each finding its patches and the step that matched, whatever their approval', async () => {
+    const fleet = await seedFleet();
+    const softwareInventoryId = await seedInventory(fleet, { name: 'Mozilla Firefox', vendor: 'Mozilla', version: '128.0' });
+    const update = { title: 'Mozilla Firefox', packageId: 'Mozilla.Firefox' };
+    const byCve = await seedPatch(fleet, { title: 'Another product', cveIds: [CVE] });
+    const firefoxOld = await seedPatch(fleet, { ...update, version: '129.0', released: '2026-01-01' });
+    const firefoxNew = await seedPatch(fleet, { ...update, version: '130.0', released: '2026-02-01' });
+    const cumulative = await seedOsPatch(fleet, { title: '2026-09 Cumulative Update for Windows 11' });
+    await decide(fleet.partnerId, firefoxOld, 'approved');
+    await decide(fleet.partnerId, firefoxNew, 'rejected');
+
+    const cve = finding(fleet, { softwareInventoryId });
+    const app = finding(fleet, { cveId: 'CVE-2026-1', softwareInventoryId });
+    const os = finding(fleet, { cveId: 'CVE-2026-2' });
+    const nothing = finding(fleet, { cveId: 'CVE-2026-3', softwareInventoryId: randomUUID() });
+
+    const out = await asOrgUser(fleet, () => remediationCandidates([cve, app, os, nothing]));
+
+    expect(Object.fromEntries(out)).toEqual({
+      [cve.dvId]: { matchedBy: 'cve', patchIds: [byCve] },
+      [app.dvId]: { matchedBy: 'installed_product', patchIds: [firefoxNew, firefoxOld] },
+      [os.dvId]: { matchedBy: 'windows_cumulative', patchIds: [cumulative] },
+    });
+  });
+
+  runDb('returns nothing for no findings', async () => {
+    const fleet = await seedFleet();
+    expect((await asOrgUser(fleet, () => remediationCandidates([]))).size).toBe(0);
   });
 });
