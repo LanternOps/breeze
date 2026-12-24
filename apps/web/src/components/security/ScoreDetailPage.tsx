@@ -1,16 +1,17 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, ShieldCheck, Target, Users } from "lucide-react";
-import {
-  cn,
-  formatNumber,
-  friendlyFetchError,
-  widthPercentClass,
-} from "@/lib/utils";
+import { ShieldCheck, Target, Users } from "lucide-react";
+import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
-import AccessDenied from "../shared/AccessDenied";
+import {
+  AccessDenied,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  StateRegion,
+  readBody,
+  useRead,
+} from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type ScoreComponent = {
@@ -37,60 +38,16 @@ const scoreBarColor = (score: number) =>
   score >= 80 ? "bg-emerald-500" : score >= 60 ? "bg-amber-500" : "bg-red-500";
 export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
-  const [data, setData] = useState<ScoreBreakdown | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const abortRef = useRef<AbortController | null>(null);
-  const fetchData = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const res = await fetchWithAuth("/security/score-breakdown", {
-        signal: controller.signal,
-      });
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2429).
-      throwIfNotOk(res);
-      const json = await res.json();
-      if (!json.data)
-        throw new Error(t("securityScoreDetailPage.invalidResponseFromServer"));
-      setData(json.data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      console.error("[ScoreDetailPage] fetch error:", err);
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
-  if (loading && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — the permission gate will deny a retry too,
-  // so show the access-denied panel (no Retry button) instead of the transient
-  // failure banner below (#2429).
-  if (errorKind === "denied") {
+  const { data, error, loading, reload } = useRead(
+    "/security/score-breakdown",
+    async (url, signal) => {
+      const json = await readBody<{ data?: ScoreBreakdown }>(await fetchWithAuth(url, { signal }));
+      if (!json.data) throw new Error(`[ScoreDetailPage] the answer of ${url} holds no data`);
+      return json.data;
+    },
+  );
+  // The same read would be refused again, so there is no Retry (#2429).
+  if (error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -101,65 +58,33 @@ export default function ScoreDetailPage() {
       </div>
     );
   }
-  if (error && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityScoreDetailPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">
-            {t("securityScoreDetailPage.unableToLoadScoreData")}
-          </p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityScoreDetailPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="space-y-6" data-testid="security-score-page">
       <SecurityPageHeader
         title={t("securityScoreDetailPage.securityScore")}
         subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
         loading={loading}
-        onRefresh={fetchData}
+        onRefresh={reload}
       />
 
-      {error && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center">
-          <p className="text-sm text-amber-700">
-            {t("securityScoreDetailPage.dataMayBeOutdated", { error })}
-          </p>
-        </div>
-      )}
-
+      <StateRegion label={t("securityScoreDetailPage.securityScore")} className="space-y-6">
+        {error ? (
+          <LoadErrorState
+            error={error}
+            onRetry={reload}
+            title={t("securityScoreDetailPage.unableToLoadScoreData")}
+            testId="security-score-error"
+          />
+        ) : data === null ? (
+          <LoadingState layout="cards" testId="security-score-loading" />
+        ) : data.devicesAudited === 0 ? (
+          <EmptyState
+            title={t("securityScoreDetailPage.notMeasuredTitle")}
+            description={t("securityScoreDetailPage.notMeasuredDescription")}
+            testId="security-score-not-measured"
+          />
+        ) : (
+          <>
       <div className="grid gap-4 sm:grid-cols-3">
         <SecurityStatCard
           icon={ShieldCheck}
@@ -287,6 +212,9 @@ export default function ScoreDetailPage() {
           </table>
         </div>
       </div>
+          </>
+        )}
+      </StateRegion>
     </div>
   );
 }

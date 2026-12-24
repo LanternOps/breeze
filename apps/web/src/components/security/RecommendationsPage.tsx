@@ -1,23 +1,30 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
   ChevronRight,
   CircleDashed,
   Lightbulb,
-  Loader2,
   Sparkles,
   X,
 } from "lucide-react";
-import { cn, formatNumber, friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
+import { cn, formatNumber } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { runAction, handleActionError } from "@/lib/runAction";
-import AccessDenied from "../shared/AccessDenied";
 import { FilterSelect } from "../shared/FilterSelect";
+import {
+  AccessDenied,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  NoMatchState,
+  StateRegion,
+  readBody,
+  useRead,
+} from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type Recommendation = {
@@ -76,28 +83,10 @@ const impactColor: Record<string, string> = {
 };
 export default function RecommendationsPage() {
   const { t } = useTranslation("security");
-  const [recs, setRecs] = useState<Recommendation[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    total: 0,
-    open: 0,
-    completed: 0,
-    dismissed: 0,
-    criticalAndHigh: 0,
-  });
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 50,
-    total: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
   const categoryLabels: Record<string, string> = {
     antivirus: t("securityRecommendationsPage.antivirus"),
     firewall: t("securityRecommendationsPage.firewall"),
@@ -110,50 +99,43 @@ export default function RecommendationsPage() {
   // Refetch when the header switcher changes org (#9642); fetchWithAuth reads
   // the selected org at call time.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const fetchData = useCallback(
-    async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (priorityFilter) params.set("priority", priorityFilter);
-        if (categoryFilter) params.set("category", categoryFilter);
-        if (statusFilter) params.set("status", statusFilter);
-        const res = await fetchWithAuth(`/security/recommendations?${params}`, {
-          signal: controller.signal,
-        });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
-        if (!Array.isArray(json.data))
-          throw new Error(
-            t("securityRecommendationsPage.invalidResponseFromServer"),
-          );
-        setRecs(json.data);
-        if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[RecommendationsPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [priorityFilter, categoryFilter, statusFilter, currentOrgId],
-  );
+  const filters = new URLSearchParams();
+  if (priorityFilter) filters.set("priority", priorityFilter);
+  if (categoryFilter) filters.set("category", categoryFilter);
+  if (statusFilter) filters.set("status", statusFilter);
+  const filtered = filters.size > 0;
+  // Another filter or organization is another list, and it starts at page 1.
+  const listKey = `${currentOrgId ?? ""}|${filters}`;
+  const [pageOf, setPageOf] = useState({ listKey, page: 1 });
+  const page = pageOf.listKey === listKey ? pageOf.page : 1;
+  const goToPage = (next: number) => setPageOf({ listKey, page: next });
+  // The summary counts the organization's whole list, so it stays while another filter is read.
+  const lastSummary = useRef<{ orgId: string | null; summary: Summary | null }>({ orgId: null, summary: null });
+  const read = useRead(`${listKey}|${page}`, async (_key, signal) => {
+    const params = new URLSearchParams({ page: String(page), limit: "50" });
+    filters.forEach((value, name) => params.set(name, value));
+    const json = await readBody<{ data?: Recommendation[]; pagination?: Pagination; summary?: Summary }>(
+      await fetchWithAuth(`/security/recommendations?${params}`, { signal }),
+    );
+    if (!Array.isArray(json.data))
+      throw new Error("[RecommendationsPage] the answer holds no list");
+    if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
+    return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
+  });
+  const { data, error, loading, reload } = read;
+  const recs = data?.recs ?? [];
+  const pagination = data?.pagination ?? null;
+  const summary = data
+    ? data.summary
+    : loading && lastSummary.current.orgId === currentOrgId
+      ? lastSummary.current.summary
+      : null;
+  // An action can empty the last page of a filtered list: step back to the one before.
+  const lastPage = Math.max(1, pagination?.totalPages ?? 1);
+  const pageGone = data !== null && recs.length === 0 && page > lastPage;
   useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
+    if (pageGone) setPageOf({ listKey, page: lastPage });
+  }, [pageGone, listKey, lastPage]);
   const organizations = useOrgStore((s) => s.organizations);
   const orgName = (orgId: string) =>
     organizations.find((o) => o.id === orgId)?.name ?? orgId.slice(0, 8);
@@ -176,11 +158,11 @@ export default function RecommendationsPage() {
       });
     } catch (err) {
       // runAction already toasted the failure (#2472: it must be visible even
-      // though the refetch below clears `error`); 401 is the auth redirect's.
+      // though the list is read again below); 401 is the auth redirect's.
       handleActionError(err, t("securityRecommendationsPage.actionFailed"));
       console.error(`[RecommendationsPage] ${action} error:`, err);
     }
-    fetchData(pagination.page);
+    reload();
   };
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -190,26 +172,9 @@ export default function RecommendationsPage() {
       return next;
     });
   };
-  if (loading && recs.length === 0) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityRecommendationsPage.securityRecommendations")}
-          subtitle={t(
-            "securityRecommendationsPage.prioritizedRemediationGuidance",
-          )}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 recommendations
-  // are open. Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
+  // before the summary tiles, which have nothing to count. (#2472)
+  if (error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -222,11 +187,15 @@ export default function RecommendationsPage() {
       </div>
     );
   }
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant keeps its real 0s. Mirrors AntivirusPage (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
+  // `null`: no device has a posture reading, so zeros would say that all is well.
+  const notMeasured = summary?.noDataDevices === null;
+  const counts = notMeasured ? null : summary;
+  const stat = (value: number | null | undefined) => (value == null ? "—" : formatNumber(value));
+  const clearFilters = () => {
+    setPriorityFilter("");
+    setCategoryFilter("");
+    setStatusFilter("");
+  };
   return (
     <div className="space-y-6" data-testid="recommendations-page">
       <SecurityPageHeader
@@ -235,55 +204,49 @@ export default function RecommendationsPage() {
           "securityRecommendationsPage.prioritizedRemediationGuidance",
         )}
         loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
+        onRefresh={reload}
       />
 
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.total")}
-          value={stat(summary.total)}
+          value={stat(counts?.total)}
         />
         <SecurityStatCard
           icon={Lightbulb}
           label={t("securityRecommendationsPage.open")}
-          value={stat(summary.open)}
-          variant={hasData ? "warning" : "default"}
+          value={stat(counts?.open)}
+          variant={counts ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.criticalHigh")}
-          value={stat(summary.criticalAndHigh)}
-          variant={hasData ? "danger" : "default"}
+          value={stat(counts?.criticalAndHigh)}
+          variant={counts ? "danger" : "default"}
         />
         <SecurityStatCard
           icon={Check}
           label={t("securityRecommendationsPage.completed")}
-          value={stat(summary.completed)}
-          variant={hasData ? "success" : "default"}
+          value={stat(counts?.completed)}
+          variant={counts ? "success" : "default"}
         />
         <SecurityStatCard
           icon={CircleDashed}
           label={t("securityRecommendationsPage.noDataDevices")}
           testId="recommendations-stat-no-data"
-          value={summary.noDataDevices == null ? "—" : stat(summary.noDataDevices)}
+          value={stat(counts?.noDataDevices)}
         />
       </div>
 
-      {hasData && (summary.noData ?? []).length > 0 && (
+      {(counts?.noData ?? []).length > 0 && (
         <p className="text-sm text-muted-foreground" data-testid="recommendations-no-data">
           {t("securityRecommendationsPage.noDataByCategory", {
-            list: summary.noData!
+            list: counts!.noData!
               .map(({ category, devices }) => `${categoryLabels[category] ?? category}: ${formatNumber(devices)}`)
               .join(", "),
           })}
         </p>
-      )}
-
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
       )}
 
       <div className="flex flex-wrap gap-2">
@@ -355,12 +318,33 @@ export default function RecommendationsPage() {
         </FilterSelect>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {recs.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground lg:col-span-2">
-            {t("securityRecommendationsPage.noRecommendationsMatchYourFilters")}
-          </div>
+      <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
+        {error ? (
+          <LoadErrorState
+            error={error}
+            onRetry={reload}
+            title={t("securityRecommendationsPage.loadFailed")}
+            testId="recommendations-error"
+          />
+        ) : data === null || pageGone ? (
+          <LoadingState layout="cards" testId="recommendations-loading" />
+        ) : notMeasured ? (
+          <EmptyState
+            title={t("securityRecommendationsPage.notMeasuredTitle")}
+            description={t("securityRecommendationsPage.notMeasuredDescription")}
+            testId="recommendations-not-measured"
+          />
+        ) : recs.length === 0 && filtered ? (
+          <NoMatchState onClearFilters={clearFilters} testId="recommendations-no-match" />
+        ) : recs.length === 0 ? (
+          <EmptyState
+            title={t("securityRecommendationsPage.nothingToFixTitle")}
+            description={t("securityRecommendationsPage.nothingToFixDescription")}
+            testId="recommendations-none"
+          />
         ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+        {
           recs.map((rec) => {
             const isExpanded = expandedIds.has(rec.id);
             return (
@@ -504,10 +488,12 @@ export default function RecommendationsPage() {
               </div>
             );
           })
-        )}
+        }
       </div>
+        )}
+      </StateRegion>
 
-      {pagination.totalPages > 1 && (
+      {pagination !== null && pagination.totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityRecommendationsPage.pageOf", {
@@ -519,7 +505,7 @@ export default function RecommendationsPage() {
             <button
               type="button"
               disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
+              onClick={() => goToPage(pagination.page - 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.previous")}
@@ -527,7 +513,7 @@ export default function RecommendationsPage() {
             <button
               type="button"
               disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
+              onClick={() => goToPage(pagination.page + 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityRecommendationsPage.next")}
