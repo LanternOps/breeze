@@ -851,6 +851,7 @@
     "tabHint": "The tool opens in a new tab. If none opened, your browser blocked it: press the connect button again."
   },
   "sessionHistoryPage": {
+    "unknownUser": "Unknown user",
     "detailsTitle": "Session details",
     "errors": {
       "exportFetch": "Failed to fetch sessions for export"

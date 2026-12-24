@@ -851,6 +851,7 @@
     "tabHint": "A ferramenta abre em uma nova guia. Se nenhuma abriu, o navegador a bloqueou: pressione novamente o botão de conexão."
   },
   "sessionHistoryPage": {
+    "unknownUser": "Usuário desconhecido",
     "detailsTitle": "Detalhes da sessão",
     "errors": {
       "exportFetch": "Falha ao buscar as sessões para exportação"
