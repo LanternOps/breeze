@@ -105,23 +105,31 @@ export function resolveLatestManualDecisions(
 
 /**
  * The status a patch list shows for each patch: its newest row, whatever the
- * status, with the end of a running deferral. A deferral whose date has come is
- * left out, so the patch reads as waiting for a decision again.
+ * status, with the end of a running deferral; a tie resolves as above. A deferral
+ * whose date has come is left out, so the patch reads as waiting for a decision
+ * again. One ring's deferral does not stand for the other rings: beside another
+ * decision it does not count here (the ring's own list shows it).
  */
 export function listedApprovals(
   rows: readonly ManualDecisionRow[],
   now: Date = new Date(),
 ): Map<string, { status: string; deferUntil: string | null }> {
-  const newest = new Map<string, { at: number; status: string; deferUntil: string | null }>();
+  type Listed = { at: number; status: string; deferUntil: string | null };
+  const newest = new Map<string, Listed>();
+  const ringDeferrals = new Map<string, Listed>();
   for (const row of rows) {
     const end = runningDeferralEnd(row, now);
     if (row.status === 'deferred' && end === undefined) continue;
+    const into = row.status === 'deferred' && row.ringId !== null ? ringDeferrals : newest;
     const t = row.updatedAt ? new Date(row.updatedAt).getTime() : 0;
     const at = Number.isFinite(t) ? t : 0;
-    const prev = newest.get(row.patchId);
-    if (!prev || at >= prev.at) newest.set(row.patchId, { at, status: row.status, deferUntil: end ? end.toISOString() : null });
+    const prev = into.get(row.patchId);
+    const rank = (status: string) => TIE_RANK[status] ?? -1;
+    if (!prev || at > prev.at || (at === prev.at && rank(row.status) > rank(prev.status))) {
+      into.set(row.patchId, { at, status: row.status, deferUntil: end ? end.toISOString() : null });
+    }
   }
-  return new Map([...newest].map(([patchId, { status, deferUntil }]) => [patchId, { status, deferUntil }]));
+  return new Map([...ringDeferrals, ...newest].map(([patchId, { status, deferUntil }]) => [patchId, { status, deferUntil }]));
 }
 
 /**

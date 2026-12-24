@@ -353,6 +353,9 @@ function chainEntryContributes(
   );
 }
 
+/** Their routes have a list and no read of one item, so a name cannot be asked for. */
+const WITHOUT_ITEM_READ: ReadonlySet<FeatureType> = new Set<FeatureType>(["security", "sensitive_data"]);
+
 /**
  * The item a feature takes from elsewhere (update ring, software policy ...),
  * by its name. A backup link holds a profile, older ones a destination.
@@ -360,7 +363,8 @@ function chainEntryContributes(
 function LinkedItem({ featureType, id }: { featureType: FeatureType; id: string }) {
   const { t } = useTranslation("devices");
   const isBackup = featureType === "backup";
-  const stored = useStoredName(isBackup ? "/backup/profiles" : (FEATURE_META[featureType].fetchUrl ?? undefined), id);
+  const itemUrl = WITHOUT_ITEM_READ.has(featureType) ? undefined : (FEATURE_META[featureType].fetchUrl ?? undefined);
+  const stored = useStoredName(isBackup ? "/backup/profiles" : itemUrl, id);
   const older = isBackup && stored.status === "unknown" && stored.missing;
   const olderStored = useStoredName(older ? FEATURE_META.backup.fetchUrl ?? undefined : undefined, id);
   const read = older ? olderStored : stored;

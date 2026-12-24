@@ -3262,6 +3262,19 @@ describe('a job that names its patches installs only those', () => {
       ]);
     });
 
+    it('records B also when the device could not be asked to install A', async () => {
+      primeJob({ patchIds: [A, B] });
+      resolverLeavingOut([ELIGIBLE[0]!], [{ patchId: B, reason: 'held_version' }]);
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code: 'device_offline', error: 'offline' } as any);
+
+      await run();
+
+      expect(skipRows()).toEqual([
+        expect.objectContaining({ patchId: B, errorMessage: 'held_version' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'device_offline' }),
+      ]);
+    });
+
     it('records a deferred patch, and none the device does not need', async () => {
       primeJob({ patchIds: [A, B] }, { dispatches: false });
       resolverLeavingOut([], [{ patchId: A, reason: 'not_outstanding' }, { patchId: B, reason: 'deferred_by_decision' }]);

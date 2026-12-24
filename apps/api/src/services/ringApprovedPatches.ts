@@ -7,19 +7,20 @@
  *
  * No approval rule lives here. Rows go through `judgeOutstandingPatches`, the
  * gates a patch job applies. A patch counts as approved by the ring only when
- * those gates approve it on every device of the ring that reported it, in the
+ * those gates approve it on every device of the ring that still needs it, in the
  * caller's scope: a patch some devices still wait for (its window runs, a
- * version hold, another category) stays pending. Two things are not votes:
- * a policy that does not cover the patch's source, and a per-user install,
- * which the agent never installs. Who delivers a driver (a vendor lane) is not
+ * version hold, another category) stays pending. Three things are not votes:
+ * a device that has the patch (its report carries no severity and no release
+ * date, so the rules could not judge it), a policy that does not cover the
+ * patch's source, and a per-user install, which the agent never installs. Who delivers a driver (a vendor lane) is not
  * a question of approval either.
  *
  * Read-only, in the caller's DB context (RLS); the caller has access-checked
  * the ring.
  */
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { devicePatches, devices, patches } from '../db/schema';
+import { OUTSTANDING_DEVICE_PATCH_STATUSES, devicePatches, devices, patches } from '../db/schema';
 import { resolvePatchPolicyReference } from './configPolicyPatching';
 import { loadHeldVersions } from './patchHolds/resolver';
 import {
@@ -52,6 +53,7 @@ async function loadRingRows(patchIds: string[], deviceIds: string[], deviceScope
     .where(and(
       sql`${devicePatches.patchId} = ANY(${sql.param([...patchIds])}::uuid[])`,
       sql`${devicePatches.deviceId} = ANY(${sql.param([...deviceIds])}::uuid[])`,
+      inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
       sql`${devicePatches.scope} IS DISTINCT FROM 'user'`,
       ...deviceScope,
     ))

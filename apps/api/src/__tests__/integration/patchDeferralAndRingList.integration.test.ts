@@ -25,6 +25,7 @@ import {
   patchVersionHolds,
 } from '../../db/schema';
 import { evaluatePatchInstallEligibility, resolveDevicePatchEvaluation } from '../../services/patchEligibility';
+import { loadPatchEvidence } from '../../services/aiAgents/patchEvidence';
 import { createDevice, createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
 
@@ -89,9 +90,12 @@ async function patch(deviceIds: string[], opts: {
       status: opts.status ?? 'pending',
       availableVersion: opts.version ?? null,
       reportedTitle: opts.packageId ?? 'Security Update',
-      reportedSeverity: opts.severity ?? 'critical',
+      // An agent reports neither a severity nor a release date for an installed patch.
+      ...(opts.status === 'installed' ? {} : {
+        reportedSeverity: opts.severity ?? 'critical',
+        reportedReleaseDate: opts.releaseDate ?? '2020-01-01',
+      }),
       reportedCategory: opts.packageId ? 'application' : 'security',
-      reportedReleaseDate: opts.releaseDate ?? '2020-01-01',
       lastCheckedAt: new Date(),
     });
   }
@@ -170,6 +174,42 @@ describe('a deferred patch waits until its date', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { approvalSummary: Record<string, number> }).approvalSummary).toMatchObject({ approved: 2, deferred: 1 });
   });
+
+  it('the compliance page and the AI evidence count it the same way', async () => {
+    const ringId = await ring();
+    const ids = [await patch([deviceA]), await patch([deviceA]), await patch([deviceA])] as const;
+    const approvedCount = async (query: string) => {
+      const res = await client.get(`/patches/compliance?${query}`);
+      expect(res.status).toBe(200);
+      const { devicesNeedingPatches } = ((await res.json()) as { data: { devicesNeedingPatches: Array<{ id: string; approvedMissing: number }> } }).data;
+      return devicesNeedingPatches.find((d) => d.id === deviceA)?.approvedMissing;
+    };
+
+    const withoutApproval = async () => {
+      const evidence = await withDbAccessContext(
+        { scope: 'organization', orgId: orgA, accessibleOrgIds: [orgA], accessiblePartnerIds: [partnerId], userId: null },
+        () => loadPatchEvidence(orgA, partnerId),
+      );
+      return evidence.sections.ringPosture.rows.find((row) => row.fields.ringId === ringId)!.fields.withoutApprovalRow;
+    };
+    const numbers = async () => [await approvedCount(`orgId=${orgA}`), await approvedCount(`ringId=${ringId}`), await withoutApproval()];
+
+    for (const id of ids) await decide(id, 'approved', { ringId, ago: 60 });
+    expect(await numbers()).toEqual([3, 3, 0]);
+    // For all rings, after the ring's approval: one still runs, one is over.
+    await decide(ids[1], 'deferred', { deferUntil: inDays(3) });
+    await decide(ids[2], 'deferred', { deferUntil: inDays(-1) });
+    expect(await numbers()).toEqual([2, 2, 1]);
+  });
+
+  it("one ring's deferral does not hide the approval for all rings from the list of all rings", async () => {
+    const ringId = await ring();
+    const id = await patch([deviceA]);
+    await decide(id, 'approved', { ago: 60 });
+    await decide(id, 'deferred', { ringId, deferUntil: inDays(3) });
+    expect((await list('/patches')).get(id)!.approvalStatus).toBe('approved');
+    expect((await list(`/update-rings/${ringId}/patches`)).get(id)!.approvalStatus).toBe('deferred');
+  });
 });
 
 describe('the patch list of a ring', () => {
@@ -178,13 +218,18 @@ describe('the patch list of a ring', () => {
     const today = new Date().toISOString().slice(0, 10);
     const byRing = await patch([deviceA, deviceB]);
     const installed = await patch([deviceA], { status: 'installed' });
+    // Waiting on one device, and on another since before the ring: that device does not wait for it.
+    const shipped = await patch([deviceA, deviceA2]);
+    await getTestDb().update(devicePatches).set({ status: 'installed', reportedSeverity: null, reportedReleaseDate: null })
+      .where(sql`${devicePatches.patchId} = ${shipped} AND ${devicePatches.deviceId} = ${deviceA2}`);
     const window = await patch([deviceA], { releaseDate: today });
     const manualOnly = await patch([deviceA], { severity: 'low' });
     const decided = await patch([deviceA]);
     await decide(decided, 'approved');
 
     const rows = await list(`/update-rings/${ringId}/patches`);
-    expect([...rows.values()].filter((row) => row.approvedByRing).map((row) => row.id).sort()).toEqual([byRing, installed].sort());
+    expect([...rows.values()].filter((row) => row.approvedByRing).map((row) => row.id).sort()).toEqual([byRing, shipped].sort());
+    expect(rows.get(installed)!.approvalStatus).toBe('pending');
     for (const id of [byRing, window, manualOnly]) expect(rows.get(id)!.approvalStatus).toBe('pending');
     expect(rows.get(decided)!.approvalStatus).toBe('approved');
   });

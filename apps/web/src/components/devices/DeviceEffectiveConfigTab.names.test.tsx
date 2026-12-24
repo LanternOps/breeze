@@ -75,6 +75,13 @@ describe('DeviceEffectiveConfigTab names what applies', () => {
     expect(await screen.findByTestId('effective-config-linked-software_policy')).toHaveTextContent('its name could not be read');
   });
 
+  it('does not call an item deleted whose route has no read of one item', async () => {
+    serve([feature('sensitive_data', { featurePolicyId: ID })]);
+    render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
+    expect(await screen.findByTestId('effective-config-linked-sensitive_data')).toHaveTextContent('its name could not be read');
+    expect(auth.fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
   it('settings and feature lines speak the language of the page', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');

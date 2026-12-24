@@ -1675,6 +1675,7 @@ async function prepareDeviceExecution(
       err instanceof Error ? err.message : err,
     );
     captureException(err);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_restore_point');
     return { kind: 'error', error: 'Failed to resolve the System Restore checkpoint policy' };
   }
@@ -1801,6 +1802,7 @@ async function prepareDeviceExecution(
     // An offline device with `offlineBehavior: 'skip'` is still recorded
     // skipped, with the seam's own code as the reason. A stale-deadline
     // fallback gets its own reason so it is not mistaken for a configured skip.
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(
       patchJobId,
       deviceId,
@@ -1814,6 +1816,7 @@ async function prepareDeviceExecution(
   const commandId = res.command?.id;
   if (!commandId) {
     await discardRestorePointRequest(restorePoint);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(patchJobId, deviceId, 'command_creation_failed');
     return { kind: 'error', error: 'Failed to create command' };
   }

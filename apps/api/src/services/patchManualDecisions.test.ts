@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../db', () => ({ db: {} }));
 vi.mock('../db/schema', () => ({ patchApprovals: {} }));
 
-import { resolveLatestManualDecisions, type ManualDecisionRow } from './patchManualDecisions';
+import { listedApprovals, resolveLatestManualDecisions, type ManualDecisionRow } from './patchManualDecisions';
 
 const P = 'patch-1';
 const RING = 'ring-a';
@@ -98,5 +98,30 @@ describe('resolveLatestManualDecisions', () => {
   it('ignores statuses other than approved/rejected/deferred', () => {
     const r = resolveLatestManualDecisions([row('pending', null, 5)], 'any');
     expect(r.approved.size + r.declined.size).toBe(0);
+  });
+});
+
+describe('listedApprovals', () => {
+  const NOW = new Date(Date.UTC(2026, 9, 10));
+  const deferred = (ringId: string | null, day: number, until: number | null): ManualDecisionRow => ({
+    ...row('deferred', ringId, day), deferUntil: until === null ? null : new Date(Date.UTC(2026, 9, until)),
+  });
+  const shown = (rows: ManualDecisionRow[]) => listedApprovals(rows, NOW).get(P);
+
+  it("a ring's deferral does not stand for all rings beside another decision", () => {
+    expect(shown([row('approved', null, 1), deferred(RING, 2, 20)])).toEqual({ status: 'approved', deferUntil: null });
+    expect(shown([deferred(RING, 2, 20), row('rejected', OTHER, 1)])).toEqual({ status: 'rejected', deferUntil: null });
+  });
+
+  it('a deferral for all rings does, and a ring deferral does when nothing else was decided', () => {
+    const until = new Date(Date.UTC(2026, 9, 20)).toISOString();
+    expect(shown([row('approved', RING, 1), deferred(null, 2, 20)])).toEqual({ status: 'deferred', deferUntil: until });
+    expect(shown([deferred(RING, 2, 20)])).toEqual({ status: 'deferred', deferUntil: until });
+  });
+
+  it('a tie goes to the decline, then the deferral, whatever the order of the rows', () => {
+    const [no, wait, yes] = [row('rejected', null, 2), deferred(null, 2, 20), row('approved', null, 2)];
+    for (const rows of [[no, wait, yes], [yes, wait, no]]) expect(shown(rows)?.status).toBe('rejected');
+    for (const rows of [[wait, yes], [yes, wait]]) expect(shown(rows)?.status).toBe('deferred');
   });
 });
