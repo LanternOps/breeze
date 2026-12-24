@@ -211,6 +211,19 @@ describe('command dispatch helpers', () => {
     });
   });
 
+  it('hands the pusher the payload a revalidation narrowed', async () => {
+    const payload = { patchIds: ['p1', 'p2'] };
+    stubSingleClaimCandidate({ type: 'install_patches', payload });
+    partitionClaimableMock.mockImplementationOnce(async (_tx: unknown, _dev: unknown, rows: any[]) => ({
+      claimable: rows.map((row) => ({ ...row, payload: { patchIds: ['p2'] } })), cancelled: [], held: [],
+    }));
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }]) }) }),
+    } as any);
+
+    expect(await claimPendingCommandForDelivery('cmd-1')).toMatchObject({ status: 'claimed', payload: { patchIds: ['p2'] } });
+  });
+
   // #8959 W3b: a claimed removal-run uninstall marks its run target running,
   // on the claim transaction (the helper contains its own failure).
   it('the push claim hands a claimed command to the removal target sync', async () => {

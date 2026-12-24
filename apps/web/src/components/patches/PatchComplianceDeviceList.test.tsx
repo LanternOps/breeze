@@ -355,13 +355,29 @@ describe('PatchComplianceDeviceList: Scan and Install on ticked rows', () => {
     expect(callsTo(server, '/patches/install')).toHaveLength(0);
   });
 
+  it.each([[0, false], [1, true]])('the confirmation names deferred patches as it names held versions (%s held)', async (heldTotal, heldShown) => {
+    const held = heldTotal ? [{ patchId: 'h', title: 'Held App', version: '2.0', deviceCount: 1 }] : [];
+    const deferred = [1, 2, 3, 4, 5].map((n) => ({ patchId: `d${n}`, title: `Update ${n}`, deviceCount: n === 1 ? 2 : 1 }));
+    serve({ other: (url) => (url === '/patches/install/preview' ? json({ data: { heldTotal, held, deferredTotal: 7, deferred } }) : undefined) });
+    render(<PatchComplianceDeviceList ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    const note = await screen.findByTestId('patch-install-deferred');
+    expect(note).toHaveTextContent('Deferred patches are not installed:');
+    expect(within(note).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Update 1 (on 2 devices)', 'Update 2 (on 1 device)', 'Update 3 (on 1 device)', 'Update 4 (on 1 device)', 'Update 5 (on 1 device)', 'and 2 more',
+    ]);
+    expect(screen.queryByText('Held versions are not installed:') !== null).toBe(heldShown);
+  });
+
   it('says that held versions could not be checked, and still lets the install go', async () => {
     serve({ other: (url) => (url === '/patches/install/preview' ? json({ error: 'x' }, 500) : undefined) });
     render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
-    expect(await screen.findByTestId('patch-install-held')).toHaveTextContent('Held versions could not be checked');
+    expect(await screen.findByTestId('patch-install-held')).toHaveTextContent('Held versions and deferred patches could not be checked');
     expect(screen.getByTestId('confirm-fleet-action')).toBeEnabled();
   });
 

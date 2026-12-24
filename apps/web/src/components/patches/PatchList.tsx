@@ -347,6 +347,11 @@ export default function PatchList({
     () => selectedPatches.filter(p => p.approvalStatus !== 'approved' && p.approvalStatus !== 'declined').map(p => p.id),
     [selectedPatches]
   );
+  // Deferred rows are among them, and an approval is the newer decision: it ends the deferral.
+  const selectedDeferredUntil = useMemo(
+    () => selectedPatches.filter(p => p.approvalStatus === 'deferred').map(p => p.deferUntil ?? null),
+    [selectedPatches]
+  );
 
   // Decline is meaningful for anything not already declined — INCLUDING
   // approved rows (#5585: bulk decline used to exclude them entirely, which
@@ -813,6 +818,7 @@ export default function PatchList({
       {approveOpen && selectedApprovableIds.length > 0 && (
         <PatchBulkApproveDialog
           count={selectedApprovableIds.length}
+          deferredUntil={selectedDeferredUntil}
           ring={ring}
           isLoading={bulkLoading}
           // Escape does not end a run either; its result is said here.

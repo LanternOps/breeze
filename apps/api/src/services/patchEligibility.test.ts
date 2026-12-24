@@ -57,7 +57,7 @@ import { loadPolicyLocalPatchConfig } from './configPolicyPatching';
 import { captureException } from './sentry';
 import type { ApprovalEvaluationConfig } from './patchApprovalEvaluator';
 import {
-  areAllPendingPatchesManagedByVendorLane,
+  whyNoPendingPatchInstalls,
   evaluatePatchInstallEligibility,
   resolveApprovedPatchesForDevice,
   resolveDevicePatchEvaluation,
@@ -312,26 +312,39 @@ describe('evaluatePatchInstallEligibility — one owner per update class (#11073
   });
 });
 
-describe('areAllPendingPatchesManagedByVendorLane (#11243)', () => {
+describe('whyNoPendingPatchInstalls (#11243)', () => {
   const delivering = () => vi.mocked(getVendorLaneDelivery).mockResolvedValue({ lane: 'dell', classes: new Set(['driver']) });
   const drv = (patchId: string) => row({ patchId, category: 'driver', reportedUpdateType: 'driver' });
-  const ask = () => areAllPendingPatchesManagedByVendorLane(DEV, ORG, ringConfig());
+  const ask = () => whyNoPendingPatchInstalls(DEV, ORG, ringConfig());
 
-  it('true when every pending update is left to the lane', async () => {
+  it('the vendor lane, when every pending update is left to it', async () => {
     delivering();
     mockEvaluatorReads([drv(P1), drv(P2)], []);
-    expect(await ask()).toBe(true);
+    expect(await ask()).toBe('vendor_lane');
   });
 
-  it('false when something else is pending too (still needs an approval)', async () => {
+  it('no one cause when something else is pending too (still needs an approval)', async () => {
     delivering();
     mockEvaluatorReads([drv(P1), row({ patchId: P2 })], []);
-    expect(await ask()).toBe(false);
+    expect(await ask()).toBeNull();
   });
 
-  it('false when nothing is pending', async () => {
+  it('no cause when nothing is pending', async () => {
     mockEvaluatorReads([], []);
-    expect(await ask()).toBe(false);
+    expect(await ask()).toBeNull();
+  });
+
+  const declined = { patchId: P1, status: 'rejected', ringId: RING };
+  const deferred = { patchId: P2, status: 'deferred', ringId: null };
+
+  it('decisions, when every pending update is declined or deferred', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], [declined, deferred]);
+    expect(await ask()).toBe('decisions');
+  });
+
+  it('not decisions, when one of them only waits for an approval', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], [declined]);
+    expect(await ask()).toBeNull();
   });
 });
 
