@@ -67,7 +67,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     const encrypted = context.secrets.encryptForColumn('hudu_connections', 'api_key_encrypted', body.apiKey);
     await context.db.execute(
       `INSERT INTO hudu_connections (org_id, base_url, api_key_encrypted, sync_interval_minutes)
@@ -82,14 +82,13 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.post('/connection/test', async (c) => {
-    const { baseUrl } = z.object({ baseUrl: z.string().url() }).parse(await c.req.json());
-    const apiKey = (await context.secrets.get(`hudu/${c.get('orgId' as never)}/api-key`)) ?? '';
-    const companies = (await fetchJson(huduUrl(baseUrl, '/companies'), apiKey)) as unknown[];
+    const body = z.object({ baseUrl: z.string().url(), apiKey: z.string().min(1) }).parse(await c.req.json());
+    const companies = (await fetchJson(huduUrl(body.baseUrl, '/companies'), body.apiKey)) as unknown[];
     return c.json({ ok: true, companies: companies.length });
   });
 
   app.get('/docs', async (c) => {
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     const rows = await context.db.query<{ id: string; hudu_doc_id: string; name: string; company_id: string | null }>(
       'SELECT id, hudu_doc_id, name, company_id FROM hudu_doc_cache WHERE org_id = $1 ORDER BY updated_at DESC LIMIT 200',
       [orgId],
@@ -98,7 +97,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.get('/passwords', async (c) => {
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     const rows = await context.db.query<{ id: string; hudu_password_id: string; name: string; username: string | null; url: string | null }>(
       'SELECT id, hudu_password_id, name, username, url FROM hudu_password_cache WHERE org_id = $1 ORDER BY updated_at DESC LIMIT 200',
       [orgId],
@@ -107,7 +106,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.post('/sync', async (c) => {
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     return c.json(await runHuduSync(context, orgId));
   });
 
