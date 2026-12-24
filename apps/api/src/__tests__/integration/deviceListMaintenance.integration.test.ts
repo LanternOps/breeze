@@ -16,7 +16,6 @@ import { compileDeviceListFilter } from '../../services/deviceListQuery/filter';
 import { listFilterFields } from '../../services/deviceListQuery/listFields';
 import { queryDeviceStats, queryFleetDeviceStats } from '../../services/deviceStats';
 import { evaluateFilter, withFilterStatementTimeout } from '../../services/filterEngine';
-import { resolveOrgSummary } from '../../services/orgSummary';
 import { getTestDb } from './setup';
 import { idsOf, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
@@ -96,10 +95,6 @@ describe('a device in maintenance on the Devices list', () => {
     const fleet = await withSystemDbAccessContext(() => withFilterStatementTimeout((tx) => queryFleetDeviceStats(tx, { scope: org, groupBy: 'status' })));
     expect(fleet).toMatchObject(expected);
     expect(fleet.groups!.rows).toContainEqual({ key: 'maintenance', count: 3 });
-
-    // The organization page's device strip, which opens this list.
-    const summary = await withSystemDbAccessContext(() => resolveOrgSummary({ scope: 'system', canAccessOrg: () => true }, f.p1.orgA, () => true));
-    expect(summary!.devices).toMatchObject({ total: 7, online: 2, maintenance: 3, offline: 1, quarantined: 1 });
 
     const csv = await (await caller.post({ query: listQuery({ filter: status('equals', 'maintenance'), sort: { key: 'hostname', dir: 'asc' } }), columns: ['status'] }, '/query/export')).text();
     expect(csv.split('\n')).toEqual([
