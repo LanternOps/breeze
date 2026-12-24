@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} failed",
     "failedFilesTooltip": "Files that failed during this backup",
     "filesNotBackedUp_one": "{{count}} file not backed up",
-    "filesNotBackedUp_other": "{{count}} files not backed up"
+    "filesNotBackedUp_other": "{{count}} files not backed up",
+    "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",

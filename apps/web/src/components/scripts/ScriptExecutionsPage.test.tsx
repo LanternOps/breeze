@@ -18,12 +18,14 @@ type MockExecuteModalProps = {
   initialParameters?: Record<string, string | number | boolean>;
 };
 
+// The real window renders what `onExecute` throws.
+const onExecuteFailed = vi.hoisted(() => vi.fn());
 vi.mock('./ScriptExecutionModal', () => ({
   default: ({ onExecute, script, initialDeviceIds, initialParameters }: MockExecuteModalProps) => (
     <div>
       <div data-testid="mock-initial-device-ids">{JSON.stringify(initialDeviceIds ?? null)}</div>
       <div data-testid="mock-initial-parameters">{JSON.stringify(initialParameters ?? null)}</div>
-      <button type="button" onClick={() => void onExecute(script.id, ['device-1'], {}, 'system')}>
+      <button type="button" onClick={() => { Promise.resolve(onExecute(script.id, ['device-1'], {}, 'system')).catch(onExecuteFailed); }}>
         Confirm Execute
       </button>
     </div>
@@ -207,6 +209,33 @@ describe('ScriptExecutionsPage', () => {
     expect(screen.getByTestId('mock-initial-parameters')).toHaveTextContent(
       JSON.stringify({ target: 'C:\\Temp', force: true })
     );
+  });
+
+  it.each([
+    ['no answer came', () => { throw new TypeError('Failed to fetch'); }, 2],
+    ['a gateway answered', () => jsonResponse(null, 504), 2],
+    ['the start was refused', () => jsonResponse({ error: 'No' }, 400), 1],
+    ['it was never sent', () => { throw Object.assign(new Error('x'), { name: 'AuthThrottledError' }); }, 1],
+  ])('reads the list again only when it is not known whether the script started: %s', async (_name, answer, reads) => {
+    onExecuteFailed.mockClear();
+    let started = false;
+    let listReads = 0;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
+        listReads += 1;
+        return jsonResponse({ executions: started ? [{ ...listRow, id: 'execution-2', deviceHostname: 'started-anyway' }, listRow] : [listRow] });
+      }
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (init?.method === 'POST') { started = true; return answer(); }
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecuteFailed).toHaveBeenCalledTimes(1));
+    if (reads === 2) expect(await screen.findByText('started-anyway')).toBeInTheDocument();
+    expect(listReads).toBe(reads);
   });
 
   it('does not refresh executions for a typed all-target rejection', async () => {

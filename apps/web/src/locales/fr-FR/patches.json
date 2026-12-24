@@ -49,25 +49,14 @@
     "checkingAccess": "Vérification de votre accès..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Inconnu",
     "emptyValue": "—",
-    "searchPlaceholder": "Rechercher des appareils...",
-    "showing": "Affichage de {{shown}} sur {{total}}",
     "empty": "Aucun appareil trouvé.",
-    "emptyFiltered": "Aucun appareil ne correspond à vos filtres.",
     "errors": {
-      "fetchData": "Impossible de récupérer les données de correctifs",
-      "summary": "Impossible de charger les totaux de tous les appareils.",
-      "loadPendingPatches": "Impossible de charger les correctifs en attente pour les {{deviceId}}"
+      "summary": "Impossible de charger les totaux de tous les appareils."
     },
     "actions": {
-      "tryAgain": "Réessayer",
       "export": "Exporter",
       "refreshCompliance": "Actualiser les données de conformité",
-      "clear": "Effacer",
-      "scan": "Analyser",
-      "install": "Installer",
-      "installCount": "Installer ({{count}})",
       "view": "Afficher"
     },
     "export": {
@@ -94,43 +83,16 @@
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
       "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées"
     },
-    "filters": {
-      "allDevices": "Tous les appareils ({{count}})",
-      "statusFilterLabel": "Filtrer par état de conformité",
-      "pendingPatches": "Correctifs en attente ({{count}})",
-      "critical": "Critique ({{count}})",
-      "failed": "Installations échouées ({{count}})",
-      "pendingReboot": "Redémarrage en attente ({{count}})",
-      "thirdPartyPending": "En attente de tiers ({{count}})",
-      "compliant": "Docile ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} sélectionné",
-      "selectAll": "Sélectionner tout",
-      "deselectAll": "Désélectionner tout",
-      "selectDevice": "Sélectionner {{name}}",
-      "deselectDevice": "Désélectionner {{name}}"
-    },
     "table": {
-      "device": "Dispositif",
       "status": "Statut",
       "approved": "Approuvé",
-      "approvedTitle": "Correctifs en cours approuvés pour l’installation",
       "pendingApproval": "En attente d’approbation",
-      "pendingApprovalTitle": "Les correctifs en attente sont encore en attente d’approbation",
       "failed": "Échecs",
-      "failedTitle": "Correctifs en attente dont la dernière tentative d’installation a échoué",
       "osPatches": "Correctifs OS",
-      "osPatchesTitle": "Mises à jour en attente de Windows Update, Apple, ou Linux gestionnaires de paquets",
       "thirdParty": "Troisième Parti",
-      "thirdPartyTitle": "Mises à jour en attente provenant de sources tierces ou personnalisées",
       "critical": "Critique",
-      "criticalTitle": "Les correctifs exceptionnels évalués comme étant de gravité critique",
       "lastActivity": "Dernière activité",
-      "lastActivityTitle": "Dernière installation de patch ou activité de scan",
-      "reboot": "Redémarrage",
-      "rebootTitle": "OS signale un redémarrage imminent — toute cause (Windows mises à jour, CBS, renommages de fichiers en attente) ; signalé par l’agent. Pour les appareils hors ligne, cela reflète l’état lors de leur dernier check-in.",
-      "actions": "Actions"
+      "reboot": "Redémarrage"
     },
     "status": {
       "ok": "OK",
@@ -160,18 +122,12 @@
     },
     "confirm": {
       "title": "Confirmez l’action de la flotte",
-      "selectedOrganization": "L’organisation sélectionnée",
       "scanAction": "Scanner pour des patchs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
       "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
       "chosen": "Sélection de l’onglet Correctifs : {{patches}}"
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} sur {{total}}",
-      "previous": "Page précédente",
-      "next": "Page suivante"
     },
     "quickFilters": {
       "needsPatches": "Correctifs en attente",
@@ -215,7 +171,6 @@
   },
   "patchInstallHistory": {
     "title": "Historique des opérations Patch",
-    "loading": "Chargement de l’historique des patchs...",
     "empty": "Aucune opération de patch trouvée.",
     "emptyValue": "--",
     "unknownPatch": "Correctif inconnu",
@@ -225,10 +180,8 @@
       "fetchHistory": "Impossible de récupérer l’historique des correctifs"
     },
     "actions": {
-      "retry": "Réessayer",
       "refresh": "Actualiser",
-      "refreshing": "Rafraîchissant...",
-      "clearFilters": "Effacer les filtres"
+      "refreshing": "Rafraîchissant..."
     },
     "filters": {
       "allTypes": "Tous types",
@@ -515,7 +468,6 @@
   },
   "patchJobsList": {
     "empty": "Aucune tâche de correctif pour le moment. Les tâches créées par des politiques, des anneaux de mise à jour ou Breeze AI apparaîtront ici.",
-    "loading": "Chargement des tâches de correctifs...",
     "columns": {
       "name": "Tâche",
       "status": "Statut",
@@ -537,14 +489,10 @@
     "createdBySystem": "Système",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Réessayer",
       "previousPage": "Précédent",
       "nextPage": "Suivant"
     },
-    "pagination": "Page {{page}} sur {{totalPages}}",
-    "filters": {
-      "allStatuses": "Tous les statuts"
-    }
+    "pagination": "Page {{page}} sur {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Tâche de correctif",
@@ -592,7 +540,8 @@
     },
     "errors": {
       "load": "Échec du chargement de la tâche de correctif"
-    }
+    },
+    "object": "tâche de correctif"
   },
   "ringSelector": {
     "label": "Anneau de mise à jour :",
@@ -720,7 +669,8 @@
     },
     "heldIndefinitely": {
       "count": "Correctifs en attente sans date de publication : {{patches}} (appareils en attente : {{devices}})",
-      "explanation": "La retenue se compte à partir de la date de publication ; avec ces paramètres, elle ne se termine donc jamais pour eux. Ils restent retenus jusqu’à ce que vous les approuviez manuellement."
+      "explanation": "La retenue se compte à partir de la date de publication ; avec ces paramètres, elle ne se termine donc jamais pour eux. Ils restent retenus jusqu’à ce que vous les approuviez manuellement.",
+      "previewFailed": "Le nombre de correctifs que cet anneau retient sans date de fin n’a pas pu être chargé."
     }
   },
   "updateRingList": {

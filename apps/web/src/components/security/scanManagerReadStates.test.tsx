@@ -83,6 +83,71 @@ describe('Scans: which devices to scan', () => {
   });
 });
 
+describe('Scans: a chosen device that has left the list', () => {
+  /** pc-002 is gone once `gone` is set: neither listed nor given for its id. */
+  const listWithout = (state: { gone: boolean; fail?: Handler }): Handler => (url) => {
+    if (state.fail) return state.fail(url);
+    const include = (new URL(url, 'http://x').searchParams.get('includeIds') ?? '').split(',').filter(Boolean);
+    const ids = [...new Set(['pc-001', 'pc-002', 'pc-003', ...include])].filter((id) => !(state.gone && id === 'pc-002'));
+    return answer({ data: ids.map(option), page: { hasMore: false, nextCursor: null, total: ids.length, limit: 50 } });
+  };
+  const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+
+  /** A new search reads the list again. */
+  const readAgain = (text: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+  const choose = async (...names: string[]) => {
+    await screen.findByRole('checkbox', { name: /pc-002/ });
+    for (const name of names) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(name) }));
+  };
+
+  it('is neither counted nor scanned', async () => {
+    const state = { gone: false };
+    serve(fetchWithAuth, { '/devices/options': listWithout(state), '/security/status': status() });
+    render(<SecurityScanManager />);
+    await choose('pc-002', 'pc-003');
+    expect(screen.getByText('2 devices selected')).toBeInTheDocument();
+    state.gone = true;
+    readAgain('pc');
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /pc-002/ })).toBeNull());
+    expect(screen.getByText('1 device selected')).toBeInTheDocument();
+    const start = screen.getByRole('button', { name: 'Start scan' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(posts()).toEqual(['/security/scan/pc-003']));
+  });
+
+  it('leaves nothing to start when it was the only one', async () => {
+    const state = { gone: false };
+    serve(fetchWithAuth, { '/devices/options': listWithout(state), '/security/status': status() });
+    render(<SecurityScanManager />);
+    await choose('pc-002');
+    state.gone = true;
+    readAgain('pc');
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /pc-002/ })).toBeNull());
+    expect(screen.getByText('0 devices selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start scan' })).toBeDisabled();
+  });
+
+  it('keeps the whole choice while the list cannot be read, and starts nothing until it is', async () => {
+    const state: { gone: boolean; fail?: Handler } = { gone: false };
+    serve(fetchWithAuth, { '/devices/options': listWithout(state), '/security/status': status() });
+    render(<SecurityScanManager />);
+    await choose('pc-002', 'pc-003');
+    state.fail = FAULTS[0]![1];
+    readAgain('pc');
+    const start = screen.getByRole('button', { name: 'Start scan' });
+    expect(start).toBeDisabled();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText('2 devices selected')).toBeInTheDocument();
+    expect(start).toBeDisabled();
+    state.fail = undefined;
+    fireEvent.click(retry);
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(posts().sort()).toEqual(['/security/scan/pc-002', '/security/scan/pc-003']));
+  });
+});
+
 describe('Scans: the history', () => {
   it.each(FAULTS)('shows the failure in its place after %s, with Retry, and a scan can still be started', async (_name, fault) => {
     const routes: Record<string, Handler> = {

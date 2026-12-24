@@ -97,6 +97,7 @@ export default function DnsSecurityPoliciesTab() {
   const read = useRead(
     '/dns-security/policies',
     async (url, signal) => rowsIn((await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
+    { keepOnFailure: (rows) => rows.length > 0 },
   );
 
   /**

@@ -22,7 +22,11 @@ import {
   reopenVuln,
   type CveDevicesPayload,
 } from '../../lib/api/vulnerabilities';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 
 const ACTION_BTN =
   'inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
@@ -56,9 +60,10 @@ export function CveDrawer({
   onActionComplete: () => void;
 }) {
   const { t } = useTranslation('vulnerabilities');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [payload, setPayload] = useState<CveDevicesPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<LoadError | null>(null);
+  // What `payload` was read for: it outlives a failed refresh of the same record only.
+  const readFor = useRef<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'remediate' | 'accept' | 'mitigate' | 'ticket' | 'reopen' | null>(null);
   const [modal, setModal] = useState<'remediate' | 'accept' | 'mitigate' | null>(null);
@@ -77,17 +82,27 @@ export function CveDrawer({
   const canCreateTicket = can('tickets', 'write');
 
   const load = useCallback(async () => {
-    setError(null);
+    if (readFor.current !== cveId) setFailure(null);
     try {
       const p = await fetchCveDevices(cveId);
       setPayload(p);
+      readFor.current = cveId;
+      setFailure(null);
       // Pre-select only OPEN findings — they're the actionable ones; accepted/mitigated/patched rows start unchecked.
       setSelected(new Set(p.findings.filter((f) => f.status === 'open').map((f) => f.deviceVulnerabilityId)));
     } catch (err) {
-      setPayload(null);
-      setError(err instanceof Error ? err.message : stableT('cveDrawer.errors.load'));
+      const next = loadErrorFromThrown(err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!next) return;
+      if (readFor.current !== cveId || next.kind === 'forbidden' || next.kind === 'notFound') {
+        readFor.current = null;
+        setPayload(null);
+      }
+      // What was ticked may have changed on the server: it is ticked anew once read.
+      setSelected(new Set());
+      setFailure(next);
     }
-  }, [cveId, stableT]);
+  }, [cveId]);
 
   useEffect(() => {
     void load();
@@ -167,17 +182,15 @@ export function CveDrawer({
   return (
     <Drawer open onClose={onClose} title={title} width="max-w-xl" dataTestId="vuln-cve-drawer" closeDisabled={busy !== null}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {error && (
-          <div
-            data-testid="vuln-drawer-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="vuln-drawer-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
+        <StateRegion label={cveId} className="empty:hidden">
+          {!failure && !payload && <LoadingState layout="block" testId="vuln-drawer-loading" />}
+          {failure && !payload && (
+            <LoadErrorState error={failure} onRetry={() => { setFailure(null); void load(); }} title={t('cveDrawer.errors.load')} testId="vuln-drawer-error" />
+          )}
+          {failure && payload && (
+            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="vuln-drawer-stale" retryTestId="vuln-drawer-stale-retry" />
+          )}
+        </StateRegion>
 
         {payload && (
           <>

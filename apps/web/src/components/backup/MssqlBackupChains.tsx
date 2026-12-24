@@ -91,7 +91,9 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
   const lastBackupType = textOf(chain.lastBackupType);
   const lastFullBackupAt = timeOf(chain.lastFullBackupAt);
   const notKnown = t('mssqlDashboard.chains.notKnown');
-  const keepsFull = health === 'broken' && chain.isActive === true;
+  const activeButBroken = health === 'broken' && chain.isActive === true;
+  // Without a full backup there is none to keep.
+  const keepsFull = activeButBroken && lastFullBackupAt !== null;
   const healthStyle = health ? known(HEALTH, health) : undefined;
   return (
     <li data-testid="mssql-chain" className="rounded-md border bg-muted/20 p-4">
@@ -118,8 +120,8 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
             {healthStyle ? t(/* i18n-dynamic */ healthStyle.key) : health}
           </span>
         )}
-        {/* Beside "Broken", "Active" would read as a contradiction; the line below says what it means. */}
-        {typeof chain.isActive === 'boolean' && !keepsFull && (
+        {/* Beside "Broken", "Active" would read as a contradiction; the lines below say what it means. */}
+        {typeof chain.isActive === 'boolean' && !activeButBroken && (
           <span className={cn(PILL, 'bg-muted text-muted-foreground')}>
             {chain.isActive ? t('mssqlDashboard.chains.inUse') : t('mssqlDashboard.chains.notInUse')}
           </span>

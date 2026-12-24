@@ -6,6 +6,9 @@ import {
   type OneDriveLibrary,
 } from '../../../lib/api/onedrive';
 import { useFeatureDirty } from './featureEditing';
+import { useTranslation } from 'react-i18next';
+import '@/lib/i18n';
+import { LoadErrorState, loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 
 export type PickedLibrary = {
   libraryId: string;
@@ -45,9 +48,10 @@ function toPicked(lib: OneDriveLibrary): PickedLibrary {
 }
 
 export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriveLibraryPickerProps) {
+  const { t } = useTranslation('policies');
   const { markDirty } = useFeatureDirty();
   const [phase, setPhase] = useState<Phase>('checking');
-  const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<{ of: 'connection' | 'libraries'; error: LoadError } | null>(null);
   const [libraries, setLibraries] = useState<OneDriveLibrary[]>([]);
   const [skippedSites, setSkippedSites] = useState<SkippedSite[]>([]);
   const [query, setQuery] = useState('');
@@ -62,10 +66,18 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
   // unmounted component or overwrites the newer request's result.
   const requestRef = useRef(0);
 
+  const fail = useCallback((of: 'connection' | 'libraries', err: unknown) => {
+    const error = loadErrorFromThrown(err);
+    // Null: the session ended and the auth redirect takes over.
+    if (!error) return;
+    setFailure({ of, error });
+    setPhase('error');
+  }, []);
+
   const loadLibraries = useCallback(
     async (token: number) => {
       setPhase('loading');
-      setError(undefined);
+      setFailure(null);
       try {
         const { libraries: libs, skippedSites: skipped } = await fetchOneDriveLibraries(orgId);
         if (token !== requestRef.current) return;
@@ -74,18 +86,17 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
         setPhase('ready');
       } catch (err) {
         if (token !== requestRef.current) return;
-        setError(err instanceof Error ? err.message : 'Failed to load libraries.');
-        setPhase('error');
+        fail('libraries', err);
       }
     },
-    [orgId],
+    [orgId, fail],
   );
 
   // Check connection FIRST; only fetch libraries when actually connected.
   const checkConnection = useCallback(
     async (token: number) => {
       setPhase('checking');
-      setError(undefined);
+      setFailure(null);
       try {
         const connected = await fetchM365ConnectionStatus(orgId);
         if (token !== requestRef.current) return;
@@ -96,11 +107,10 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
         }
       } catch (err) {
         if (token !== requestRef.current) return;
-        setError(err instanceof Error ? err.message : 'Failed to check the Microsoft 365 connection.');
-        setPhase('error');
+        fail('connection', err);
       }
     },
-    [orgId, loadLibraries],
+    [orgId, loadLibraries, fail],
   );
 
   // Claims a fresh token (invalidating whatever was in flight) and starts a load.
@@ -191,30 +201,26 @@ export default function OneDriveLibraryPicker({ orgId, onAdd, onClose }: OneDriv
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-4">
-          {(phase === 'checking' || phase === 'loading') && (
-            <div data-testid="onedrive-picker-loading" className="flex items-center justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          )}
-
-          {phase === 'error' && (
-            <div className="space-y-3 py-8 text-center">
-              <div
-                data-testid="onedrive-picker-error"
-                className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                {error}
+          <StateRegion label={t('oneDriveLibraryPicker.label')}>
+            {(phase === 'checking' || phase === 'loading') && (
+              <div data-testid="onedrive-picker-loading" data-state-loading="" className="flex items-center justify-center py-12">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
-              <button
-                type="button"
-                data-testid="onedrive-picker-retry"
-                onClick={startCheck}
-                className="inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition hover:bg-muted"
-              >
-                Retry
-              </button>
-            </div>
-          )}
+            )}
+
+            {phase === 'error' && failure && (
+              <div className="space-y-4">
+                <LoadErrorState
+                  error={failure.error}
+                  onRetry={startCheck}
+                  title={failure.of === 'connection' ? t('oneDriveLibraryPicker.connectionFailed') : t('oneDriveLibraryPicker.librariesFailed')}
+                  testId="onedrive-picker-error"
+                />
+                {/* The way forward while Graph cannot be browsed. */}
+                <ManualPaste onAdd={onAdd} />
+              </div>
+            )}
+          </StateRegion>
 
           {phase === 'disconnected' && (
             <div data-testid="onedrive-picker-no-connection" className="space-y-4">

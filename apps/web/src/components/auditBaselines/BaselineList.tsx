@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { Plus, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import ReadFailed from '../shared/ReadFailed';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { EmptyState, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
@@ -25,10 +26,12 @@ async function loadBaselines(url: string): Promise<{ baselines: Baseline[]; canM
 }
 
 export default function BaselineList() {
-  const { t } = useTranslation(['security', 'flows']);
+  const { t } = useTranslation(['security', 'flows', 'common']);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
-  const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadBaselines);
+  const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadBaselines, {
+    keepOnFailure: (data) => data.baselines.length > 0,
+  });
 
   const handleToggleActive = async (baseline: Baseline) => {
     // Only the new value: the route keeps every field an update leaves out, and
@@ -91,6 +94,16 @@ export default function BaselineList() {
 
   return (
     <StateRegion label={t('auditBaselinesAuditBaselinesPage.tabs.baselines')} className="space-y-4">
+      {read.error && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="audit-baselines-stale"
+          retryTestId="audit-baselines-stale-retry"
+        />
+      )}
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
           {t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })}

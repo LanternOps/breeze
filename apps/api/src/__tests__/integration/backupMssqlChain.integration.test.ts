@@ -338,6 +338,21 @@ describe.runIf(!!process.env.DATABASE_URL)('SQL Server backup chain', () => {
     expect(await keptByRetention()).toEqual(ids(named, other));
   });
 
+  it('moves to another full it holds when a later differential names that one', async () => {
+    const named = await backup({ type: 'full', finished: 10, checkpoint: 500 });
+    await backup({ type: 'differential', finished: 30, base: 500 });
+    const other = await backup({ type: 'full', finished: 20, uploaded: 60, checkpoint: 400 });
+    expect((await chain()).state).toEqual(healthy(named.id));
+    expect((await chain()).metadata).toMatchObject({ heldFullSnapshotIds: [other.id], baseCheckpointLsn: lsn(500) });
+
+    await backup({ type: 'differential', finished: 70, base: 400 });
+    const { state, metadata } = await chain();
+    expect(state).toEqual(healthy(other.id));
+    expect(metadata).toMatchObject({ heldFullSnapshotIds: [named.id], baseCheckpointLsn: lsn(400), fullBackupAt: at(60).toISOString() });
+    // The one it left is still needed by the differential that builds on it.
+    expect(await keptByRetention()).toEqual(ids(named, other));
+  });
+
   it('protects the full of a chain an earlier version closed as broken, from the next log on', async () => {
     const full = await backup({ type: 'full', finished: 10, checkpoint: 500 });
     const { row } = await chain();

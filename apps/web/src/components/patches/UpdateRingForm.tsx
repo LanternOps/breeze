@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, type UseFormRegisterReturn } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Switch } from '../shared/Switch';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states';
 import type { RingFeatureUpdates, RingHeldCount } from './UpdateRingList';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
@@ -163,7 +165,7 @@ type UpdateRingFormProps = {
    * would hold forever (#13079); null when the count is not known. Only for a
    * ring that exists: a new one has no devices yet.
    */
-  previewHeld?: (values: UpdateRingFormValues) => Promise<RingHeldCount | null>;
+  previewHeld?: (values: UpdateRingFormValues) => Promise<RingHeldCount>;
 };
 
 const HELD_PREVIEW_DEBOUNCE_MS = 500;
@@ -475,19 +477,29 @@ export default function UpdateRingForm({
   const latestPreview = useRef({ previewHeld, previewValues });
   latestPreview.current = { previewHeld, previewValues };
   const [heldPreview, setHeldPreview] = useState<RingHeldCount | null>(null);
+  const [heldPreviewFailure, setHeldPreviewFailure] = useState<LoadError | null>(null);
+  // One question for the settings on screen; a newer one, or other settings, drops the answer.
+  const previewSeq = useRef(0);
+  const askHeldPreview = useCallback(async () => {
+    const { previewHeld: ask, previewValues: values } = latestPreview.current;
+    if (!ask || !values) return;
+    const seq = ++previewSeq.current;
+    try {
+      const held = await ask(values);
+      if (seq !== previewSeq.current) return;
+      setHeldPreview(held);
+      setHeldPreviewFailure(null);
+    } catch (err) {
+      if (seq === previewSeq.current) setHeldPreviewFailure(loadErrorFromThrown(err));
+    }
+  }, []);
   useEffect(() => {
     setHeldPreview(null);
+    setHeldPreviewFailure(null);
     if (previewSettings === null) return;
-    let stale = false;
-    const timer = setTimeout(() => {
-      const { previewHeld: ask, previewValues: values } = latestPreview.current;
-      if (!ask || !values) return;
-      ask(values)
-        .then((held) => { if (!stale) setHeldPreview(held); })
-        .catch((err) => console.error('[patches] could not count the patches this ring would hold', err));
-    }, HELD_PREVIEW_DEBOUNCE_MS);
-    return () => { stale = true; clearTimeout(timer); };
-  }, [previewSettings]);
+    const timer = setTimeout(() => void askHeldPreview(), HELD_PREVIEW_DEBOUNCE_MS);
+    return () => { previewSeq.current += 1; clearTimeout(timer); };
+  }, [previewSettings, askHeldPreview]);
 
   const toggleDefaultSeverity = (severity: Severity) => {
     const current = autoApprove?.severities ?? [];
@@ -858,6 +870,23 @@ export default function UpdateRingForm({
             </div>
           )}
         </div>
+        {heldPreviewFailure && (
+          <div className="mt-3">
+            {heldPreviewFailure.retryable ? (
+              <ReadFailed
+                message={t('updateRingForm.heldIndefinitely.previewFailed')}
+                onRetry={askHeldPreview}
+                testId="ring-held-preview-failed"
+                retryTestId="ring-held-preview-retry"
+              />
+            ) : (
+              <p role="alert" className="text-xs text-muted-foreground" data-testid="ring-held-preview-denied">
+                {t('updateRingForm.heldIndefinitely.previewFailed')}
+                {heldPreviewFailure.kind === 'forbidden' && <> {t('common:shared.accessDenied.message')}</>}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Zone C — Application rules (#8187): per-app block / pin, owned by the ring. */}

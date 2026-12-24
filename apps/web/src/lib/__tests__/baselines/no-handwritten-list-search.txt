@@ -22,7 +22,6 @@ components/integrations/HuntressIntegration.tsx
 components/integrations/Pax8Integration.tsx
 components/logs/LogSearch.tsx
 components/partner/PartnerDashboard.tsx
-components/patches/PatchComplianceView.tsx
 components/patches/PatchList.tsx
 components/patches/UpdateRingList.tsx
 components/psa/PsaConnectionList.tsx

@@ -8,7 +8,8 @@
     "allSources": "Toutes les sources",
     "currentSource": "Source : {{label}}",
     "sourceMissing": "Cette source n'existe plus. Elle a peut-être été supprimée.",
-    "sourceLoadFailed": "Impossible de charger cette source."
+    "sourceLoadFailed": "Impossible de charger cette source.",
+    "orgsLoadFailed": "Impossible de charger les organisations. Leurs noms et les choix des correspondances sont absents."
   },
   "common": {
     "continue": "Continuer",
