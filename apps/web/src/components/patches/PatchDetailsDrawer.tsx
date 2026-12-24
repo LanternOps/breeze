@@ -113,7 +113,7 @@ export default function PatchDetailsDrawer({ patchId, patch: listed, onClose, ..
         {patch ? (
           <PatchFacts patch={patch} {...ringProps} />
         ) : read.error?.kind === 'notFound' ? (
-          <NotFoundState object={t('patchDetails.object')} homeHref="#patches" testId="patch-details-not-found" />
+          <NotFoundState object={t('patchDetails.object')} homeHref="/patches" testId="patch-details-not-found" />
         ) : read.error ? (
           <LoadErrorState
             error={read.error}

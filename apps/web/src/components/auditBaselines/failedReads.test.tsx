@@ -88,7 +88,7 @@ describe('the next step where there is nothing yet', () => {
     render(<AuditBaselinesPage />);
     expect(await screen.findByTestId('audit-baselines-dashboard-empty')).toHaveTextContent('No compliance data yet');
     expect(screen.getByTestId('audit-baselines-open-list')).toHaveAttribute('href', '#baselines');
-    window.location.hash = 'baselines';
+    fireEvent.click(screen.getByTestId('audit-baselines-open-list'));
     expect(await screen.findByTestId('audit-baselines-empty')).toBeInTheDocument();
   });
 

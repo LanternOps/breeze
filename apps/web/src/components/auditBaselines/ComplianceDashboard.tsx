@@ -5,6 +5,7 @@ import { Monitor, CheckCircle2, AlertTriangle, BarChart3 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { EmptyState } from '../shared/EmptyState';
+import HashLink from '../shared/HashLink';
 import { useOrgStore } from '../../stores/orgStore';
 
 type BaselineSummary = {
@@ -105,13 +106,13 @@ export default function ComplianceDashboard() {
         title={t('auditBaselinesComplianceDashboard.empty.title')}
         description={t('auditBaselinesComplianceDashboard.empty.description')}
         action={
-          <a
-            href="#baselines"
+          <HashLink
+            hash="baselines"
             data-testid="audit-baselines-open-list"
             className="inline-flex items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
             {t('auditBaselinesComplianceDashboard.empty.action')}
-          </a>
+          </HashLink>
         }
         testId="audit-baselines-dashboard-empty"
       />
