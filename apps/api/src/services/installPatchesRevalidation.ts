@@ -1,8 +1,15 @@
 /**
- * Delivery-time eligibility re-check for queued `install_patches` commands
- * from a job that names its patches (#12493).
+ * Delivery-time re-check of queued `install_patches` commands. What is judged
+ * depends on where the install came from:
+ *  - a job that NAMES its patches: full eligibility, all or nothing (#12493,
+ *    next paragraphs);
+ *  - a job that does not (schedule, update ring, policy): manual decisions only,
+ *    patch by patch (MANUAL DECISIONS below);
+ *  - no job (a technician's install on the device, vulnerability remediation):
+ *    neither.
+ * The requester and the held versions are checked for all of them.
  *
- * The AI tool `manage_patches` action `install` creates a patch job with
+ * A JOB THAT NAMES ITS PATCHES. The AI tool `manage_patches` action `install` creates a patch job with
  * `patches.patchIds`. The executor judges those ids under the device's LIVE
  * patch policy and ring and, for an offline device, queues the install for up
  * to a week (`commandOfflinePolicy.ts`). The approval card and the intent's
@@ -28,11 +35,38 @@
  *    are on that savepoint; the resolver reads the ambient `db`, so it gets its
  *    own (`withDbTransaction`) or a SQL fault in it would fail the heartbeat.
  *
- * Not re-judged for eligibility (only the requester check below applies):
- * installs with no `patchJobId` (a technician's install on the device,
- * vulnerability remediation) and installs from a job without
- * `patches.patchIds` (scheduled, ring-driven and config-policy jobs, which are
- * not tied to an approved set).
+ * MANUAL DECISIONS. A job without `patches.patchIds` is not tied to an approved
+ * set: it installs what its ring let through on the day it ran. But when somebody
+ * declines or defers one of those patches while the device is offline, that
+ * person has said no to the patch, and the device follows it when it reconnects.
+ * So at delivery every patch of the command is judged by the one rule of
+ * `patchManualDecisions.ts`, for the ring the device is in NOW and for all rings:
+ *  - a patch that is declined, or deferred with the deferral still running or
+ *    open-ended, is left out, and the others are delivered. Unlike the approved
+ *    set above, nobody chose this set as a whole, and a computer that was away for
+ *    a week still needs its other security updates;
+ *  - with nothing left the command is cancelled
+ *    (`all_patches_left_out_by_decision`).
+ * Only a person's decision about the patch counts here. Everything else that can
+ * change meanwhile keeps its own mechanism: the ring's rules (approval, category,
+ * deferral days, app rules) were applied when the job ran and apply again at the
+ * next run, a queued run being superseded by the next one of its schedule; a
+ * deleted or disabled ring cancels its queued installs
+ * (updateRingQueuedWork.ts); a maintenance window holds the command at the claim;
+ * and a superseded or already installed patch is one the agent finds nothing to do
+ * for. Judging them here as well would cancel, at the first check-in, installs
+ * that nobody objected to.
+ *
+ * Leaving a patch out means narrowing the command's own payload: this module only
+ * says which payload to deliver, and `partitionClaimable` stores it in the claim's
+ * transaction, under the claim's row lock, so the two delivery legs cannot
+ * disagree, and records the patch on the job's result rows
+ * (`declined` / `deferred_by_decision`). Nothing signs or digests an
+ * `install_patches` payload, and what reads it later (the result handlers, the
+ * outcome ingest, the reaper, a claim after a failed push) must see what was
+ * delivered. What was left out stays on the payload (patchDecisionLeftOut.ts), so
+ * it is never read as installed or failed; a patch once left out does not come
+ * back when it is approved again before the delivery, the next run installs it.
  *
  * A `patchJobId` whose job row cannot be read is held, not delivered: on the
  * claim connection a deleted job and an invisible one look the same, and
@@ -68,23 +102,33 @@
  * COST. The re-check runs before the maintenance-window hold (a terminal
  * verdict must not be deferrable), so a listed install held by a window pays
  * one `patch_jobs` read plus the resolver's reads on each heartbeat until it
- * is delivered or cancelled. Unlisted installs pay the one `patch_jobs` read.
+ * is delivered or cancelled. An unlisted install pays the `patch_jobs` read and one
+ * read of the decisions about its patches (`patch_approvals_partner_patch_ring_unique`),
+ * none when it names no patch. Only when one of them is declined or deferred, and the
+ * ring decides whether that counts, is the device's ring resolved as well.
  */
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getCurrentDbAccessContext, hasDbAccessContext, withDbTransaction } from '../db';
-import { devices, organizations, patchJobs, patches } from '../db/schema';
+import { devices, organizations, patchApprovals, patchJobs, patches } from '../db/schema';
 import { requestedPatchIdsSchema } from './patchJobRequestedPatchIds';
 import {
   auditClaimCancels,
   registerCommandRevalidation,
   type ClaimCancelReason,
+  type CommandRevalidationCancel,
   type CommandRevalidationReader,
   type CommandRevalidationResult,
   type CommandRevalidationRow,
 } from './commandClaimEligibility';
 import { PERMISSIONS } from './permissions';
 import { revalidateRequesterPermission } from './scriptCommandRevalidation';
+import {
+  ALL_PATCHES_LEFT_OUT_BY_DECISION,
+  withoutDecidedPatches,
+  type PatchLeftOutReason,
+} from './patchDecisionLeftOut';
+import { resolveLatestManualDecisions, runningDeferralEnd, type ManualDecisionRow } from './patchManualDecisions';
 import { patchProviderKey, providerKeyString, type ProviderKey } from './patchOutcomes/providerKey';
 import { heldVersionsOf, loadHeldVersions, normalizeHeldVersion } from './patchHolds/resolver';
 
@@ -133,11 +177,14 @@ function deliveredPatchIds(payload: Record<string, unknown>): string[] {
  * uuid-shaped ids are written, capped, so a malformed payload cannot put
  * arbitrary text on the row.
  */
-function cancel(reasons: ReadonlyMap<string, string>): CommandRevalidationResult {
+function cancel(
+  reasons: ReadonlyMap<string, string>,
+  reason: ClaimCancelReason = REQUESTED_PATCHES_NO_LONGER_ELIGIBLE,
+): CommandRevalidationCancel {
   const entries = [...reasons].filter(([id]) => GUID.safeParse(id).success).sort(([a], [b]) => a.localeCompare(b));
   const kept = entries.slice(0, MAX_DETAIL_IDS);
   return {
-    cancel: REQUESTED_PATCHES_NO_LONGER_ELIGIBLE,
+    cancel: reason,
     recordReasonOnOwner: true,
     detail: {
       ineligiblePatchIds: kept.map(([id]) => id),
@@ -169,8 +216,8 @@ async function requesterRefusal(
  * second pooled connection); the agent's org context reads its own partner's
  * holds through the table's own-partner SELECT branch. A held version that is neither in that entry's `heldVersions`
  * nor confirmed for it (`payload.confirmedHeld`) means the agent would not know
- * to skip it, and a delivery cannot rewrite the payload: the command is
- * cancelled `held_versions_changed` with the packages and versions on the
+ * to skip it, and the entry's list is built with the command, not at delivery: the
+ * command is cancelled `held_versions_changed` with the packages and versions on the
  * detail (at most 20). A hold released since queueing changes nothing: the
  * agent just skips less. Automatic holds count unless the command was built
  * with them switched off (`payload.followAutomaticHolds === false`, the ring's
@@ -273,11 +320,90 @@ export async function revalidateInstallPatchesForDelivery(
   row: CommandRevalidationRow,
 ): Promise<CommandRevalidationResult> {
   const earlier = await revalidateRequesterAndJob(reader, row);
-  if (earlier !== null) return earlier;
-  return heldVersionsRefusal(reader, row, payloadRecord(row.payload) ?? {});
+  const narrowed = typeof earlier === 'object' && earlier !== null && 'narrowedPayload' in earlier && !('cancel' in earlier)
+    ? earlier
+    : null;
+  if (earlier !== null && !narrowed) return earlier;
+  // On what would be delivered: a held version of a patch left out matters to nobody.
+  const held = await heldVersionsRefusal(reader, row, narrowed?.narrowedPayload ?? payloadRecord(row.payload) ?? {});
+  if (held === null) return narrowed;
+  // The rest is cancelled for the hold; the patches left out keep their own reason.
+  return narrowed && typeof held === 'object' && 'cancel' in held ? { ...held, ...narrowed } : held;
 }
 
-/** The requester and (for a job that names its patches) eligibility checks, #12493. */
+/**
+ * MANUAL DECISIONS (module comment): the command without the patches somebody
+ * declined or deferred since it was queued. Null = nobody did.
+ *
+ * One statement reads the job organization's partner and that partner's
+ * decisions; the partner is on every row, also when there is no decision, because
+ * outside system scope only a context of that partner sees them. Without it "no
+ * decision" could mean "not visible", so the command is held.
+ */
+async function narrowByDecisions(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+  payload: Record<string, unknown>,
+  jobOrgId: string,
+): Promise<CommandRevalidationResult> {
+  const patchIds = deliveredPatchIds(payload).filter((id) => GUID.safeParse(id).success);
+  if (patchIds.length === 0) return null;
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx || !hasDbAccessContext()) {
+    throw new Error(`install_patches ${row.id}: no DB context on the claim; not judging decisions`);
+  }
+  const read = await reader
+    .select({
+      partnerId: organizations.partnerId,
+      patchId: patchApprovals.patchId,
+      status: patchApprovals.status,
+      ringId: patchApprovals.ringId,
+      updatedAt: patchApprovals.updatedAt,
+      deferUntil: patchApprovals.deferUntil,
+    })
+    .from(organizations)
+    .leftJoin(patchApprovals, and(
+      eq(patchApprovals.partnerId, organizations.partnerId),
+      inArray(patchApprovals.patchId, patchIds),
+      inArray(patchApprovals.status, ['approved', 'rejected', 'deferred']),
+    ))
+    .where(eq(organizations.id, jobOrgId));
+  const partnerId = read[0]?.partnerId;
+  if (!partnerId || (ctx.scope !== 'system' && ctx.currentPartnerId !== partnerId)) {
+    throw new Error(`install_patches ${row.id}: claim context cannot read the device partner's patch decisions; not judging them`);
+  }
+
+  const now = new Date();
+  const decisions = read.flatMap(({ patchId, status, ...decision }): ManualDecisionRow[] =>
+    (patchId && status ? [{ ...decision, patchId, status }] : []));
+  // Only a patch with a decline or a running deferral somewhere can be left out.
+  const objected = new Set(decisions
+    .filter((d) => d.status === 'rejected' || runningDeferralEnd(d, now) !== undefined)
+    .map((d) => d.patchId));
+  if (objected.size === 0) return null;
+  const rows = decisions.filter((d) => objected.has(d.patchId));
+
+  let ringId: string | null = null;
+  if (rows.some((d) => d.ringId !== null)) {
+    // DYNAMIC and in its own savepoint, both for the reasons given in
+    // `revalidateRequesterAndJob` below. A policy without a usable ring resolves
+    // to none: the decisions for all rings still count.
+    const { resolveDevicePatchEvaluation } = await import('./patchEligibility');
+    ringId = (await withDbTransaction(() => resolveDevicePatchEvaluation(row.deviceId))).config.ringId;
+  }
+  const { declined, deferred } = resolveLatestManualDecisions(rows, { ringId }, now);
+  const leftOut = new Map<string, PatchLeftOutReason>([
+    ...[...declined].map((id) => [id, 'declined'] as const),
+    ...[...deferred.keys()].map((id) => [id, 'deferred_by_decision'] as const),
+  ]);
+  if (leftOut.size === 0) return null;
+  const narrowedPayload = withoutDecidedPatches(payload, leftOut);
+  return deliveredPatchIds(narrowedPayload).length > 0
+    ? { narrowedPayload }
+    : { ...cancel(leftOut, ALL_PATCHES_LEFT_OUT_BY_DECISION), narrowedPayload };
+}
+
+/** The requester and, for an install from a job, what the job's kind is judged for. */
 async function revalidateRequesterAndJob(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
@@ -321,8 +447,8 @@ async function revalidateRequesterAndJob(
     // Not "no list": an unreadable snapshot could be a listed job's.
     throw new Error(`install_patches ${row.id}: patch job ${patchJobId.data} has a malformed patches snapshot`);
   }
-  // No list: a scheduled, ring-driven or config-policy job. Unchanged.
-  if (jobPatches.patchIds === undefined) return null;
+  // No list: a scheduled, ring-driven or config-policy job.
+  if (jobPatches.patchIds === undefined) return narrowByDecisions(reader, row, payload, job.orgId);
 
   const delivered = deliveredPatchIds(payload);
   const requested = requestedPatchIdsSchema.safeParse(jobPatches.patchIds);

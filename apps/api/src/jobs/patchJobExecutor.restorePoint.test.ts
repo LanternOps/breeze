@@ -113,7 +113,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/patchEligibility', () => ({
   resolveApprovedPatchesForDevice: vi.fn(),
-  areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+  whyNoPendingPatchInstalls: vi.fn(async () => null),
 }));
 
 vi.mock('../services/patchRebootHandler', () => ({

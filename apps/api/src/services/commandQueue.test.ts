@@ -1849,6 +1849,22 @@ describe('command queue service', () => {
       expect(result.status).toBe('completed');
     });
 
+    it('pushes the payload the claim narrowed, not the one it queued', async () => {
+      vi.useFakeTimers();
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'claimed', id: 'cmd-x', executedAt: new Date(), agentId: 'agent-1', payload: { path: '/narrowed' },
+      });
+      vi.mocked(sendCommandToAgent).mockReturnValueOnce(true);
+
+      const promise = executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+      await vi.advanceTimersByTimeAsync(2000);
+      await promise;
+
+      expect(vi.mocked(sendCommandToAgent).mock.calls[0]![1]).toMatchObject({ payload: { path: '/narrowed' } });
+    });
+
     it('skips dispatch entirely when the push claim reports not_claimable', async () => {
       // Simulates another worker (or the heartbeat path) having already
       // claimed the command. The send path must be a no-op so we don't

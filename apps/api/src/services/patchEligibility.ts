@@ -49,6 +49,7 @@ import { getVendorLaneDelivery, type VendorLaneDelivery, type VendorManagedClass
 import { captureException } from './sentry';
 import { loadHeldVersions } from './patchHolds/resolver';
 import type { HeldVersionIndex } from './patchHolds/match';
+import { leftOutReasonOf } from './patchDecisionLeftOut';
 import { patchProviderKey, type ProviderKey } from './patchOutcomes/providerKey';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from './patchManualDecisions';
 import { EFFECTIVE_PATCH_CATEGORY_SQL, EFFECTIVE_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
@@ -618,22 +619,24 @@ export async function resolveApprovedPatchesForDevice(
 }
 
 /**
- * True when the device has pending updates and EVERY one of them was excluded
- * by the vendor-lane rule (#11243). The executor asks this only after
- * `resolveApprovedPatchesForDevice` came back empty, so the job history can say
- * "left to the vendor lane" instead of "nothing approved". Any other reason
- * among the exclusions (deferral, no approval, ...) means a tech still has an
- * action to take, so this stays false.
+ * The one cause that keeps EVERY pending update of the device out, or null when
+ * there is none (nothing pending, or different causes). The executor asks this
+ * only after `resolveApprovedPatchesForDevice` came back empty, so the job
+ * history does not say "nothing approved" when that is not why:
+ *  - `vendor_lane`: all left to a vendor lane (#11243);
+ *  - `decisions`: all declined or deferred by somebody.
+ * Any other reason among them (no approval, a ring rule, ...) is one a tech can
+ * act on, so the answer stays null.
  */
-export async function areAllPendingPatchesManagedByVendorLane(
+export async function whyNoPendingPatchInstalls(
   deviceId: string,
   orgId: string,
   ringConfig: ApprovalEvaluationConfig
-): Promise<boolean> {
-  const verdict = await evaluatePatchInstallEligibility({ deviceId, orgId, config: ringConfig });
-  return verdict.eligible.length === 0
-    && verdict.ineligible.length > 0
-    && verdict.ineligible.every((i) => i.reason === 'managed_by_vendor_updates');
+): Promise<'vendor_lane' | 'decisions' | null> {
+  const { eligible, ineligible } = await evaluatePatchInstallEligibility({ deviceId, orgId, config: ringConfig });
+  if (eligible.length > 0 || ineligible.length === 0) return null;
+  if (ineligible.every((i) => i.reason === 'managed_by_vendor_updates')) return 'vendor_lane';
+  return ineligible.every((i) => leftOutReasonOf(i.reason) !== null) ? 'decisions' : null;
 }
 
 // Strict shape for one stored ring categoryRules entry — the same shape the

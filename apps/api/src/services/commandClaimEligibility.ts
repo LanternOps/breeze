@@ -10,6 +10,7 @@ import type { OsFloorHoldReason } from './agentOsFloor';
 import {
   commandStoredAsCancelled,
   propagateCancelledDeviceCommands,
+  propagateNarrowedDeviceCommand,
   type DeviceCommandCancelSubject,
 } from './commandCancelPropagation';
 import { createAuditLogAsync } from './auditService';
@@ -25,6 +26,7 @@ import { commandsWithLiveVerification } from './callerVerification/commandEligib
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { ALL_PATCHES_LEFT_OUT_BY_DECISION } from './patchDecisionLeftOut';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
@@ -77,6 +79,13 @@ export type ClaimCancelReason =
    * is built with the current list (services/installPatchesRevalidation.ts).
    */
   | 'held_versions_changed'
+  /**
+   * Every patch of a queued install (from a job that does not name its patches)
+   * was declined or deferred after it was queued, so nothing is left to install
+   * (services/installPatchesRevalidation.ts). Some of them: the install is
+   * delivered without those ({@link CommandRevalidationNarrowed}).
+   */
+  | typeof ALL_PATCHES_LEFT_OUT_BY_DECISION
   /**
    * #12321: the row carries the server-only BitLocker-suspend key without the
    * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
@@ -215,6 +224,8 @@ export type ClaimCancellation = {
   /** A sentence for the command history, written as `result.error` (#14375 lock). */
   error?: string;
   recordReasonOnOwner?: true;
+  /** What the claim left out before it cancelled the rest ({@link CommandRevalidationCancel}). */
+  narrowedPayload?: Readonly<Record<string, unknown>>;
 };
 
 export type ClaimPartition = {
@@ -387,23 +398,35 @@ export type CommandRevalidationHold = { readonly hold: RevalidationHoldReason };
  *  - `recordReasonOnOwner` also writes the reason on the owning record where
  *    the type has one (an install's `patch_job_results` rows), instead of the
  *    generic `cancelled` every other claim cancel leaves there.
+ *  - `narrowedPayload` is stored before the cancel, when the revalidation had
+ *    already left a part of the command out for a reason of its own.
  */
 export type CommandRevalidationCancel = {
   readonly cancel: ClaimCancelReason;
   readonly detail: Readonly<Record<string, unknown>>;
   readonly recordReasonOnOwner?: true;
+  readonly narrowedPayload?: Readonly<Record<string, unknown>>;
 };
+/**
+ * Deliver the command with this payload instead of the stored one: a part of it
+ * may not go out any more, the rest must. {@link partitionClaimable} stores it in
+ * the claim's own transaction, before the row is delivered, so the agent, a later
+ * claim of a row that was given back, and every reader of the finished command see
+ * the same payload; and it records on the owning rows what was left out.
+ */
+export type CommandRevalidationNarrowed = { readonly narrowedPayload: Readonly<Record<string, unknown>> };
 export type CommandRevalidationResult =
   | ClaimCancelReason
   | CommandRevalidationHold
   | CommandRevalidationCancel
+  | CommandRevalidationNarrowed
   | null;
 
 /**
  * Re-derive a queued command's authority from live rows. Returns `null` to
- * deliver, the cancel reason that terminalises the row, or a hold. A
- * revalidation must never write: cancellation is the caller's, inside its own
- * claim transaction. `execute` / `transaction` are there only for savepointed
+ * deliver, the cancel reason that terminalises the row, a hold, or the narrower
+ * payload to deliver. A revalidation must never write: cancelling and storing a
+ * payload are the caller's, inside its own claim transaction. `execute` / `transaction` are there only for savepointed
  * reads through SECURITY DEFINER resolvers on the claim's own connection (the
  * agent's org-scoped context cannot see partner-level rows, and escalating to a
  * system context would borrow a second pooled connection — #1105).
@@ -831,7 +854,8 @@ async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecut
  * radius is one command inside the same partner.
  *
  * `held` rows are left `pending` and untouched; `cancelled` rows are terminal
- * with their payload erased.
+ * with their payload erased. A `claimable` row carries the payload to deliver,
+ * which a revalidation may have narrowed.
  *
  * The requester's CURRENT permission, org and site are re-checked for a row that
  * carries a captured requester (#5137, commandAuthorizationSubject.ts) and for
@@ -852,6 +876,8 @@ export async function partitionClaimable(
   const claimable: ClaimCandidate[] = [];
   const cancelled: ClaimCancellation[] = [];
   const held: Array<{ id: string; reason: ClaimHoldReason }> = [];
+  // Payloads a revalidation narrowed, stored below for the rows that do go out.
+  const narrowed = new Map<string, Readonly<Record<string, unknown>>>();
   const requesterActive = new Map<string, boolean | 'error'>();
   // One read per batch for every captured requester in it, made by the first
   // row that needs it and shared with its outcome, a failure included. No
@@ -1098,13 +1124,17 @@ export async function partitionClaimable(
           reason: revalidation.cancel,
           detail: revalidation.detail,
           ...(revalidation.recordReasonOnOwner ? { recordReasonOnOwner: true as const } : {}),
+          ...(revalidation.narrowedPayload ? { narrowedPayload: revalidation.narrowedPayload } : {}),
         });
-      } else {
-        held.push({ id: row.id, reason: revalidation.hold });
+        continue;
       }
-      continue;
-    }
-    if (revalidation) {
+      if ('hold' in revalidation) {
+        held.push({ id: row.id, reason: revalidation.hold });
+        continue;
+      }
+      // Still to pass the checks below; a held row keeps its payload.
+      narrowed.set(row.id, revalidation.narrowedPayload);
+    } else if (revalidation) {
       cancelled.push({ id: row.id, reason: revalidation });
       continue;
     }
@@ -1223,12 +1253,39 @@ export async function partitionClaimable(
     }
   }
 
+  // Only now is it known which rows go out. The caller holds their row locks, so
+  // the other delivery leg reads either the stored payload or this one.
+  for (const row of [...claimable]) {
+    const payload = narrowed.get(row.id);
+    if (!payload) continue;
+    const [stored] = await tx
+      .update(deviceCommands)
+      .set({ payload })
+      .where(and(eq(deviceCommands.id, row.id), eq(deviceCommands.status, 'pending')))
+      .returning({ id: deviceCommands.id });
+    if (!stored) {
+      // No longer `pending`, so it is not ours to deliver, least of all whole.
+      claimable.splice(claimable.findIndex(({ id }) => id === row.id), 1);
+      held.push({ id: row.id, reason: 'eligibility_check_failed' });
+      continue;
+    }
+    claimable[claimable.findIndex(({ id }) => id === row.id)] = { ...row, payload };
+    await propagateNarrowedDeviceCommand({ type: row.type, deviceId: device.id, payload, completedAt: new Date(), executor: tx });
+  }
+
   if (cancelled.length > 0) {
     const completedAt = new Date();
     const byId = new Map(rows.map((r) => [r.id, r]));
     const flipped: DeviceCommandCancelSubject[] = [];
     const auditSubjects: ClaimCancelAuditSubject[] = [];
     for (const c of cancelled) {
+      if (c.narrowedPayload) {
+        // First, so that the erasure below still decides what a terminal row keeps.
+        await tx
+          .update(deviceCommands)
+          .set({ payload: c.narrowedPayload })
+          .where(and(eq(deviceCommands.id, c.id), eq(deviceCommands.status, 'pending')));
+      }
       const [updated] = await tx
         .update(deviceCommands)
         .set({
@@ -1254,9 +1311,10 @@ export async function partitionClaimable(
       if (!updated) continue;
       const source = byId.get(c.id);
       if (!source) continue;
+      const cancelledPayload = c.narrowedPayload ?? source.payload;
       const payload =
-        source.payload && typeof source.payload === 'object' && !Array.isArray(source.payload)
-          ? (source.payload as Record<string, unknown>)
+        cancelledPayload && typeof cancelledPayload === 'object' && !Array.isArray(cancelledPayload)
+          ? (cancelledPayload as Record<string, unknown>)
           : null;
       // A revoked requester is audited and named whatever the type.
       const audited = claimCancelAuditTypes.has(source.type) || c.reason === AUTHORIZATION_REVOKED_REASON;

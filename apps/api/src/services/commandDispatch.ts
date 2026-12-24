@@ -63,6 +63,8 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   the record would speak for deliveries it does not know of. The one-shot
  *   delivery (services/wisp/unattendedDelivery.ts) leaves it out: its command
  *   must never be sent again, and without a record it never is.
+ *   `payload` is set only when the claim narrowed the command: the caller sends
+ *   it in place of the one it queued.
  * - `cancelled`: claim-time eligibility TERMINALISED the row (and its owning
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.
@@ -75,7 +77,7 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   claim (which then owns its delivery).
  */
 export type PushClaimOutcome =
-  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date }
+  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date; payload?: Record<string, unknown> }
   | { status: 'cancelled'; id: string; reason: ClaimCancelReason }
   | { status: 'held'; id: string; reason: ClaimHoldReason | 'claim_lock_conflict' }
   | { status: 'not_claimable'; id: string };
@@ -230,7 +232,8 @@ async function claimInSavepoint(
     if (cancel) return { status: 'cancelled', id: commandId, reason: cancel.reason };
     const hold = held.find((h) => h.id === candidate.id);
     if (hold) return { status: 'held', id: commandId, reason: hold.reason };
-    if (!claimable.some((c) => c.id === candidate.id)) return { status: 'not_claimable', id: commandId };
+    const claimed = claimable.find((c) => c.id === candidate.id);
+    if (!claimed) return { status: 'not_claimable', id: commandId };
 
     const flipped = await tx
       .update(deviceCommands)
@@ -266,6 +269,7 @@ async function claimInSavepoint(
     return {
       status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId,
       ...(commandReconcileEnabledForOrg(candidate.deviceOrgId) ? { recordUnder: executedAt } : {}),
+      ...(claimed.payload !== candidate.payload ? { payload: claimed.payload as Record<string, unknown> } : {}),
     };
   });
 }

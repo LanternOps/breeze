@@ -115,6 +115,8 @@ describe('PatchJobDetail', () => {
           skipped('f', 'requested_patches_not_eligible'),
           skipped('g', 'invalid_patch_ids'),
           skipped('h', 'requested_patches_no_longer_eligible'),
+          skipped('i', 'declined'),
+          skipped('j', 'all_patches_left_out_by_decision'),
         ],
       },
     }));
@@ -147,6 +149,11 @@ describe('PatchJobDetail', () => {
     // #12493: a queued AI install cancelled at delivery because a patch stopped being eligible.
     expect(screen.getByTestId('patch-job-result-skip-reason-h')).toHaveTextContent(
       'Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.',
+    );
+    // Left out for a decision, which is not the same as nobody having approved it.
+    expect(screen.getByTestId('patch-job-result-skip-reason-i')).toHaveTextContent('Skipped: somebody declined this patch.');
+    expect(screen.getByTestId('patch-job-result-skip-reason-j')).toHaveTextContent(
+      'Skipped: every update for this device was declined or deferred by somebody, so nothing was installed.',
     );
   });
 

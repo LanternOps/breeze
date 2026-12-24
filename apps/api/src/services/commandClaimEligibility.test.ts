@@ -10,6 +10,7 @@ const {
   whereMock,
   returningMock,
   propagateMock,
+  propagateNarrowedMock,
   captureExceptionMock,
 } = vi.hoisted(() => ({
   assertAllowedMock: vi.fn(),
@@ -20,6 +21,7 @@ const {
   whereMock: vi.fn(),
   returningMock: vi.fn(),
   propagateMock: vi.fn(),
+  propagateNarrowedMock: vi.fn(),
   captureExceptionMock: vi.fn(),
 }));
 
@@ -73,6 +75,7 @@ vi.mock('./sentry', () => ({ captureException: (...a: unknown[]) => captureExcep
 // Mocked at the seam so this suite can assert exactly which rows reach it.
 vi.mock('./commandCancelPropagation', () => ({
   propagateCancelledDeviceCommands: (...a: unknown[]) => propagateMock(...(a as [])),
+  propagateNarrowedDeviceCommand: (...a: unknown[]) => propagateNarrowedMock(...(a as [])),
 }));
 // #12169 — the minimum-OS read is its own unit (agentOsFloorCommands.test.ts);
 // here only its verdict is a seam. Which types it covers stays real.
@@ -720,6 +723,55 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     } finally {
       __resetCommandRevalidationsForTests();
     }
+  });
+
+  describe('a revalidation that narrows the payload', () => {
+    const payload = { patchJobId: 'job-1', patchIds: ['p1', 'p2'] };
+    const narrowedPayload = { patchJobId: 'job-1', patchIds: ['p2'], leftOutByDecision: { p1: 'declined' } };
+    const install = (over: Partial<Row> = {}) => row({ id: 'inst', type: 'install_patches', payload, ...over });
+    beforeEach(() => registerCommandRevalidation('install_patches', async () => ({ narrowedPayload })));
+
+    it('stores it while the row is pending, records it on the owning rows, and delivers it', async () => {
+      const r = await partitionClaimable(tx(), device, [install(), row({ id: 'plain' })]);
+      expect(r.claimable.map(({ id, payload: p }) => [id, p])).toEqual([['inst', narrowedPayload], ['plain', null]]);
+      expect(r).toMatchObject({ cancelled: [], held: [] });
+      expect(setMock.mock.calls).toEqual([[{ payload: narrowedPayload }]]);
+      expect(new PgDialect().sqlToQuery(whereMock.mock.calls[0]![0]).params).toEqual(expect.arrayContaining(['inst', 'pending']));
+      expect(propagateNarrowedMock).toHaveBeenCalledTimes(1);
+      expect(propagateNarrowedMock.mock.calls[0]![0]).toMatchObject({ type: 'install_patches', deviceId: 'd1', payload: narrowedPayload });
+    });
+
+    it('a row that is no longer pending is held, never delivered whole', async () => {
+      const handle = tx();
+      returningMock.mockResolvedValue([]);
+      const r = await partitionClaimable(handle, device, [install()]);
+      expect(r.claimable).toEqual([]);
+      expect(r.held).toEqual([{ id: 'inst', reason: 'eligibility_check_failed' }]);
+      expect(propagateNarrowedMock).not.toHaveBeenCalled();
+    });
+
+    it('a row that a later check holds keeps the stored payload', async () => {
+      registerTypeHold('install_patches', async () => true);
+      const r = await partitionClaimable(tx(), device, [install()]);
+      expect(r.held).toHaveLength(1);
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(propagateNarrowedMock).not.toHaveBeenCalled();
+    });
+
+    it('with a cancel it is stored first, and the owning rows are closed from it', async () => {
+      __resetCommandRevalidationsForTests();
+      registerCommandRevalidation('install_patches', async () => ({
+        cancel: 'all_patches_left_out_by_decision', detail: {}, recordReasonOnOwner: true, narrowedPayload,
+      }));
+      const r = await partitionClaimable(tx(), device, [install()]);
+      expect(r.claimable).toEqual([]);
+      expect(setMock.mock.calls[0]).toEqual([{ payload: narrowedPayload }]);
+      expect(setMock.mock.calls[1]![0]).toMatchObject({ status: 'cancelled' });
+      const [subjects] = propagateMock.mock.calls[0] as [Array<Record<string, unknown>>];
+      expect(subjects).toEqual([
+        { id: 'inst', type: 'install_patches', payload: narrowedPayload, patchCancelReason: 'all_patches_left_out_by_decision' },
+      ]);
+    });
   });
 
   it('holds a pending caller_verify row (does not cancel it) while the workstation tier is off, passes it with the flag on', async () => {
