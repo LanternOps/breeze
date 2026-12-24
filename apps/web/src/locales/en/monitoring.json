@@ -17,6 +17,7 @@
     "description": "Watch a condition, respond on the device, notify, and escalate when it keeps happening.",
     "new": "New monitor",
     "empty": "No monitors yet.",
+    "emptyDescription": "Create a monitor to watch a condition on your devices and raise an alert when it is met.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -257,6 +258,7 @@
       "scriptsFailed": "The scripts could not be loaded.",
       "softwareFailed": "The software titles could not be loaded.",
       "aiAgentsFailed": "The AI agents could not be loaded.",
+      "testDevicesFailed": "The devices could not be loaded.",
       "truncated": "Only the first {{shown}} entries are listed.",
       "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
@@ -432,6 +434,7 @@
     "detachConfirm": "Detach from {{policy}}?",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
+      "loadSites": "Couldn't load sites.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
@@ -547,8 +550,11 @@
       "title": "No activity yet",
       "body": "This monitor hasn't evaluated any device yet."
     },
+    "loadFailed": "The activity of this monitor could not be loaded.",
     "episodes": {
       "title": "Episodes",
+      "empty": "No episodes on this device yet.",
+      "loadFailed": "The episodes of this device could not be loaded.",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
@@ -583,7 +589,7 @@
       "title": "Policies with legacy rules",
       "loading": "Loading policies…",
       "empty": "No policy carries inline alert rules, watches or alert-triggered automations.",
-      "error": "Couldn't load the policies with legacy rules. Refresh to try again."
+      "error": "The policies with legacy rules could not be loaded."
     },
     "title": "Needs conversion",
     "description": "Inline alert rules, service/process watches and alert-triggered automations on this policy have not been converted to monitors yet. Converting retires the source row in place; nothing is deleted.",
@@ -643,6 +649,7 @@
       "undo": "Undo",
       "more": "Load more",
       "empty": "No conversion history.",
+      "loadFailed": "The conversion history could not be loaded.",
       "system": "System",
       "unknownUser": "Unknown user",
       "reverted": "Reverted",

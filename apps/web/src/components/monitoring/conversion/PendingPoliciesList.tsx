@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
+import { LoadErrorState } from '../../shared/states/LoadErrorState';
+import { StateRegion } from '../../shared/states/StateRegion';
 import { fetchPendingCounts, type PendingCounts } from './conversionApi';
 
 /**
@@ -9,20 +12,34 @@ import { fetchPendingCounts, type PendingCounts } from './conversionApi';
  */
 export default function PendingPoliciesList({ orgId, revision }: { orgId: string | null; revision?: number }) {
   const { t } = useTranslation(['monitoring']);
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'error' } | { status: 'ready'; data: PendingCounts }>({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; error: LoadError } | { status: 'ready'; data: PendingCounts }>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
     fetchPendingCounts(orgId)
       .then((data) => { if (!cancelled) setState({ status: 'ready', data }); })
-      .catch(() => { if (!cancelled) setState({ status: 'error' }); });
+      .catch((err: unknown) => {
+        const error = loadErrorFromThrown(err);
+        // Null: the session ended and the auth redirect takes over.
+        if (!cancelled && error) setState({ status: 'error', error });
+      });
     return () => { cancelled = true; };
-  }, [orgId, revision]);
-  if (state.status === 'loading') return <p className="text-sm text-muted-foreground">{t('monitoring:conversion.pendingPolicies.loading')}</p>;
-  if (state.status === 'error') return <p className="text-sm text-destructive" role="alert" data-testid="pending-policies-error">{t('monitoring:conversion.pendingPolicies.error')}</p>;
+  }, [orgId, revision, attempt]);
+  const region = (content: ReactNode) => <StateRegion label={t('monitoring:conversion.pendingPolicies.title')}>{content}</StateRegion>;
+  if (state.status === 'loading') return region(<p data-state-loading="" className="text-sm text-muted-foreground">{t('monitoring:conversion.pendingPolicies.loading')}</p>);
+  if (state.status === 'error') return region(
+    <LoadErrorState
+      error={state.error}
+      onRetry={() => setAttempt((n) => n + 1)}
+      title={t('monitoring:conversion.pendingPolicies.error')}
+      size="sm"
+      testId="pending-policies-error"
+    />,
+  );
   const pending = state.data.pendingPolicies ?? [];
-  if (pending.length === 0) return <p className="text-sm text-muted-foreground" data-testid="pending-policies-empty">{t('monitoring:conversion.pendingPolicies.empty')}</p>;
-  return (
+  if (pending.length === 0) return region(<p className="text-sm text-muted-foreground" data-testid="pending-policies-empty">{t('monitoring:conversion.pendingPolicies.empty')}</p>);
+  return region(
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">{t('monitoring:conversion.pendingPolicies.title')}</h2>
       <ul className="divide-y rounded-md border bg-card">
@@ -32,6 +49,6 @@ export default function PendingPoliciesList({ orgId, revision }: { orgId: string
           </li>
         ))}
       </ul>
-    </section>
+    </section>,
   );
 }
