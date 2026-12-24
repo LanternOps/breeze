@@ -177,8 +177,16 @@ func TestWindowsGDIFallbackStartsOnItsDisplay(t *testing.T) {
 			if c.OnSecureDesktop() == tc.ordinary {
 				t.Errorf("OnSecureDesktop = %v on an ordinary desktop: %v", c.OnSecureDesktop(), tc.ordinary)
 			}
-			if !c.startedOnFallback {
-				t.Error("the first desktop check will not tell the session")
+
+			// The first check tells the session on the ordinary desktop, whatever
+			// was assumed. The next one, half a second later, does not.
+			c.noteDesktopCheckLocked(false, c.OnSecureDesktop())
+			if !c.ConsumeDesktopSwitch() {
+				t.Error("the first desktop check did not tell the session")
+			}
+			c.noteDesktopCheckLocked(false, false)
+			if c.ConsumeDesktopSwitch() {
+				t.Error("the second desktop check told the session again")
 			}
 		})
 	}

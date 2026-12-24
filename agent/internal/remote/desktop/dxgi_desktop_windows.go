@@ -284,10 +284,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		} else if c.gdiFallback != nil {
 			c.settleFallbackLocked(onSecure)
 		}
-		if desktopCheckSignals(onSecure, wasSecure, c.startedOnFallback) {
-			c.desktopSwitchFlag.Store(true)
-		}
-		c.startedOnFallback = false
+		c.noteDesktopCheckLocked(onSecure, wasSecure)
 		if inputDesk != 0 {
 			procCloseDesktop.Call(inputDesk)
 		}
@@ -368,6 +365,16 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.gdiNoFrameCount = 0
 	}
 	return true
+}
+
+// noteDesktopCheckLocked tells the session what a desktop check found, if it
+// has to know. The start on the fallback counts for one check only: each signal
+// releases held input. Caller holds c.mu.
+func (c *dxgiCapturer) noteDesktopCheckLocked(onSecure, wasSecure bool) {
+	if desktopCheckSignals(onSecure, wasSecure, c.startedOnFallback) {
+		c.desktopSwitchFlag.Store(true)
+	}
+	c.startedOnFallback = false
 }
 
 // settleFallbackLocked brings an active fallback in line with the desktop the
@@ -480,6 +487,7 @@ func (c *dxgiCapturer) ForceReattach() {
 
 	c.secureDesktopFlag.Store(onSecure)
 	c.desktopSwitchFlag.Store(true)
+	c.startedOnFallback = false
 
 	if onSecure {
 		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
