@@ -11,9 +11,7 @@ import PatchesPage from './PatchesPage';
 import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }),

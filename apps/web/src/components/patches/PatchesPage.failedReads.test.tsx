@@ -3,9 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/orgStore', () => {

@@ -25,7 +25,11 @@ import {
   type GroupFinding,
   type SoftwareGroupDetail,
 } from '../../lib/api/vulnerabilities';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 
 const ACTION_BTN =
   'inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
@@ -37,7 +41,7 @@ function fmtEpss(value: number | null): string {
 }
 
 /** Per-device drill-down state: findings load lazily the first time a device is expanded. */
-type Expansion = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; findings: GroupFinding[] };
+type Expansion = { status: 'loading' } | { status: 'error'; failure: LoadError } | { status: 'ready'; findings: GroupFinding[] };
 
 /**
  * Software-group drawer (#2262). The remediation unit is the DEVICE: one
@@ -58,9 +62,10 @@ export function SoftwareGroupDrawer({
   onSelectCve: (cveId: string) => void;
 }) {
   const { t } = useTranslation('vulnerabilities');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [detail, setDetail] = useState<SoftwareGroupDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<LoadError | null>(null);
+  // What `detail` was read for: it outlives a failed refresh of the same record only.
+  const readFor = useRef<string | null>(null);
   // Selection is by DEVICE id; only devices with open findings are selectable.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Record<string, Expansion>>({});
@@ -90,18 +95,21 @@ export function SoftwareGroupDrawer({
         const findings = await fetchSoftwareGroupDeviceFindings(groupKey, deviceId);
         setExpanded((prev) => (deviceId in prev ? { ...prev, [deviceId]: { status: 'ready', findings } } : prev));
       } catch (err) {
-        const message = err instanceof Error && err.message ? err.message : stableT('softwareGroupDrawer.device.loadError');
-        setExpanded((prev) => (deviceId in prev ? { ...prev, [deviceId]: { status: 'error', message } } : prev));
+        const failure = loadErrorFromThrown(err);
+        if (!failure) return;
+        setExpanded((prev) => (deviceId in prev ? { ...prev, [deviceId]: { status: 'error', failure } } : prev));
       }
     },
-    [groupKey, stableT],
+    [groupKey],
   );
 
   const load = useCallback(async () => {
-    setError(null);
+    if (readFor.current !== groupKey) setFailure(null);
     try {
       const d = await fetchSoftwareGroupDetail(groupKey);
       setDetail(d);
+      readFor.current = groupKey;
+      setFailure(null);
       // Pre-select devices with OPEN findings — they're the actionable ones.
       setSelected(new Set(d.devices.filter((dev) => dev.openFindingIds.length > 0).map((dev) => dev.deviceId)));
       // Refresh any open drill-downs so statuses match the reloaded rollup.
@@ -112,10 +120,18 @@ export function SoftwareGroupDrawer({
         if (stillPresent.has(deviceId)) void loadDeviceFindings(deviceId);
       }
     } catch (err) {
-      setDetail(null);
-      setError(err instanceof Error ? err.message : stableT('softwareGroupDrawer.errors.load'));
+      const next = loadErrorFromThrown(err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!next) return;
+      if (readFor.current !== groupKey || next.kind === 'forbidden' || next.kind === 'notFound') {
+        readFor.current = null;
+        setDetail(null);
+      }
+      // What was ticked may have changed on the server: it is ticked anew once read.
+      setSelected(new Set());
+      setFailure(next);
     }
-  }, [groupKey, stableT, loadDeviceFindings]);
+  }, [groupKey, loadDeviceFindings]);
 
   useEffect(() => {
     void load();
@@ -221,17 +237,15 @@ export function SoftwareGroupDrawer({
   return (
     <Drawer open onClose={onClose} title={title} width="max-w-xl" dataTestId="vuln-software-drawer" closeDisabled={busy !== null}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {error && (
-          <div
-            data-testid="vuln-drawer-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="vuln-drawer-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
+        <StateRegion label={t('softwareGroupDrawer.titleFallback')} className="empty:hidden">
+          {!failure && !detail && <LoadingState layout="block" testId="vuln-drawer-loading" />}
+          {failure && !detail && (
+            <LoadErrorState error={failure} onRetry={() => { setFailure(null); void load(); }} title={t('softwareGroupDrawer.errors.load')} testId="vuln-drawer-error" />
+          )}
+          {failure && detail && (
+            <ReadFailed variant="warning" message={t('common:stateParts.error.refreshFailed')} onRetry={load} testId="vuln-drawer-stale" retryTestId="vuln-drawer-stale-retry" />
+          )}
+        </StateRegion>
 
         {detail && (
           <>
@@ -360,17 +374,21 @@ export function SoftwareGroupDrawer({
                           <p className="mt-2 pl-7 text-xs text-muted-foreground">{t('softwareGroupDrawer.device.loading')}</p>
                         )}
                         {expansion?.status === 'error' && (
-                          <p data-testid={`vuln-device-findings-error-${d.deviceId}`} className="mt-2 pl-7 text-xs text-red-600 dark:text-red-400">
-                            {expansion.message}{' '}
-                            <button
-                              type="button"
-                              data-testid={`vuln-device-findings-retry-${d.deviceId}`}
-                              className="font-medium underline"
-                              onClick={() => void loadDeviceFindings(d.deviceId)}
-                            >
-                              {t('common:actions.retry')}
-                            </button>
-                          </p>
+                          <div className="mt-2 pl-7">
+                            {expansion.failure.retryable ? (
+                              <ReadFailed
+                                message={t('softwareGroupDrawer.device.loadError')}
+                                onRetry={() => loadDeviceFindings(d.deviceId)}
+                                testId={`vuln-device-findings-error-${d.deviceId}`}
+                                retryTestId={`vuln-device-findings-retry-${d.deviceId}`}
+                              />
+                            ) : (
+                              <p role="alert" className="text-xs text-muted-foreground" data-testid={`vuln-device-findings-error-${d.deviceId}`}>
+                                {t('softwareGroupDrawer.device.loadError')}{' '}
+                                {expansion.failure.kind === 'forbidden' ? t('common:shared.accessDenied.message') : expansion.failure.message}
+                              </p>
+                            )}
+                          </div>
                         )}
                         {expansion?.status === 'ready' && (
                           <ul data-testid={`vuln-device-findings-${d.deviceId}`} className="mt-2 space-y-1 border-l pl-4 ml-2">

@@ -169,7 +169,7 @@ export default function EdrSummaryPanel() {
                 label={t("securityEdrSummaryPanel.sentineloneActiveThreats")}
                 value={s1.summary.activeThreats}
                 variant={s1.summary.activeThreats > 0 ? "danger" : "success"}
-                detail={`${s1.summary.highOrCriticalThreats} high/critical`}
+                detail={t("securityEdrSummaryPanel.highOrCriticalCount", { count: s1.summary.highOrCriticalThreats })}
               />
             </div>
             <div data-testid="edr-card-s1-coverage">
@@ -177,7 +177,7 @@ export default function EdrSummaryPanel() {
                 icon={ShieldCheck}
                 label={t("securityEdrSummaryPanel.sentineloneAgents")}
                 value={`${s1.summary.mappedDevices}/${s1.summary.totalAgents}`}
-                detail={`${s1.summary.infectedAgents} infected`}
+                detail={t("securityEdrSummaryPanel.infectedCount", { count: s1.summary.infectedAgents })}
                 variant={s1.summary.infectedAgents > 0 ? "warning" : "default"}
               />
             </div>
@@ -199,7 +199,10 @@ export default function EdrSummaryPanel() {
                 icon={ShieldCheck}
                 label={t("securityEdrSummaryPanel.huntressAgents")}
                 value={`${huntress.coverage.mappedAgents}/${huntress.coverage.totalAgents}`}
-                detail={`${huntress.coverage.offlineAgents} offline, ${huntress.coverage.unmappedAgents} unmapped`}
+                detail={[
+                  t("securityEdrSummaryPanel.offlineCount", { count: huntress.coverage.offlineAgents }),
+                  t("securityEdrSummaryPanel.unmappedCount", { count: huntress.coverage.unmappedAgents }),
+                ].join(", ")}
                 variant={
                   huntress.coverage.unmappedAgents > 0 ? "warning" : "default"
                 }

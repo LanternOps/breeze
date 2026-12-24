@@ -2,7 +2,8 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { fetchMock, toastMock, authState, claimsState } = vi.hoisted(() => ({
+const { fetchMock, toastMock, authState, claimsState, orgStore } = vi.hoisted(() => ({
+  orgStore: { organizations: [] as unknown[], organizationsFailure: null as string | null, fetchOrganizations: vi.fn() },
   fetchMock: vi.fn(),
   toastMock: vi.fn(),
   authState: { canManagePartnerWide: true as boolean | undefined },
@@ -17,10 +18,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => claimsState.value }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector({
-    organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Acme', status: 'active' }],
-    fetchOrganizations: async () => undefined,
-  }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector(orgStore),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
@@ -51,6 +49,9 @@ function setHash(hash: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(orgStore, {
+    organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Acme', status: 'active' }], organizationsFailure: null,
+  });
   authState.canManagePartnerWide = true;
   claimsState.value = { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9' } };
   setHash('');
@@ -285,5 +286,37 @@ describe('TicketImportPage — a read that failed is said', () => {
     await screen.findByTestId('ticket-import-connect');
     await act(async () => { answer(json(500, { error: 'boom' })); });
     expect(screen.queryByText(/Could not load the runs of this source/)).toBeNull();
+  });
+});
+
+describe('TicketImportPage — the organizations could not be read', () => {
+  const lose = (denied: boolean) => Object.assign(orgStore, { organizations: [], organizationsFailure: denied ? 'denied' : 'failed' });
+
+  it('says it on the list and on a step, and Retry reads them again', async () => {
+    lose(false);
+    route();
+    render(<TicketImportPage />);
+    expect(await screen.findByTestId('ticket-import-orgs-failed')).toHaveTextContent('The organizations could not be loaded.');
+    orgStore.fetchOrganizations.mockClear();
+    fireEvent.click(screen.getByTestId('ticket-import-orgs-failed-retry'));
+    expect(orgStore.fetchOrganizations).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByTestId(`ticket-import-source-open-${SOURCE_ID}`));
+    expect(await screen.findByTestId('ticket-import-preflight')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-import-orgs-failed')).toBeInTheDocument();
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    lose(true);
+    route();
+    render(<TicketImportPage />);
+    expect(await screen.findByTestId('ticket-import-orgs-failed')).toHaveTextContent(/permission/);
+    expect(screen.queryByTestId('ticket-import-orgs-failed-retry')).toBeNull();
+  });
+
+  it('says nothing while they are known', async () => {
+    route();
+    render(<TicketImportPage />);
+    await screen.findByTestId(`ticket-import-source-open-${SOURCE_ID}`);
+    expect(screen.queryByTestId('ticket-import-orgs-failed')).toBeNull();
   });
 });

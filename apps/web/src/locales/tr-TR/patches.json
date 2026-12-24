@@ -52,25 +52,14 @@
     "checkingAccess": "Erişiminiz kontrol ediliyor..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Bilinmiyor",
     "emptyValue": "—",
-    "searchPlaceholder": "Cihazları arayın...",
-    "showing": "{{total}} / {{shown}} gösteriliyor",
     "empty": "Cihaz bulunamadı.",
-    "emptyFiltered": "Filtrelerinizle eşleşen cihaz yok.",
     "errors": {
-      "fetchData": "Yama verileri getirilemedi",
-      "summary": "Tüm cihazların toplamları yüklenemedi.",
-      "loadPendingPatches": "Cihaz için bekleyen yamalar yüklenemedi {{deviceId}}"
+      "summary": "Tüm cihazların toplamları yüklenemedi."
     },
     "actions": {
-      "tryAgain": "Tekrar deneyin",
       "export": "Dışa aktar",
       "refreshCompliance": "Uyumluluk verilerini yenile",
-      "clear": "Temizle",
-      "scan": "Tara",
-      "install": "Yükle",
-      "installCount": "Yükle ({{count}})",
       "view": "Görüntüle"
     },
     "export": {
@@ -97,43 +86,16 @@
       "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
       "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi"
     },
-    "filters": {
-      "allDevices": "Tüm Cihazlar ({{count}})",
-      "statusFilterLabel": "Uyumluluk durumuna göre filtrele",
-      "pendingPatches": "Bekleyen Yamalar ({{count}})",
-      "critical": "Kritik ({{count}})",
-      "failed": "Başarısız Kurulumlar ({{count}})",
-      "pendingReboot": "Yeniden Başlatma Bekleniyor ({{count}})",
-      "thirdPartyPending": "3. Taraf Beklemede ({{count}})",
-      "compliant": "Uyumlu ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} seçildi",
-      "selectAll": "Tümünü seç",
-      "deselectAll": "Tümünün seçimini kaldır",
-      "selectDevice": "{{name}} seçeneğini seçin",
-      "deselectDevice": "{{name}} seçimini kaldır"
-    },
     "table": {
-      "device": "Cihaz",
       "status": "Durum",
       "approved": "Onaylandı",
-      "approvedTitle": "Kurulum için onaylanan olağanüstü yamalar",
       "pendingApproval": "Onay Bekleniyor",
-      "pendingApprovalTitle": "Öne çıkan yamalar hâlâ onay bekliyor",
       "failed": "Başarısız",
-      "failedTitle": "Son kurulum denemesi başarısız olan bekleyen yamalar",
       "osPatches": "İşletim Sistemi Yamaları",
-      "osPatchesTitle": "Windows Update, Apple veya Linux paket yöneticilerinden olağanüstü güncellemeler",
       "thirdParty": "3. Taraf",
-      "thirdPartyTitle": "Üçüncü taraf veya özel kaynaklardan gelen olağanüstü güncellemeler",
       "critical": "Kritik",
-      "criticalTitle": "Kritik önem derecesine sahip olağanüstü yamalar",
       "lastActivity": "Son Etkinlik",
-      "lastActivityTitle": "En son yama yükleme veya tarama etkinliği",
-      "reboot": "Yeniden başlat",
-      "rebootTitle": "İşletim sistemi, herhangi bir nedenden ötürü bekleyen bir yeniden başlatma rapor ediyor (Windows güncellemeler, CBS, bekleyen dosya yeniden adlandırmaları); acente tarafından bildirildi. Çevrimdışı cihazlar için bu, son check-in sırasındaki durumu yansıtır.",
-      "actions": "Eylemler"
+      "reboot": "Yeniden başlat"
     },
     "status": {
       "ok": "Tamam",
@@ -163,7 +125,6 @@
     },
     "confirm": {
       "title": "Filo işlemini onaylayın",
-      "selectedOrganization": "seçilen kuruluş",
       "scanAction": "Yamaları tarayın",
       "installAction": "Yamaları yükleyin",
       "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
@@ -172,11 +133,6 @@
       "chosen": "Yamalar sekmesinde seçilenler: {{patches}}",
       "leftOut_one": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}.",
       "leftOut_other": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}."
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} / {{total}}",
-      "previous": "Önceki sayfa",
-      "next": "Sonraki sayfa"
     },
     "quickFilters": {
       "needsPatches": "Bekleyen Yamalar",
@@ -230,7 +186,6 @@
   },
   "patchInstallHistory": {
     "title": "Yama İşlem Geçmişi",
-    "loading": "Yama geçmişi yükleniyor...",
     "empty": "Hiçbir yama işlemi bulunamadı.",
     "emptyValue": "--",
     "unknownPatch": "Bilinmeyen yama",
@@ -240,10 +195,8 @@
       "fetchHistory": "Yama geçmişi getirilemedi"
     },
     "actions": {
-      "retry": "Tekrar dene",
       "refresh": "Yenile",
-      "refreshing": "Yenileniyor...",
-      "clearFilters": "Filtreleri temizle"
+      "refreshing": "Yenileniyor..."
     },
     "filters": {
       "allTypes": "Tüm Türler",
@@ -476,8 +429,7 @@
       "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
       "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
-      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}.",
-      "fetchJobsSentence": "Yama işleri yüklenemedi."
+      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
@@ -536,7 +488,6 @@
   },
   "patchJobsList": {
     "empty": "Henüz yama işi yok. Politikalar, güncelleme halkaları veya Breeze AI tarafından oluşturulan işler burada görünecek.",
-    "loading": "Yama işleri yükleniyor...",
     "columns": {
       "name": "İş",
       "status": "Durum",
@@ -558,14 +509,10 @@
     "createdBySystem": "Sistem",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Tekrar dene",
       "previousPage": "Önceki",
       "nextPage": "Sonraki"
     },
-    "pagination": "Sayfa {{page}} / {{totalPages}}",
-    "filters": {
-      "allStatuses": "Tüm durumlar"
-    }
+    "pagination": "Sayfa {{page}} / {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Yama işi",
@@ -614,7 +561,8 @@
     },
     "errors": {
       "load": "Yama işi yüklenemedi"
-    }
+    },
+    "object": "yama işi"
   },
   "ringSelector": {
     "label": "Güncelleme Zil Sesi:",
@@ -733,7 +681,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Başarısız olan sürümleri beklet",
-        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu her yerde kurmayı bırakır."
+        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu o kuruluşta, ikinci bir kuruluş da bildirdiğinde tüm kuruluşlarda kurmayı bırakır."
       },
       "restorePrevious": {
         "label": "Bir güncelleme uygulamayı kaldırırsa önceki sürümü geri koy",
@@ -742,7 +690,8 @@
     },
     "heldIndefinitely": {
       "count": "Yayın tarihi olmayan bekleyen yamalar: {{patches}} (bekleyen cihaz: {{devices}})",
-      "explanation": "Bekletme süresi yayın tarihinden başlar; bu ayarlarla bu yamalar için hiç bitmez. Siz manuel olarak onaylayana kadar bekletilirler."
+      "explanation": "Bekletme süresi yayın tarihinden başlar; bu ayarlarla bu yamalar için hiç bitmez. Siz manuel olarak onaylayana kadar bekletilirler.",
+      "previewFailed": "Bu halkanın bitiş tarihi olmadan beklettiği yamaların sayısı yüklenemedi."
     }
   },
   "updateRingList": {

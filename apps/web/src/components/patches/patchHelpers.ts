@@ -1,5 +1,7 @@
 import type { Patch, PatchSeverity, PatchApprovalStatus, PatchInstallFailure } from './PatchList';
-import { DEFAULT_RING_FEATURE_UPDATES, type RingFeatureUpdates, type UpdateRingItem } from './UpdateRingList';
+import type { RingFeatureUpdates, UpdateRingItem } from './UpdateRingList';
+
+const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
 const severityMap: Record<string, PatchSeverity> = {
   critical: 'critical',
@@ -253,36 +255,6 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
   };
 }
 
-export type DevicePatchRow = {
-  id: string;
-  hostname: string;
-  /** Operator-set name from /devices; the UI leads with it when set (#9533). */
-  displayName?: string;
-  osType: string;
-  lastSeenAt?: string;
-  pendingPatches: number;
-  approvedMissing: number;
-  unapprovedMissing: number;
-  /** Outstanding patches whose latest install attempt failed (#7214). Disjoint from approved/unapprovedMissing. */
-  failedMissing: number;
-  criticalMissing: number;
-  importantMissing: number;
-  osMissing: number;
-  thirdPartyMissing: number;
-  lastInstalledAt?: string;
-  lastScannedAt?: string;
-  pendingReboot: boolean;
-  /** W06: distinct container images behind their registry tag; a stale image is an outstanding update. */
-  staleImages?: number;
-  /** Device status from the /devices API ('online' | 'offline' | ...). Used to
-   *  mute the pending-reboot badge for offline devices, whose reboot flag is
-   *  frozen at the last heartbeat and may be stale (#2219). */
-  status?: string;
-  /** The org this device belongs to, as returned by the /devices API. Used to
-   *  derive the true target scope for bulk-action confirmation messages. */
-  orgId?: string;
-};
-
 export function formatRelativeTime(isoString: string): string {
   const date = new Date(isoString);
   const now = new Date();
@@ -414,13 +386,4 @@ export function normalizeCompliance(raw: Record<string, unknown>): PatchComplian
     importantSummary,
     devicesNeedingPatches
   };
-}
-
-/**
- * A device needs updates when it has an outstanding OS/software patch or a
- * container image behind its registry tag (W06, spec §10.1 — the API's
- * compliant-device count uses the same rule).
- */
-export function deviceNeedsUpdates(device: Pick<DevicePatchRow, 'pendingPatches' | 'staleImages'>): boolean {
-  return device.pendingPatches > 0 || (device.staleImages ?? 0) > 0;
 }

@@ -1471,7 +1471,8 @@
         "nameNotRead": "Selección guardada, no se pudo leer su nombre"
       },
       "removedDone": "Se quitó de esta política",
-      "resetToParentDone": "Se restableció: vuelve a aplicarse la configuración de la política principal"
+      "resetToParentDone": "Se restableció: vuelve a aplicarse la configuración de la política principal",
+      "linkedPolicyFailed": "No se pudo cargar la política vinculada."
     },
     "featureNames": {
       "patch": {
@@ -2228,7 +2229,8 @@
       "managerUnavailableSummary_other": "A {{count}} dispositivos les falta su gestor de paquetes. Es una tarea de configuración única del dispositivo: instala winget (Windows) o Homebrew (macOS) en ellos; hasta entonces, todas las implementaciones con gestor de paquetes fallarán.",
       "countedOnThisPage": "Contados solo en esta página.",
       "managerUnavailableNoneOnPage": "A ningún dispositivo de esta página le falta su gestor de paquetes. Las demás páginas no se cuentan.",
-      "deviceOutputTail": "Salida del dispositivo (últimas líneas)"
+      "deviceOutputTail": "Salida del dispositivo (últimas líneas)",
+      "object": "implementación"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "Se omitió {{count}} dispositivo preseleccionado: está en cuarentena.",
@@ -2987,5 +2989,10 @@
     "object": "política de configuración",
     "changingState": "Se está cambiando el estado de la política.",
     "unsavedKept": "Se conservan sus cambios sin guardar."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "No se pudo leer la conexión de Microsoft 365.",
+    "librariesFailed": "No se pudieron leer las bibliotecas de SharePoint.",
+    "label": "Bibliotecas de SharePoint"
   }
 }

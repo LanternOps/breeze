@@ -9,6 +9,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -111,13 +112,6 @@ describe('PatchJobsList', () => {
     await within(screen.getByTestId('responsive-table-desktop')).findByText('Monthly ring rollout');
   });
 
-  it('a refusal says that access is missing, without a retry', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'nope' }, false, 403));
-    render(<PatchJobsList onSelectJob={vi.fn()} />);
-    expect(await screen.findByTestId('patch-jobs-failed')).toHaveTextContent('Access denied');
-    expect(screen.queryByRole('button')).toBeNull();
-  });
-
   it('shows a local date in place of the raw time in a job name', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({
       data: [{ ...JOB_1, name: 'Bulk patch install - 2026-12-24T07:44:33.467Z' }], pagination: { page: 1, limit: 25, total: 1 },
@@ -127,12 +121,55 @@ describe('PatchJobsList', () => {
     expect(table.getByText(`Bulk patch install - ${formatDateTime('2026-12-24T07:44:33.467Z')}`)).toBeInTheDocument();
     expect(screen.queryByText(/T07:44:33/)).toBeNull();
   });
+});
 
-  it('shows an error with retry when the fetch fails', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'nope' }, false, 500));
+describe('PatchJobsList reads that fail', () => {
+  const FAULTS: [string, () => Promise<Response>][] = [
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 500', () => Promise.resolve(makeJsonResponse({}, false, 500))],
+    ['an answer without a list', () => Promise.resolve(makeJsonResponse({}))],
+  ];
+  beforeEach(() => { fetchMock.mockReset(); });
 
+  it.each(FAULTS)('%s is not "no jobs", and Retry reads again', async (_name, fault) => {
+    fetchMock.mockImplementation(fault);
     render(<PatchJobsList onSelectJob={vi.fn()} />);
+    expect(await screen.findByTestId('patch-jobs-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-jobs-empty')).toBeNull();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [JOB_1], pagination: { total: 1 } }));
+    fireEvent.click(screen.getByTestId('patch-jobs-error-retry'));
+    expect(await screen.findByTestId('patch-job-row-job-1')).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText('The patch jobs could not be loaded.')).toBeInTheDocument();
+  it('a refusal says that access is missing, without Retry', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({}, false, 403));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    expect(await screen.findByTestId('patch-jobs-denied')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a page that cannot be read shows no rows of another page, and the pager leads back', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('page=1&')
+      ? makeJsonResponse({ data: [JOB_1], pagination: { total: 30 } })
+      : makeJsonResponse({}, false, 500)));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-job-row-job-1');
+    fireEvent.click(screen.getByTestId('patch-jobs-next-page'));
+    expect(await screen.findByTestId('patch-jobs-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-job-row-job-1')).toBeNull();
+    fireEvent.click(screen.getByTestId('patch-jobs-prev-page'));
+    expect(await screen.findByTestId('patch-job-row-job-1')).toBeInTheDocument();
+  });
+
+  it('goes to the last page when the list became shorter', async () => {
+    let total = 30;
+    fetchMock.mockImplementation(async (url) => makeJsonResponse(String(url).includes('page=1&')
+      ? { data: [JOB_1], pagination: { total } } : { data: [], pagination: { total: (total = 1) } }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-job-row-job-1');
+    fireEvent.click(screen.getByTestId('patch-jobs-next-page'));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('page=1&'))).toHaveLength(2));
+    expect(await screen.findByTestId('patch-job-row-job-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-jobs-empty')).toBeNull();
   });
 });

@@ -3421,7 +3421,8 @@
       "title": "Der Inhalt konnte nicht geladen werden",
       "timeoutTitle": "Das Laden hat zu lange gedauert",
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
     },
     "noMatch": {
       "title": "Keine passenden Ergebnisse",

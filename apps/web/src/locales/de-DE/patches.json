@@ -52,25 +52,14 @@
     "checkingAccess": "Zugriff wird geprüft..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Unbekannt",
     "emptyValue": "—",
-    "searchPlaceholder": "Geräte suchen...",
-    "showing": "{{shown}} von {{total}} angezeigt",
     "empty": "Keine Geräte gefunden.",
-    "emptyFiltered": "Keine Geräte entsprechen den Filtern.",
     "errors": {
-      "fetchData": "Patch-Daten konnten nicht abgerufen werden",
-      "summary": "Die Summen aller Geräte konnten nicht geladen werden.",
-      "loadPendingPatches": "Ausstehende Patches für Gerät {{deviceId}} konnten nicht geladen werden"
+      "summary": "Die Summen aller Geräte konnten nicht geladen werden."
     },
     "actions": {
-      "tryAgain": "Erneut versuchen",
       "export": "Exportieren",
       "refreshCompliance": "Compliance-Daten aktualisieren",
-      "clear": "Zurücksetzen",
-      "scan": "Scannen",
-      "install": "Installieren",
-      "installCount": "Installieren ({{count}})",
       "view": "Anzeigen"
     },
     "export": {
@@ -97,43 +86,16 @@
       "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
       "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft"
     },
-    "filters": {
-      "allDevices": "Alle Geräte ({{count}})",
-      "statusFilterLabel": "Compliance-Status filtern",
-      "pendingPatches": "Ausstehende Patches ({{count}})",
-      "critical": "Kritisch ({{count}})",
-      "failed": "Fehlgeschlagene Installationen ({{count}})",
-      "pendingReboot": "Ausstehender Neustart ({{count}})",
-      "thirdPartyPending": "Ausstehende Drittanbieter-Patches ({{count}})",
-      "compliant": "Konform ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} ausgewählt",
-      "selectAll": "Alle auswählen",
-      "deselectAll": "Auswahl für alle aufheben",
-      "selectDevice": "{{name}} auswählen",
-      "deselectDevice": "Auswahl für {{name}} aufheben"
-    },
     "table": {
-      "device": "Gerät",
       "status": "Status",
       "approved": "Freigegeben",
-      "approvedTitle": "Ausstehende Patches, die zur Installation freigegeben sind",
       "pendingApproval": "Freigabe ausstehend",
-      "pendingApprovalTitle": "Ausstehende Patches, deren Freigabe noch aussteht",
       "failed": "Fehlgeschlagen",
-      "failedTitle": "Ausstehende Patches, deren letzter Installationsversuch fehlgeschlagen ist",
       "osPatches": "OS-Patches",
-      "osPatchesTitle": "Ausstehende Updates von Windows Update, Apple oder Linux-Paketmanagern",
       "thirdParty": "Drittanbieter",
-      "thirdPartyTitle": "Ausstehende Updates aus Drittanbieter- oder benutzerdefinierten Quellen",
       "critical": "Kritisch",
-      "criticalTitle": "Ausstehende Patches mit kritischem Schweregrad",
       "lastActivity": "Letzte Aktivität",
-      "lastActivityTitle": "Letzte Patch-Installations- oder Scanaktivität",
-      "reboot": "Neustart",
-      "rebootTitle": "Das Betriebssystem meldet einen ausstehenden Neustart – unabhängig von der Ursache (Windows-Updates, CBS, ausstehende Dateiumbenennungen); vom Agenten gemeldet. Bei Offline-Geräten entspricht dies dem Stand bei der letzten Rückmeldung.",
-      "actions": "Aktionen"
+      "reboot": "Neustart"
     },
     "status": {
       "ok": "Okay",
@@ -163,7 +125,6 @@
     },
     "confirm": {
       "title": "Flottenaktion bestätigen",
-      "selectedOrganization": "der ausgewählten Organisation",
       "scanAction": "Nach Patches suchen",
       "installAction": "Patches installieren",
       "messageOne": "Aktion „{{action}}“ auf {{count}} Gerät in {{org}} ausführen?",
@@ -172,11 +133,6 @@
       "chosen": "Auf der Registerkarte „Patches“ ausgewählt: {{patches}}",
       "leftOut_one": "{{count}} der {{ticked}} markierten Geräte wird ausgelassen: {{reason}}.",
       "leftOut_other": "{{count}} der {{ticked}} markierten Geräte werden ausgelassen: {{reason}}."
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} von {{total}}",
-      "previous": "Vorherige Seite",
-      "next": "Nächste Seite"
     },
     "quickFilters": {
       "needsPatches": "Ausstehende Patches",
@@ -230,7 +186,6 @@
   },
   "patchInstallHistory": {
     "title": "Verlauf der Patch-Vorgänge",
-    "loading": "Patch-Verlauf wird geladen...",
     "empty": "Keine Patch-Vorgänge gefunden.",
     "emptyValue": "--",
     "unknownPatch": "Unbekannter Patch",
@@ -240,10 +195,8 @@
       "fetchHistory": "Patch-Verlauf konnte nicht abgerufen werden"
     },
     "actions": {
-      "retry": "Erneut versuchen",
       "refresh": "Aktualisieren",
-      "refreshing": "Wird aktualisiert...",
-      "clearFilters": "Filter zurücksetzen"
+      "refreshing": "Wird aktualisiert..."
     },
     "filters": {
       "allTypes": "Alle Typen",
@@ -476,8 +429,7 @@
       "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
       "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}.",
       "declineStopped": "Nicht gesendet: {{notSent}}. Abgebrochen, weil der Server mehrmals in Folge nicht geantwortet hat.",
-      "declineNotKnown": "Keine Antwort, daher nicht bekannt: {{unknown}}.",
-      "fetchJobsSentence": "Die Patch-Jobs konnten nicht geladen werden."
+      "declineNotKnown": "Keine Antwort, daher nicht bekannt: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
@@ -536,7 +488,6 @@
   },
   "patchJobsList": {
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
-    "loading": "Patch-Jobs werden geladen...",
     "columns": {
       "name": "Job",
       "status": "Status",
@@ -558,14 +509,10 @@
     "createdBySystem": "System",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Erneut versuchen",
       "previousPage": "Zurück",
       "nextPage": "Weiter"
     },
-    "pagination": "Seite {{page}} von {{totalPages}}",
-    "filters": {
-      "allStatuses": "Alle Status"
-    }
+    "pagination": "Seite {{page}} von {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Patch-Job",
@@ -614,7 +561,8 @@
     },
     "errors": {
       "load": "Patch-Job konnte nicht geladen werden"
-    }
+    },
+    "object": "Patch-Job"
   },
   "ringSelector": {
     "label": "Updatering:",
@@ -733,7 +681,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Fehlschlagende Versionen sperren",
-        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie nirgends mehr."
+        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie in dieser Organisation nicht mehr und in keiner Organisation mehr, sobald eine zweite sie meldet."
       },
       "restorePrevious": {
         "label": "Vorherige Version zurückspielen, wenn ein Update die App entfernt",
@@ -742,7 +690,8 @@
     },
     "heldIndefinitely": {
       "count": "Ausstehende Patches ohne Veröffentlichungsdatum: {{patches}} (wartende Geräte: {{devices}})",
-      "explanation": "Die Zurückhaltung zählt ab dem Veröffentlichungsdatum und endet mit diesen Einstellungen für diese Patches nie. Sie bleiben zurückgehalten, bis Sie sie manuell freigeben."
+      "explanation": "Die Zurückhaltung zählt ab dem Veröffentlichungsdatum und endet mit diesen Einstellungen für diese Patches nie. Sie bleiben zurückgehalten, bis Sie sie manuell freigeben.",
+      "previewFailed": "Die Anzahl der Patches, die dieser Ring ohne Enddatum zurückhält, konnte nicht geladen werden."
     }
   },
   "updateRingList": {

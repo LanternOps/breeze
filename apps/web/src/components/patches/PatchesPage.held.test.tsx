@@ -5,9 +5,7 @@ import '@/lib/i18n';
 // #13079: the ring list counts the patches a ring holds forever, and the count
 // opens those patches; the filter lives in the hash (`#patches&held=<ring id>`).
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [] });

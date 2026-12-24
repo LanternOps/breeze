@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField } from '../shared/ResponsiveTable';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
 import '../../lib/i18n';
-import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { useKnownTotal } from '../shared/list/useKnownTotal';
+import { EmptyState, ReadRegion, readBody, useRead } from '../shared/states';
 import { patchJobName } from './patchJobName';
 import { PATCH_CHIP } from './patchChips';
 
@@ -52,45 +52,31 @@ function normalizeJob(row: Record<string, unknown>): PatchJobRow {
   };
 }
 
+async function loadJobs(url: string): Promise<{ jobs: PatchJobRow[]; total: number }> {
+  const body = await readBody<{ pagination?: { total?: unknown } } | null>(await fetchWithAuth(url));
+  if (!hasList(body, 'jobs', 'items')) throw new Error('patch jobs: the answer has no list');
+  const jobs = asList<Record<string, unknown>>(body, 'jobs', 'items').map(normalizeJob);
+  return { jobs, total: Number(body?.pagination?.total) || jobs.length };
+}
+
 type PatchJobsListProps = {
   onSelectJob: (jobId: string) => void;
 };
 
 export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
   const { t } = useTranslation('patches');
-  const [jobs, setJobs] = useState<PatchJobRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<LoadError | null>(null);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-
-  const fetchJobs = useCallback(async (requestedPage: number) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await fetchWithAuth(`/patches/jobs?page=${requestedPage}&limit=${JOBS_PAGE_LIMIT}`);
-      if (!response.ok) {
-        if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
-      }
-      const data = await response.json();
-      const rows = asList(data, 'jobs', 'items');
-      setJobs(Array.isArray(rows) ? rows.map((r) => normalizeJob(r as Record<string, unknown>)) : []);
-      const pagination = (data?.pagination ?? {}) as { total?: unknown };
-      setTotal(Number(pagination.total) || 0);
-    } catch (err) {
-      setJobs([]);
-      setError(loadErrorFromThrown(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchJobs(page);
-  }, [fetchJobs, page]);
-
+  const read = useRead(`/patches/jobs?page=${page}&limit=${JOBS_PAGE_LIMIT}`, loadJobs);
+  const total = useKnownTotal('patch-jobs', read.data?.total ?? null) ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / JOBS_PAGE_LIMIT));
+  // The list became shorter than the page on screen: that is no empty list.
+  const pastEnd = read.data !== null && page > totalPages;
+  useEffect(() => {
+    if (pastEnd) setPage(totalPages);
+  }, [pastEnd, totalPages]);
+
+  // Not after a failure: another page may well be readable.
+  const turning = read.data === null && !read.error;
 
   const renderDevices = (job: PatchJobRow) =>
     job.devicesFailed > 0
@@ -103,38 +89,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
 
   const renderDate = (value: string | null) => (value ? formatDateTime(value) : t('patchJobsList.notScheduled'));
 
-  if (loading && jobs.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('patchJobsList.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && jobs.length === 0) {
-    return (
-      <LoadErrorState
-        error={error}
-        onRetry={() => void fetchJobs(page)}
-        title={t('patchesPage.errors.fetchJobsSentence')}
-        testId="patch-jobs-failed"
-      />
-    );
-  }
-
-  if (jobs.length === 0) {
-    return (
-      <div data-testid="patch-jobs-empty" className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-        {t('patchJobsList.empty')}
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
+  const drawJobs = (jobs: PatchJobRow[]) => (
       <ResponsiveTable
         table={
           <table className="w-full text-sm" data-testid="patch-jobs-table">
@@ -193,6 +148,21 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
           </>
         }
       />
+  );
+
+  return (
+    <div className="space-y-4">
+      <ReadRegion
+        read={pastEnd ? { ...read, data: null } : read}
+        label={t('patchesPage.tabs.jobs')}
+        errorTitle={t('patchesPage.errors.fetchJobs')}
+        layout="rows"
+        testId="patch-jobs"
+      >
+        {({ jobs }) => (jobs.length === 0
+          ? <EmptyState title={t('patchJobsList.empty')} testId="patch-jobs-empty" />
+          : drawJobs(jobs))}
+      </ReadRegion>
 
       {totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -200,7 +170,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
             type="button"
             data-testid="patch-jobs-prev-page"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || loading}
+            disabled={page <= 1 || turning}
             className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -211,7 +181,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
             type="button"
             data-testid="patch-jobs-next-page"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page >= totalPages || loading}
+            disabled={page >= totalPages || turning}
             className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('patchJobsList.actions.nextPage')}

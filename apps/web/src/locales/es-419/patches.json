@@ -52,25 +52,14 @@
     "checkingAccess": "Verificando tu acceso..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Desconocido",
     "emptyValue": "—",
-    "searchPlaceholder": "Buscar dispositivos...",
-    "showing": "Mostrando {{shown}} de {{total}}",
     "empty": "No se encontraron dispositivos.",
-    "emptyFiltered": "Ningún dispositivo coincide con sus filtros.",
     "errors": {
-      "fetchData": "No se pudieron recuperar los datos del parche",
-      "summary": "No se pudieron cargar los totales de todos los dispositivos.",
-      "loadPendingPatches": "No se pudieron cargar los parches pendientes para el dispositivo {{deviceId}}"
+      "summary": "No se pudieron cargar los totales de todos los dispositivos."
     },
     "actions": {
-      "tryAgain": "Intentar otra vez",
       "export": "Exportar",
       "refreshCompliance": "Actualizar datos de cumplimiento",
-      "clear": "Limpiar",
-      "scan": "Escanear",
-      "install": "Instalar",
-      "installCount": "Instalar ({{count}})",
       "view": "Ver"
     },
     "export": {
@@ -97,43 +86,16 @@
       "imagesNotChecked_one": "{{count}} imagen de contenedor sin verificar",
       "imagesNotChecked_other": "{{count}} imágenes de contenedor sin verificar"
     },
-    "filters": {
-      "allDevices": "Todos los dispositivos ({{count}})",
-      "statusFilterLabel": "Filtrar por estado de cumplimiento",
-      "pendingPatches": "Parches pendientes ({{count}})",
-      "critical": "Crítico ({{count}})",
-      "failed": "Instalaciones fallidas ({{count}})",
-      "pendingReboot": "Reinicio pendiente ({{count}})",
-      "thirdPartyPending": "Pendiente de terceros ({{count}})",
-      "compliant": "Cumple ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} seleccionado",
-      "selectAll": "Seleccionar todo",
-      "deselectAll": "Deseleccionar todo",
-      "selectDevice": "Seleccione {{name}}",
-      "deselectDevice": "Deseleccionar {{name}}"
-    },
     "table": {
-      "device": "Dispositivo",
       "status": "Estado",
       "approved": "Aprobado",
-      "approvedTitle": "Parches excepcionales aprobados para su instalación",
       "pendingApproval": "Pendiente de aprobación",
-      "pendingApprovalTitle": "Parches destacados aún pendientes de aprobación",
       "failed": "Fallidos",
-      "failedTitle": "Parches pendientes cuyo último intento de instalación falló",
       "osPatches": "Parches OS",
-      "osPatchesTitle": "Actualizaciones destacadas de los administradores de paquetes Windows Update, Apple o Linux",
       "thirdParty": "Tercero",
-      "thirdPartyTitle": "Actualizaciones destacadas de fuentes personalizadas o de terceros",
       "critical": "Crítico",
-      "criticalTitle": "Parches sobresalientes clasificados como de gravedad crítica",
       "lastActivity": "Última actividad",
-      "lastActivityTitle": "Actividad de escaneo o aplicación de parches más reciente",
-      "reboot": "Reiniciar",
-      "rebootTitle": "OS informa un reinicio pendiente: cualquier causa (actualizaciones de Windows, CBS, cambios de nombre de archivos pendientes); informado por el agente. Para dispositivos fuera de línea, esto refleja el estado en su último registro.",
-      "actions": "Acciones"
+      "reboot": "Reiniciar"
     },
     "status": {
       "ok": "OK",
@@ -163,7 +125,6 @@
     },
     "confirm": {
       "title": "Confirmar acción de flota",
-      "selectedOrganization": "la organización seleccionada",
       "scanAction": "Buscar parches",
       "installAction": "Aplicar parches",
       "messageOne": "{{action}} en el dispositivo {{count}} en {{org}}?",
@@ -172,11 +133,6 @@
       "chosen": "Elegidos en la pestaña Parches: {{patches}}",
       "leftOut_one": "{{count}} de los {{ticked}} dispositivos marcados queda fuera: {{reason}}.",
       "leftOut_other": "{{count}} de los {{ticked}} dispositivos marcados quedan fuera: {{reason}}."
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} de {{total}}",
-      "previous": "Página anterior",
-      "next": "Página siguiente"
     },
     "quickFilters": {
       "needsPatches": "Parches pendientes",
@@ -230,7 +186,6 @@
   },
   "patchInstallHistory": {
     "title": "Historial de operaciones de parches",
-    "loading": "Cargando historial de parches...",
     "empty": "No se encontraron operaciones de parche.",
     "emptyValue": "--",
     "unknownPatch": "Parche desconocido",
@@ -240,10 +195,8 @@
       "fetchHistory": "No se pudo recuperar el historial de parches"
     },
     "actions": {
-      "retry": "Reintentar",
       "refresh": "Actualizar",
-      "refreshing": "Actualizando...",
-      "clearFilters": "Limpiar filtros"
+      "refreshing": "Actualizando..."
     },
     "filters": {
       "allTypes": "Todos los tipos",
@@ -476,8 +429,7 @@
       "checkRingLinks": "No se pudo comprobar qué políticas usan este anillo; no se eliminó nada",
       "declineResult": "Rechazados: {{declined}}. Con error: {{failed}}.",
       "declineStopped": "Sin enviar: {{notSent}}. Se detuvo porque el servidor no respondió varias veces seguidas.",
-      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}.",
-      "fetchJobsSentence": "No se pudieron cargar los trabajos de parches."
+      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anillo de actualización guardado",
@@ -536,7 +488,6 @@
   },
   "patchJobsList": {
     "empty": "Aún no hay trabajos de parches. Los trabajos creados por políticas, anillos de actualización o Breeze AI aparecerán aquí.",
-    "loading": "Cargando trabajos de parches...",
     "columns": {
       "name": "Trabajo",
       "status": "Estado",
@@ -558,14 +509,10 @@
     "createdBySystem": "Sistema",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Intentar otra vez",
       "previousPage": "Anterior",
       "nextPage": "Siguiente"
     },
-    "pagination": "Página {{page}} de {{totalPages}}",
-    "filters": {
-      "allStatuses": "Todos los estados"
-    }
+    "pagination": "Página {{page}} de {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Trabajo de parche",
@@ -614,7 +561,8 @@
     },
     "errors": {
       "load": "No se pudo cargar el trabajo de parche"
-    }
+    },
+    "object": "trabajo de parche"
   },
   "ringSelector": {
     "label": "Anillo de actualización:",
@@ -733,7 +681,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Retener las versiones que fallan",
-        "description": "Cuando una versión elimina una aplicación o no se instala en varios dispositivos, Breeze deja de instalarla en todos."
+        "description": "Cuando una versión elimina una aplicación o no se instala en varios dispositivos, Breeze deja de instalarla en esa organización, y en todas las organizaciones en cuanto una segunda lo notifica."
       },
       "restorePrevious": {
         "label": "Restaurar la versión anterior cuando una actualización elimina la aplicación",
@@ -742,7 +690,8 @@
     },
     "heldIndefinitely": {
       "count": "Parches pendientes sin fecha de lanzamiento: {{patches}} (dispositivos en espera: {{devices}})",
-      "explanation": "La retención se cuenta desde la fecha de lanzamiento, así que con esta configuración nunca termina para ellos. Seguirán retenidos hasta que los apruebe manualmente."
+      "explanation": "La retención se cuenta desde la fecha de lanzamiento, así que con esta configuración nunca termina para ellos. Seguirán retenidos hasta que los apruebe manualmente.",
+      "previewFailed": "No se pudo cargar la cantidad de parches que este anillo retiene sin fecha de fin."
     }
   },
   "updateRingList": {

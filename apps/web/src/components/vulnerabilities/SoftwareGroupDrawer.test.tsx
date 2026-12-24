@@ -323,7 +323,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     vi.mocked(api.fetchSoftwareGroupDeviceFindings).mockRejectedValueOnce(new Error('nope'));
     renderDrawer();
     fireEvent.click(await screen.findByTestId('vuln-device-expand-dev-2'));
-    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent('nope');
+    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent(/could not|failed|Couldn/i);
     fireEvent.click(screen.getByTestId('vuln-device-findings-retry-dev-2'));
     expect(await screen.findByTestId('vuln-device-findings-dev-2')).toHaveTextContent('CVE-2026-0001');
   });
@@ -374,11 +374,33 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(document.activeElement).toBe(screen.getByTestId('vuln-tab-cves'));
   });
 
+  it.each([['a fault', 500, true], ['a refusal', 403, false], ['a record that is gone', 404, false]])(
+    'after an action, a reload that ends in %s never leaves an old choice to act on', async (_name, status, keeps) => {
+      vi.mocked(api.bulkAcceptVulnRisk).mockResolvedValue({ success: true, succeeded: 1, skipped: [] });
+      renderDrawer();
+      fireEvent.click(await screen.findByTestId('vuln-action-accept'));
+      fireEvent.change(screen.getByTestId('vuln-bulk-text'), { target: { value: 'ok' } });
+      fireEvent.change(screen.getByTestId('vuln-bulk-until'), { target: { value: '2030-01-01' } });
+      vi.mocked(api.fetchSoftwareGroupDetail).mockRejectedValueOnce(Object.assign(new Error('x'), { status }));
+      fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
+      if (!keeps) {
+        expect(await screen.findByTestId('vuln-drawer-error')).toBeInTheDocument();
+        expect(screen.queryByTestId('vuln-device-check-dev-1')).toBeNull();
+        expect(screen.queryByTestId('vuln-drawer-error-retry')).toBeNull();
+        return;
+      }
+      expect(await screen.findByTestId('vuln-drawer-stale')).toBeInTheDocument();
+      expect(screen.getByTestId('vuln-device-check-dev-1')).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('vuln-drawer-stale-retry'));
+      await waitFor(() => expect(screen.getByTestId('vuln-device-check-dev-1')).toBeChecked());
+      expect(screen.queryByTestId('vuln-drawer-stale')).toBeNull();
+    });
+
   it('shows an inline retry on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroupDetail).mockRejectedValueOnce(new Error('boom'));
     renderDrawer();
-    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('boom');
-    fireEvent.click(screen.getByTestId('vuln-drawer-retry'));
+    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('Failed to load software group');
+    fireEvent.click(screen.getByTestId('vuln-drawer-error-retry'));
     expect(await screen.findByTestId('vuln-device-check-dev-1')).toBeInTheDocument();
   });
 });

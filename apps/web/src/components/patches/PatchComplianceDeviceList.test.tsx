@@ -10,10 +10,8 @@ import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 
-// The compliance tab on the shared device list (`device_list_v2` on, #13868).
+// The compliance tab on the shared device list (#13868).
 
-const preview = vi.hoisted(() => ({ available: true, settled: true }));
-vi.mock('../devices/list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -24,7 +22,7 @@ vi.mock('@/lib/listPreferences', () => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
-import PatchComplianceView from './PatchComplianceView';
+import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'patch-compliance-list';
@@ -86,8 +84,6 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
   vi.mocked(navigateTo).mockReset();
-  preview.available = true;
-  preview.settled = true;
   window.history.replaceState(null, '', '/patches');
   window.localStorage.clear();
   useAuthStore.setState({
@@ -99,27 +95,10 @@ beforeEach(() => {
   } as never);
 });
 
-describe('PatchComplianceView: which list', () => {
-  it('reads nothing until the preview answer is known', () => {
-    preview.settled = false;
-    serve();
-    render(<PatchComplianceView ringId={null} />);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('keeps the current table, and never asks the device list, while the preview is off', async () => {
-    preview.available = false;
-    const server = serve();
-    render(<PatchComplianceView ringId={null} />);
-    expect(await screen.findByTestId('patch-compliance-status-filter')).toBeInTheDocument();
-    expect(server.queries).toHaveLength(0);
-  });
-});
-
-describe('PatchComplianceView on the shared device list', () => {
+describe('PatchComplianceDeviceList on the shared device list', () => {
   it('reads the patch projection of every organization, worst first', async () => {
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     expect(server.queries[0]).toMatchObject({
       scope: {},
@@ -133,28 +112,28 @@ describe('PatchComplianceView on the shared device list', () => {
   it('pins the list to the organization in the switcher', async () => {
     useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     expect(server.queries[0].scope).toEqual({ orgIds: [ORG_A] });
   });
 
   it('counts against the selected update ring, and drops the selection when the ring changes', async () => {
     const server = serve({ total: 300 });
-    const { rerender } = render(<PatchComplianceView ringId="ring-1" />);
+    const { rerender } = render(<PatchComplianceDeviceList ringId="ring-1" />);
     await table();
     expect(server.queries[0].include).toEqual([{ name: 'patch', args: { ringId: 'ring-1' } }]);
     expect(server.calls.some((c) => c.url.startsWith('/patches/compliance?') && c.url.includes('ringId=ring-1'))).toBe(true);
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
     fireEvent.click(await screen.findByTestId(`${LIST}-select-all-matching`));
     await screen.findByTestId(`${LIST}-bulk`);
-    rerender(<PatchComplianceView ringId="ring-2" />);
+    rerender(<PatchComplianceDeviceList ringId="ring-2" />);
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
     await waitFor(() => expect(lastQuery(server).include).toEqual([{ name: 'patch', args: { ringId: 'ring-2' } }]));
   });
 
   it('draws the columns the old table had, each sorting on the server', async () => {
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     const t = await table();
     const headers = within(t).getAllByRole('columnheader').map((h) => h.textContent?.trim()).join('|');
     for (const name of ['Device', 'Status', 'Approved', 'Pending Approval', 'Failed', 'OS Patches', '3rd-Party', 'Critical', 'Last Activity', 'Reboot']) {
@@ -185,7 +164,7 @@ describe('PatchComplianceView on the shared device list', () => {
       device(1, {}, { pendingReboot: true, status: 'offline', lastSeenAt }),
       device(2, {}, { pendingReboot: true, status: 'online' }),
     ] });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     expect(screen.getAllByTestId(`compliance-${uuid(1)}-pending-reboot-stale`)[0]).toHaveTextContent('as of 3d ago');
     expect(screen.getAllByTestId(`compliance-${uuid(2)}-pending-reboot`)[0]).toHaveTextContent('Yes');
@@ -193,26 +172,26 @@ describe('PatchComplianceView on the shared device list', () => {
 
   it('shows no patch counts for a row that is not an agent device', async () => {
     serve({ rows: [summary(7, { class: 'network', projections: { patch: patch() } })] });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     expect(screen.queryByText('OK')).toBeNull();
   });
 
   it('keeps the summary strip, and the list stays up when the summary fails', async () => {
     serve();
-    const first = render(<PatchComplianceView ringId={null} />);
+    const first = render(<PatchComplianceDeviceList ringId={null} />);
     expect(await screen.findByTestId('patch-compliance-device-percent')).toHaveTextContent('44% compliant');
     first.unmount();
 
     serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ error: 'x' }, 500) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     expect(await screen.findByRole('alert')).toHaveTextContent('The totals of all devices could not be loaded.');
   });
 
   it('a summary answer without a device total is a failure, not an empty fleet', async () => {
     serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ data: {} }) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('The totals of all devices could not be loaded.');
   });
 
@@ -228,7 +207,7 @@ describe('PatchComplianceView on the shared device list', () => {
       summaries();
       return failing ? (fault() as never) : undefined;
     } });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     const notice = await screen.findByTestId('patch-compliance-summary-failed');
     expect(screen.queryByTestId('patch-compliance-device-percent')).toBeNull();
@@ -243,21 +222,21 @@ describe('PatchComplianceView on the shared device list', () => {
 
   it('a refusal of the totals offers no Retry', async () => {
     serve({ other: (url) => (url.startsWith('/patches/compliance') ? json({ error: 'x' }, 403) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     expect(await screen.findByTestId('patch-compliance-summary-denied')).toHaveTextContent("You don't have permission to view this.");
     expect(screen.queryByTestId('patch-compliance-summary-failed')).toBeNull();
   });
 
   it('View opens the device on its Patches tab', async () => {
     serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     fireEvent.click(screen.getAllByTestId(`${LIST}-inline-view-patches-agent:${uuid(1)}`)[0]);
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
   });
 });
 
-describe('PatchComplianceView quick filters', () => {
+describe('PatchComplianceDeviceList quick filters', () => {
   it.each([
     ['needs-patches', { field: 'patch.compliant', operator: 'equals', value: false }, 'Pending Patches (5)'],
     ['compliant', { field: 'patch.compliant', operator: 'equals', value: true }, 'Compliant (4)'],
@@ -267,7 +246,7 @@ describe('PatchComplianceView quick filters', () => {
     ['third-party', { field: 'patch.thirdParty', operator: 'greaterThan', value: 0 }, '3rd-Party Pending (2)'],
   ])('%s: the chip and the dashboard link ask the server for the same devices', async (status, condition, label) => {
     const server = serve();
-    const { unmount } = render(<PatchComplianceView ringId={null} />);
+    const { unmount } = render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     const chip = await screen.findByRole('button', { name: label });
     fireEvent.click(chip);
@@ -276,7 +255,7 @@ describe('PatchComplianceView quick filters', () => {
 
     window.history.replaceState(null, '', `/patches#compliance&status=${status}`);
     const linked = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     // The very first request is filtered: the link never flashes the whole fleet.
     expect(linked.queries[0].filter).toEqual({ operator: 'AND', conditions: [condition] });
@@ -288,14 +267,14 @@ describe('PatchComplianceView quick filters', () => {
   it('a link with a status it does not know holds the list: no request for the whole fleet', async () => {
     window.history.replaceState(null, '', '/patches#compliance&status=bogus');
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
     expect(server.queries).toHaveLength(0);
   });
 
   it('holds the same way when such a link is followed while the page is open', async () => {
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     const asked = server.queries.length;
     act(() => {
@@ -308,7 +287,7 @@ describe('PatchComplianceView quick filters', () => {
 
   it('adopts a status link followed while the page is open', async () => {
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     act(() => {
       window.history.replaceState(null, '', '/patches#compliance&status=failed');
@@ -322,11 +301,11 @@ describe('PatchComplianceView quick filters', () => {
   });
 });
 
-describe('PatchComplianceView: Scan and Install on ticked rows', () => {
+describe('PatchComplianceDeviceList: Scan and Install on ticked rows', () => {
   it('installs on the ticked devices that have something to install, after a confirmation naming the organization', async () => {
     const server = serve({ other: (url) => (url === '/patches/install' ? json(installAnswer()) : undefined) });
     const onOpenJob = vi.fn();
-    render(<PatchComplianceView ringId={null} onOpenJob={onOpenJob} />);
+    render(<PatchComplianceDeviceList ringId={null} onOpenJob={onOpenJob} />);
     await table();
     tick(1);
     tick(2);
@@ -352,7 +331,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('the confirmation says why ticked devices are left out', async () => {
     serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     [1, 2, 3].forEach(tick);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -363,7 +342,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
   it('the confirmation names up to five held versions and the number of the rest', async () => {
     const held = [1, 2, 3, 4, 5].map((n) => ({ patchId: `p${n}`, title: `App ${n}`, version: n === 1 ? null : `${n}.0`, deviceCount: n === 1 ? 2 : 1 }));
     const server = serve({ other: (url) => (url === '/patches/install/preview' ? json({ data: { heldTotal: 8, held } }) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -378,7 +357,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('says that held versions could not be checked, and still lets the install go', async () => {
     serve({ other: (url) => (url === '/patches/install/preview' ? json({ error: 'x' }, 500) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -388,7 +367,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('a scan asks nothing about held versions', async () => {
     const server = serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
@@ -399,7 +378,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('repeats the patches chosen with Deploy in the install confirmation, never in the scan one', async () => {
     serve();
-    render(<PatchComplianceView ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
+    render(<PatchComplianceDeviceList ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -414,7 +393,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('a device with nothing approved to install says why in its row menu', async () => {
     serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(2)}`)[0]);
     const item = await screen.findByTestId(`${LIST}-action-patch-install-agent:${uuid(2)}`);
@@ -431,7 +410,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
       total: 2,
       other: (url) => (url === '/patches/install' ? json(installAnswer()) : undefined),
     });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]);
     expect(await screen.findByTestId(`${LIST}-action-patch-install-agent:${uuid(1)}`)).toHaveTextContent('No approved patches to install');
@@ -446,7 +425,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('the question about ticked devices goes when the list’s filter changes', async () => {
     serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
@@ -462,7 +441,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     const server = serve({ other: (url) => (url === '/patches/scan'
       ? json({ success: true, queuedCommandIds: ['c1', 'c2'], dispatchedCommandIds: [], failedDeviceIds: [], skipped: { missingDeviceIds: [], inaccessibleDeviceIds: [] } })
       : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     tick(3);
@@ -475,7 +454,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
 
   it('a refused scan keeps the rows ticked and shows the reason', async () => {
     serve({ other: (url) => (url === '/patches/scan' ? json({ error: 'Scan refused' }, 400) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
@@ -485,7 +464,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
   });
 });
 
-describe('PatchComplianceView: the confirmation while it runs', () => {
+describe('PatchComplianceDeviceList: the confirmation while it runs', () => {
   it('stays open and cannot be confirmed twice', async () => {
     let finish: (res: Response) => void = () => {};
     const sent = vi.fn();
@@ -494,7 +473,7 @@ describe('PatchComplianceView: the confirmation while it runs', () => {
       sent();
       return new Promise<Response>((resolve) => { finish = resolve; });
     });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -509,7 +488,7 @@ describe('PatchComplianceView: the confirmation while it runs', () => {
   });
 });
 
-describe('PatchComplianceView: install results', () => {
+describe('PatchComplianceDeviceList: install results', () => {
   const install = async () => {
     await table();
     tick(1);
@@ -533,7 +512,7 @@ describe('PatchComplianceView: install results', () => {
       ],
     })) : undefined) });
     const onOpenJob = vi.fn();
-    render(<PatchComplianceView ringId={null} onOpenJob={onOpenJob} />);
+    render(<PatchComplianceDeviceList ringId={null} onOpenJob={onOpenJob} />);
     await install();
     const result = await screen.findByTestId('patch-install-result');
     expect(result).toHaveTextContent('Patch install queued on 2 devices.');
@@ -553,7 +532,7 @@ describe('PatchComplianceView: install results', () => {
       results: [{ deviceId: uuid(1), outcome: 'queued', jobId: JOB_A, patchCount: 2, enqueued: false }],
     })) : undefined) });
     const onOpenJob = vi.fn();
-    render(<PatchComplianceView ringId={null} onOpenJob={onOpenJob} />);
+    render(<PatchComplianceDeviceList ringId={null} onOpenJob={onOpenJob} />);
     await install();
     const result = await screen.findByTestId('patch-install-result');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/not started yet/) }));
@@ -570,7 +549,7 @@ describe('PatchComplianceView: install results', () => {
       success: false, error: 'No approved pending patches to install on the selected devices', jobs: [],
       results: [{ deviceId: uuid(1), outcome: 'skipped', reason: 'noApprovedPatches' }],
     }) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await install();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/Nothing was queued/) })));
     expect(screen.queryByTestId('patch-install-result')).toBeNull();
@@ -579,14 +558,14 @@ describe('PatchComplianceView: install results', () => {
 
   it('an answer without jobs and results is a failure, never a silent success', async () => {
     serve({ other: (url) => (url === '/patches/install' ? json({ ok: 1 }) : undefined) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await install();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.queryByTestId('patch-install-result')).toBeNull();
   });
 });
 
-describe('PatchComplianceView: "select all matching" with Install', () => {
+describe('PatchComplianceDeviceList: "select all matching" with Install', () => {
   const resolution = (over: Record<string, unknown> = {}) => ({
     eligibleIds: [uuid(1), uuid(77)], eligibleCount: 2, maxTargets: 500, overCap: false, blockReason: null,
     skipped: { decommissioned: 1 }, deviceReportedFields: ['patch.critical', 'patch.compliant'], ...over,
@@ -608,7 +587,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
   it('resolves the captured query (ring, filter) on the server, says the filter is device-reported, then installs on the returned ids', async () => {
     window.history.replaceState(null, '', '/patches#compliance&status=critical');
     const server = serve({ total: 300, other: answer({ 'patch-scan': ok, 'patch-install': ok }) });
-    render(<PatchComplianceView ringId="ring-1" />);
+    render(<PatchComplianceDeviceList ringId="ring-1" />);
     const install = await selectMatching();
     await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(install);
@@ -636,7 +615,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
 
   it('repeats the chosen patches in the confirmation for "all matching" with Install, not with Scan', async () => {
     serve({ total: 300, other: answer({ 'patch-scan': ok, 'patch-install': ok }) });
-    render(<PatchComplianceView ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
+    render(<PatchComplianceDeviceList ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
     const install = await selectMatching();
     await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-patch-scan`));
@@ -653,7 +632,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
       url === '/patches/scan'
         ? json({ success: true, queuedCommandIds: ['c1', 'c2'], dispatchedCommandIds: [], failedDeviceIds: [] })
         : answer({ 'patch-scan': ok, 'patch-install': ok })(url, body) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await selectMatching();
     const scan = await screen.findByTestId(`${LIST}-bulk-action-patch-scan`);
     await waitFor(() => expect(scan).not.toHaveAttribute('aria-disabled'));
@@ -672,7 +651,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
       return answer({ 'patch-scan': ok, 'patch-install': ok })(url, body)
         ?? (url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
     });
-    const { rerender } = render(<PatchComplianceView ringId="ring-1" />);
+    const { rerender } = render(<PatchComplianceDeviceList ringId="ring-1" />);
     await selectMatching();
     const button = await screen.findByTestId(`${LIST}-bulk-action-patch-${action}`);
     await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
@@ -680,7 +659,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
     fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
     await waitFor(() => expect(callsTo(server, endpoint)).toHaveLength(1));
 
-    rerender(<PatchComplianceView ringId="ring-2" />);
+    rerender(<PatchComplianceDeviceList ringId="ring-2" />);
     const lastSummary = () => server.calls.filter((c) => c.url.startsWith('/patches/compliance?')).at(-1)?.url;
     await waitFor(() => expect(lastSummary()).toContain('ringId=ring-2'));
     await act(async () => finish(json(action === 'install' ? installAnswer()
@@ -701,7 +680,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
       return answer({ 'patch-scan': ok, 'patch-install': ok })(url, body)
         ?? (url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
     });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     const install = await selectMatching();
     const confirm = async () => {
       await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
@@ -720,7 +699,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
 
   it('over the cap, Install is disabled with the reason', async () => {
     const server = serve({ total: 5000, other: answer({ 'patch-scan': ok, 'patch-install': { eligible: 5000, overCap: true, blockReason: null } }) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     const install = await selectMatching();
     await waitFor(() => expect(install.getAttribute('title')).toMatch(/5,000/));
     fireEvent.click(install);
@@ -730,7 +709,7 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
 
   it('a set that grew over the cap by confirm time installs nothing', async () => {
     const server = serve({ total: 300, other: answer({ 'patch-scan': ok, 'patch-install': ok }, resolution({ eligibleIds: [], eligibleCount: 900, overCap: true })) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     const install = await selectMatching();
     await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(install);
@@ -740,13 +719,13 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
   });
 });
 
-describe('PatchComplianceView: a viewer without devices.execute', () => {
+describe('PatchComplianceDeviceList: a viewer without devices.execute', () => {
   it('sees the list but neither Scan nor Install', async () => {
     useAuthStore.setState({
       user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: 'devices', action: 'read' }] },
     } as never);
     serve();
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     await screen.findByTestId(`${LIST}-bulk`);
@@ -755,12 +734,12 @@ describe('PatchComplianceView: a viewer without devices.execute', () => {
   });
 });
 
-describe('PatchComplianceView: changing organization or ring', () => {
+describe('PatchComplianceDeviceList: changing organization or ring', () => {
   const summaryCalls = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.url.startsWith('/patches/compliance?')).length;
 
   it('drops a confirmation and the job links of the organization being left, and reads the new one', async () => {
     const server = serve({ other: (url) => (url === '/patches/install' ? json(installAnswer()) : undefined) });
-    render(<PatchComplianceView ringId={null} onOpenJob={vi.fn()} />);
+    render(<PatchComplianceDeviceList ringId={null} onOpenJob={vi.fn()} />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
@@ -783,12 +762,12 @@ describe('PatchComplianceView: changing organization or ring', () => {
 
   it('drops a confirmation when the ring changes: its devices were chosen by the other ring’s counts', async () => {
     serve();
-    const { rerender } = render(<PatchComplianceView ringId="ring-1" />);
+    const { rerender } = render(<PatchComplianceDeviceList ringId="ring-1" />);
     await table();
     tick(1);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
     await screen.findByTestId('confirm-fleet-action');
-    rerender(<PatchComplianceView ringId="ring-2" />);
+    rerender(<PatchComplianceDeviceList ringId="ring-2" />);
     await waitFor(() => expect(screen.queryByTestId('confirm-fleet-action')).toBeNull());
   });
 
@@ -797,7 +776,7 @@ describe('PatchComplianceView: changing organization or ring', () => {
     const server = serve({ other: (url) => (url !== '/patches/scan' ? undefined
       : refuse ? json({ error: 'Scan refused' }, 400)
       : json({ success: true, queuedCommandIds: ['c1'], dispatchedCommandIds: [], failedDeviceIds: [] })) });
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     const scan = async () => {
@@ -822,7 +801,7 @@ describe('PatchComplianceView: changing organization or ring', () => {
     ];
     const server = serveDeviceList(fetchMock, (q) => ({ rows: pages[q.page - 1] ?? [], total: 100 }), (url) =>
       url === '/patches/install' ? json(installAnswer()) : url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
-    render(<PatchComplianceView ringId={null} />);
+    render(<PatchComplianceDeviceList ringId={null} />);
     await table();
     tick(1);
     fireEvent.click(screen.getByRole('button', { name: /next/i }));

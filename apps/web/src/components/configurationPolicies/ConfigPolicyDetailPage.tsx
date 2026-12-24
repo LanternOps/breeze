@@ -920,9 +920,10 @@ export default function ConfigPolicyDetailPage({
       >
         <StateRegion
           label={i18n.t("policies:configurationPolicies.configPolicyDetailPage.appliesToDrawerTitle")}
-          className="space-y-4"
+          // Hands the drawer's height on: the panel scrolls above its Apply row.
+          className="flex min-h-0 flex-1 flex-col"
         >
-          {rereadNotice}
+          {rereadNotice && <div className="px-5 pt-4">{rereadNotice}</div>}
           {!readOnly && appliesToMode.kind === "activate" && (
             <AppliesToPanel
               key="activate"

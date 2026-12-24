@@ -1471,7 +1471,8 @@
         "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
       },
       "removedDone": "Aus dieser Richtlinie entfernt",
-      "resetToParentDone": "Zurückgesetzt: Es gelten wieder die Einstellungen der übergeordneten Richtlinie"
+      "resetToParentDone": "Zurückgesetzt: Es gelten wieder die Einstellungen der übergeordneten Richtlinie",
+      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden."
     },
     "featureNames": {
       "patch": {
@@ -2228,7 +2229,8 @@
       "managerUnavailableSummary_other": "Auf {{count}} Geräten fehlt der Paketmanager. Das ist eine einmalige Geräteeinrichtung – installieren Sie dort winget (Windows) oder Homebrew (macOS); bis dahin schlägt jede Paketmanager-Bereitstellung darauf fehl.",
       "countedOnThisPage": "Nur auf dieser Seite gezählt.",
       "managerUnavailableNoneOnPage": "Auf dieser Seite fehlt keinem Gerät der Paketmanager. Die anderen Seiten sind nicht mitgezählt.",
-      "deviceOutputTail": "Geräteausgabe (letzte Zeilen)"
+      "deviceOutputTail": "Geräteausgabe (letzte Zeilen)",
+      "object": "Bereitstellung"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
@@ -2987,5 +2989,10 @@
     "object": "Konfigurationsrichtlinie",
     "changingState": "Der Richtlinienstatus wird gerade geändert.",
     "unsavedKept": "Ihre nicht gespeicherten Änderungen bleiben erhalten."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
+    "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
+    "label": "SharePoint-Bibliotheken"
   }
 }

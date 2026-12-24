@@ -11,6 +11,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import HashLink from '../shared/HashLink';
+import { EmptyState, NoMatchState } from '../shared/states';
 import { encodePatchListHash } from './patchesHash';
 import type { RingAppRule } from './RingAppRulesSection';
 
@@ -48,8 +49,6 @@ export type RingFeatureUpdates =
   | { mode: 'block' }
   | { mode: 'allow' }
   | { mode: 'pin'; product: 'windows-11' | 'windows-10'; targetVersion: string };
-
-export const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
 /** Distinct patches a ring holds with no end date, and the devices waiting for them. */
 export type RingHeldCount = { patchCount: number; deviceCount: number };
@@ -237,7 +236,9 @@ export default function UpdateRingList({
   }, [rings, query]);
 
   const totalPages = Math.ceil(filteredRings.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
+  // A deleted ring can leave fewer pages than the one on screen.
+  const page = Math.min(currentPage, Math.max(1, totalPages));
+  const startIndex = (page - 1) * pageSize;
   const paginatedRings = filteredRings.slice(startIndex, startIndex + pageSize);
 
   return (
@@ -267,6 +268,11 @@ export default function UpdateRingList({
         </div>
       </div>
 
+      {rings.length === 0 ? (
+        <div className="mt-6"><EmptyState title={t('updateRingList.empty')} variant="plain" testId="update-rings-empty" /></div>
+      ) : filteredRings.length === 0 ? (
+        <div className="mt-6"><NoMatchState onClearFilters={() => setQuery('')} variant="plain" testId="update-rings-no-match" /></div>
+      ) : (
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -284,17 +290,7 @@ export default function UpdateRingList({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {paginatedRings.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={10}
-                  className="px-4 py-6 text-center text-sm text-muted-foreground"
-                >
-                  {t('updateRingList.empty')}
-                </td>
-              </tr>
-            ) : (
-              paginatedRings.map((ring) => (
+            {paginatedRings.map((ring) => (
                 <tr key={ring.id} className="text-sm">
                   <td className="px-4 py-3">
                     <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary-ink">
@@ -368,30 +364,30 @@ export default function UpdateRingList({
                     </div>
                   </td>
                 </tr>
-              ))
-            )}
+              ))}
           </tbody>
         </table>
       </div>
+      )}
 
       {totalPages > 1 && (
         <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
           <span>
-            {t('updateRingList.pageStatus', { current: currentPage, total: totalPages })}
+            {t('updateRingList.pageStatus', { current: page, total: totalPages })}
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(Math.max(page - 1, 1))}
+              disabled={page === 1}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
-              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(Math.min(page + 1, totalPages))}
+              disabled={page === totalPages}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50"
             >
               <ChevronRight className="h-4 w-4" />

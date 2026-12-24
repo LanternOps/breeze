@@ -40,7 +40,6 @@ export const COMPLIANCE_STATUS_FILTERS = [
   'third-party',
 ] as const;
 export type ComplianceStatusFilter = (typeof COMPLIANCE_STATUS_FILTERS)[number];
-export type ComplianceStatusSelection = ComplianceStatusFilter | 'all';
 
 export const VENDOR_UPDATE_STATES = OEM_DISPLAY_STATES;
 export type VendorUpdateState = OemDisplayState;
@@ -198,15 +197,6 @@ function orgAgnosticTabHash(hash: string): string | null {
 /** A standalone compliance-tab hash for a link: `#compliance[&status=…]`. */
 export function encodePatchesHash(state: { status?: ComplianceStatusFilter }): string {
   return writeHashKeys('#compliance', { status: state.status ? [state.status] : null }, PATCHES_TABS);
-}
-
-/** Rewrite only `status` (`all` removes it) and keep everything else in `currentHash`. */
-export function mergePatchesHash(currentHash: string, patch: { status: ComplianceStatusSelection }): string {
-  return writeHashKeys(
-    currentHash,
-    { status: patch.status === 'all' ? null : [patch.status] },
-    PATCHES_TABS,
-  );
 }
 
 export interface PatchListHashState {

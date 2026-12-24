@@ -54,8 +54,7 @@ describe('OneDriveLibraryPicker', () => {
   });
 
   it('connection probe 404s (M365 flag disabled server-side) → disconnected state, not error, libraries never fetched', async () => {
-    // fetchM365ConnectionStatus never throws for a non-ok response (see onedrive.ts) —
-    // a flag-disabled 404 resolves to `false` here, same as any other disconnected probe.
+    // A flag-disabled 404 resolves to `false` (see onedrive.ts), same as any other disconnected probe.
     mockedStatus.mockResolvedValue(false);
 
     render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
@@ -68,7 +67,7 @@ describe('OneDriveLibraryPicker', () => {
 
     // Must NOT land in the error state.
     expect(screen.queryByTestId('onedrive-picker-error')).toBeNull();
-    expect(screen.queryByTestId('onedrive-picker-retry')).toBeNull();
+    expect(screen.queryByTestId('onedrive-picker-error-retry')).toBeNull();
 
     // Libraries never fetched when disconnected.
     expect(mockedLibraries).not.toHaveBeenCalled();
@@ -215,11 +214,28 @@ describe('OneDriveLibraryPicker', () => {
     render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
 
     await waitFor(() => expect(screen.getByTestId('onedrive-picker-error')).toBeTruthy());
-    expect(screen.getByText(/Graph exploded/i)).toBeTruthy();
+    expect(screen.getByTestId('onedrive-picker-error')).toHaveTextContent('The SharePoint libraries could not be read.');
 
-    fireEvent.click(screen.getByTestId('onedrive-picker-retry'));
+    fireEvent.click(screen.getByTestId('onedrive-picker-error-retry'));
 
     await waitFor(() => expect(screen.getByTestId('onedrive-picker-add-drive-1')).toBeTruthy());
+  });
+
+  it('a refused connection or library read says that access is missing, without Retry; the paste stays', async () => {
+    const refused = Object.assign(new Error('Forbidden'), { status: 403, body: { error: 'Forbidden' } });
+    mockedStatus.mockRejectedValueOnce(refused);
+    const first = render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    expect(await screen.findByTestId('onedrive-picker-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('onedrive-picker-error-retry')).toBeNull();
+    expect(screen.queryByTestId('onedrive-picker-no-connection')).toBeNull();
+    expect(screen.getByTestId('onedrive-picker-manual-id')).toBeInTheDocument();
+    first.unmount();
+
+    mockedStatus.mockResolvedValue(true);
+    mockedLibraries.mockRejectedValueOnce(refused);
+    render(<OneDriveLibraryPicker onAdd={onAdd} onClose={onClose} />);
+    expect(await screen.findByTestId('onedrive-picker-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('onedrive-picker-error-retry')).toBeNull();
   });
 
   it('a superseded org\'s slow response cannot clobber the current one (#2336)', async () => {

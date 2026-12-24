@@ -1,13 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Drawer } from '../shared/Drawer';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
 import type { PatchJobStatus } from './PatchJobsList';
 import { patchJobName } from './patchJobName';
 import { PATCH_CHIP } from './patchChips';
@@ -101,7 +98,9 @@ function isHoldOnlyRow(row: PatchJobResultRow): boolean {
 }
 
 function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
-  const rawResults = Array.isArray(row.results) ? row.results : [];
+  // Without its list the job would read as "no results yet".
+  if (!Array.isArray(row.results)) throw new Error('patch job: the answer has no results');
+  const rawResults: unknown[] = row.results;
   return {
     id: String(row.id ?? ''),
     name: typeof row.name === 'string' ? row.name : '',
@@ -114,6 +113,12 @@ function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
   };
 }
 
+async function loadJob(url: string): Promise<PatchJobDetailPayload> {
+  const row = (await readBody<{ data?: unknown } | null>(await fetchWithAuth(url)))?.data;
+  if (!row || typeof row !== 'object') throw new Error('patch job: the answer has no job');
+  return normalizeJob(row as Record<string, unknown>);
+}
+
 type PatchJobDetailProps = {
   jobId: string;
   onClose: () => void;
@@ -123,37 +128,8 @@ type ListedEntry = { row: PatchJobResultRow; holdOnly: boolean };
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [job, setJob] = useState<PatchJobDetailPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [notFound, setNotFound] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    setNotFound(false);
-    try {
-      const response = await fetchWithAuth(`/patches/jobs/${jobId}`);
-      if (!response.ok) {
-        if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        if (response.status === 404) { setNotFound(true); return; }
-        throw new Error(stableT('patchJobDetail.errors.load'));
-      }
-      const data = await response.json();
-      const row = data && typeof data === 'object' ? (data as { data?: unknown }).data : null;
-      setJob(row && typeof row === 'object' ? normalizeJob(row as Record<string, unknown>) : null);
-    } catch (err) {
-      setJob(null);
-      setError(err instanceof Error ? err.message : stableT('patchJobDetail.errors.load'));
-    } finally {
-      setLoading(false);
-    }
-  }, [jobId, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useRead(`/patches/jobs/${jobId}`, loadJob);
+  const job = read.data;
 
   // One hold line per device, on the first entry listed for it; a device whose
   // only row is the hold gets a bare device entry (no status chip, no "—" patch).
@@ -192,34 +168,25 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   return (
     <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {loading && (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-              <p className="mt-4 text-sm text-muted-foreground">{t('patchJobDetail.loading')}</p>
-            </div>
-          </div>
-        )}
-
-        {!loading && notFound && (
-          <div data-testid="patch-job-detail-not-found" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {t('patchJobDetail.notFound')}
-          </div>
-        )}
-
-        {!loading && error && !notFound && (
-          <div
-            data-testid="patch-job-detail-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="patch-job-detail-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
-
-        {!loading && job && (
+        <StateRegion label={t('patchJobDetail.title')} className="space-y-5">
+        {read.error?.kind === 'notFound' ? (
+          <NotFoundState
+            object={t('patchJobDetail.object')}
+            detail={<p>{t('patchJobDetail.notFound')}</p>}
+            homeHref="/patches#jobs"
+            testId="patch-job-detail-not-found"
+          />
+        ) : read.error ? (
+          <LoadErrorState
+            error={read.error}
+            onRetry={read.reload}
+            title={t('patchJobDetail.errors.load')}
+            size="sm"
+            testId="patch-job-detail-error"
+          />
+        ) : !job ? (
+          <LoadingState layout="rows" label={t('patchJobDetail.loading')} testId="patch-job-detail-loading" />
+        ) : (
           <>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.status')}</dt>
@@ -293,6 +260,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
             </section>
           </>
         )}
+        </StateRegion>
       </div>
     </Drawer>
   );
