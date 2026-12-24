@@ -67,6 +67,7 @@ import {
   partitionLockTargets,
 } from './lockEligibility';
 import ChangeSiteModal from './ChangeSiteModal';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
 import { asList } from '@/lib/asList';
@@ -383,6 +384,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
+  const connect = useDeviceConnect();
   // #14309: the asset adds and both custom-field import routes require
   // devices:write. UX only; the API enforces it. Also closes their dialogs
   // when a deep link (#add-manual-asset, #import-definitions, …) names one.
@@ -753,7 +755,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   };
 
   const handleDeviceAction = async (action: string, device: Device) => {
-    if (actionInProgress) return;
+    // A session is no command of this page: one that is still being sent does not hold it back.
+    const connects = action === 'connect' || action === 'connect-with';
+    if (actionInProgress && !connects) return;
     // #4014: every branch of runDeviceAction below addresses an enrolled agent
     // through a `/devices/:id` endpoint, but a network row's `id` is a
     // `discovered_assets.id`, NOT a `devices.id` (#1322) — it matches no device
@@ -775,6 +779,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     }
     if ((device.deviceClass ?? 'agent') === 'manual' && action !== 'delete-manual') {
       showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyActionManual') });
+      return;
+    }
+    if (connects) {
+      connect.open(device, action === 'connect' ? 'start' : 'choose');
       return;
     }
     if (CONFIRM_REQUIRED_ACTIONS.has(action)) {
@@ -2033,7 +2041,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
-  for (const id of ['terminal', 'edit-details'] as const) {
+  for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
     listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
   }
   // "All matching" on the new list: the server resolved and the user confirmed
@@ -2471,6 +2479,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           queued command) — see DECOMMISSION_BLOCKED_BULK_ACTIONS in
           bulkActionGating.ts. */}
       {removedSkip.dialog}
+
+      {connect.dialog}
 
       {forceDelete && (
         <ForcePermanentDeleteDialog

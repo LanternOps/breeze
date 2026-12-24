@@ -587,6 +587,28 @@
     "actions": "Acciones",
     "noInstancesMatchYourSearch": "Ninguna instancia coincide con su búsqueda.",
     "backupChains": "Cadenas de respaldo",
+    "chains": {
+      "noneYet": "Aún no hay ninguna cadena de respaldo. La primera copia de seguridad completa de una base de datos inicia una.",
+      "unknownDatabase": "Base de datos desconocida",
+      "health": {
+        "active": "Sin interrupciones registradas",
+        "broken": "Interrumpida"
+      },
+      "continuity": {
+        "missing_full_backup": "No hay una copia de seguridad completa en la que se basen las posteriores. Ejecute una copia completa para empezar de nuevo.",
+        "database_backup_lsn_mismatch": "Esta copia de seguridad no corresponde a la copia completa de la cadena. Ejecute una copia completa para empezar de nuevo."
+      },
+      "activeMeaning": "“Sin interrupciones registradas” solo significa que Breeze no registró ninguna interrupción. No comprueba que cada copia posterior a la completa siga almacenada.",
+      "inUse": "Activa",
+      "notInUse": "No activa",
+      "lastBackup": "Última copia de seguridad",
+      "lastFullBackup": "Última copia de seguridad completa",
+      "noFullBackup": "No hay ninguna copia completa almacenada",
+      "notKnown": "Se desconoce",
+      "latestBackups": "Copias de seguridad más recientes",
+      "latestBackupsLimit": "Copias de seguridad más recientes, {{limit}} como máximo",
+      "noBackups": "No se encontraron copias de seguridad almacenadas para esta cadena."
+    },
     "discover": "Descubrir",
     "database": "Base de datos",
     "recoveryModel": "Modelo de recuperación",
@@ -601,6 +623,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "No llegó respuesta para {{name}}, por lo que no se sabe si la copia de seguridad se inició. La lista se leyó de nuevo.",
     "backupUnknownUnread": "No llegó respuesta para {{name}}, por lo que no se sabe si la copia de seguridad se inició. La lista no se pudo leer de nuevo.",
+    "backupNotSent": "La copia de seguridad nunca se envió al dispositivo, por lo que no se ejecutó.",
+    "backupJobNamed": "El trabajo de copia de seguridad es {{job}}.",
+    "viewBackupJobs": "Ver trabajos de copia de seguridad",
     "discoveryFailed": "Falló la detección de SQL Server. Inténtelo de nuevo.",
     "discoveryUnreadable": "La detección se ejecutó, pero Breeze no pudo leer el resultado del dispositivo. La lista no se actualizó.",
     "discoveryNotStored": "La detección se ejecutó, pero Breeze no pudo guardar el resultado. La lista no se actualizó.",

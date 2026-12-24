@@ -599,6 +599,7 @@ All endpoints require authentication via `authMiddleware`.
 |--------|------|-------------|
 | GET | `/alerts/channels` | List notification channels visible to the caller (`?orgId=&type=&enabled=`) -- includes partner-wide channels for partner-scoped tokens |
 | POST | `/alerts/channels` | Create a notification channel. Set `ownerScope: "partner"` to create it partner-wide |
+| GET | `/alerts/channels/:id` | Read one notification channel, in the form and with the visibility of the list. `404` for any other channel |
 | PUT | `/alerts/channels/:id` | Update a notification channel |
 | DELETE | `/alerts/channels/:id` | Delete a notification channel |
 | POST | `/alerts/channels/:id/test` | Send a test notification through the channel |
