@@ -1148,7 +1148,7 @@ describe('removed devices beside active ones', () => {
     expect(purge.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
   });
 
-  it('hiding them again unticks the rows and starts at the first page', async () => {
+  it('hiding them again reads the list again and unticks the rows', async () => {
     const queries = serve([summary(1), summary(2, { status: 'decommissioned' })]);
     const view = renderView({ handlers: { restore: vi.fn() }, includeDecommissioned: true });
     await (await tbl()).findByText('host-2');

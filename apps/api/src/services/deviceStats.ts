@@ -82,9 +82,15 @@ export function fleetConditions(scope: SQL | undefined, filter: FleetFilter | un
  */
 type StatsExecutor = Pick<FilterQueryTx, 'select'>;
 
-/** Each device under the status the Devices list shows (`shownDeviceStatusSql`), so a count and the list it links to agree. */
-async function countByStatus(exec: StatsExecutor, conditions: SQL[]): Promise<DeviceStats> {
-  const status = shownDeviceStatusSql();
+/**
+ * The status a count, a breakdown and a page row name: the one the Devices list
+ * shows, so a count and the list it links to agree. A filter by status reads the
+ * stored status (`fleetConditions`), and an answer to it names that one.
+ */
+const statusSql = (filter: FleetFilter | undefined): SQL<string> =>
+  filter?.status === undefined ? shownDeviceStatusSql() : sql<string>`${devices.status}::text`;
+
+async function countByStatus(exec: StatsExecutor, conditions: SQL[], status: SQL<string>): Promise<DeviceStats> {
   const rows = await exec
     .select({
       status,
@@ -125,14 +131,14 @@ async function countByStatus(exec: StatsExecutor, conditions: SQL[]): Promise<De
 export async function queryDeviceStats(scope: SQL | undefined): Promise<DeviceStats> {
   // No caller-supplied predicate: a fixed-shape count over the caller's scope,
   // shared with GET /devices/stats, so it stays on the ambient `db` unbounded.
-  return countByStatus(db, fleetConditions(scope, undefined));
+  return countByStatus(db, fleetConditions(scope, undefined), statusSql(undefined));
 }
 
 const UNKNOWN_GROUP_KEY = 'unknown';
 
 /**
  * The device column each `groupBy` value reads. Raw stored values, except that
- * `status` is the status the Devices list shows, as in the counts above: an
+ * `status` is read as in the counts above (`statusSql`): an
  * `architecture` breakdown shows what the agent reported (e.g. `amd64`), not
  * the filter engine's `x64` projection.
  */
@@ -162,10 +168,10 @@ export interface FleetDeviceStats extends DeviceStats {
  * merged with a literal `unknown` so a key appears once. Ties are in byte
  * order ("C"), whatever the database's collation.
  */
-async function groupCounts(tx: FilterQueryTx, conditions: SQL[], by: FleetFilterGroupBy): Promise<NonNullable<FleetDeviceStats['groups']>> {
+async function groupCounts(tx: FilterQueryTx, conditions: SQL[], by: FleetFilterGroupBy, status: SQL<string>): Promise<NonNullable<FleetDeviceStats['groups']>> {
   // A literal, not a bind parameter: SELECT and GROUP BY would number it
   // differently, and Postgres would not see one expression.
-  const key = sql<string>`coalesce(nullif(${by === 'status' ? shownDeviceStatusSql() : GROUP_BY_COLUMN[by]}::text, ''), ${sql.raw(`'${UNKNOWN_GROUP_KEY}'`)})`;
+  const key = sql<string>`coalesce(nullif(${by === 'status' ? status : GROUP_BY_COLUMN[by]}::text, ''), ${sql.raw(`'${UNKNOWN_GROUP_KEY}'`)})`;
   const fields = {
     key,
     count: sql<string | number>`count(*)`,
@@ -213,8 +219,9 @@ export async function queryFleetDeviceStats(tx: FilterQueryTx, p: {
   groupBy?: FleetFilterGroupBy;
 }): Promise<FleetDeviceStats> {
   const conditions = fleetConditions(p.scope, p.filter);
-  const stats: FleetDeviceStats = await countByStatus(tx, conditions);
-  if (p.groupBy) stats.groups = await groupCounts(tx, conditions, p.groupBy);
+  const status = statusSql(p.filter);
+  const stats: FleetDeviceStats = await countByStatus(tx, conditions, status);
+  if (p.groupBy) stats.groups = await groupCounts(tx, conditions, p.groupBy, status);
   return stats;
 }
 
@@ -243,7 +250,7 @@ export async function pageFleetDevices(tx: FilterQueryTx, p: {
       id: devices.id,
       hostname: devices.hostname,
       displayName: devices.displayName,
-      status: devices.status,
+      status: statusSql(p.filter),
       osType: devices.osType,
       siteId: devices.siteId,
       lastSeenAt: devices.lastSeenAt,

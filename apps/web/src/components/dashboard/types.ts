@@ -106,6 +106,7 @@ export interface OfflineDevice {
   hostname?: string | null;
   lastSeen?: string | null;
   lastHeartbeat?: string | null;
+  maintenanceUntil?: string | null;
 }
 
 /** GET /audit-logs/logs rows (fields the activity table uses) */

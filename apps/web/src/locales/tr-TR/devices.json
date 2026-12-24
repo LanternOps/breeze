@@ -2990,7 +2990,7 @@
     "moreActions": "Diğer işlemler",
     "listOptions": {
       "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt",
-      "showRemoved": "Kaldırılan cihazları göster"
+      "showRemoved": "Çıkarılan cihazları göster"
     }
   },
   "filterAddDropdown": {

@@ -276,6 +276,16 @@ describe('a device in maintenance', () => {
     expect(grouped.params).toEqual([]);
   });
 
+  it('a call that filters by status counts, groups and lists by the stored status it filters on, so the answer agrees with itself', async () => {
+    await queryFleetDeviceStats(m.tx, { scope: undefined, filter: { status: 'online' }, groupBy: 'status' });
+    for (const [by] of m.groupBy.mock.calls.slice(-2)) expect(render(by).sql).not.toContain('maintenance_until');
+    const statusOf = () => render((m.txSelect.mock.calls.at(-1)![0] as { status: unknown }).status).sql;
+    await pageFleetDevices(m.tx, { scope: undefined, filter: { status: 'online' }, limit: 1, offset: 0 });
+    expect(statusOf()).not.toContain('maintenance_until');
+    await pageFleetDevices(m.tx, { scope: undefined, filter: { osType: 'linux' }, limit: 1, offset: 0 });
+    expect(statusOf()).toContain('maintenance_until');
+  });
+
   it('the typed fleet filter keeps the stored rule, which flows freeze their device sets from', () => {
     expect(render(fleetFilterWhere({ status: ['online'] } as never)).sql).not.toContain('maintenance_until');
   });
