@@ -14,7 +14,7 @@ import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
-  backupJobs, backupProfiles, backupSnapshots, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
+  backupJobs, backupProfiles, backupSnapshotAttestations, backupSnapshots, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
   deviceGroupMemberships, deviceGroups, devices, restoreJobs,
 } from '../../db/schema';
 import { cleanupExpiredSnapshots } from '../../jobs/backupRetention';
@@ -48,6 +48,17 @@ async function cleanUp(t: RetentionTenant, deviceId = t.deviceId) {
   await cleanupExpiredSnapshots(t.orgId);
   expect(await namesLeft(deviceId)).toEqual(left);
   return { left, marked: before.complete, result };
+}
+
+/** Records that the server checked the snapshot and found it as attested. */
+async function attest(row: typeof backupSnapshots.$inferSelect) {
+  await getTestDb().insert(backupSnapshotAttestations).values({
+    orgId: row.orgId, deviceId: row.deviceId, jobId: row.jobId, snapshotDbId: row.id, providerSnapshotId: row.snapshotId, storageIdentity: row.storageIdentity!,
+    keyLayout: 'legacy_flat', verificationMode: 'server_fetched', acceptedVia: 'agent_result', resultReceivedAt: new Date(), formatVersion: 1,
+    statement: '{}', statementSha256: 'b'.repeat(64), manifestKey: `snapshots/${row.snapshotId}/manifest.json`, manifestSha256: 'a'.repeat(64), manifestSize: 1, status: 'pending',
+  });
+  await getTestDb().update(backupSnapshotAttestations).set({ status: 'verified', verifiedAt: new Date() }).where(eq(backupSnapshotAttestations.snapshotDbId, row.id));
+  await getTestDb().update(backupSnapshots).set({ integrityStatus: 'attested' }).where(eq(backupSnapshots.id, row.id));
 }
 
 /** A live partial backup: the restore point retention keeps for the device and configuration anyway. */
@@ -431,6 +442,34 @@ describe('over several runs, today\'s rule decides as if the kept backup were go
       snapshot: { coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), captureEndedAt: new Date(Date.now() - 6 * DAY) } });
     await cleanupExpiredSnapshots(t.orgId);
     expect((await namesLeft(t.deviceId)).includes('part')).toBe(kept);
+  });
+
+  it('in the run in which it expires it still releases a part, as it did before', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    await addSnapshot(t, 'complete', { ageDays: 5, expired: true, link });
+    // Listed before the part, by its place in a series.
+    await addSnapshot(t, 'older', { ageDays: 50, expired: true, link, snapshot: { seedOrdinal: 1 } });
+    await addSnapshot(t, 'part', { ageDays: 6, expired: null, status: 'checkpointed', link,
+      snapshot: { coverageKind: 'seed_checkpoint', seedOrdinal: 2, seedPromotedAt: new Date(), captureEndedAt: new Date(Date.now() - 6 * DAY) } });
+    expect((await cleanUp(t)).left).toEqual(['partial', 'complete']);
+  });
+
+  it('it does not end the protection of the backup that a large backup in parts builds on', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    const newer = await addSnapshot(t, 'newer', { ageDays: 40, expired: true, link, job: { storageIdentity: `local::/tmp/${t.configId}` } });
+    const base = await addSnapshot(t, 'base', { ageDays: 50, expired: false, link });
+    await attest(newer);
+    await getTestDb().insert(backupJobs).values({ orgId: t.orgId, configId: t.configId, deviceId: t.deviceId, featureLinkId: link, backupMode: 'file',
+      status: 'checkpointed', seedOrdinal: 1, baseSnapshotId: base.snapshotId, storageIdentity: base.storageIdentity });
+    expect((await cleanUp(t)).left).toEqual(['partial', 'newer', 'base']);
+    await daysLater(t.orgId, 3);
+    await getTestDb().update(backupSnapshots).set({ expiresAt: new Date(Date.now() + DAY) }).where(sql`snapshot_id like 'partial--%' and org_id = ${t.orgId}`);
+    expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ skippedPinned: 1 });
+    expect(await namesLeft(t.deviceId)).toEqual(['partial', 'newer', 'base']);
   });
 
   it('it goes with the next run once replaced, or once no policy covers it', async () => {
