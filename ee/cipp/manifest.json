@@ -38,7 +38,8 @@
   "publicRoutes": [],
   "agentRoutes": false,
   "jobs": [
-    { "name": "cipp-sync", "cron": "0 * * * *" }
+    { "name": "cipp-sync", "cron": "0 * * * *" },
+    { "name": "cipp-deep-sync", "cron": "0 * * * *" }
   ],
   "aiTools": [],
   "tenancy": {

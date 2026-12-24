@@ -39,7 +39,8 @@
   "publicRoutes": [],
   "agentRoutes": false,
   "jobs": [
-    { "name": "hudu-sync", "cron": "0 * * * *" }
+    { "name": "hudu-sync", "cron": "0 * * * *" },
+    { "name": "hudu-deep-sync", "cron": "0 * * * *" }
   ],
   "aiTools": [],
   "tenancy": {
