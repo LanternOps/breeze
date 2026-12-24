@@ -42,6 +42,8 @@ func wingetExitReason(code int) string {
 // full detail is already in the agent log.
 func machineScanStartFailure() string { return "winget could not be started" }
 
+func machineScanSourceFailure() string { return "winget could not search its source" }
+
 func machineScanUnreadable(code int) string {
 	return fmt.Sprintf("winget output could not be read (exit 0x%08X)", uint32(code))
 }
