@@ -980,6 +980,34 @@ func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
 	}
 }
 
+// The recorded link that content waits for can lie behind another one, which
+// leads nowhere, or in a circle, until that one is back.
+func TestRecoveryLinks_ContentWaitsForALinkFurtherOn(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		user := fmt.Sprint(testUser)
+		m.folder(t, at("data/u"), user)
+		m.folder(t, at("his"), user)
+		m.link(t, at("data"), at("alias"), systemOwner)
+		m.link(t, at("data/u/b"), at("data/u/a"), user)
+		m.link(t, at("data/u/a"), at("data/u/b"), user)
+		res := recoverOwned(t, attested, order([]ownedEntry{
+			{path: root, mode: 0o755},
+			{path: at("data/u"), uid: testUser, mode: 0o755},
+			{path: at("data/u/a"), link: at("data/u/b"), uid: testUser},
+			{path: at("data/u/b"), link: at("his"), uid: testUser},
+			{path: at("alias/u/a/x"), content: "x", uid: -1},
+		})...)
+		if res.Status != "completed" {
+			t.Fatalf("%+v", res)
+		}
+		wantFile(t, at("his/x"), "x")
+	})
+}
+
 // A late link stays one if the content it is taken for is recorded where
 // another late link leads, not at its own place.
 func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {

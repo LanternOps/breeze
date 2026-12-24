@@ -46,8 +46,8 @@ type recoveryLinks struct {
 	// usedParent is the folder that uses was last called for.
 	usedParent string
 	// linkToCome is set if look stopped at a link that is still to come, which
-	// it does only for mustWait (mayWait).
-	linkToCome, mayWait bool
+	// it does only for mustWait (mayWait, and seenWait for the last call).
+	linkToCome, mayWait, seenWait bool
 	// passed is the last recorded link that look went through, and onWay has
 	// the places of all of them. carry holds those that something was restored
 	// behind, and staysOutside the links left out for them (links_clash.go).

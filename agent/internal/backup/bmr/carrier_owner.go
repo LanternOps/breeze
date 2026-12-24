@@ -238,9 +238,10 @@ func (r *recoveryLinks) replaceAt(place string) bool {
 // look goes through the folder parent of an entry, link by link, and notes
 // where it really is, and why nothing may be written there.
 func (r *recoveryLinks) look(parent string) {
-	if parent == r.seenParent && r.seenFolder != "" && (!r.linkToCome || r.mayWait) {
+	if parent == r.seenParent && r.seenFolder != "" && (r.seenWait == r.mayWait || r.seenWait && !r.linkToCome) {
 		return
 	}
+	r.seenWait = r.mayWait
 	r.seenParent, r.barrier, r.linkToCome, r.passed, r.onWay = parent, "", false, nil, nil
 	r.seenFolder, _ = follow(parent, func(place string) error {
 		if r.mayWait && r.toCome(place) {
@@ -270,6 +271,16 @@ func (r *recoveryLinks) look(parent string) {
 		}
 		return nil
 	})
+	if r.mayWait && r.barrier != "" {
+		// The link that refuses can lead through one that is to come.
+		_, err := follow(parent, func(place string) error {
+			if r.toCome(place) {
+				return errLinkToCome
+			}
+			return nil
+		})
+		r.linkToCome = errors.Is(err, errLinkToCome)
+	}
 }
 
 // toCome reports whether a recorded link is still to come to place. One that
