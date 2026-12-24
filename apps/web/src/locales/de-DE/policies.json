@@ -2962,5 +2962,10 @@
     "object": "Konfigurationsrichtlinie",
     "changingState": "Der Richtlinienstatus wird gerade geändert.",
     "unsavedKept": "Ihre nicht gespeicherten Änderungen bleiben erhalten."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
+    "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
+    "label": "SharePoint-Bibliotheken"
   }
 }

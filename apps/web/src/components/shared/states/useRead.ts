@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from './loadError';
 
 export interface Read<T> {
-  /** What was read for the present key; null while it is not known, and after a failure. */
+  /** What was read for the present key; null while it is not known, and after a failure (see `keepOnFailure`). */
   data: T | null;
   error: LoadError | null;
   loading: boolean;
@@ -19,6 +19,16 @@ interface Settled<T> {
   loadedAt: Date | null;
 }
 
+export interface UseReadOptions<T> {
+  /**
+   * Which data stays when reading the same key again fails: `data` and `error` are then
+   * both set, and the page draws a notice above what it keeps (`ReadRegion` does).
+   * Answer false for an empty list, which would claim "nothing there" beside the
+   * failure. After a refusal, or when the thing is gone, nothing stays.
+   */
+  keepOnFailure?(data: T): boolean;
+}
+
 /** The parsed body of a response, or its `LoadError` thrown for `useRead` to draw. */
 export async function readBody<T>(res: Response): Promise<T> {
   if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
@@ -30,12 +40,14 @@ export async function readBody<T>(res: Response): Promise<T> {
  * was read for another key is never shown, and an answer that comes after the
  * key changed is dropped. A null key reads nothing.
  */
-export function useRead<T>(key: string | null, load: (key: string, signal: AbortSignal) => Promise<T>): Read<T> {
+export function useRead<T>(key: string | null, load: (key: string, signal: AbortSignal) => Promise<T>, options: UseReadOptions<T> = {}): Read<T> {
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [loading, setLoading] = useState(key !== null);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   useEffect(() => {
     if (key === null) {
@@ -55,7 +67,11 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
         if (controller.signal.aborted) return;
         // Null: the session ended and the auth redirect takes over, so nothing is drawn.
         const error = loadErrorFromThrown(err);
-        setSettled({ key, data: null, error, loadedAt: null });
+        const gone = error?.kind === 'forbidden' || error?.kind === 'notFound';
+        setSettled((prev) =>
+          !gone && prev?.key === key && prev.data !== null && optionsRef.current.keepOnFailure?.(prev.data)
+            ? { ...prev, error }
+            : { key, data: null, error, loadedAt: null });
         setLoading(error === null);
       },
     );
@@ -63,7 +79,8 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
   }, [key, attempt]);
 
   const reload = useCallback(() => {
-    setSettled((prev) => (prev?.error ? null : prev));
+    // What was kept stays, with its notice, until the answer.
+    setSettled((prev) => (prev?.error && prev.data === null ? null : prev));
     setAttempt((n) => n + 1);
   }, []);
 

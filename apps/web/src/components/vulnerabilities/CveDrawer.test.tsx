@@ -197,8 +197,8 @@ describe('CveDrawer', () => {
   it('shows an inline retry on fetch failure and recovers on retry', async () => {
     vi.mocked(api.fetchCveDevices).mockRejectedValueOnce(new Error('boom'));
     render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
-    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('boom');
-    fireEvent.click(screen.getByTestId('vuln-drawer-retry'));
+    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('Failed to load CVE');
+    fireEvent.click(screen.getByTestId('vuln-drawer-error-retry'));
     expect(await screen.findByTestId('vuln-finding-check-dv-1')).toBeInTheDocument();
   });
 

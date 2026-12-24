@@ -2962,5 +2962,10 @@
     "object": "política de configuração",
     "changingState": "O estado da política está sendo alterado.",
     "unsavedKept": "As alterações não salvas foram mantidas."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Não foi possível ler a conexão do Microsoft 365.",
+    "librariesFailed": "Não foi possível ler as bibliotecas do SharePoint.",
+    "label": "Bibliotecas do SharePoint"
   }
 }

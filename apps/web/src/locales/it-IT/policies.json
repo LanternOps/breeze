@@ -2962,5 +2962,10 @@
     "object": "criterio di configurazione",
     "changingState": "È in corso la modifica dello stato del criterio.",
     "unsavedKept": "Le modifiche non salvate vengono mantenute."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Impossibile leggere la connessione a Microsoft 365.",
+    "librariesFailed": "Impossibile leggere le raccolte di SharePoint.",
+    "label": "Raccolte di SharePoint"
   }
 }

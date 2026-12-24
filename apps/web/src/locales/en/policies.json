@@ -2962,5 +2962,10 @@
     "object": "configuration policy",
     "changingState": "The policy state is being changed.",
     "unsavedKept": "Your unsaved changes are kept."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "The Microsoft 365 connection could not be read.",
+    "librariesFailed": "The SharePoint libraries could not be read.",
+    "label": "SharePoint libraries"
   }
 }

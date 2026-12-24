@@ -323,7 +323,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     vi.mocked(api.fetchSoftwareGroupDeviceFindings).mockRejectedValueOnce(new Error('nope'));
     renderDrawer();
     fireEvent.click(await screen.findByTestId('vuln-device-expand-dev-2'));
-    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent('nope');
+    expect(await screen.findByTestId('vuln-device-findings-error-dev-2')).toHaveTextContent(/could not|failed|Couldn/i);
     fireEvent.click(screen.getByTestId('vuln-device-findings-retry-dev-2'));
     expect(await screen.findByTestId('vuln-device-findings-dev-2')).toHaveTextContent('CVE-2026-0001');
   });
@@ -377,8 +377,8 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
   it('shows an inline retry on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroupDetail).mockRejectedValueOnce(new Error('boom'));
     renderDrawer();
-    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('boom');
-    fireEvent.click(screen.getByTestId('vuln-drawer-retry'));
+    expect(await screen.findByTestId('vuln-drawer-error')).toHaveTextContent('Failed to load software group');
+    fireEvent.click(screen.getByTestId('vuln-drawer-error-retry'));
     expect(await screen.findByTestId('vuln-device-check-dev-1')).toBeInTheDocument();
   });
 });

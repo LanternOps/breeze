@@ -2962,5 +2962,10 @@
     "object": "yapılandırma politikası",
     "changingState": "Politika durumu değiştiriliyor.",
     "unsavedKept": "Kaydedilmemiş değişiklikleriniz korunuyor."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Microsoft 365 bağlantısı okunamadı.",
+    "librariesFailed": "SharePoint kitaplıkları okunamadı.",
+    "label": "SharePoint kitaplıkları"
   }
 }
