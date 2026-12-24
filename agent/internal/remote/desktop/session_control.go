@@ -768,18 +768,6 @@ func (s *Session) switchMonitor(index int) {
 	s.geometryMu.Lock()
 	defer s.geometryMu.Unlock()
 
-	if index == s.currentDisplayIndex() {
-		// Nothing moves, so held input and the epochs stay too. Opening the
-		// display again would fail on Windows, which allows one duplication of
-		// an output per process, and the stand-in for it begins with the size
-		// and the origin of the main display: clicks would go there.
-		slog.Info("Monitor chosen again", "session", s.id, "display", index)
-		s.announceCurrentMonitor()
-		// The viewer may still wait for a picture of the switch before this one.
-		s.monitorSwitchedAt.Store(time.Now().UnixNano())
-		return
-	}
-
 	slog.Info("Switching monitor", "session", s.id, "display", index)
 	// Release held input and move the reset and geometry epochs before
 	// anything moves: coordinates in flight belong to the old monitor. (W2b)

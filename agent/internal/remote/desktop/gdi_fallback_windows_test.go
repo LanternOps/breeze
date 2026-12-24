@@ -5,6 +5,7 @@ package desktop
 import (
 	"errors"
 	"image"
+	"sync/atomic"
 	"testing"
 )
 
@@ -141,5 +142,44 @@ func TestWindowsGDIFallbackIsRebuiltOnASecureDesktop(t *testing.T) {
 	c.settleFallbackLocked(true)
 	if c.gdiFallback != kept {
 		t.Fatal("a fallback already at the origin was rebuilt")
+	}
+}
+
+// A capturer that cannot start DXGI, as for a display that another capturer
+// still duplicates, starts on the display it was made for. On another desktop,
+// or when the desktop cannot be read, it starts at the origin.
+func TestWindowsGDIFallbackStartsOnItsDisplay(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		ordinary bool
+		want     image.Rectangle
+	}{
+		{"ordinary desktop", true, rectB},
+		{"another desktop, or not readable", false, image.Rectangle{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ordinary atomic.Bool
+			ordinary.Store(tc.ordinary)
+			setOrdinaryDesktop(t, &ordinary)
+			fake := fallbackTestCapturer(t, &fakeDisplay{rect: rectB})
+			c := newDXGICapturer(fake.config, newFakeDesktops(), func(c *dxgiCapturer) error {
+				c.listMonitors = fake.listMonitors
+				return errors.New("already duplicated")
+			})
+			t.Cleanup(func() { _ = c.Close() })
+
+			if c.gdiFallback == nil || c.gdiFallback.region != tc.want {
+				t.Fatalf("fallback = %+v, want region %v", c.gdiFallback, tc.want)
+			}
+			if at, active := c.GDIFallbackOrigin(); at != tc.want.Min || !active {
+				t.Errorf("GDIFallbackOrigin = %v, %v; want %v, true", at, active, tc.want.Min)
+			}
+			if c.OnSecureDesktop() == tc.ordinary {
+				t.Errorf("OnSecureDesktop = %v on an ordinary desktop: %v", c.OnSecureDesktop(), tc.ordinary)
+			}
+			if !c.startedOnFallback {
+				t.Error("the first desktop check will not tell the session")
+			}
+		})
 	}
 }

@@ -693,7 +693,7 @@ func (r *freshRig) switchTo(kind loopKind, px byte, w, h int) *fakeScreen {
 	prev := openDisplayCapturer
 	openDisplayCapturer = func(CaptureConfig) (ScreenCapturer, error) { return kind.cap(scr), nil }
 	defer func() { openDisplayCapturer = prev }()
-	r.s.switchMonitor(r.s.currentDisplayIndex() + 1)
+	r.s.switchMonitor(1)
 	return scr
 }
 

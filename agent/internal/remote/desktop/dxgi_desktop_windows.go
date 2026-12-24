@@ -284,9 +284,10 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		} else if c.gdiFallback != nil {
 			c.settleFallbackLocked(onSecure)
 		}
-		if onSecure != wasSecure {
+		if desktopCheckSignals(onSecure, wasSecure, c.startedOnFallback) {
 			c.desktopSwitchFlag.Store(true)
 		}
+		c.startedOnFallback = false
 		if inputDesk != 0 {
 			procCloseDesktop.Call(inputDesk)
 		}
@@ -309,6 +310,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 	// Release current capture resources
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
+	c.startedOnFallback = false // the session is told below in any case
 
 	// Switch thread to new desktop
 	ret, _, switchErrno := procSetThreadDesktop.Call(inputDesk)
