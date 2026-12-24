@@ -184,7 +184,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     const encrypted = context.secrets.encryptForColumn('cipp_connections', 'client_secret_encrypted', body.clientSecret);
     await context.db.execute(
       `INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, import_filter)
@@ -215,7 +215,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.post('/sync', async (c) => {
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     return c.json(await runCippSync(context, orgId));
   });
 
@@ -225,7 +225,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
       command: z.string().min(1),
       params: z.record(z.string(), z.unknown()).default({}),
     }).parse(await c.req.json());
-    const orgId = c.get('orgId' as never) as string;
+    const orgId = c.get('auth' as never).orgId as string;
     const conn = await context.db.query<CippConnection>(
       'SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
       [orgId],
