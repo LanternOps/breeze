@@ -72,6 +72,8 @@ export interface MergeTableOutcome {
   moved: number;
   dropped: number;
   notes: string[];
+  /** alert_rules only: whose cooldowns to carry over once the merge has committed. */
+  foldedAlertRules?: Array<{ folded: string; kept: string }>;
 }
 
 export type CustomMergeExecutor = (loserOrgId: string, survivorOrgId: string) => Promise<MergeTableOutcome>;

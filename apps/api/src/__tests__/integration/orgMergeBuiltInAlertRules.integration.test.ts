@@ -12,10 +12,11 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
 import { aiAgents, alertRules, alerts, automations, devices } from '../../db/schema';
+import * as alertCooldown from '../../services/alertCooldown';
 import { createAlert } from '../../services/alertService';
 import { BUILT_IN_ALERT_RULE_SOURCES } from '../../services/builtInAlertRules';
 import { ensureRule as ensureComplianceRule } from '../../services/configComplianceAlertBridge';
@@ -37,6 +38,8 @@ afterAll(() => {
   if (priorDrain === undefined) delete process.env.ORG_MERGE_FENCE_DRAIN_MS;
   else process.env.ORG_MERGE_FENCE_DRAIN_MS = priorDrain;
 });
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 const system = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn);
 const rows = async <T>(query: SQL) => (await getTestDb().execute(query)) as unknown as T[];
@@ -167,6 +170,9 @@ describe('merging organizations with built-in alert rules', () => {
     // A device that was in the merged-away organization before: its alert there followed it and is still open.
     const both1 = [await raise(gone, t.survivor, c), await raise(kept, t.survivor, c)] as const;
     const both2 = [await raise(gone, t.survivor, c, 'disk:0'), await raise(kept, t.survivor, c, 'disk:1')] as const;
+    // An alert that is only silenced is open too.
+    const silenced = [await raise(gone, t.survivor, c, 'disk:2'), await raise(kept, t.survivor, c, 'disk:2')] as const;
+    await getTestDb().update(alerts).set({ status: 'suppressed' }).where(eq(alerts.id, silenced[0]));
     // The same, moved on to a third organization of the partner.
     const third = await createOrganization({ partnerId: t.partnerId });
     const thirdSite = await createSite({ orgId: third.id });
@@ -177,15 +183,17 @@ describe('merging organizations with built-in alert rules', () => {
 
     const { summary, warnings } = await t.merge();
     expect((await rows(sql`SELECT count(*)::int AS n FROM alerts`))[0]).toEqual(before);
-    for (const id of [loserOpen, survivorOpen, both1[1], ...both2]) {
+    for (const id of [loserOpen, survivorOpen, both1[1], silenced[1], ...both2]) {
       expect(await alertOf(id)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'active', resolution_reason: null });
     }
     expect(await alertOf(loserClosed)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'resolved', resolution_reason: 'manual' });
-    expect(await alertOf(both1[0])).toEqual({ rule_id: kept, org_id: t.survivor, status: 'resolved', resolution_reason: 'source_retired' });
+    for (const id of [both1[0], silenced[0]]) {
+      expect(await alertOf(id)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'resolved', resolution_reason: 'source_retired' });
+    }
     expect(await alertOf(elsewhere)).toEqual({ rule_id: kept, org_id: third.id, status: 'active', resolution_reason: null });
     expect(summary.alert_rules).toEqual({ moved: 0, dropped: 1 });
     expect(JSON.stringify(warnings)).toContain(`alert_rules: combined 1 built-in alert rule`);
-    expect(JSON.stringify(warnings)).toContain('closed 1 open alert');
+    expect(JSON.stringify(warnings)).toContain('closed 2 open alert');
   }, 60_000);
 
   it('leaves retired, monitor-managed and operator-made rules of the same name alone', async () => {
@@ -206,6 +214,18 @@ describe('merging organizations with built-in alert rules', () => {
     expect((await rulesOf(t.survivor)).map((r) => r.id).sort()).toEqual([gone, kept, ...own.map((r) => r.id)].sort());
     expect(await alertOf(alert)).toMatchObject({ rule_id: gone, status: 'active' });
     expect(summary.alert_rules).toEqual({ moved: 3, dropped: 0 });
+  }, 60_000);
+
+  it("the survivor's rule is retired: nothing to fold into, the live rule moves", async () => {
+    const t = await seedPair();
+    const [moving, retired] = await both(t, ensurePatchJobFailureRule);
+    await setRule(retired, { retiredAt: new Date(), retiredReason: 'operator' });
+    const alert = await raise(moving, t.loser, await t.device(t.loser));
+
+    const { summary } = await t.merge();
+    expect((await rulesOf(t.survivor)).map((r) => r.id).sort()).toEqual([moving, retired].sort());
+    expect(await alertOf(alert)).toMatchObject({ rule_id: moving, status: 'active' });
+    expect(summary.alert_rules).toEqual({ moved: 1, dropped: 0 });
   }, 60_000);
 
   it('a policy, an agent, a watch, ticketing and an automation that name the rule follow it', async () => {
@@ -254,12 +274,64 @@ describe('merging organizations with built-in alert rules', () => {
     expect(await rows(sql`SELECT trigger->'filter' AS filter FROM automations WHERE id = ${automation!.id}`)).toEqual([{ filter: { ruleId: kept } }]);
   }, 60_000);
 
+  it('partner-wide settings, with a third organization: agents, watches and ticketing follow, automations are named', async () => {
+    const t = await seedPair();
+    await createOrganization({ partnerId: t.partnerId });
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const trigger = { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } };
+    const [automation] = await getTestDb().insert(automations)
+      .values({ partnerId: t.partnerId, orgId: null, name: 'A', trigger, actions: [], createdBy: t.userId }).returning({ id: automations.id });
+    const [agent] = await getTestDb().insert(aiAgents).values({
+      partnerId: t.partnerId, orgId: null, kind: 'triage', name: 'Triage', createdBy: t.userId, triggers: { alertRuleIds: [gone] } as never,
+    }).returning({ id: aiAgents.id });
+    const [connection] = await rows<{ id: string }>(sql`
+      INSERT INTO psa_connections (partner_id, provider, name, credentials, alert_ticketing)
+      VALUES (${t.partnerId}, 'connectwise', 'CW', '{}', ${JSON.stringify({ ruleIds: [gone] })}::jsonb) RETURNING id`);
+    const watchId = randomUUID();
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`INSERT INTO wisp_watches (id, partner_id, grant_id, owner_user_id, kind, params, cadence_minutes, next_due_at)
+        VALUES (${watchId}, ${t.partnerId}, ${randomUUID()}, ${t.userId}, 'alert_pattern', ${JSON.stringify({ ruleId: gone })}::jsonb, 60, now() + interval '1 day')`);
+    });
+
+    const { warnings } = await t.merge();
+    expect(await rows(sql`SELECT triggers FROM ai_agents WHERE id = ${agent!.id}`)).toEqual([{ triggers: { alertRuleIds: [kept] } }]);
+    expect(await rows(sql`SELECT alert_ticketing FROM psa_connections WHERE id = ${connection!.id}`)).toEqual([{ alert_ticketing: { ruleIds: [kept] } }]);
+    expect(await rows(sql`SELECT params FROM wisp_watches WHERE id = ${watchId}`)).toEqual([{ params: { ruleId: kept } }]);
+    expect(await rows(sql`SELECT trigger FROM automations WHERE id = ${automation!.id}`)).toEqual([{ trigger }]);
+    expect(warnings.filter((w) => w.startsWith('automations: '))).toEqual([expect.stringContaining('1 partner-wide automation(s)')]);
+  }, 60_000);
+
+  it.each([
+    ["an organization's draft", 'org', 'draft'], ["an organization's published version", 'org', 'published'],
+    ["a partner's draft", 'partner', 'draft'], ["a partner's published version", 'partner', 'published'],
+    ['an earlier version that no longer runs', 'org', 'earlier'],
+  ] as const)('a flow names the rule: %s', async (_name, owner, where) => {
+    const t = await seedPair();
+    const [gone] = await both(t, ensurePatchJobFailureRule);
+    const names = (ruleId: string) => sql`${JSON.stringify({ triggers: [{ kind: 'event', filter: { ruleId } }] })}::jsonb`;
+    const [orgId, partnerId] = owner === 'org' ? [t.survivor, null] : [null, t.partnerId];
+    const [flow] = await rows<{ id: string }>(sql`
+      INSERT INTO flows (org_id, partner_id, slug, name, definition, effective_tier, status, enabled_publication_seq)
+      VALUES (${orgId}, ${partnerId}, 'rule_flow', 'F', ${names(where === 'draft' ? gone : randomUUID())}, 1, 'enabled', 2) RETURNING id`);
+    for (const [seq, version] of [[1, 'earlier'], [2, 'published']] as const) {
+      await getTestDb().execute(sql`
+        INSERT INTO flow_versions (flow_id, org_id, partner_id, publication_seq, definition_version, definition, effective_tier, step_pins)
+        VALUES (${flow!.id}, ${orgId}, ${partnerId}, ${seq}, ${seq}, ${names(where === version ? gone : randomUUID())}, 1, '[]')`);
+    }
+
+    const { warnings } = await t.merge();
+    expect(warnings.filter((w) => w.startsWith('flows: '))).toHaveLength(where === 'earlier' ? 0 : 1);
+  }, 60_000);
+
   it('the preview counts the rules that will be combined', async () => {
     const t = await seedPair();
-    await both(t, ensurePatchJobFailureRule);
+    const [gone] = await both(t, ensurePatchJobFailureRule);
+    await setRule(gone, { isActive: false });
     await system(() => ensureRebootPendingRule(t.loser));
-    const { tables } = await previewOrgMerge(t.loser, t.survivor, t.partnerId);
+    const { tables, warnings } = await previewOrgMerge(t.loser, t.survivor, t.partnerId);
     expect(tables.find(({ table }) => table === 'alert_rules')).toEqual({ table: 'alert_rules', policy: 'custom', loserRows: 2, wouldDrop: 1 });
+    expect(warnings.filter((w) => w.includes('SWITCH OFF 1 built-in alert rule'))).toHaveLength(1);
   }, 60_000);
 
   it('new alerts of either organization\'s devices use the one rule afterwards', async () => {
@@ -269,5 +341,90 @@ describe('merging organizations with built-in alert rules', () => {
     await t.merge();
     const id = await emitPatchJobFailureAlert({ orgId: t.survivor, deviceId: device, patchJobId: randomUUID(), failedCount: 1, errorMessage: null });
     expect(await alertOf(id!)).toMatchObject({ rule_id: kept, org_id: t.survivor, status: 'active' });
+  }, 60_000);
+
+  it.each([['carries cooldowns over', false], ['still merges when that fails', true]] as const)('%s', async (_name, fails) => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const device = await t.device(t.loser);
+    await alertCooldown.setCooldown(gone, device, 60);
+    if (fails) vi.spyOn(alertCooldown, 'rekeyRuleCooldowns').mockRejectedValue(new Error('no redis'));
+
+    await t.merge();
+    expect(await rows(sql`SELECT deleted_at IS NOT NULL AS stamped FROM organizations WHERE id = ${t.loser}`)).toEqual([{ stamped: true }]);
+    expect(await alertCooldown.isCooldownActive(kept, device)).toBe(!fails);
+  }, 60_000);
+});
+
+describe('while the merge runs', () => {
+  const blocked = async (query: string) => {
+    for (let i = 0; i < 400; i++) {
+      if ((await rows(sql`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ~ ${query}`)).length > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`nothing waits on: ${query}`);
+  };
+
+  it.each([['committed before the rule goes', false], ['still open when the rule goes', true]] as const)('an alert that opens on the folded rule, %s, follows it', async (_name, open) => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    // The merge moves a device of the merged-away organization first and would wait for an open alert there.
+    const from = open ? t.survivor : t.loser;
+    const [device, shared2] = [await t.device(from), await t.device(t.survivor)];
+    const already = await raise(kept, t.survivor, shared2);
+    const policy = await system(() => createConfigPolicy({ orgId: t.loser }, { name: 'Holds the merge' }, t.userId));
+    const watchId = randomUUID();
+    let late = ''; let duplicate = '';
+    let merging!: Promise<unknown>;
+    let raising!: Promise<void>;
+    // The merge stops at the joint move of the policies, after the rule was folded.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM configuration_policies WHERE id = ${policy.id} FOR UPDATE`);
+      merging = t.merge();
+      merging.catch(() => undefined);
+      await blocked('moved_configuration_policies');
+      let written!: () => void;
+      const ready = new Promise<void>((resolve) => { written = resolve; });
+      raising = system(async () => {
+        late = await raise(gone, from, device);
+        duplicate = await raise(gone, t.survivor, shared2);
+        written();
+        // Held open until the merge waits for it at the folded rule itself.
+        if (open) await blocked('FOR UPDATE OF t|^DELETE FROM alert_rules');
+      });
+      await (open ? ready : raising);
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`INSERT INTO ai_agent_fix_watches (id, org_id, partner_id, agent_id, run_id, device_id, rule_id)
+        VALUES (${watchId}, ${t.survivor}, ${t.partnerId}, ${randomUUID()}, ${randomUUID()}, ${shared2}, ${gone})`);
+    });
+    await raising;
+    await merging;
+    expect(await alertOf(late)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'active', resolution_reason: null });
+    expect(await alertOf(duplicate)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'resolved', resolution_reason: 'source_retired' });
+    expect(await alertOf(already)).toMatchObject({ rule_id: kept, status: 'active' });
+    expect(await rows(sql`SELECT rule_id FROM ai_agent_fix_watches WHERE id = ${watchId}`)).toEqual([{ rule_id: kept }]);
+  }, 60_000);
+
+  it("saving a survivor's automation that names the rule waits, and both finish", async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const device = await t.device(t.loser);
+    const [automation] = await getTestDb().insert(automations).values({
+      orgId: t.survivor, name: 'A', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId,
+    }).returning({ id: automations.id });
+    let merging!: Promise<unknown>; let saving!: Promise<unknown>;
+    // The merge holds the export locks and stops at the devices.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM devices WHERE id = ${device} FOR UPDATE`);
+      merging = t.merge();
+      merging.catch(() => undefined);
+      await blocked('FROM devices WHERE org_id');
+      saving = getTestDb().transaction((own) => own.execute(sql`UPDATE automations SET name = 'B' WHERE id = ${automation!.id}`));
+      saving.catch(() => undefined);
+      await blocked('UPDATE automations SET name');
+    });
+    await merging;
+    await saving;
+    expect(await rows(sql`SELECT name, trigger->'filter' AS filter FROM automations WHERE id = ${automation!.id}`)).toEqual([{ name: 'B', filter: { ruleId: kept } }]);
   }, 60_000);
 });

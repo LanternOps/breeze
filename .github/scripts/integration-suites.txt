@@ -319,6 +319,7 @@ suite org sources apps/api/src/services/wisp/effectIdentity.ts
 # #13033: orgMergeWispPromotions.integration opens a held fix watch on the losing org's device and merges it.
 suite org sources apps/api/src/services/aiAgents/fixWatch.ts
 # Built-in alert rules an organization merge folds, raised by their own producers.
+suite org sources apps/api/src/services/alertCooldown.ts
 suite org sources apps/api/src/services/alertService.ts
 suite org sources apps/api/src/services/patchAlerts.ts
 suite org sources apps/api/src/services/patchOutcomes/alerts.ts
