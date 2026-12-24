@@ -534,7 +534,6 @@
         "filter": "Erweiterter Filter"
       },
       "allManaged": "Umfasst alle verwalteten Geräte",
-      "totalDevices": "{{count}} Geräte insgesamt",
       "selectedDevices": "{{count}} Geräte ausgewählt",
       "searchDevices": "Geräte suchen…",
       "noDevices": "Keine Geräte gefunden",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} Gruppe ausgewählt",
       "selectedGroups_other": "{{count}} Gruppen ausgewählt",
       "selectedDevices_one": "{{count}} Gerät ausgewählt",
-      "selectedDevices_other": "{{count}} Geräte ausgewählt"
+      "selectedDevices_other": "{{count}} Geräte ausgewählt",
+      "count": {
+        "label": "Anzahl der Geräte",
+        "loading": "Geräte werden gezählt…",
+        "devices_one": "{{count}} Gerät",
+        "devices_other": "{{count}} Geräte",
+        "inOrganizations_one": "{{devices}} in {{count}} Organisation",
+        "inOrganizations_other": "{{devices}} in {{count}} Organisationen",
+        "atLeastOrganizations": "Mindestens {{devices}} in den Organisationen, die Sie sehen können",
+        "atLeastSites": "Mindestens {{devices}} an den Standorten, die Sie sehen können",
+        "failed": "Die Anzahl der Geräte konnte nicht geladen werden",
+        "chooseOrganization": "Wählen Sie eine Organisation, um zu sehen, wie viele Geräte erreicht werden.",
+        "refusedFields": "Dieser Filter erreicht bei der Ausführung keine Geräte: {{fields}} wird vom Gerät selbst gemeldet und bei einer Ausführung nicht verwendet.",
+        "refusedGroup": "Dieser Filter erreicht bei der Ausführung keine Geräte: Er verwendet eine Gerätegruppe, die nicht Ziel einer Ausführung sein kann.",
+        "runReaches": "Eine jetzt gestartete Ausführung erreicht:"
+      },
+      "groupsLoading": "Gerätegruppen werden geladen…",
+      "groupsFailed": "Die Gerätegruppen konnten nicht geladen werden",
+      "ownerChange": {
+        "title": "Zugehörigkeit ändern?",
+        "message": "Die als Ziel ausgewählten Geräte, Gerätegruppen und Standorte gehören zum aktuellen Eigentümer. Sie werden entfernt, und Sie wählen sie neu aus.",
+        "confirm": "Ändern und entfernen"
+      }
     },
     "preview": {
       "title": "Übereinstimmende Geräte",

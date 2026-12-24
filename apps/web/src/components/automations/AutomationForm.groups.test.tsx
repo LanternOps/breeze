@@ -212,6 +212,29 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(save.disabled).toBe(false);
   });
 
+  it.each([
+    ['nothing is picked', { targetConfig: { type: 'groups' as const, groupIds: [] } }],
+    ['the target is all devices', { targetConfig: { type: 'all' as const } }],
+  ])('changes the owner without a question while %s', async (_name, target) => {
+    render(<AutomationForm showOwnerScope ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization', ...target }} />);
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    expect(screen.queryByTestId('target-owner-change')).toBeNull();
+    expect((screen.getByTestId('automation-owner-partner') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('asks before it takes out the site of a simple condition, and Save then waits for another one', async () => {
+    const onSubmit = vi.fn();
+    const conditions = [{ type: 'site' as const, operator: 'is' as const, value: 'site-1' }, { type: 'os' as const, operator: 'is' as const, value: 'windows' }];
+    render(<AutomationForm onSubmit={onSubmit} showOwnerScope ownerOrgId={ORG} defaultValues={{ name: 'Job', ownerScope: 'organization', conditions }} />);
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
+    await waitFor(() => expect(screen.queryByDisplayValue('site-1')).toBeNull());
+    expect(screen.getByDisplayValue('windows')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
+    await flushSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('clears the selected groups when the owner changes', async () => {
     const onSubmit = vi.fn();
     render(
@@ -226,6 +249,13 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     fireEvent.click(await screen.findByRole('checkbox', { name: /Front desk/ }));
 
     fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    // Nothing is taken away before the answer, and Cancel leaves it all as it was.
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect((screen.getByTestId('automation-owner-org') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: /Front desk/ }) as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(await screen.findByRole('checkbox', { name: /All web servers/ })).toBeTruthy();
     expect(screen.queryByTestId('group-unavailable-g-1')).toBeNull();
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();

@@ -27,6 +27,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
 import { checkRequestRule } from '../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
+import { createRunRuleJudge, runReachRule, seesWholeTarget, targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../services/targetCount';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
@@ -282,11 +283,17 @@ filterRoutes.post(
     // sets it so its preview matches what membership evaluation will
     // materialize (#9933); the device list, whose "show removed" view needs
     // them, leaves it unset.
-    excludeDecommissioned: z.boolean().optional()
+    excludeDecommissioned: z.boolean().optional(),
+    // Whose target this is: adds `organizationCount` and `partial` to the answer.
+    owner: targetOwnerSchema.optional(),
+    // The rule is a target that is run: removed and quarantined devices are left
+    // out, and an organization in which the run would refuse the rule counts none.
+    forRun: z.boolean().optional()
   })),
   async (c) => {
     const auth = c.get('auth');
-    const { conditions: sent, limit, idsOnly, excludeDecommissioned } = c.req.valid('json');
+    const { conditions: sent, limit, idsOnly, owner, forRun, ...body } = c.req.valid('json');
+    const excludeDecommissioned = forRun ? true : body.excludeDecommissioned;
 
     // Checked in full as sent, up front, so an unknown field, an over-long
     // `matches` pattern (issue #1044, item 3) or a value its column cannot
@@ -302,6 +309,8 @@ filterRoutes.post(
     // accessible org, which over-counts when a partner user is scoped to a
     // single org — the count then disagrees with the org-scoped device list.
     const pinnedOrgId = c.req.query('orgId');
+    const ownerProblem = targetOwnerProblem(owner, pinnedOrgId, auth);
+    if (ownerProblem) return c.json({ error: ownerProblem }, 400);
     let orgIds: string[] | null;
     if (pinnedOrgId) {
       if (!(await ensureOrgAccess(pinnedOrgId, auth))) {
@@ -312,11 +321,28 @@ filterRoutes.post(
       orgIds = await getOrgIdsForAuth(auth);
     }
     if (!orgIds || orgIds.length === 0) {
+      const none = targetCountFields(owner, 0, auth, auth.allowedSiteIds);
       if (idsOnly) {
-        return c.json({ data: { totalCount: 0, deviceIds: [], evaluatedAt: new Date().toISOString() } });
+        return c.json({ data: { totalCount: 0, deviceIds: [], evaluatedAt: new Date().toISOString(), ...none } });
       }
-      return c.json({ data: { totalCount: 0, devices: [], evaluatedAt: new Date().toISOString() } });
+      return c.json({ data: { totalCount: 0, devices: [], evaluatedAt: new Date().toISOString(), ...none } });
     }
+
+    const judge = forRun ? createRunRuleJudge(conditions) : null;
+    const counted = forRun ? runReachRule(conditions) : conditions;
+    let refusedOrgs = 0;
+    let organizationCount = 0;
+    const answerFields = () => {
+      // Only when no organization runs it: otherwise the number says it all.
+      // A group is judged for the whole target, so it is given as the reason
+      // only to a caller who sees all of it; a field is in the rule itself.
+      const refused = judge && refusedOrgs === orgIds.length
+        && (judge.fields.length > 0 || seesWholeTarget(owner, auth, auth.allowedSiteIds));
+      return {
+        ...targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds),
+        ...(refused ? { runRefused: { fields: judge.fields } } : {})
+      };
+    };
 
     // idsOnly: skip the preview/enrichment path entirely and return the full
     // matching id set. evaluateFilter applies no row limit, so the per-org
@@ -327,11 +353,16 @@ filterRoutes.post(
       try {
         for (const orgId of orgIds) {
           evaluatingOrgId = orgId;
+          if (await judge?.refusedIn(orgId)) {
+            refusedOrgs += 1;
+            continue;
+          }
           const result = await evaluateFilter(
-            conditions,
+            counted,
             { orgId, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
           );
           deviceIds.push(...result.deviceIds);
+          if (result.deviceIds.length > 0) organizationCount += 1;
         }
       } catch (error) {
         // The engine refuses the value before any statement runs (#14387).
@@ -356,7 +387,8 @@ filterRoutes.post(
         data: {
           totalCount: deviceIds.length,
           deviceIds,
-          evaluatedAt: new Date().toISOString()
+          evaluatedAt: new Date().toISOString(),
+          ...answerFields()
         }
       });
     }
@@ -369,11 +401,16 @@ filterRoutes.post(
     try {
       for (const orgId of orgIds) {
         evaluatingOrgId = orgId;
+        if (await judge?.refusedIn(orgId)) {
+          refusedOrgs += 1;
+          continue;
+        }
         const preview = await evaluateFilterWithPreview(
-          conditions,
+          counted,
           { orgId, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
         );
         totalCount += preview.totalCount;
+        if (preview.totalCount > 0) organizationCount += 1;
         allDevices.push(...preview.devices);
       }
     } catch (error) {
@@ -409,7 +446,8 @@ filterRoutes.post(
           status: device.status,
           lastSeenAt: device.lastSeenAt ? device.lastSeenAt.toISOString() : null
         })),
-        evaluatedAt: new Date().toISOString()
+        evaluatedAt: new Date().toISOString(),
+        ...answerFields()
       }
     });
   }

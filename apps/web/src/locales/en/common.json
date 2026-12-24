@@ -534,7 +534,6 @@
         "filter": "Advanced Filter"
       },
       "allManaged": "Targets all managed devices",
-      "totalDevices": "{{count}} devices total",
       "selectedDevices": "{{count}} devices selected",
       "searchDevices": "Search devices…",
       "noDevices": "No devices found",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} group selected",
       "selectedGroups_other": "{{count}} groups selected",
       "selectedDevices_one": "{{count}} device selected",
-      "selectedDevices_other": "{{count}} devices selected"
+      "selectedDevices_other": "{{count}} devices selected",
+      "count": {
+        "label": "Number of devices",
+        "loading": "Counting devices…",
+        "devices_one": "{{count}} device",
+        "devices_other": "{{count}} devices",
+        "inOrganizations_one": "{{devices}} in {{count}} organization",
+        "inOrganizations_other": "{{devices}} in {{count}} organizations",
+        "atLeastOrganizations": "At least {{devices}}, in the organizations you can see",
+        "atLeastSites": "At least {{devices}}, in the sites you can see",
+        "failed": "The number of devices could not be loaded",
+        "chooseOrganization": "Choose an organization to see how many devices this reaches.",
+        "refusedFields": "This filter reaches no devices when it runs: {{fields}} is reported by the device itself, so a run does not use it.",
+        "refusedGroup": "This filter reaches no devices when it runs: it uses a device group that cannot be the target of a run.",
+        "runReaches": "A run started now reaches:"
+      },
+      "groupsLoading": "Loading device groups…",
+      "groupsFailed": "The device groups could not be loaded",
+      "ownerChange": {
+        "title": "Change who this belongs to?",
+        "message": "The devices, device groups and sites chosen as the target belong to the current owner. They are removed, and you choose them again.",
+        "confirm": "Change and remove"
+      }
     },
     "preview": {
       "title": "Matching Devices",

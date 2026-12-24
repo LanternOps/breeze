@@ -112,3 +112,6 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   { key: 'daysSinceLastSeen', label: 'Days Since Last Seen', category: 'computed', type: 'number', operators: N, computed: true },
   { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: N, computed: true },
 ];
+
+/** The name of a field as the filter builder shows it; the key itself for one it does not know. */
+export const fieldLabel = (key: string): string => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
