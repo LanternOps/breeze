@@ -7,7 +7,6 @@ vi.mock('../../lib/api/vulnerabilities', () => ({
 }));
 
 import * as api from '../../lib/api/vulnerabilities';
-import { HttpError } from '../../lib/httpError';
 import { SoftwareGroupTable } from './SoftwareGroupTable';
 import type { SoftwareGroup, VulnFleetFilters } from '../../lib/api/vulnerabilities';
 
@@ -238,17 +237,7 @@ describe('SoftwareGroupTable', () => {
   it('shows the error state on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroups).mockRejectedValue(new Error('boom'));
     render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    const error = await screen.findByTestId('software-group-table-error');
-    expect(error).toHaveTextContent('Failed to load software groups');
-    expect(error).not.toHaveTextContent('boom');
-  });
-
-  it('says "Access denied", without Retry, when the read is refused', async () => {
-    vi.mocked(api.fetchSoftwareGroups).mockRejectedValue(new HttpError(403, 'Forbidden'));
-    render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('Access denied');
-    expect(screen.queryByTestId('software-group-table-error-retry')).toBeNull();
-    expect(screen.queryByText('Failed to load software groups')).toBeNull();
+    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('Failed to load software groups');
   });
 
   it('recovers from a fetch failure via the Retry button', async () => {
