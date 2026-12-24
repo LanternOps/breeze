@@ -7972,7 +7972,8 @@
       "email": "Introduzca una dirección de correo electrónico válida",
       "nameRequired": "El nombre es obligatorio",
       "roleRequired": "Seleccione un rol",
-      "orgRequired": "Proporcionar al menos una organización."
+      "orgRequired": "Proporcionar al menos una organización.",
+      "siteRequired": "Seleccione al menos un sitio"
     },
     "actions": {
       "sendInvite": "Enviar invitación",
@@ -7986,6 +7987,17 @@
       "name": "fulana",
       "email": "name@company.com",
       "role": "Elija un rol"
+    },
+    "siteAccess": {
+      "title": "Acceso a sitios",
+      "all": "Todos los sitios",
+      "selected": "Sitios específicos",
+      "sites": "Sitios",
+      "searchPlaceholder": "Buscar sitios...",
+      "noSites": "Esta organización no tiene sitios.",
+      "noMatches": "Ningún sitio coincide con su búsqueda.",
+      "removeSite": "Quitar {{name}}",
+      "loadError": "No se pudieron cargar los sitios."
     },
     "orgAccess": {
       "title": "Acceso a la organización",
@@ -8014,7 +8026,13 @@
     "searchLabel": "Buscar usuarios",
     "searchPlaceholder": "Buscar por nombre, correo electrónico o rol",
     "count": "{{filtered}} de usuarios de {{total}}",
+    "siteAccess": {
+      "all": "Todos los sitios",
+      "count_one": "{{count}} sitio",
+      "count_other": "{{count}} sitios"
+    },
     "columns": {
+      "siteAccess": "Acceso a sitios",
       "email": "Correo electrónico",
       "role": "Rol",
       "lastLogin": "Último inicio de sesión",
@@ -8082,6 +8100,7 @@
       "messageSuffix": "Perderán el acceso inmediatamente."
     },
     "toasts": {
+      "noInviteLink": "No se envió ninguna invitación a {{email}}: no se pudo crear el enlace. Reenvíe la invitación más tarde.",
       "resendManual": "Reenvío de invitación para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",
       "resent": "Invitación reenviada a {{email}}",
       "inviteManual": "Invitación creada para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",

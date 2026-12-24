@@ -10,6 +10,7 @@ import {
   Receipt,
   ShieldCheck,
   Ticket,
+  UserCog,
   Users,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +36,7 @@ import { STATE_BUTTON } from '@/components/shared/states/stateButton';
 import TrustCenterTab from '@/components/trustCenter/TrustCenterTab';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
 import { useJwtClaims } from '@/lib/authScope';
+import { useFullPartnerAccess } from '@/lib/fullPartnerAccess';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { statusLabelKeys } from '@/lib/orgStatus';
@@ -54,8 +56,9 @@ import OrgReportHistory from './OrgReportHistory';
 import OrgServiceTab from './OrgServiceTab';
 import OrgSitesTab from './OrgSitesTab';
 import OrgTicketsTab from './OrgTicketsTab';
+import OrgUsersTab from './OrgUsersTab';
 import { makeOrgFetch, useLatest, type OrgRecordOrg, type OrgSummary } from './orgRecordFetch';
-import { TAB_PERMISSION, tabsInMode, visibleTabs, type OrgRecordTab } from './orgRecordTabs';
+import { TAB_PERMISSION, tabFromHash, tabsInMode, visibleTabs, type OrgRecordTab } from './orgRecordTabs';
 
 const ORGS_HREF = '/organizations';
 
@@ -69,6 +72,7 @@ const TAB_ICONS: Record<OrgRecordTab, ReactNode> = {
   service: <ClipboardCheck className="h-4 w-4" />,
   documents: <FileText className="h-4 w-4" />,
   trust: <ShieldCheck className="h-4 w-4" />,
+  users: <UserCog className="h-4 w-4" />,
   activity: <ActivityIcon className="h-4 w-4" />,
 };
 
@@ -258,10 +262,16 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   // archived organization's report history stands above the strip.
   const place = useRecordHash();
   const allTabs = useMemo(() => tabsInMode(mode), [mode]);
-  const tabs = useMemo(() => visibleTabs(permissions, mode), [permissions, mode]);
+  const fullPartnerAccess = useFullPartnerAccess();
+  // An archived organization's members cannot be managed: the routes answer 404 for it.
+  const membersInReach = archived ? false : fullPartnerAccess;
+  const tabs = useMemo(() => visibleTabs(permissions, mode, membersInReach), [permissions, mode, membersInReach]);
+  const couldShow = useMemo(() => visibleTabs(permissions, mode, true), [permissions, mode]);
+  const namedTab = tabFromHash(place.hash);
   const activeTab = useActiveRecordTab(place, {
     enabled: org !== null,
-    settled: permissions !== undefined,
+    // A link to a tab that only the partner access answer can still bring is not rewritten before that answer.
+    settled: permissions !== undefined && (membersInReach !== undefined || !namedTab || tabs.includes(namedTab) === couldShow.includes(namedTab)),
     visibleIds: tabs,
     allIds: allTabs,
   });
@@ -351,6 +361,8 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
         return <OrgDocumentsTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} />;
       case 'trust':
         return <TrustCenterTab orgId={orgId} orgFetch={orgFetch} />;
+      case 'users':
+        return <OrgUsersTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} keepFocus={keepFocus} />;
       case 'activity':
         return <OrgActivityTab orgId={orgId} />;
     }

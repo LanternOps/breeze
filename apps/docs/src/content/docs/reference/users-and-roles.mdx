@@ -120,6 +120,16 @@ Partner staff and customer organisation members are meant to be separate account
 
 A partner member can invite people into one of the partner's organisations, and manage that organisation's members, without signing in to the organisation. You need a partner membership with access to **every** organisation (`orgAccess: all`). A member limited to selected organisations, or with no organisation access, is refused with `403`, even for an organisation they can reach. API keys and other non-interactive callers are refused too.
 
+In the console, open **Organizations**, choose the organisation, and open its **Users** tab. It lists the people who sign in for that organisation, with their role and the sites they can reach. The tab appears only if you have access to every organisation and `users:read`, and not for an archived organisation. From there you can:
+
+- **Invite user.** Give a name, an email address and an organisation role. Under **Site access**, keep **All sites** or choose **Specific sites**; this part needs `sites:read`. A member's sites can't be changed later from this tab.
+- **Resend invite** to someone who hasn't accepted yet. The link sent before stops working.
+- **Change role.** The member is signed out everywhere.
+- **Reset MFA.** See [Admin MFA Reset](#admin-mfa-reset-lost-authenticator).
+- **Remove.** The member loses access to the organisation and is signed out everywhere. You can invite them again later.
+
+You see only the actions your role allows. When one is refused, Breeze says why and what to do next. The rest of this section gives the rules behind each refusal.
+
 The routes take the organisation in the path (`/orgs/:orgId/users/...`) and ask for the same permissions as their `/users` counterparts: `users:read` to list, `users:invite` to invite or resend, `users:write` to change a role or reset MFA, `users:delete` to remove. Every change needs an MFA-satisfied session. An organisation you can't reach, or one that is suspended, answers `404`.
 
 ```json
@@ -390,7 +400,7 @@ To replace the codes for an active MFA configuration, call `POST /auth/mfa/recov
 
 ### Admin MFA Reset (Lost Authenticator)
 
-When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`).
+When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`). For a member of one of a partner's organisations, a partner administrator can use the **Users** tab on the organisation's page instead (see [Invite someone into an organisation](#invite-someone-into-an-organisation)).
 
 The reset:
 

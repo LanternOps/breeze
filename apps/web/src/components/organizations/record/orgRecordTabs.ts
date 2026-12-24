@@ -20,6 +20,7 @@ export const ORG_RECORD_TABS = [
   'service',
   'documents',
   'trust',
+  'users',
   'activity',
 ] as const;
 
@@ -76,8 +77,18 @@ export const TAB_PERMISSION: Record<OrgRecordTab, ReadonlyArray<Grant>> = {
   // read-only tabs; every mutation in the tab is gated on organizations:write
   // by the component (plan 19.12).
   trust: [],
+  // The people who sign in for this organization (#12683). The grant is only
+  // half of the gate: see FULL_PARTNER_TABS.
+  users: [{ resource: 'users', action: 'read' }],
   activity: [{ resource: 'audit', action: 'read' }],
 };
+
+/**
+ * Tabs whose routes refuse every partner member without access to all
+ * organizations, whatever they are granted (#12683 spec D1): that member gets
+ * no tab instead of a 403.
+ */
+export const FULL_PARTNER_TABS: ReadonlySet<OrgRecordTab> = new Set<OrgRecordTab>(['users']);
 
 /**
  * The tabs the Service Management module owns. `off` hides both; `external`
@@ -121,13 +132,18 @@ export function tabsInMode(mode: ServiceManagementMode): OrgRecordTab[] {
  * `mode` defaults to `'native'` — the shell is correct before W04 wires the
  * partner's stored mode, and a failed mode fetch fails open rather than hiding
  * a module the partner actually runs.
+ *
+ * `fullPartnerAccess` is `useFullPartnerAccess()`. It fails closed: left out or
+ * not known yet, the tabs that need it stay away.
  */
 export function visibleTabs(
   permissions: Permission[] | undefined,
   mode: ServiceManagementMode = 'native',
+  fullPartnerAccess?: boolean,
 ): OrgRecordTab[] {
+  const inReach = tabsInMode(mode).filter((tab) => fullPartnerAccess === true || !FULL_PARTNER_TABS.has(tab));
   return permittedTabs(
-    tabsInMode(mode).map((id) => ({ id, permission: TAB_PERMISSION[id] })),
+    inReach.map((id) => ({ id, permission: TAB_PERMISSION[id] })),
     permissions,
   ).map(({ id }) => id);
 }

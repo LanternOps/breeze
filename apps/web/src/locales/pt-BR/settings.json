@@ -8035,7 +8035,8 @@
       "email": "Insira um endereço de e-mail válido",
       "nameRequired": "O nome é obrigatório",
       "roleRequired": "Selecione uma função",
-      "orgRequired": "Forneça pelo menos uma organização"
+      "orgRequired": "Forneça pelo menos uma organização",
+      "siteRequired": "Selecione pelo menos um local"
     },
     "actions": {
       "sendInvite": "Enviar convite",
@@ -8049,6 +8050,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Escolha uma função"
+    },
+    "siteAccess": {
+      "title": "Acesso aos locais",
+      "all": "Todos os locais",
+      "selected": "Locais específicos",
+      "sites": "Locais",
+      "searchPlaceholder": "Pesquisar locais...",
+      "noSites": "Esta organização não tem locais.",
+      "noMatches": "Nenhum local corresponde à sua pesquisa.",
+      "removeSite": "Remover {{name}}",
+      "loadError": "Não foi possível carregar os locais."
     },
     "orgAccess": {
       "title": "Acesso à organização",
@@ -8077,7 +8089,13 @@
     "searchLabel": "Pesquisar usuários",
     "searchPlaceholder": "Pesquise por nome, e-mail ou função",
     "count": "{{filtered}} de usuários {{total}}",
+    "siteAccess": {
+      "all": "Todos os locais",
+      "count_one": "{{count}} local",
+      "count_other": "{{count}} locais"
+    },
     "columns": {
+      "siteAccess": "Acesso aos locais",
       "email": "E-mail",
       "role": "Função",
       "lastLogin": "Último login",
@@ -8145,6 +8163,7 @@
       "messageSuffix": "Eles perderão o acesso imediatamente."
     },
     "toasts": {
+      "noInviteLink": "Nenhum convite foi enviado para {{email}}: não foi possível criar o link. Reenvie o convite mais tarde.",
       "resendManual": "O convite foi reenviado para {{email}}, mas não foi possível enviar o e-mail. Copie o link do convite para compartilhar manualmente.",
       "resent": "Convite reenviado para {{email}}",
       "inviteManual": "Convite criado para {{email}}, mas não foi possível enviar o e-mail. Copie o link do convite para compartilhar manualmente.",

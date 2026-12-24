@@ -8025,7 +8025,8 @@
       "email": "Inserisci un indirizzo email valido",
       "nameRequired": "Il nome è obbligatorio",
       "roleRequired": "Seleziona un ruolo",
-      "orgRequired": "Fornisci almeno un'organizzazione"
+      "orgRequired": "Fornisci almeno un'organizzazione",
+      "siteRequired": "Seleziona almeno un sito"
     },
     "actions": {
       "sendInvite": "Invia invito",
@@ -8039,6 +8040,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Scegli un ruolo"
+    },
+    "siteAccess": {
+      "title": "Accesso ai siti",
+      "all": "Tutti i siti",
+      "selected": "Siti specifici",
+      "sites": "Siti",
+      "searchPlaceholder": "Cerca siti...",
+      "noSites": "Questa organizzazione non ha siti.",
+      "noMatches": "Nessun sito corrisponde alla ricerca.",
+      "removeSite": "Rimuovi {{name}}",
+      "loadError": "Impossibile caricare i siti."
     },
     "orgAccess": {
       "title": "Accesso organizzazioni",
@@ -8067,7 +8079,13 @@
     "searchLabel": "Cerca utenti",
     "searchPlaceholder": "Cerca per nome, email o ruolo",
     "count": "{{filtered}} di {{total}} utenti",
+    "siteAccess": {
+      "all": "Tutti i siti",
+      "count_one": "{{count}} sito",
+      "count_other": "{{count}} siti"
+    },
     "columns": {
+      "siteAccess": "Accesso ai siti",
       "email": "email",
       "role": "Ruolo",
       "lastLogin": "Ultimo accesso",
@@ -8135,6 +8153,7 @@
       "messageSuffix": " Perderà immediatamente l'accesso."
     },
     "toasts": {
+      "noInviteLink": "Nessun invito è stato inviato a {{email}}: non è stato possibile creare il link. Reinvia l'invito più tardi.",
       "resendManual": "Invito reinviato per {{email}}, ma l'email non è stata inviata. Copia il link di invito per condividerlo manualmente.",
       "resent": "Invito reinviato a {{email}}",
       "inviteManual": "Invito creato per {{email}}, ma l'email non è stata inviata. Copia il link di invito per condividerlo manualmente.",

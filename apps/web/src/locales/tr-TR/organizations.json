@@ -42,7 +42,49 @@
       "service": "Hizmet",
       "documents": "Belgeler",
       "trust": "Güven Merkezi",
+      "users": "Kullanıcılar",
       "activity": "Etkinlik"
+    },
+    "users": {
+      "loadError": "Kuruluşun kullanıcıları yüklenemedi",
+      "rolesError": "Kuruluşun rolleri yüklenemedi. Bu pencereyi kapatıp yeniden açın.",
+      "empty": {
+        "title": "Henüz kullanıcı yok",
+        "description": "{{orgName}} için henüz kimse oturum açmıyor. İlk kişiyi davet edin."
+      },
+      "invite": {
+        "title": "{{orgName}} kuruluşuna kullanıcı davet et",
+        "description": "Bu kişi Breeze oturumunu yalnızca bu kuruluş için açar."
+      },
+      "changeRole": {
+        "title": "Rolü değiştir",
+        "description": "{{name}} için yeni rolü seçin. Kaydettiğinizde bu kişinin tüm oturumları kapatılır."
+      },
+      "remove": {
+        "message": "{{person}}, {{orgName}} erişimini kaybeder ve tüm oturumları kapatılır. Bu kişiyi daha sonra yeniden davet edebilirsiniz."
+      },
+      "resetMfa": {
+        "message": "Bu işlem {{person}} için tüm ikinci faktörleri kaldırır. Tüm oturumları kapatılır, yalnızca parolayla oturum açar ve MFA’yı yeniden kurması istenir."
+      },
+      "refusals": {
+        "partnerMember": "Bu kişi kendi ekibinizde yer alıyor ve bir ekip üyesi aynı zamanda bir kuruluşun üyesi olamaz. Buraya davet etmek için önce Ayarlar > Kullanıcılar bölümünden ekibinizden kaldırın. Başka erişimi yoksa, kaldırma işlemi parolasını ve MFA'sını da siler.",
+        "otherOrgMember": "Bu kişi zaten kuruluşlarınızdan bir diğerinin üyesi. Bir hesap yalnızca bir kuruluşa ait olabilir: önce oradan kaldırın veya farklı bir e-posta adresi davet edin.",
+        "alreadyMember": "Bu kişi zaten bu kuruluşun üyesi.",
+        "outsideAccess": "Bu kişinin bu kuruluş dışında da erişimi var; örneğin ekibinizde veya başka bir kuruluşta. Değişiklik hesabın tamamını etkilediği için buradan yapılamaz. Destek ekibiyle iletişime geçin.",
+        "mfaRequired": "Bu işlem çok faktörlü kimlik doğrulama gerektirir. Lütfen tekrar giriş yapın.",
+        "fullAccessRequired": "Bu kullanıcıları yalnızca tüm kuruluşlara erişimi olan partner üyeleri yönetebilir. Erişiminiz değişmiş olabilir.",
+        "accessChanged": "İşlem sırasında kendi erişiminiz değişti, bu yüzden hiçbir şey kaydedilmedi. Tekrar deneyin.",
+        "memberChanged": "İşlem sırasında bu kullanıcı değişti, bu yüzden hiçbir şey kaydedilmedi. Listeyi kontrol edip tekrar deneyin.",
+        "inviteChanged": "Davet işlenirken bu hesap değişti. Tekrar deneyin.",
+        "roleUnavailable": "Bu rol bu kuruluşta kullanılamaz. Başka bir rol seçin.",
+        "roleAboveYours": "Bu rolde sizin rolünüzde olmayan izinler var; bu yüzden onu veremez ve bu role sahip birini yönetemezsiniz.",
+        "siteUnavailable": "Seçtiğiniz sitelerden biri artık bu kuruluşa ait değil. Siteleri yeniden seçin.",
+        "permissionDenied": "Rolünüz bu işleme izin vermiyor. Ekibinizin bir yöneticisine başvurun.",
+        "memberGone": "Bu kullanıcı artık bu kuruluşun üyesi değil.",
+        "orgUnavailable": "Bu kuruluş şu anda yönetilemiyor. Askıya alınmış veya arşivlenmiş olabilir.",
+        "mfaNotEnrolled": "Bu kullanıcının sıfırlanacak MFA’sı yok.",
+        "notInvited": "Bu kullanıcı daveti zaten kabul etti."
+      }
     },
     "devices": {
       "noneEnrolled": "{{orgName}} içinde henüz kayıtlı cihaz yok",

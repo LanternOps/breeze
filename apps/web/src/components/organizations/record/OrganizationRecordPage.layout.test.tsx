@@ -9,7 +9,7 @@ import { destinationTarget } from '@/components/layout/orgSwitcherDestinations';
 import { entityHref } from '@/components/shared/EntityLink';
 import { repairHref } from '@/lib/orgReadiness';
 import { orgTickets } from '@/lib/siteLinks';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import OrganizationRecordPage from './OrganizationRecordPage';
 import { ORG_RECORD_TABS, TAB_PERMISSION, type OrgRecordTab } from './orgRecordTabs';
@@ -51,6 +51,7 @@ vi.mock('./OrgBillingTab', () => panel('billing'));
 vi.mock('./OrgServiceTab', () => panel('service'));
 vi.mock('./OrgDocumentsTab', () => panel('documents'));
 vi.mock('@/components/trustCenter/TrustCenterTab', () => panel('trust'));
+vi.mock('./OrgUsersTab', () => panel('users'));
 vi.mock('./OrgActivityTab', () => panel('activity'));
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -112,6 +113,8 @@ beforeEach(() => {
   mounts.length = 0;
   vi.mocked(fetchWithAuth).mockReset();
   serve();
+  // The Users tab is for full-partner members only.
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', canManagePartnerWide: true } as never });
   useOrgStore.setState({
     currentOrgId: OTHER,
     allOrgs: false,
