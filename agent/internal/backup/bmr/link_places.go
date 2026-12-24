@@ -154,8 +154,8 @@ func (r *recoveryLinks) findPlaces(folders []*linkFolder) {
 		behind, late := false, false
 		folder, _ := followOver(f.path, note, func(place string) (string, bool) {
 			for _, l := range r.recordedAt(place) {
-				if carrier, is := r.undecided(l, place); is {
-					behind, late = true, late || !carrier
+				if is, comesLate := r.undecided(l, place); is {
+					behind, late = true, late || comesLate
 					return l.target, true
 				}
 			}
@@ -181,13 +181,18 @@ func (l *placedLink) wasAt(k string) {
 }
 
 // undecided reports whether the recorded link l, which belongs at place, is
-// still to come or to give way there, and whether it is a carrier or late.
-func (r *recoveryLinks) undecided(l *recordedLink, place string) (carrier, is bool) {
+// still to come there, or to give way. One that comes late gives way if
+// anything belongs behind it.
+func (r *recoveryLinks) undecided(l *recordedLink, place string) (is, late bool) {
 	k := r.key(l.dest)
 	if c := r.carriers[k]; c != nil {
-		return true, c.state == notReached
+		return c.state == notReached, false
 	}
-	return false, r.late[k] != nil && !l.standsAt(place)
+	if l.standsAt(place) {
+		return false, false
+	}
+	certain, possible, _ := r.found.Lookup(l.Group, l.Path)
+	return !certain && !possible, r.late[k] != nil
 }
 
 // linksChanged forgets what was found out about places and links.

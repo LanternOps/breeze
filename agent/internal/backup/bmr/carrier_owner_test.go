@@ -855,6 +855,43 @@ func TestRecoveryLinks_AStandingLinkWhereALateLinkLeads(t *testing.T) {
 	})
 }
 
+// The way to a recorded link can pass another one that is still to come, of
+// any kind. What stands at its place is judged before that one is there.
+func TestRecoveryLinks_AStandingLinkBehindALinkToCome(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		for _, field := range []bool{false, true} {
+			root := t.TempDir()
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			m := ownersOnMachine(t)
+			m.folder(t, at("data/f"), fmt.Sprint(testUser))
+			m.folder(t, at("data2"), systemOwner)
+			m.folder(t, at("system"), systemOwner)
+			m.folder(t, at("place"), "4712")
+			m.link(t, at("data2"), at("alias"), systemOwner)
+			m.link(t, at("system"), at("data/f/a"), fmt.Sprint(testUser))
+			only := func(uids ...int) *backup.PathUsers {
+				if !field {
+					return nil
+				}
+				return users(uids...)
+			}
+			res := recoverOwned(t, attested, order([]ownedEntry{
+				{path: at("data/f/a/x"), content: "x", uid: -1},
+				{path: at("alias/f/a"), link: at("place"), uid: 4712, way: only(testUser)},
+				{path: at("alias/f/y"), content: "y", uid: -1},
+				{path: at("alias"), link: at("mid"), uid: 0, way: only()},
+				{path: at("mid"), link: at("data"), uid: 0, way: only()},
+				{path: root, mode: 0o755},
+			})...)
+			wantNothingIn(t, at("system"))
+			if said := strings.Join(res.Warnings, "\n"); !fileExists(at("data/f/a/x")) && !strings.Contains(said, at("data/f/a/x")) {
+				t.Fatalf("field %v: the content is missing without a word: %+v", field, res)
+			}
+		}
+	})
+}
+
 // A late link stays one if the content it is taken for is recorded where
 // another late link leads, not at its own place.
 func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {
