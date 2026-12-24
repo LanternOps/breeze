@@ -2512,6 +2512,7 @@
       "catalogTab": "Catalog",
       "summaryCompleted7d": "Completed (7d)",
       "summaryFailed7d": "Failed (7d)",
+      "summaryFailedToLoad": "The deployment numbers could not be loaded.",
       "categoryFilterLabel": "Category",
       "sourceFilterLabel": "Source",
       "allSources": "All sources",
@@ -2608,10 +2609,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Failed to fetch software catalog",
       "failedToCreateVersion": "Failed to create version",
       "loadingSoftwareVersions": "Loading software versions...",
-      "tryAgain": "Try again",
       "softwareVersionManager": "Software Version Manager",
       "manageVersionHistoryLatestBuildsAndRelease": "Manage version history, latest builds, and release notes.",
       "addVersion": "Add Version",
@@ -2648,6 +2647,8 @@
       "architecture2": "Architecture",
       "latest2": "Latest",
       "noVersionsFound": "No versions found.",
+      "versionsFailedToLoad": "The versions could not be loaded",
+      "versionsStale": "The versions could not be read again. The ones below may be out of date.",
       "v": "v",
       "whatSNew": "What's new",
       "selectedReleaseHighlights": "Selected release highlights.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automatic:",
       "keepRemovingOn": "Keep removing: on",
       "recentFailures": "{{formatted}} failed in the last 24 hours",
+      "region": "Removal status",
+      "failedToLoad": "The removal status could not be read.",
       "counts": {
         "queued": "{{formatted}} queued",
         "running": "{{formatted}} running",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "Allowlist",
       "modeBlocklist": "Blocklist",
       "queuedNone": "Nothing was queued: the previewed devices no longer need remediation or already have it pending.",
-      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending.",
-      "previewFailedWithReason": "Could not load the remediation preview: {{reason}}"
+      "queuedPartial": "Remediation queued for {{queued}} of {{requested}} previewed device(s); the rest no longer need it or already have it pending."
     },
     "builtinPackagesPanel": {
       "title": "Built-in packages",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Reach",
         "loading": "Checking what this request would reach…",
-        "failed": "Could not check what this request would reach. Go back and try again."
+        "failed": "Could not check what this request would reach."
       },
       "outcome": {
         "title": "Fleet deployment request",

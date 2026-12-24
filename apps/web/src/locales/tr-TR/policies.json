@@ -2512,6 +2512,7 @@
       "catalogTab": "Katalog",
       "summaryCompleted7d": "Tamamlandı (7 gün)",
       "summaryFailed7d": "Başarısız (7 gün)",
+      "summaryFailedToLoad": "Dağıtım sayıları yüklenemedi.",
       "categoryFilterLabel": "Kategori",
       "sourceFilterLabel": "Kaynak",
       "allSources": "Tüm kaynaklar",
@@ -2608,10 +2609,8 @@
       "policies2": "politikaları"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Yazılım kataloğu getirilemedi",
       "failedToCreateVersion": "Sürüm oluşturulamadı",
       "loadingSoftwareVersions": "Yazılım sürümleri yükleniyor...",
-      "tryAgain": "Tekrar deneyin",
       "softwareVersionManager": "Yazılım Sürüm Yöneticisi",
       "manageVersionHistoryLatestBuildsAndRelease": "Sürüm geçmişini, en son sürümleri ve sürüm notlarını yönetin.",
       "addVersion": "Sürüm Ekle",
@@ -2648,6 +2647,8 @@
       "architecture2": "Mimarlık",
       "latest2": "En son",
       "noVersionsFound": "Sürüm bulunamadı.",
+      "versionsFailedToLoad": "Sürümler yüklenemedi",
+      "versionsStale": "Sürümler yeniden okunamadı. Aşağıdakiler güncel olmayabilir.",
       "v": "v",
       "whatSNew": "Yenilikler",
       "selectedReleaseHighlights": "Seçilmiş sürüm öne çıkanları.",
@@ -2708,6 +2709,8 @@
       "automatic": "Otomatik:",
       "keepRemovingOn": "Kaldırmaya devam et: açık",
       "recentFailures": "Son 24 saatte {{formatted}} başarısız oldu",
+      "region": "Kaldırma durumu",
+      "failedToLoad": "Kaldırma durumu okunamadı.",
       "counts": {
         "queued": "{{formatted}} kuyrukta",
         "running": "{{formatted}} çalışıyor",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "izin listesi",
       "modeBlocklist": "engelleme listesi",
       "queuedNone": "Kuyruğa hiçbir şey eklenmedi: önizlemedeki cihazların artık düzeltmeye ihtiyacı yok ya da düzeltme zaten beklemede.",
-      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede.",
-      "previewFailedWithReason": "Düzeltme önizlemesi yüklenemedi: {{reason}}"
+      "queuedPartial": "Önizlemedeki {{requested}} cihazdan {{queued}} tanesi için düzeltme kuyruğa alındı; kalanların artık ihtiyacı yok ya da zaten beklemede."
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Kapsam",
         "loading": "Bu isteğin neye ulaşacağı denetleniyor…",
-        "failed": "Bu isteğin kapsamı denetlenemedi. Geri dönüp yeniden deneyin."
+        "failed": "Bu isteğin kapsamı denetlenemedi."
       },
       "outcome": {
         "title": "Filo dağıtım isteği",

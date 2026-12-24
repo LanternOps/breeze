@@ -1,30 +1,36 @@
 import type { ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../../shared/EntityLink';
+import { ErrorState, LoadingState, StateRegion } from '../../shared/states';
 import type { FleetPreview } from '../../../lib/api/softwareDeploymentRequests';
 
 export type FleetPreviewState =
   | { status: 'loading' }
-  | { status: 'error'; message: string; warnings: string[] }
+  /** `retryable`: the same request can succeed later; a refused one cannot. */
+  | { status: 'error'; message: string; warnings: string[]; retryable: boolean }
   | { status: 'ready'; preview: FleetPreview };
 
 /** The review step's targets box in fleet mode: the chosen groups (`children`) and what the request would reach, per organization. */
-export default function FleetDeploymentReview({ state, children }: { state: FleetPreviewState; children?: ReactNode }) {
+export default function FleetDeploymentReview({ state, onRetry, children }: { state: FleetPreviewState; onRetry(): void; children?: ReactNode }) {
   const { t } = useTranslation('policies');
   return (
     <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-fleet-preview">
       <p className="text-xs uppercase text-muted-foreground">{t('software.fleetDeployment.review.title')}</p>
       {children}
+      <StateRegion label={t('software.fleetDeployment.review.title')}>
       {state.status === 'loading' && (
-        <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground" data-testid="deployment-fleet-preview-loading">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t('software.fleetDeployment.review.loading')}
-        </p>
+        <div className="mt-2">
+          <LoadingState layout="block" label={t('software.fleetDeployment.review.loading')} testId="deployment-fleet-preview-loading" />
+        </div>
       )}
       {state.status === 'error' && (
-        <div className="mt-2 space-y-2" role="alert" data-testid="deployment-fleet-preview-error">
-          <p className="text-sm text-destructive">{state.message}</p>
+        <div className="mt-2 space-y-2">
+          <ErrorState
+            size="sm"
+            title={state.message}
+            onRetry={state.retryable ? onRetry : undefined}
+            testId="deployment-fleet-preview-error"
+          />
           {state.warnings.map((warning) => (
             <p key={warning} className="text-xs text-muted-foreground">{warning}</p>
           ))}
@@ -58,6 +64,7 @@ export default function FleetDeploymentReview({ state, children }: { state: Flee
           ))}
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }

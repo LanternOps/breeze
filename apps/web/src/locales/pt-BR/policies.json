@@ -2512,6 +2512,7 @@
       "catalogTab": "Catálogo",
       "summaryCompleted7d": "Concluídas (7 dias)",
       "summaryFailed7d": "Com falha (7 dias)",
+      "summaryFailedToLoad": "Não foi possível carregar os números das implantações.",
       "categoryFilterLabel": "Categoria",
       "sourceFilterLabel": "Origem",
       "allSources": "Todas as origens",
@@ -2608,10 +2609,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Falha ao buscar o catálogo de software",
       "failedToCreateVersion": "Falha ao criar versão",
       "loadingSoftwareVersions": "Carregando versões do software...",
-      "tryAgain": "Tentar novamente",
       "softwareVersionManager": "Gerenciador de versões de software",
       "manageVersionHistoryLatestBuildsAndRelease": "Gerencie o histórico de versões, as compilações mais recentes e as notas da versão.",
       "addVersion": "Adicionar versão",
@@ -2648,6 +2647,8 @@
       "architecture2": "Arquitetura",
       "latest2": "Mais recente",
       "noVersionsFound": "Nenhuma versão encontrada.",
+      "versionsFailedToLoad": "Não foi possível carregar as versões",
+      "versionsStale": "Não foi possível ler as versões novamente. As abaixo podem estar desatualizadas.",
       "v": "v",
       "whatSNew": "Novidades",
       "selectedReleaseHighlights": "Destaques da versão selecionada.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automáticas:",
       "keepRemovingOn": "Continuar removendo: ativado",
       "recentFailures": "{{formatted}} falharam nas últimas 24 horas",
+      "region": "Status da remoção",
+      "failedToLoad": "Não foi possível ler o status da remoção.",
       "counts": {
         "queued": "{{formatted}} na fila",
         "running": "{{formatted}} em execução",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "lista de permissões",
       "modeBlocklist": "lista de bloqueio",
       "queuedNone": "Nada foi enfileirado: os dispositivos da prévia não precisam mais de correção ou já a têm pendente.",
-      "queuedPartial": "Correção enfileirada para {{queued}} de {{requested}} dispositivo(s) da prévia; os demais não precisam mais dela ou já a têm pendente.",
-      "previewFailedWithReason": "Não foi possível carregar a prévia da correção: {{reason}}"
+      "queuedPartial": "Correção enfileirada para {{queued}} de {{requested}} dispositivo(s) da prévia; os demais não precisam mais dela ou já a têm pendente."
     },
     "builtinPackagesPanel": {
       "title": "Pacotes integrados",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Alcance",
         "loading": "Verificando o que esta solicitação alcançaria…",
-        "failed": "Não foi possível verificar o alcance desta solicitação. Volte e tente novamente."
+        "failed": "Não foi possível verificar o alcance desta solicitação."
       },
       "outcome": {
         "title": "Solicitação de implantação de frota",

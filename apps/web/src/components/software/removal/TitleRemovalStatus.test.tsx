@@ -24,6 +24,7 @@ import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import {
   knownTitleRemovalSummary,
   resetTitleRemovalSummaryForTests,
+  TitleRemovalNotice,
   TitleRemovalSiteContext,
   TitleRemovalStatus,
 } from './TitleRemovalStatus';
@@ -165,6 +166,58 @@ describe('TitleRemovalStatus', () => {
     await act(async () => {});
     expect(quiet.container).toBeEmptyDOMElement();
     warn.mockRestore();
+  });
+
+  describe('the notice above the list', () => {
+    const page = (...names: string[]) => (
+      <>
+        <TitleRemovalNotice />
+        {names.map((name) => <TitleRemovalStatus key={name} row={row({ name })} />)}
+      </>
+    );
+    const NOTICE = 'software-title-removal-failed';
+
+    it.each([
+      ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a server fault', () => Promise.resolve(json({ error: 'boom' }, 500))],
+      ['an answer without data', () => Promise.resolve(json({}))],
+    ])('says once that %s left the status unread, and Retry reads the titles again in one request', async (_name, failure) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockImplementationOnce(failure as never);
+      render(page('A', 'B'));
+      const notice = await screen.findByTestId(NOTICE);
+      expect(screen.getAllByTestId(NOTICE)).toHaveLength(1);
+      serveSummaries({ A: summary({ activeRunIds: [RUN], counts: { queued: 5 } }) });
+      const retry = within(notice).getByRole('button');
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(screen.getByTestId(NOTICE)).toBeInTheDocument();
+      expect(await screen.findByText('5 queued')).toBeInTheDocument();
+      expect(screen.queryByTestId(NOTICE)).toBeNull();
+      expect(summaryCalls()).toHaveLength(2);
+      expect(JSON.parse(summaryCalls()[1]![1].body).titles).toHaveLength(2);
+      warn.mockRestore();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockResolvedValueOnce(json({ error: 'Permission denied' }, 403));
+      render(page('A'));
+      expect(within(await screen.findByTestId('software-title-removal-denied')).queryByRole('button')).toBeNull();
+      expect(screen.queryByTestId(NOTICE)).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('goes when the titles it is about leave the page', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockResolvedValueOnce(json({ error: 'boom' }, 500));
+      const { rerender } = render(page('A'));
+      await screen.findByTestId(NOTICE);
+      serveSummaries({});
+      rerender(page('B'));
+      await waitFor(() => expect(screen.queryByTestId(NOTICE)).toBeNull());
+      warn.mockRestore();
+    });
   });
 
   it('splits a page above the summary cap and gives each row its own answer', async () => {

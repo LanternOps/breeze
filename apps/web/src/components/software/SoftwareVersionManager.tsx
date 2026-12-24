@@ -23,6 +23,8 @@ import {
 import { applySilentArgsPrefill } from "@/lib/installerArgsPrefill";
 import { cn } from "@/lib/utils";
 import { showToast } from "../shared/Toast";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePackageUploadsGate } from "../../stores/featuresStore";
 import { findUnknownTokens } from "@/lib/installerVariables";
@@ -224,7 +226,12 @@ export default function SoftwareVersionManager({
   useTranslation("policies");
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  // A refused change; why the versions could not be read is `loadError`.
   const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const versionsReadSeq = useRef(0);
+  // The package whose versions are in `versions`.
+  const versionsOf = useRef<string | undefined>(undefined);
   // Submit failure (#12777): shown beside the submit button, not in the
   // banner above the long form where it scrolls out of view.
   const [formError, setFormError] = useState<string>();
@@ -260,19 +267,23 @@ export default function SoftwareVersionManager({
   const versionInputRef = useRef<HTMLInputElement>(null);
   const downloadUrlWrapRef = useRef<HTMLDivElement>(null);
   const fetchVersions = useCallback(async () => {
+    const seq = ++versionsReadSeq.current;
+    const isStale = () => seq !== versionsReadSeq.current;
+    if (versionsOf.current !== propCatalogId) {
+      // Another package: its page never shows the versions of the previous one.
+      versionsOf.current = propCatalogId;
+      setVersions([]);
+      setLatestId("");
+      setSelectedVersionId("");
+    }
     try {
       setLoading(true);
       setError(undefined);
+      setLoadError(null);
       let resolvedCatalogId = propCatalogId ?? catalogId;
       if (!resolvedCatalogId) {
-        const response = await fetchWithAuth("/software/catalog");
-        if (!response.ok)
-          throw new Error(
-            i18n.t(
-              "policies:software.softwareVersionManager.failedToFetchSoftwareCatalog",
-            ),
-          );
-        const payload = await response.json();
+        const payload = await readBody(await fetchWithAuth("/software/catalog"));
+        if (isStale()) return;
         const catalogData = asList(payload);
         if (Array.isArray(catalogData) && catalogData.length > 0) {
           resolvedCatalogId = String(
@@ -288,28 +299,31 @@ export default function SoftwareVersionManager({
       const versionsResponse = await fetchWithAuth(
         `/software/catalog/${resolvedCatalogId}/versions`,
       );
-      if (versionsResponse.ok) {
-        const versionsPayload = await versionsResponse.json();
-        const versionsList =
-          asList(versionsPayload, 'versions');
-        const normalizedVersions = Array.isArray(versionsList)
-          ? versionsList.map((v: Record<string, unknown>, i: number) =>
-              normalizeVersion(v, i),
-            )
-          : [];
-        setVersions(normalizedVersions);
-        if (normalizedVersions.length > 0) {
-          const latestVersion =
-            normalizedVersions.find((version) => version.isLatest) ??
-            normalizedVersions[0];
-          setLatestId(latestVersion?.id ?? "");
-          setSelectedVersionId((current) => current || latestVersion?.id || "");
-        }
+      const versionsPayload = await readBody(versionsResponse);
+      if (isStale()) return;
+      const versionsList =
+        asList(versionsPayload, 'versions');
+      const normalizedVersions = Array.isArray(versionsList)
+        ? versionsList.map((v: Record<string, unknown>, i: number) =>
+            normalizeVersion(v, i),
+          )
+        : [];
+      setVersions(normalizedVersions);
+      if (normalizedVersions.length > 0) {
+        const latestVersion =
+          normalizedVersions.find((version) => version.isLatest) ??
+          normalizedVersions[0];
+        setLatestId(latestVersion?.id ?? "");
+        setSelectedVersionId((current) => current || latestVersion?.id || "");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch versions");
-    } finally {
       setLoading(false);
+    } catch (err) {
+      if (isStale()) return;
+      const failure = loadErrorFromThrown(err);
+      if (failure?.kind === "forbidden") setVersions([]);
+      setLoadError(failure);
+      // Null: the session ended and the auth redirect takes over.
+      if (failure) setLoading(false);
     }
   }, [propCatalogId, catalogId]);
   useEffect(() => {
@@ -872,38 +886,34 @@ export default function SoftwareVersionManager({
     uploadAbortRef.current = null;
     resetForm();
   };
+  // Every return below is the same region, so that Retry keeps focus.
+  const regionLabel = i18n.t("policies:software.softwareVersionManager.versionHistory");
+  const failedState = loadError && versions.length === 0 && (
+    <LoadErrorState
+      error={loadError}
+      onRetry={() => void fetchVersions()}
+      title={i18n.t("policies:software.softwareVersionManager.versionsFailedToLoad")}
+      testId="software-versions-failed"
+    />
+  );
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {i18n.t(
-              "policies:software.softwareVersionManager.loadingSoftwareVersions",
-            )}
-          </p>
-        </div>
-      </div>
+      <StateRegion label={regionLabel} className="space-y-6">
+        <LoadingState
+          layout="rows"
+          label={i18n.t("policies:software.softwareVersionManager.loadingSoftwareVersions")}
+          testId="software-versions-loading"
+        />
+      </StateRegion>
     );
   }
   // LOAD failures only: a rejected create/save keeps the form (and the typed
   // input) mounted and shows the error inline below.
-  if (error && versions.length === 0 && !isFormOpen) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchVersions}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {i18n.t("policies:software.softwareVersionManager.tryAgain")}
-        </button>
-      </div>
-    );
+  if (failedState && !isFormOpen) {
+    return <StateRegion label={regionLabel} className="space-y-6">{failedState}</StateRegion>;
   }
   return (
-    <div className="space-y-6">
+    <StateRegion label={regionLabel} className="space-y-6">
       <div
         className={cn(
           "flex flex-col gap-4 sm:flex-row sm:items-center",
@@ -1505,6 +1515,18 @@ export default function SoftwareVersionManager({
           )}
         </div>
 
+        {failedState ? <div className="mt-5">{failedState}</div> : (
+        <>
+        {loadError && (
+          <div className="mt-5">
+            <ReadFailed
+              variant="warning"
+              message={i18n.t("policies:software.softwareVersionManager.versionsStale")}
+              onRetry={fetchVersions}
+              testId="software-versions-stale"
+            />
+          </div>
+        )}
         <div className="mt-5 overflow-x-auto rounded-md border">
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
@@ -1628,6 +1650,8 @@ export default function SoftwareVersionManager({
             </tbody>
           </table>
         </div>
+        </>
+        )}
       </div>
 
       {!embedded && selectedVersion && latestVersion && (
@@ -1726,6 +1750,6 @@ export default function SoftwareVersionManager({
           </div>
         </div>
       )}
-    </div>
+    </StateRegion>
   );
 }

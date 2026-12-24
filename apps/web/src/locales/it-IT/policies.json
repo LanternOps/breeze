@@ -2512,6 +2512,7 @@
       "catalogTab": "Catalogo",
       "summaryCompleted7d": "Completate (7 gg)",
       "summaryFailed7d": "Non riuscite (7 gg)",
+      "summaryFailedToLoad": "Impossibile caricare i numeri delle distribuzioni.",
       "categoryFilterLabel": "Categoria",
       "sourceFilterLabel": "Origine",
       "allSources": "Tutte le origini",
@@ -2608,10 +2609,8 @@
       "policies2": "policies"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Impossibile recuperare il catalogo software",
       "failedToCreateVersion": "Impossibile creare la versione",
       "loadingSoftwareVersions": "Caricamento versioni software...",
-      "tryAgain": "Riprova",
       "softwareVersionManager": "Gestione versioni software",
       "manageVersionHistoryLatestBuildsAndRelease": "Gestisci cronologia versioni, build più recenti e note di rilascio.",
       "addVersion": "Aggiungi versione",
@@ -2648,6 +2647,8 @@
       "architecture2": "Architettura",
       "latest2": "Più recente",
       "noVersionsFound": "Nessuna versione trovata.",
+      "versionsFailedToLoad": "Impossibile caricare le versioni",
+      "versionsStale": "Impossibile rileggere le versioni. Quelle qui sotto potrebbero non essere aggiornate.",
       "v": "v",
       "whatSNew": "Novità",
       "selectedReleaseHighlights": "Punti salienti della release selezionata.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automatiche:",
       "keepRemovingOn": "Continua a rimuovere: attivo",
       "recentFailures": "{{formatted}} non riuscite nelle ultime 24 ore",
+      "region": "Stato della rimozione",
+      "failedToLoad": "Impossibile leggere lo stato della rimozione.",
       "counts": {
         "queued": "{{formatted}} in coda",
         "running": "{{formatted}} in esecuzione",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "lista consentiti",
       "modeBlocklist": "lista bloccati",
       "queuedNone": "Nulla è stato messo in coda: i dispositivi dell'anteprima non richiedono più la correzione o l'hanno già in sospeso.",
-      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso.",
-      "previewFailedWithReason": "Impossibile caricare l'anteprima della correzione: {{reason}}"
+      "queuedPartial": "Correzione in coda per {{queued}} di {{requested}} dispositivi dell'anteprima; gli altri non ne hanno più bisogno o l'hanno già in sospeso."
     },
     "builtinPackagesPanel": {
       "title": "Pacchetti integrati",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Copertura",
         "loading": "Verifica di cosa raggiungerebbe questa richiesta…",
-        "failed": "Impossibile verificare cosa raggiungerebbe questa richiesta. Torna indietro e riprova."
+        "failed": "Impossibile verificare cosa raggiungerebbe questa richiesta."
       },
       "outcome": {
         "title": "Richiesta di distribuzione di flotta",

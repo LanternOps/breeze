@@ -364,6 +364,7 @@ export default function DeploymentWizard({
   const fleetActive = useFleetDeploymentMode().active;
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
+  const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);
   const [fleetOutcome, setFleetOutcome] = useState<{
     organizations: FleetOrgOutcome[];
     warnings: string[];
@@ -994,17 +995,20 @@ export default function DeploymentWizard({
         setFleetPreview({
           status: "error",
           message:
-            refused && (refused.code || refused.fromServer)
+            refused?.status === 403 && !refused.code
+              ? `${i18n.t("policies:software.fleetDeployment.review.failed")} ${i18n.t("common:shared.accessDenied.message")}`
+              : refused && (refused.code || refused.fromServer)
               ? fleetErrorMessage(refused.code, { error: refused.message, count: refused.count }, refused.message)
               : i18n.t("policies:software.fleetDeployment.review.failed"),
           warnings: refused?.warnings ?? [],
+          retryable: !refused || refused.status < 400 || refused.status === 429 || refused.status >= 500,
         });
       },
     );
     return () => {
       live = false;
     };
-  }, [fleetActive, activeStep, fleetOutcome, fleetBody]);
+  }, [fleetActive, activeStep, fleetOutcome, fleetBody, fleetPreviewAttempt]);
   const handleFleetDeploy = async () => {
     // A second submit while one is in flight (about 20 s for 500 devices) is never offered.
     if (deploying || !fleetBody) return;
@@ -1915,7 +1919,7 @@ export default function DeploymentWizard({
               )}
             </div>
             {fleetActive ? (
-              <FleetDeploymentReview state={fleetPreview}>{chosenTargetList}</FleetDeploymentReview>
+              <FleetDeploymentReview state={fleetPreview} onRetry={() => setFleetPreviewAttempt((n) => n + 1)}>{chosenTargetList}</FleetDeploymentReview>
             ) : (
               <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-targets">
                 <p className="text-xs uppercase text-muted-foreground">

@@ -16,7 +16,8 @@
  * in the same turn go out as one `POST /software-inventory/removals/summary`
  * per organization and site (chunks of SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES).
  * While the answer loads, and when it fails, the line is absent: a missing
- * answer is never drawn as zero counts, and the list works without it.
+ * answer is never drawn as zero counts, and the list works without it. A failure
+ * is said once, above the list (`TitleRemovalNotice`).
  *
  * Under a site (the inventory's site scope chip, `TitleRemovalSiteContext`,
  * #14786) the counts cover only that site's devices, and Stop is offered only
@@ -43,6 +44,8 @@ import { ActionError, runAction } from '../../../lib/runAction';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../../shared/states';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
@@ -54,6 +57,12 @@ import { titleRowId, type SoftwareTitleKey, type SoftwareTitleRow } from '../tit
 
 type Answer = SoftwareRemovalTitleSummary | null;
 
+/** `error`: why there is no summary; null with a null summary when the title has none, or the session ended. */
+interface Read {
+  summary: Answer;
+  error: LoadError | null;
+}
+
 /** The site the titles list is scoped to (`SoftwareInventory.tsx` provides it); null = no site. */
 export const TitleRemovalSiteContext = createContext<string | null>(null);
 
@@ -62,7 +71,7 @@ interface Waiter {
   siteId: string | null;
   title: SoftwareTitleKey;
   seq: number;
-  resolve(answer: Answer): void;
+  resolve(read: Read): void;
 }
 
 /** The last answer per organization, site and title, for the row actions (`knownTitleRemovalSummary`). */
@@ -88,6 +97,24 @@ function subscribe(listener: () => void): () => void {
 export function useTitleRemovalSummaryVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => version);
 }
+
+/** The rows on screen whose last read failed, each with the way to read it again. */
+const failedRows = new Map<object, { error: LoadError; read(): Promise<void> }>();
+let failedVersion = 0;
+const failedListeners = new Set<() => void>();
+
+function subscribeFailed(listener: () => void): () => void {
+  failedListeners.add(listener);
+  return () => failedListeners.delete(listener);
+}
+
+function setRowFailure(row: object, failure: { error: LoadError; read(): Promise<void> } | null): void {
+  if (failure) failedRows.set(row, failure);
+  else if (!failedRows.delete(row)) return;
+  failedVersion += 1;
+  for (const listener of failedListeners) listener();
+}
+
 /** Requests made this turn, by `scopeKey(organization, site)`. */
 let queued = new Map<string, Waiter[]>();
 let flushScheduled = false;
@@ -119,12 +146,13 @@ export function resetTitleRemovalSummaryForTests(): void {
   known.clear();
   keepAllowed.clear();
   newest.clear();
+  failedRows.clear();
   queued = new Map();
   flushScheduled = false;
 }
 
-/** The title's removal summary, batched with every other title asked for in the same turn; null when it could not be read. */
-function requestTitleRemovalSummary(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): Promise<Answer> {
+/** The title's removal summary, batched with every other title asked for in the same turn. */
+function requestTitleRemovalSummary(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): Promise<Read> {
   return new Promise((resolve) => {
     const batch = scopeKey(orgId, siteId);
     const seq = ++requestSeq;
@@ -154,22 +182,22 @@ function flush(): void {
       const keys = new Set(chunk.map((t) => softwareRemovalTitleKey(t.name, t.vendor)));
       const mine = waiters.filter((w) => keys.has(softwareRemovalTitleKey(w.title.name, w.title.vendor)));
       void readSummaries(orgId, siteId, chunk).then((answer) => {
-        const data = answer?.data ?? null;
+        const data = answer.data;
         let changed = false;
-        const allowed = answer?.keepRemovingAllowed;
+        const allowed = answer.keepRemovingAllowed;
         if (allowed !== undefined && keepAllowed.get(scopeKey(orgId, siteId)) !== allowed) {
           keepAllowed.set(scopeKey(orgId, siteId), allowed);
           changed = true;
         }
         for (const w of mine) {
-          const answer = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
+          const summary = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
           const key = knownKey(orgId, w.title, siteId);
           if (newest.get(key) === w.seq) {
-            if (answer) known.set(key, answer);
+            if (summary) known.set(key, summary);
             else known.delete(key);
             changed = true;
           }
-          w.resolve(answer);
+          w.resolve({ summary, error: answer.error });
         }
         if (changed) {
           version += 1;
@@ -184,7 +212,7 @@ async function readSummaries(
   orgId: string | null,
   siteId: string | null,
   titles: SoftwareTitleKey[],
-): Promise<{ data: SoftwareRemovalSummary; keepRemovingAllowed: boolean | undefined } | null> {
+): Promise<{ data: SoftwareRemovalSummary | null; keepRemovingAllowed?: boolean; error: LoadError | null }> {
   try {
     const res = await fetchWithAuth('/software-inventory/removals/summary', {
       method: 'POST',
@@ -198,14 +226,14 @@ async function readSummaries(
     const body = (await res.json().catch(() => null)) as Partial<SoftwareRemovalSummaryResponse> | null;
     if (!res.ok || !body?.data) {
       console.warn('[TitleRemovalStatus] the removal summary failed', res.status);
-      return null;
+      return { data: null, error: res.ok ? { kind: 'error', retryable: true } : loadErrorFromStatus(res.status, body) };
     }
     // An answer without the flag leaves Keep and Stop removing as they were.
     const allowed = typeof body.keepRemovingAllowed === 'boolean' ? body.keepRemovingAllowed : undefined;
-    return { data: body.data, keepRemovingAllowed: allowed };
+    return { data: body.data, keepRemovingAllowed: allowed, error: null };
   } catch (err) {
     console.warn('[TitleRemovalStatus] the removal summary failed', err);
-    return null;
+    return { data: null, error: loadErrorFromThrown(err) };
   }
 }
 
@@ -314,12 +342,18 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
 
   useEffect(() => {
     let live = true;
+    const self = {};
+    const read = async () => {
+      const answer = await requestTitleRemovalSummary(orgId, siteId, { name, vendor });
+      if (!live) return;
+      setSummary(answer.summary);
+      setRowFailure(self, answer.error && { error: answer.error, read });
+    };
     setSummary(null);
-    void requestTitleRemovalSummary(orgId, siteId, { name, vendor }).then((answer) => {
-      if (live) setSummary(answer);
-    });
+    void read();
     return () => {
       live = false;
+      setRowFailure(self, null);
     };
   }, [orgId, siteId, name, vendor, reads]);
 
@@ -457,6 +491,34 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Says once, above the list, that the removal status of titles on screen could
+ * not be read. Retry reads only those titles again, in one request, and the
+ * notice stays until they are answered.
+ */
+export function TitleRemovalNotice() {
+  const { t } = useTranslation('policies');
+  useSyncExternalStore(subscribeFailed, () => failedVersion, () => failedVersion);
+  const failed = [...failedRows.values()];
+  const fault = failed.some((row) => row.error.kind !== 'forbidden');
+  return (
+    <StateRegion label={t('software.titleRemoval.region')}>
+      {failed.length === 0 ? null : fault ? (
+        <ReadFailed
+          variant="warning"
+          message={t('software.titleRemoval.failedToLoad')}
+          onRetry={() => Promise.all(failed.map((row) => row.read()))}
+          testId="software-title-removal-failed"
+        />
+      ) : (
+        <p role="alert" className="text-sm text-muted-foreground" data-testid="software-title-removal-denied">
+          {t('software.titleRemoval.failedToLoad')} {t('common:shared.accessDenied.message')}
+        </p>
+      )}
+    </StateRegion>
   );
 }
 

@@ -259,6 +259,34 @@ describe('DeploymentWizard fleet mode', () => {
     await toReview();
     expect(await screen.findByTestId('deployment-fleet-preview-error')).toHaveTextContent('900');
     expect(screen.getByTestId('deployment-create-button')).toBeDisabled();
+    // The same request would be refused again.
+    expect(screen.queryByTestId('deployment-fleet-preview-error-retry')).toBeNull();
+  });
+
+  it.each([
+    ['a network error', async () => new Error('offline')],
+    ['a server fault', async () => new (await import('../../lib/api/softwareDeploymentRequests')).FleetRequestError('fleet preview: 500', 500)],
+  ])('%s of the preview is said with a Retry that asks again', async (_name, failure) => {
+    h.preview.mockRejectedValueOnce(await failure());
+    render(<DeploymentWizard />);
+    await toReview();
+    expect(await screen.findByTestId('deployment-fleet-preview-error')).toHaveTextContent('Could not check what this request would reach.');
+    expect(screen.getByTestId('deployment-create-button')).toBeDisabled();
+    const before = h.preview.mock.calls.length;
+    fireEvent.click(screen.getByTestId('deployment-fleet-preview-error-retry'));
+    expect(await screen.findByTestId('deployment-fleet-preview-org-o1')).toHaveTextContent('Acme');
+    expect(h.preview).toHaveBeenCalledTimes(before + 1);
+    expect(screen.queryByTestId('deployment-fleet-preview-error')).toBeNull();
+    expect(screen.getByTestId('deployment-create-button')).not.toBeDisabled();
+  });
+
+  it('a refused preview says that access is missing, without a Retry', async () => {
+    const { FleetRequestError } = await import('../../lib/api/softwareDeploymentRequests');
+    h.preview.mockRejectedValue(new FleetRequestError('fleet preview: 403', 403));
+    render(<DeploymentWizard />);
+    await toReview();
+    expect(await screen.findByTestId('deployment-fleet-preview-error')).toHaveTextContent(/permission|access/i);
+    expect(screen.queryByTestId('deployment-fleet-preview-error-retry')).toBeNull();
   });
 
   it.each([

@@ -2512,6 +2512,7 @@
       "catalogTab": "Catálogo",
       "summaryCompleted7d": "Completadas (7 días)",
       "summaryFailed7d": "Fallidas (7 días)",
+      "summaryFailedToLoad": "No se pudieron cargar las cifras de implementaciones.",
       "categoryFilterLabel": "Categoría",
       "sourceFilterLabel": "Origen",
       "allSources": "Todos los orígenes",
@@ -2608,10 +2609,8 @@
       "policies2": "políticas"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "No se pudo recuperar el catálogo de software",
       "failedToCreateVersion": "No se pudo crear la versión",
       "loadingSoftwareVersions": "Cargando versiones de software...",
-      "tryAgain": "Intentar otra vez",
       "softwareVersionManager": "Administrador de versiones de software",
       "manageVersionHistoryLatestBuildsAndRelease": "Administre el historial de versiones, las últimas versiones y las notas de la versión.",
       "addVersion": "Agregar versión",
@@ -2648,6 +2647,8 @@
       "architecture2": "Arquitectura",
       "latest2": "Más reciente",
       "noVersionsFound": "No se encontraron versiones.",
+      "versionsFailedToLoad": "No se pudieron cargar las versiones",
+      "versionsStale": "No se pudieron volver a leer las versiones. Las siguientes pueden estar desactualizadas.",
       "v": "v",
       "whatSNew": "Qué hay de nuevo",
       "selectedReleaseHighlights": "Aspectos destacados de la versión seleccionada.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automáticas:",
       "keepRemovingOn": "Seguir eliminando: activado",
       "recentFailures": "{{formatted}} fallaron en las últimas 24 horas",
+      "region": "Estado de eliminación",
+      "failedToLoad": "No se pudo leer el estado de eliminación.",
       "counts": {
         "queued": "{{formatted}} en cola",
         "running": "{{formatted}} en ejecución",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "lista de permitidos",
       "modeBlocklist": "lista de bloqueados",
       "queuedNone": "No se puso nada en cola: los dispositivos de la vista previa ya no necesitan remediación o ya la tienen pendiente.",
-      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente.",
-      "previewFailedWithReason": "No se pudo cargar la vista previa de la remediación: {{reason}}"
+      "queuedPartial": "Remediación en cola para {{queued}} de {{requested}} dispositivo(s) de la vista previa; el resto ya no la necesita o ya la tiene pendiente."
     },
     "builtinPackagesPanel": {
       "title": "Paquetes incorporados",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Alcance",
         "loading": "Comprobando qué alcanzaría esta solicitud…",
-        "failed": "No se pudo comprobar el alcance de esta solicitud. Vuelva atrás e inténtelo de nuevo."
+        "failed": "No se pudo comprobar el alcance de esta solicitud."
       },
       "outcome": {
         "title": "Solicitud de implementación de flota",

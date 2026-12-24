@@ -2512,6 +2512,7 @@
       "catalogTab": "Catalogue",
       "summaryCompleted7d": "Terminés (7 j)",
       "summaryFailed7d": "Échoués (7 j)",
+      "summaryFailedToLoad": "Les chiffres des déploiements n'ont pas pu être chargés.",
       "categoryFilterLabel": "Catégorie",
       "sourceFilterLabel": "Source",
       "allSources": "Toutes les sources",
@@ -2608,10 +2609,8 @@
       "policies2": "Politiques"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Impossible d’accéder au catalogue logiciel",
       "failedToCreateVersion": "Impossible de créer une version",
       "loadingSoftwareVersions": "Chargement des versions logicielles...",
-      "tryAgain": "Réessayer",
       "softwareVersionManager": "Gestionnaire de versions logicielles",
       "manageVersionHistoryLatestBuildsAndRelease": "Gérez l’historique des versions, les dernières versions et les notes de version.",
       "addVersion": "Ajouter la version",
@@ -2648,6 +2647,8 @@
       "architecture2": "Architecture",
       "latest2": "Dernières nouvelles",
       "noVersionsFound": "Aucune version trouvée.",
+      "versionsFailedToLoad": "Les versions n'ont pas pu être chargées",
+      "versionsStale": "Les versions n'ont pas pu être relues. Celles ci-dessous peuvent être périmées.",
       "v": "v",
       "whatSNew": "Quoi de neuf",
       "selectedReleaseHighlights": "Points forts sélectionnés de la sortie.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à retirer : activé",
       "recentFailures": "{{formatted}} en échec dans les dernières 24 heures",
+      "region": "État de la suppression",
+      "failedToLoad": "L'état de la suppression n'a pas pu être lu.",
       "counts": {
         "queued": "{{formatted}} en file d'attente",
         "running": "{{formatted}} en cours",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "liste d'autorisation",
       "modeBlocklist": "liste de blocage",
       "queuedNone": "Rien n'a été mis en file d'attente : les appareils de l'aperçu n'ont plus besoin d'assainissement ou en ont déjà un en attente.",
-      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente.",
-      "previewFailedWithReason": "Impossible de charger l'aperçu de l'assainissement : {{reason}}"
+      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente."
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Portée",
         "loading": "Vérification de la portée de cette demande…",
-        "failed": "Impossible de vérifier la portée de cette demande. Revenez en arrière et réessayez."
+        "failed": "Impossible de vérifier la portée de cette demande."
       },
       "outcome": {
         "title": "Demande de déploiement de flotte",

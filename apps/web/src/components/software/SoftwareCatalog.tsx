@@ -21,6 +21,7 @@ import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
+import DeploymentSummaryCards from "./DeploymentSummaryCards";
 import DeploymentProgress from "./DeploymentProgress";
 import FleetRequestView from "./fleetDeployment/FleetRequestView";
 import SoftwareVersionManager from "./SoftwareVersionManager";
@@ -166,13 +167,6 @@ function parseCatalogView(hash: string): CatalogView | undefined {
   }
   return undefined;
 }
-/** Shape of GET /software/deployments/summary → data. */
-type DeploymentSummary = {
-  active: number;
-  scheduled: number;
-  completedLast7d: number;
-  failedLast7d: number;
-};
 const categoryStyles: Record<string, string> = {
   browser: "bg-blue-500/20 text-blue-700 border-blue-500/40",
   utility: "bg-amber-500/20 text-amber-700 border-amber-500/40",
@@ -282,7 +276,6 @@ export default function SoftwareCatalog() {
     { tab: "catalog" },
     parseCatalogView,
   );
-  const [summary, setSummary] = useState<DeploymentSummary | null>(null);
   const openDeploy = (item?: SoftwareItem) => {
     setDeployPackage(item && { id: item.id, name: item.name });
     setDeployDeviceIds(undefined);
@@ -502,39 +495,6 @@ export default function SoftwareCatalog() {
     window.addEventListener("hashchange", consumeVersionsHash);
     return () => window.removeEventListener("hashchange", consumeVersionsHash);
   }, [librarySettled, items]);
-  // Summary cards for the Deployments tab. Re-runs whenever the list view
-  // becomes active again (e.g. returning from a deployment's detail), so the
-  // counts stay fresh without a manual refresh control.
-  const deploymentsListActive =
-    view.tab === "deployments" && !view.deploymentId && !view.fleetRequestId;
-  useEffect(() => {
-    if (!deploymentsListActive) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await fetchWithAuth("/software/deployments/summary");
-        if (!response.ok) return;
-        const payload = await response.json();
-        const data = (payload?.data ?? payload) as Record<
-          string,
-          unknown
-        > | null;
-        if (cancelled || !data) return;
-        setSummary({
-          active: Number(data.active ?? 0),
-          scheduled: Number(data.scheduled ?? 0),
-          completedLast7d: Number(data.completedLast7d ?? 0),
-          failedLast7d: Number(data.failedLast7d ?? 0),
-        });
-      } catch {
-        // Non-fatal read: the cards simply don't render; the list below still
-        // loads (and surfaces its own errors).
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [deploymentsListActive]);
   // A chosen category stays on offer, so that the user can see why the list is empty.
   const categories = useMemo(
     () => Array.from(new Set([...(facts.data?.categories ?? []), ...(category === "all" ? [] : [category])])),
@@ -635,30 +595,6 @@ export default function SoftwareCatalog() {
       icon: Rocket,
     },
   ];
-  const summaryCards = summary
-    ? [
-        {
-          key: "active",
-          label: i18n.t("policies:software.deploymentList.inProgress"),
-          value: summary.active,
-        },
-        {
-          key: "scheduled",
-          label: i18n.t("policies:software.deploymentList.scheduled"),
-          value: summary.scheduled,
-        },
-        {
-          key: "completed-7d",
-          label: i18n.t("policies:software.softwareCatalog.summaryCompleted7d"),
-          value: summary.completedLast7d,
-        },
-        {
-          key: "failed-7d",
-          label: i18n.t("policies:software.softwareCatalog.summaryFailed7d"),
-          value: summary.failedLast7d,
-        },
-      ]
-    : [];
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -733,25 +669,7 @@ export default function SoftwareCatalog() {
           />
         ) : (
           <div className="space-y-6">
-            {summaryCards.length > 0 && (
-              <div
-                className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-                data-testid="deployment-summary-cards"
-              >
-                {summaryCards.map((card) => (
-                  <div
-                    key={card.key}
-                    data-testid={`deployment-summary-${card.key}`}
-                    className="rounded-lg border bg-card p-4 shadow-xs"
-                  >
-                    <p className="text-xs font-medium uppercase text-muted-foreground">
-                      {card.label}
-                    </p>
-                    <p className="mt-1 text-2xl font-semibold">{card.value}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <DeploymentSummaryCards />
             <DeploymentList
               onSelectDeployment={openDeploymentDetail}
               onSelectFleetRequest={openFleetRequest}

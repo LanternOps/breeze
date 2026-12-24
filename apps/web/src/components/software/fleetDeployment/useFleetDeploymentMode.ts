@@ -7,6 +7,8 @@ export interface FleetDeploymentMode {
   eligible: boolean;
   /** Fleet mode is on: eligible, and the header is on "All organizations". Picking one organization turns it off. */
   active: boolean;
+  /** The token is not read yet, so `active` can still become true. */
+  pending?: boolean;
 }
 
 /**
@@ -20,5 +22,5 @@ export function useFleetDeploymentMode(): FleetDeploymentMode {
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide === true);
   const partnerToken = claims.status === 'resolved' && claims.claims.scope === 'partner';
   const eligible = partnerToken && canManagePartnerWide;
-  return { eligible, active: eligible && orgScope.scope === 'all' };
+  return { eligible, active: eligible && orgScope.scope === 'all', pending: claims.status === 'unresolved' };
 }

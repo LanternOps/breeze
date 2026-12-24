@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 
@@ -53,7 +53,7 @@ describe('SoftwareVersionManager create error with zero versions', () => {
     expect(urlInput()).toHaveValue('https://cdn.example/agent.exe');
   });
 
-  it('still shows the Try again panel when the versions LOAD fails', async () => {
+  it('shows the error with Retry when the versions LOAD fails', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (String(url).startsWith('/custom-fields')) {
         return Promise.resolve(jsonResponse({ data: [] }));
@@ -61,7 +61,7 @@ describe('SoftwareVersionManager create error with zero versions', () => {
       return Promise.reject(new Error('network down'));
     });
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
-    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(await screen.findByTestId('software-versions-failed-retry')).toBeInTheDocument();
   });
 });
 

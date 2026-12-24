@@ -2512,6 +2512,7 @@
       "catalogTab": "Katalog",
       "summaryCompleted7d": "Abgeschlossen (7 Tage)",
       "summaryFailed7d": "Fehlgeschlagen (7 Tage)",
+      "summaryFailedToLoad": "Die Bereitstellungszahlen konnten nicht geladen werden.",
       "categoryFilterLabel": "Kategorie",
       "sourceFilterLabel": "Quelle",
       "allSources": "Alle Quellen",
@@ -2608,10 +2609,8 @@
       "policies2": "Richtlinien"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Der Softwarekatalog konnte nicht abgerufen werden",
       "failedToCreateVersion": "Version konnte nicht erstellt werden",
       "loadingSoftwareVersions": "Softwareversionen werden geladen...",
-      "tryAgain": "Versuchen Sie es erneut",
       "softwareVersionManager": "Softwareversionsmanager",
       "manageVersionHistoryLatestBuildsAndRelease": "Verwalten Sie den Versionsverlauf, die neuesten Builds und Versionshinweise.",
       "addVersion": "Version hinzufügen",
@@ -2648,6 +2647,8 @@
       "architecture2": "Architektur",
       "latest2": "Neueste",
       "noVersionsFound": "Keine Versionen gefunden.",
+      "versionsFailedToLoad": "Die Versionen konnten nicht geladen werden",
+      "versionsStale": "Die Versionen konnten nicht erneut gelesen werden. Die folgenden sind möglicherweise veraltet.",
       "v": "v",
       "whatSNew": "Was ist neu?",
       "selectedReleaseHighlights": "Ausgewählte Release-Highlights.",
@@ -2708,6 +2709,8 @@
       "automatic": "Automatisch:",
       "keepRemovingOn": "Weiter entfernen: an",
       "recentFailures": "{{formatted}} in den letzten 24 Stunden fehlgeschlagen",
+      "region": "Entfernungsstatus",
+      "failedToLoad": "Der Entfernungsstatus konnte nicht gelesen werden.",
       "counts": {
         "queued": "{{formatted}} in Warteschlange",
         "running": "{{formatted}} laufen",
@@ -2754,8 +2757,7 @@
       "modeAllowlist": "Zulassungsliste",
       "modeBlocklist": "Sperrliste",
       "queuedNone": "Nichts wurde in die Warteschlange gestellt: Die Geräte aus der Vorschau benötigen keine Abhilfe mehr oder sie steht bereits aus.",
-      "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus.",
-      "previewFailedWithReason": "Die Vorschau konnte nicht geladen werden: {{reason}}"
+      "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus."
     },
     "builtinPackagesPanel": {
       "title": "Integrierte Pakete",
@@ -2800,7 +2802,7 @@
       "review": {
         "title": "Reichweite",
         "loading": "Prüfe, was diese Anfrage erreichen würde…",
-        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden. Gehen Sie zurück und versuchen Sie es erneut."
+        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden."
       },
       "outcome": {
         "title": "Flottenbereitstellungsanfrage",
