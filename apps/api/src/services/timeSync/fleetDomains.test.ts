@@ -46,7 +46,7 @@ it('does not count a finding that a policy decides because it is in the stored r
     findings: ['policy_not_applied', 'policy_conflict_gpo', 'timezone_mismatch'] as TimeSyncFindingCode[],
     findingDetails: {},
     statusMethod: 'provider_api' as const,
-    enforcement: null,
+    enforcement: {},
     policyManagedValues: [],
   };
   expect(storedFindings(row)).toEqual([]);
