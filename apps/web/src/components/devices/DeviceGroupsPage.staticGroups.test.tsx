@@ -275,7 +275,7 @@ describe('DeviceGroupsPage static groups', () => {
       vi.clearAllMocks();
       serveGroups([GROUP], {
         ok: false,
-        status: 500,
+        status: 409,
         json: async () => ({}),
       } as unknown as Response);
 
