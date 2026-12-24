@@ -57,6 +57,7 @@ import { queueBackupStopCommand, CommandTypes } from '../services/commandQueue';
 import { envInt } from '../utils/envInt';
 import { lockExpiredMessage } from '../services/deviceLock';
 
+import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import {
   batchIdFromPayload,
@@ -1723,8 +1724,9 @@ async function failBackupJobForTimedOutCommand(
  * A `pending` job is reaped when coalesce(startedAt, createdAt) is stale past
  * BACKUP_PENDING_TIMEOUT_MS (dispatch never completed), unless a catch-up is
  * still waiting (catchUpUntil in the future) or its liveness is within
- * BACKUP_STALL_TIMEOUT_MS. That liveness spares it only up to
- * BACKUP_ABSOLUTE_TIMEOUT_MS: a job that reports nothing but `queued` ends too.
+ * BACKUP_STALL_TIMEOUT_MS. That liveness spares a job that waits in its
+ * device's queue until its publish lease has passed (a row without one: the
+ * same length from createdAt), because its result would be refused after that.
  *
  * Silence is counted only inside the signal-recording window (#11766, see
  * backupSignalRecording.ts): the A, B, D and pending-liveness clocks start at
@@ -1943,9 +1945,12 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   // is still receiving pings is alive and must NOT be reaped on createdAt
   // alone. Spare any pending job whose liveness is recent (within the stall
   // window). COALESCE covers rows written before last_keepalive_at existed.
-  // No queue is waited on for longer than a backup may run.
   const pendingProgressCutoff = new Date(now - BACKUP_STALL_TIMEOUT_MS);
-  const pendingAbsoluteCutoff = new Date(now - BACKUP_ABSOLUTE_TIMEOUT_MS);
+  // A long queue is no fault by itself: such a job waits for as long as its
+  // result could still be recorded. Without a lease, the same length counts
+  // from the creation of the row.
+  const leaseMs = resolveBackupBaseLeaseMs();
+  const pendingLeaselessCutoff = new Date(now - leaseMs);
   const pendingCandidates = await db
     .select({
       id: backupJobs.id,
@@ -1956,6 +1961,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       lastKeepaliveAt: backupJobs.lastKeepaliveAt,
       startedAt: backupJobs.startedAt,
       catchUpUntil: backupJobs.catchUpUntil,
+      publishLeaseExpiresAt: backupJobs.publishLeaseExpiresAt,
       deviceStatus: devices.status,
       deviceLastSeenAt: devices.lastSeenAt,
       deviceBackupVersion: devices.backupVersion,
@@ -1972,7 +1978,8 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
         sql`COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${pendingCutoff.toISOString()}`,
         sql`(${backupJobs.catchUpUntil} IS NULL OR ${backupJobs.catchUpUntil} <= ${new Date(now).toISOString()})`,
         sql`(COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) IS NULL OR COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) < ${pendingProgressCutoff.toISOString()}
-          OR COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${pendingAbsoluteCutoff.toISOString()})`,
+          OR ${backupJobs.publishLeaseExpiresAt} <= ${new Date(now).toISOString()}
+          OR (${backupJobs.publishLeaseExpiresAt} IS NULL AND ${backupJobs.createdAt} <= ${pendingLeaselessCutoff.toISOString()}))`,
       ),
     )
     .limit(MAX_REAP_PER_RUN);
@@ -2014,9 +2021,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     const pendingSilenceFrom = Math.max(pendingLiveness?.getTime() ?? 0, windowStart);
     let pendingError = 'Backup dispatch never completed';
     if (now - pendingSilenceFrom < BACKUP_STALL_TIMEOUT_MS) {
-      const waitedTooLong = (job.startedAt ?? job.createdAt).getTime() < pendingAbsoluteCutoff.getTime();
-      if (!pendingLiveness || !waitedTooLong) continue;
-      pendingError = 'Backup timed out (still waiting to start after 24h)';
+      const acceptedUntil = job.publishLeaseExpiresAt?.getTime() ?? job.createdAt.getTime() + leaseMs;
+      if (!pendingLiveness || acceptedUntil > now) continue;
+      pendingError = `Backup timed out: it was still waiting to start when the time for its result ran out (limit ${formatWindow(leaseMs)})`;
     }
 
     const wasReaped = await reapBackupJobRow(job.id, job.errorLog, pendingError);

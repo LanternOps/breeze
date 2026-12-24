@@ -16,6 +16,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
+import { classifyBackupFailure } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Frame = { id: string; type: string; payload: Record<string, unknown> };
@@ -33,7 +34,7 @@ vi.mock('../../routes/agentWs', async (importOriginal) => {
 
 import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
-  backupChains, backupJobs, backupSnapshots, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
+  backupChains, backupJobs, backupSnapshots, configPolicyAssignments, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
   deviceCommands, devices, hypervVms, sqlInstances,
 } from '../../db/schema';
 import { findBackupBasePin } from '../../jobs/backupRetention';
@@ -41,6 +42,7 @@ import { resetSignalRecordingWindowForTests } from '../../jobs/backupSignalRecor
 import { __testOnly, getBackupQueue } from '../../jobs/backupWorker';
 import { reapStaleBackupJobs } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import { BACKUP_BASE_LEASE_MS_DEFAULT } from '../../services/backupGcKnobs';
 import {
   createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, loadActiveBackupSelections,
 } from '../../services/backupJobCreation';
@@ -52,6 +54,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const TIMEOUT = 60_000;
+const LEASE = BACKUP_BASE_LEASE_MS_DEFAULT;
 const fakeWs = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
 const inSystem = <T>(fn: () => Promise<T>): Promise<T> => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
@@ -91,7 +94,11 @@ async function addPolicyLink(fx: Fixture): Promise<string> {
     .returning({ id: configurationPolicies.id });
   const [link] = await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' })
     .returning({ id: configPolicyFeatureLinks.id });
-  await getTestDb().insert(configPolicyBackupSettings).values({ featureLinkId: link!.id, orgId: fx.orgId, backupMode: fx.mode });
+  await getTestDb().insert(configPolicyBackupSettings).values({
+    featureLinkId: link!.id, orgId: fx.orgId, backupMode: fx.mode, destinationConfigId: fx.configId,
+    schedule: { frequency: 'daily', time: '05:00' },
+  });
+  await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'device', targetId: fx.deviceId });
   return link!.id;
 }
 
@@ -114,10 +121,10 @@ const progress = (fx: Fixture, commandId: string, phase: string) =>
   deliver(fx, { type: 'backup_progress', commandId, progress: { phase, current: 0, total: 0 } });
 
 /** Send a job to the device with the real worker; the device takes every part of it. */
-async function dispatch(fx: Fixture, jobId: string) {
+async function dispatch(fx: Fixture, jobId: string, data: Record<string, unknown> = {}) {
   ws.frames = [];
   const out = await __testOnly.processDispatchBackup({
-    type: 'dispatch-backup', jobId, configId: fx.configId, orgId: fx.orgId, deviceId: fx.deviceId,
+    type: 'dispatch-backup', jobId, configId: fx.configId, orgId: fx.orgId, deviceId: fx.deviceId, ...data,
   } as never);
   expect(out.dispatched).toBe(true);
   expect(ws.frames.map((f) => f.type)).toEqual([`${fx.mode}_backup`, `${fx.mode}_backup`]);
@@ -153,6 +160,20 @@ async function elapse(ids: string[], ms: number) {
     `);
   }
 }
+
+/** Hours in the device's queue: it reports `queued` for every job, and the reaper passes. */
+async function waitInQueue(fx: Fixture, ids: string[], total: number, step = 5 * HOUR) {
+  for (let left = total; left > 0; left -= step) {
+    const all = await getTestDb().select({ id: backupJobs.id }).from(backupJobs).where(eq(backupJobs.deviceId, fx.deviceId));
+    await elapse(all.map((j) => j.id), Math.min(step, left));
+    for (const id of ids) await progress(fx, id, 'queued');
+    await reap();
+  }
+}
+
+const stopsFor = async (jobId: string) =>
+  (await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.type, 'backup_stop')))
+    .filter((c) => (c.payload as { jobId?: string }).jobId === jobId);
 
 const reap = () => withSystemDbAccessContext(() => reapStaleBackupJobs());
 
@@ -200,13 +221,19 @@ beforeEach(() => {
   resetUnmatchedBackupProgressCache();
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe.each(['mssql', 'hyperv'] as const)('a %s backup of a policy', (mode) => {
   runDb.each(['scheduled', 'manual'] as const)('(%s) completes after three hours, and so does the one that waited for it', async (type) => {
     const { fx, jobId, childId } = await start(mode, type);
     for (const id of [jobId, childId]) {
       const job = await readJob(id);
       expect(job.backupType).toBe(BACKUP_TYPE[mode]);
-      expect(job.publishLeaseExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+      // The whole lease, not only the day a backup may run.
+      expect(job.publishLeaseExpiresAt!.getTime()).toBeGreaterThan(Date.now() + LEASE - MINUTE);
+      expect(job.publishLeaseExpiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + LEASE);
+      // Both wait in the device's queue: no start time yet.
+      expect(job).toMatchObject({ status: 'pending', startedAt: null });
       // No base, so the lease holds back no cleanup.
       expect(job.baseSnapshotId).toBeNull();
     }
@@ -257,6 +284,65 @@ describe.each(['mssql', 'hyperv'] as const)('a %s backup of a policy', (mode) =>
     await progress(fx, jobId, 'executing');
     await reap();
     expect((await readJob(jobId)).errorLog).toContain('no completion after 24h');
+    expect(await stopsFor(jobId)).toHaveLength(1);
+  }, TIMEOUT);
+
+  runDb('of a daily policy waits four days for a busy device; the later runs are skipped, and it is recorded', async () => {
+    const { fx, jobId, childId } = await start(mode);
+    const tick = (day: number) => inSystem(() => createScheduledBackupJobIfAbsent({
+      orgId: fx.orgId, deviceId: fx.deviceId, configId: fx.configId, featureLinkId: null, backupMode: mode, modeTargets: {},
+      occurrenceKey: `day-${day}`, createdAt: new Date(), dedupeWindowMinutes: 5, helperQueues: true,
+    }));
+    for (let day = 1; day <= 4; day++) {
+      await waitInQueue(fx, [jobId, childId], 24 * HOUR);
+      for (const id of [jobId, childId]) {
+        const job = await readJob(id);
+        expect(job.status, `day ${day}: ${job.errorLog}`).toBe('pending');
+      }
+      const next = await tick(day);
+      expect(next).toMatchObject({ created: false, job: { status: 'cancelled' }, skippedFor: { id: jobId } });
+    }
+    for (const [id, database] of [[jobId, 'AppDb'], [childId, 'Second']] as const) {
+      await progress(fx, id, 'starting');
+      await elapse([id], 20 * HOUR);
+      await progress(fx, id, 'executing');
+      await reap();
+      await expectRecorded(id, await finish(fx, id, database));
+    }
+    // A day later the policy runs again.
+    const rows = await getTestDb().select({ id: backupJobs.id }).from(backupJobs).where(eq(backupJobs.deviceId, fx.deviceId));
+    await elapse(rows.map((row) => row.id), 24 * HOUR);
+    expect((await tick(5))?.created).toBe(true);
+  }, TIMEOUT);
+
+  runDb('caught up 19 hours after its schedule waits like any other', async () => {
+    const fx = await seed(mode);
+    const featureLinkId = await addPolicyLink(fx);
+    const [job] = await getTestDb().insert(backupJobs).values({
+      orgId: fx.orgId, deviceId: fx.deviceId, configId: fx.configId, featureLinkId, type: 'scheduled', status: 'pending', backupMode: mode,
+      modeTargets: {}, createdAt: new Date(Date.now() - 19 * HOUR), catchUpUntil: new Date(Date.now() + HOUR),
+    }).returning({ id: backupJobs.id });
+    const { jobId } = await dispatch(fx, job!.id, { catchUpDispatch: true });
+    for (const hours of [12, 18]) {
+      await waitInQueue(fx, [jobId], hours * HOUR);
+      const waiting = await readJob(jobId);
+      expect(waiting.status, waiting.errorLog ?? '').toBe('pending');
+    }
+    await progress(fx, jobId, 'starting');
+    await expectRecorded(jobId, await finish(fx, jobId, 'AppDb'));
+  }, TIMEOUT);
+
+  runDb('ends when its lease runs out before it could start, and the device is told', async () => {
+    const { fx, jobId } = await start(mode);
+    await waitInQueue(fx, [jobId], LEASE - HOUR, 24 * HOUR);
+    expect((await readJob(jobId)).status).toBe('pending');
+    expect(await stopsFor(jobId)).toHaveLength(0);
+    await waitInQueue(fx, [jobId], HOUR + MINUTE);
+    const job = await readJob(jobId);
+    expect(job.status).toBe('failed');
+    expect(job.errorLog).toContain('Backup timed out: it was still waiting to start when the time for its result ran out (limit 168h)');
+    expect(classifyBackupFailure(job)).toBe('timeout');
+    expect(await stopsFor(jobId)).toHaveLength(1);
   }, TIMEOUT);
 
   // The worker stamps these jobs like one backed up by hand, and without a
@@ -282,5 +368,55 @@ describe.each(['mssql', 'hyperv'] as const)('a %s backup of a policy', (mode) =>
       helperQueues: true,
     }));
     expect(nightly?.skippedFor?.id).toBe(jobId);
+  }, TIMEOUT);
+});
+
+// The limit does not depend on the kind of backup.
+describe.each(['file', 'system_image', 'database', 'application'] as const)('a %s job that only reports "queued"', (backupType) => {
+  async function waitingJob(values: Partial<typeof backupJobs.$inferInsert>) {
+    const fx = await seed('mssql');
+    const [job] = await getTestDb().insert(backupJobs).values({
+      orgId: fx.orgId, deviceId: fx.deviceId, configId: fx.configId, type: 'scheduled', status: 'pending', backupType,
+      lastKeepaliveAt: new Date(), ...values,
+    }).returning({ id: backupJobs.id });
+    return { fx, id: job!.id };
+  }
+  const ago = (ms: number) => new Date(Date.now() - ms);
+
+  runDb('of a weekly policy waits 30 hours and then runs', async () => {
+    const { fx, id } = await waitingJob({ publishLeaseExpiresAt: new Date(Date.now() + LEASE) });
+    await waitInQueue(fx, [id], 30 * HOUR);
+    const job = await readJob(id);
+    expect(job.status, job.errorLog ?? '').toBe('pending');
+    await progress(fx, id, 'starting');
+    expect((await readJob(id)).status).toBe('running');
+  }, TIMEOUT);
+
+  runDb('is held to its lease, whenever it was created', async () => {
+    const live = await waitingJob({ createdAt: ago(LEASE + 24 * HOUR), publishLeaseExpiresAt: new Date(Date.now() + MINUTE) });
+    const over = await waitingJob({ createdAt: ago(2 * HOUR), publishLeaseExpiresAt: ago(1000) });
+    await reap();
+    expect((await readJob(live.id)).status).toBe('pending');
+    expect((await readJob(over.id)).errorLog).toContain('when the time for its result ran out');
+    expect(await stopsFor(over.id)).toHaveLength(1);
+  }, TIMEOUT);
+
+  runDb('without a lease is held to the same length from its creation, and the setting changes it', async () => {
+    const { id } = await waitingJob({ createdAt: ago(49 * HOUR) });
+    await reap();
+    expect((await readJob(id)).status).toBe('pending');
+    vi.stubEnv('BACKUP_BASE_LEASE_MS', String(48 * HOUR));
+    await reap();
+    const job = await readJob(id);
+    expect(job.status).toBe('failed');
+    expect(job.errorLog).toContain('ran out (limit 48h)');
+  }, TIMEOUT);
+
+  runDb('that goes silent still ends by the dispatch limit', async () => {
+    const { id } = await waitingJob({
+      createdAt: ago(2 * HOUR), lastKeepaliveAt: ago(16 * MINUTE), publishLeaseExpiresAt: new Date(Date.now() + LEASE),
+    });
+    await reap();
+    expect((await readJob(id)).errorLog).toContain('Backup dispatch never completed');
   }, TIMEOUT);
 });

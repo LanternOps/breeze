@@ -96,6 +96,8 @@ import { mssqlRoutes } from '../../routes/backup/mssql';
 import type { AiTool } from '../../services/aiTools';
 import { registerHypervTools } from '../../services/aiToolsHyperv';
 import { registerMssqlTools } from '../../services/aiToolsMssql';
+import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
+import { BACKUP_BASE_LEASE_MS_DEFAULT } from '../../services/backupGcKnobs';
 import { cancelBackupJob } from '../../services/backupJobCancel';
 import {
   createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, loadActiveBackupSelections,
@@ -557,27 +559,31 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     expect(await readJob(jobId)).toEqual(before);
   }, TIMEOUT);
 
-  runDb('ends after 24 hours in the queue, and is recorded if it still succeeds', async () => {
+  runDb('waits in the queue until its lease runs out, and its result is refused after that', async () => {
     const { fx, jobId, commandId } = await start(kind);
-    await elapse(jobId, commandId, 23 * HOUR);
+    await elapse(jobId, commandId, BACKUP_BASE_LEASE_MS_DEFAULT - HOUR);
     await progress(fx, commandId, 'queued');
     await reap();
     expect((await readJob(jobId)).status).toBe('pending');
-    await elapse(jobId, commandId, 61 * MINUTE);
+    await elapse(jobId, commandId, HOUR + MINUTE);
     await progress(fx, commandId, 'queued');
     await reap();
     const job = await readJob(jobId);
     expect(job.status).toBe('failed');
-    expect(job.errorLog).toContain('Backup timed out (still waiting to start after 24h)');
-    const snapshotId = `snap-${randomUUID()}`;
-    await reply(fx, commandId, kind.result(snapshotId));
-    await expectRecordedOnce(kind, jobId, snapshotId);
+    expect(job.errorLog).toContain('Backup timed out: it was still waiting to start when the time for its result ran out (limit 168h)');
+    await reply(fx, commandId, kind.result(`snap-${randomUUID()}`));
+    const { job: after, snapshots } = await recorded(jobId);
+    expect(after.status).toBe('failed');
+    expect(snapshots).toHaveLength(0);
   }, TIMEOUT);
 
   runDb('has its 24 hours from the start, not from the request', async () => {
     const { fx, jobId, commandId } = await start(kind);
-    await elapse(jobId, commandId, 20 * HOUR);
-    await progress(fx, commandId, 'queued');
+    for (let day = 0; day < 4; day++) {
+      await elapse(jobId, commandId, 24 * HOUR);
+      await progress(fx, commandId, 'queued');
+      await reap();
+    }
     await progress(fx, commandId, 'starting');
     await elapse(jobId, commandId, 10 * HOUR);
     await progress(fx, commandId, 'executing');
@@ -616,6 +622,11 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     for (const [i, phase] of ['queued', 'starting'].entries()) {
       await progress(fx, commandId, phase);
       expect(await preview()).toBe(false);
+      // An older helper would run the two side by side, so there it counts.
+      const older = await inSystem(async () => (await loadActiveBackupSelections(orgId))(selection, false));
+      expect(older).toBe(true);
+      expect(await inSystem(() => createManualBackupJobIfIdle({ ...selection, orgId, helperQueues: false })))
+        .toMatchObject({ created: false, job: { id: jobId } });
       const night = await nightly(`occ-${i}`, new Date(Date.now() - (2 - i) * HOUR));
       expect(night?.created, night?.job.errorLog ?? '').toBe(true);
       // That one IS a run of the selection.
@@ -756,6 +767,8 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     const admitted = await readJob(jobId);
     expect(admitted.lastKeepaliveAt).not.toBeNull();
     expect(admitted.publishLeaseExpiresAt).not.toBeNull();
+    // Marked as one database or machine, not a run of the policy.
+    expect(admitted.modeTargets).toEqual(ON_DEMAND_BACKUP_TARGETS);
     await progress(fx, commandId, 'starting');
     await run(fx, jobId, commandId, 3 * HOUR);
     const snapshotId = `snap-${randomUUID()}`;
