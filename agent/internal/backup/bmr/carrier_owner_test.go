@@ -888,7 +888,8 @@ func TestRecoveryLinks_AStandingLinkBehindALinkToCome(t *testing.T) {
 // content is there. What stands at the first place is judged all the same.
 func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
-		root := t.TempDir()
+		root, err := filepath.EvalSymlinks(t.TempDir()) // A link above it would be asked about first.
+		check(t, err)
 		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
 		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
 		m := ownersOnMachine(t)
@@ -905,6 +906,7 @@ func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 			{path: at("alias/f"), mode: 0o755},
 			{path: at("alias/f/b"), link: at("place")},
 			{path: at("alias/f/y"), content: "y", uid: -1},
+			{path: at("home"), link: at("data2")},
 			{path: at("home/f/b/x"), content: "x", uid: -1},
 		})...)
 		wantNothingIn(t, at("system"))
