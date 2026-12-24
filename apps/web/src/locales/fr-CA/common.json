@@ -2659,12 +2659,12 @@
           "analyzing": "Commencer l’analyse",
           "contained": "Marquer comme contenu",
           "recovering": "Commencer le rétablissement",
-          "done": "État changé à {{status}}",
+          "done": "État passé à {{status}}",
           "failed": "L’état n’a pas pu être changé"
         },
         "close": {
           "action": "Fermer l’incident",
-          "notYet": "Un incident se ferme lorsqu’il est contenu ou en rétablissement.",
+          "notYet": "Un incident ne peut être fermé que lorsqu’il est contenu ou en rétablissement.",
           "already": "Cet incident est déjà fermé.",
           "summaryHelp": "Ce qui s’est passé et ce qui a été fait, en au moins 3 caractères. Ce texte remplace le résumé de l’incident.",
           "lessons": "Ce qui a été appris (facultatif)",
@@ -2678,6 +2678,7 @@
           "done": "Note ajoutée",
           "failed": "La note n’a pas pu être ajoutée"
         },
+        "maybeSaved": "Aucune réponse n’est arrivée : le texte a peut-être été enregistré malgré tout. Fermez cette boîte et consultez la chronologie avant de l’envoyer à nouveau. Le texte reste ici.",
         "report": {
           "action": "Rapport",
           "title": "Rapport d’incident",
@@ -2694,7 +2695,7 @@
         "lessonsLearned": "Ce qui a été appris",
         "timeline": {
           "empty": "Pas encore d’entrées dans la chronologie.",
-          "statusChanged": "État changé de {{from}} à {{to}}"
+          "statusChanged": "État passé de {{from}} à {{to}}"
         },
         "actions": {
           "empty": "Aucune action enregistrée.",
@@ -2720,7 +2721,8 @@
         "evidence": {
           "empty": "Aucune preuve recueillie.",
           "collectedBy": "Recueilli par",
-          "hash": "Hachch"
+          "hash": "Hachch",
+          "hashNotCopied": "Le hachage n’a pas pu être copié"
         },
         "evidenceType": {
           "file": "Fichier",

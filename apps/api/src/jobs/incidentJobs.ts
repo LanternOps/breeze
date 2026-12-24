@@ -177,9 +177,9 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
         .update(incidents)
         .set({ escalatedAt: escalationAt })
         .where(buildEscalationCas(row.id))
-        // The timeline as it is under this lock, not as the scan above read it:
-        // a note or a step written in between stays.
-        .returning({ id: incidents.id, timeline: incidents.timeline });
+        // The timeline and the status as they are under this lock, not as the scan
+        // above read them: a note or a step written in between stays.
+        .returning({ id: incidents.id, status: incidents.status, timeline: incidents.timeline });
 
       if (!won) {
         continue;
@@ -195,7 +195,7 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
           summary: 'Incident exceeded configured SLA threshold',
           metadata: {
             severity: row.severity,
-            status: row.status,
+            status: won.status,
             detectedAt: row.detectedAt.toISOString(),
           },
         } satisfies IncidentTimelineEntry,
@@ -216,7 +216,7 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
           {
             incidentId: row.id,
             severity: row.severity,
-            status: row.status,
+            status: won.status,
             detectedAt: row.detectedAt.toISOString(),
             title: row.title,
           },

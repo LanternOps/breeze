@@ -39,7 +39,7 @@ export function IncidentReportDialog({ incidentId, orgId, onClose }: { incidentI
     >
       <h2 id={titleId} className="text-base font-semibold text-foreground">{t('longTail.incidents.IncidentDetailPage.report.title')}</h2>
       {/* Focusable: a long report is scrolled with the keys too. */}
-      <div className="mt-4 min-h-0 flex-1 overflow-y-auto" tabIndex={0}>
+      <div className="mt-4 min-h-0 flex-1 overflow-y-auto" role="region" aria-labelledby={titleId} tabIndex={0}>
         <ReadRegion
           read={read}
           label={t('longTail.incidents.IncidentDetailPage.report.title')}

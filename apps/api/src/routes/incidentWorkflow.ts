@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import { incidents } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { scopeIncidentsForCaller } from '../services/incidentAccess';
@@ -75,17 +75,20 @@ incidentWorkflowRoutes.post(
 
     const { incident, updated, changed } = result;
     if (changed) {
-      try {
-        await publishEvent(
-          status === 'contained' ? 'incident.contained' : 'incident.status_changed',
-          incident.orgId,
-          { incidentId: incident.id, previousStatus: incident.status, status },
-          'incidents-route',
-          { userId: auth.user.id }
-        );
-      } catch (error) {
-        console.error('[IncidentsRoute] Failed to publish the status event of an incident:', error);
-      }
+      // A subscriber reads the incident at once: it has to find the new status.
+      runAfterDbContextCommit('incidents.status', async () => {
+        try {
+          await publishEvent(
+            status === 'contained' ? 'incident.contained' : 'incident.status_changed',
+            incident.orgId,
+            { incidentId: incident.id, previousStatus: incident.status, status },
+            'incidents-route',
+            { userId: auth.user.id }
+          );
+        } catch (error) {
+          console.error('[IncidentsRoute] Failed to publish the status event of an incident:', error);
+        }
+      });
 
       writeRouteAudit(c, {
         orgId: incident.orgId,

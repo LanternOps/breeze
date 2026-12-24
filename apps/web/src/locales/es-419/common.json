@@ -2664,7 +2664,7 @@
         },
         "close": {
           "action": "Cerrar el incidente",
-          "notYet": "Un incidente se cierra cuando está contenido o en recuperación.",
+          "notYet": "Un incidente solo se puede cerrar cuando está contenido o en recuperación.",
           "already": "Este incidente ya está cerrado.",
           "summaryHelp": "Qué ocurrió y qué se hizo, con al menos 3 caracteres. Reemplaza el resumen del incidente.",
           "lessons": "Qué se aprendió (opcional)",
@@ -2678,6 +2678,7 @@
           "done": "Nota agregada",
           "failed": "No se pudo agregar la nota"
         },
+        "maybeSaved": "No llegó respuesta, así que es posible que se haya guardado de todos modos. Cierre este cuadro y consulte la línea de tiempo antes de enviarlo de nuevo. El texto se conserva aquí.",
         "report": {
           "action": "Informe",
           "title": "Informe del incidente",
@@ -2720,7 +2721,8 @@
         "evidence": {
           "empty": "No se han recopilado pruebas.",
           "collectedBy": "Recogido por",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "No se pudo copiar el hash"
         },
         "evidenceType": {
           "file": "Archivo",

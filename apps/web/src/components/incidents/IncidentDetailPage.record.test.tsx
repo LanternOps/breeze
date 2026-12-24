@@ -142,8 +142,8 @@ describe('the next steps', () => {
   });
 
   it.each([
-    ['detected', 'An incident is closed once it is contained or recovering.'],
-    ['analyzing', 'An incident is closed once it is contained or recovering.'],
+    ['detected', 'An incident can be closed only when it is contained or recovering.'],
+    ['analyzing', 'An incident can be closed only when it is contained or recovering.'],
     ['closed', 'This incident is already closed.'],
   ])('Close cannot be used on %s, and says why', async (status, reason) => {
     await open(status);
@@ -219,9 +219,34 @@ describe('close', () => {
     await fill();
     await userEvent.click(screen.getByTestId('incident-close-submit'));
     await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-    await waitFor(() => expect(screen.getByTestId('incident-close-submit')).toBeEnabled());
+    expect(await screen.findByTestId('incident-close-unsure')).toBeInTheDocument();
+    expect(callsTo('')).toHaveLength(2);
     expect(screen.getByTestId('incident-close-summary')).toHaveValue('Restored from backup');
     expect(screen.getByTestId('incident-close-lessons')).toHaveValue('Patch sooner');
+  });
+
+  it('keeps what was typed when the dialog is left, and a press beside it does not leave it', async () => {
+    await open('recovering');
+    await userEvent.click(screen.getByTestId('incident-action-close'));
+    await fill();
+    await userEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await userEvent.click(screen.getByTestId('incident-action-close'));
+    expect(screen.getByTestId('incident-close-summary')).toHaveValue('Restored from backup');
+    expect(callsTo('/close')).toHaveLength(0);
+  });
+
+  it('a refusal is not told as an answer that was lost', async () => {
+    await open('recovering');
+    answers['/close'] = async () => answer({ error: 'Incident is already closed' }, 400);
+    await userEvent.click(screen.getByTestId('incident-action-close'));
+    await fill();
+    await userEvent.click(screen.getByTestId('incident-close-submit'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Incident is already closed' })));
+    await waitFor(() => expect(callsTo('')).toHaveLength(2));
+    expect(screen.queryByTestId('incident-close-unsure')).toBeNull();
   });
 });
 
@@ -255,6 +280,24 @@ describe('notes', () => {
     await userEvent.click(screen.getByTestId('incident-note-submit'));
     await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.getByTestId('incident-note-text')).toHaveValue('Called the customer');
+    // No answer came: the note may be there, and a second one could not be removed.
+    expect(await screen.findByTestId('incident-note-unsure')).toBeInTheDocument();
+    await waitFor(() => expect(callsTo('')).toHaveLength(2));
+  });
+
+  it('sends one note for two presses, and starts empty after it was added', async () => {
+    await open();
+    let arrive = (_: unknown) => {};
+    answers['/notes'] = () => new Promise((resolve) => { arrive = resolve; });
+    await choose('note');
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'Called the customer');
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    expect(callsTo('/notes')).toHaveLength(1);
+    arrive(answer(server.incident));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('');
   });
 
   it('can be added to a closed incident', async () => {
@@ -351,5 +394,14 @@ describe('what was done', () => {
     await user.click(await screen.findByTestId('incident-evidence-hash-e-1'));
     expect(writeText).toHaveBeenCalledWith(HASH);
     expect(screen.getByText('Breeze AI')).toBeInTheDocument();
+  });
+
+  it('says that the hash was not copied when the browser refuses', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    server.evidence = [{ id: 'e-1', evidenceType: 'log', description: null, collectedAt: '2026-06-20T01:00:00Z', collectedBy: 'user', hash: HASH, storagePath: null }];
+    await open('contained', '#evidence');
+    await user.click(await screen.findByTestId('incident-evidence-hash-e-1'));
+    expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 });

@@ -2664,7 +2664,7 @@
         },
         "close": {
           "action": "Vorfall schließen",
-          "notYet": "Ein Vorfall wird geschlossen, wenn er eingedämmt oder in Wiederherstellung ist.",
+          "notYet": "Ein Vorfall kann nur geschlossen werden, wenn er eingedämmt oder in Wiederherstellung ist.",
           "already": "Dieser Vorfall ist bereits geschlossen.",
           "summaryHelp": "Was geschehen ist und was getan wurde, mit mindestens 3 Zeichen. Der Text ersetzt die Zusammenfassung des Vorfalls.",
           "lessons": "Was daraus gelernt wurde (optional)",
@@ -2678,6 +2678,7 @@
           "done": "Notiz hinzugefügt",
           "failed": "Die Notiz konnte nicht hinzugefügt werden"
         },
+        "maybeSaved": "Es kam keine Antwort, der Text wurde also möglicherweise trotzdem gespeichert. Schließen Sie diesen Dialog und sehen Sie in der Zeitleiste nach, bevor Sie ihn erneut senden. Der Text bleibt hier erhalten.",
         "report": {
           "action": "Bericht",
           "title": "Vorfallbericht",
@@ -2720,7 +2721,8 @@
         "evidence": {
           "empty": "Keine Beweise gesammelt.",
           "collectedBy": "Gesammelt von",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "Der Hash konnte nicht kopiert werden"
         },
         "evidenceType": {
           "file": "Datei",

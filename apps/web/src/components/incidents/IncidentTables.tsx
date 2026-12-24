@@ -3,6 +3,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { STATUS_PILL, type StatusPillRole } from '../billing/shared/statusPillRoles';
 import { CopyButton } from '../devices/networkDevice/CopyButton';
 import { MissingValue } from '../shared/states';
+import { showToast } from '../shared/Toast';
 import {
   actionStatusLabel, actionTypeLabel, actorLabel, evidenceTypeLabel, reversedAt,
   type ActionEntry, type EvidenceEntry, type TimelineEntry,
@@ -95,6 +96,7 @@ export function IncidentEvidenceTable({ entries }: { entries: readonly EvidenceE
                       value={ev.hash}
                       label={t('longTail.incidents.IncidentDetailPage.evidence.hash')}
                       testId={`incident-evidence-hash-${ev.id}`}
+                      onFailed={() => showToast({ type: 'error', message: t('longTail.incidents.IncidentDetailPage.evidence.hashNotCopied') })}
                     />
                   </span>
                 ) : (

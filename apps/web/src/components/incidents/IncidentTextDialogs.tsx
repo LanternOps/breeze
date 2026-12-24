@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addIncidentNote, closeIncident } from '@/lib/incidents';
-import { handleActionError } from '@/lib/runAction';
+import { handleActionError, mayHaveHappened } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
 
 const FIELD = 'w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring read-only:opacity-60';
@@ -20,7 +20,7 @@ interface TextDialogProps {
   onFailed(): void;
 }
 
-/** A dialog of texts that stay when the request fails. */
+/** A dialog of texts that stay until the server took them: after a failed request, and when the dialog is left. */
 function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, send, fallback, onDone, onFailed, children }: Omit<TextDialogProps, 'incidentId'> & {
   title: string;
   submitLabel: string;
@@ -35,15 +35,19 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
   const { t } = useTranslation('common');
   const titleId = useId();
   const [sending, setSending] = useState(false);
+  // No answer came to the last request, so it may have been carried out.
+  const [unsure, setUnsure] = useState(false);
 
   const submit = async () => {
     if (sending || !ready) return;
     setSending(true);
+    setUnsure(false);
     try {
       await send();
       onDone();
     } catch (err) {
       handleActionError(err, fallback);
+      setUnsure(mayHaveHappened(err));
       onFailed();
     } finally {
       setSending(false);
@@ -57,7 +61,7 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
       title={title}
       labelledBy={titleId}
       dismissOnBackdrop={!dirty}
-      className="p-6"
+      className="max-h-[90vh] overflow-y-auto p-6"
     >
       <form
         onSubmit={(event) => {
@@ -67,6 +71,11 @@ function FormDialog({ open, title, submitLabel, ready, dirty, testId, onClose, s
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">{title}</h2>
         <div className="mt-4 space-y-4">{children(sending)}</div>
+        {unsure && (
+          <p role="alert" className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid={`${testId}-unsure`}>
+            {t('longTail.incidents.IncidentDetailPage.maybeSaved')}
+          </p>
+        )}
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
@@ -127,18 +136,16 @@ export function CloseIncidentDialog({ incidentId, ...dialog }: TextDialogProps) 
   const { t } = useTranslation('common');
   const [summary, setSummary] = useState('');
   const [lessons, setLessons] = useState('');
-  const { open } = dialog;
-  // A new form on each open: what was cancelled is not sent later.
-  useEffect(() => {
-    if (!open) return;
-    setSummary('');
-    setLessons('');
-  }, [open]);
   const failed = t('longTail.incidents.IncidentDetailPage.close.failed');
 
   return (
     <FormDialog
       {...dialog}
+      onDone={() => {
+        setSummary('');
+        setLessons('');
+        dialog.onDone();
+      }}
       title={t('longTail.incidents.IncidentDetailPage.close.action')}
       submitLabel={t('longTail.incidents.IncidentDetailPage.close.action')}
       ready={summary.trim().length >= SUMMARY_MIN}
@@ -183,15 +190,15 @@ export function CloseIncidentDialog({ incidentId, ...dialog }: TextDialogProps) 
 export function AddIncidentNoteDialog({ incidentId, ...dialog }: TextDialogProps) {
   const { t } = useTranslation('common');
   const [text, setText] = useState('');
-  const { open } = dialog;
-  useEffect(() => {
-    if (open) setText('');
-  }, [open]);
   const failed = t('longTail.incidents.IncidentDetailPage.note.failed');
 
   return (
     <FormDialog
       {...dialog}
+      onDone={() => {
+        setText('');
+        dialog.onDone();
+      }}
       title={t('longTail.incidents.IncidentDetailPage.note.action')}
       submitLabel={t('longTail.incidents.IncidentDetailPage.note.action')}
       ready={text.trim() !== ''}

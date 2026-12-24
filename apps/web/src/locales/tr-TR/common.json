@@ -2664,7 +2664,7 @@
         },
         "close": {
           "action": "Olayı kapat",
-          "notYet": "Bir olay, kontrol altına alındığında veya kurtarılırken kapatılır.",
+          "notYet": "Bir olay yalnızca kontrol altındayken veya kurtarılırken kapatılabilir.",
           "already": "Bu olay zaten kapatılmış.",
           "summaryHelp": "Ne olduğu ve ne yapıldığı, en az 3 karakter. Olayın özetinin yerini alır.",
           "lessons": "Çıkarılan dersler (isteğe bağlı)",
@@ -2678,6 +2678,7 @@
           "done": "Not eklendi",
           "failed": "Not eklenemedi"
         },
+        "maybeSaved": "Yanıt gelmedi; metin yine de kaydedilmiş olabilir. Yeniden göndermeden önce bu pencereyi kapatıp zaman çizelgesine bakın. Metin burada kalır.",
         "report": {
           "action": "Rapor",
           "title": "Olay raporu",
@@ -2720,7 +2721,8 @@
         "evidence": {
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
-          "hash": "Karma"
+          "hash": "Karma",
+          "hashNotCopied": "Karma kopyalanamadı"
         },
         "evidenceType": {
           "file": "Dosya",

@@ -2664,7 +2664,7 @@
         },
         "close": {
           "action": "Close incident",
-          "notYet": "An incident is closed once it is contained or recovering.",
+          "notYet": "An incident can be closed only when it is contained or recovering.",
           "already": "This incident is already closed.",
           "summaryHelp": "What happened and what was done, in at least 3 characters. It takes the place of the summary on the record.",
           "lessons": "What was learned (optional)",
@@ -2678,6 +2678,7 @@
           "done": "Note added",
           "failed": "The note could not be added"
         },
+        "maybeSaved": "No answer came, so this may have been saved all the same. Close this dialog and look at the timeline before you send it again. The text stays here.",
         "report": {
           "action": "Report",
           "title": "Incident report",
@@ -2720,7 +2721,8 @@
         "evidence": {
           "empty": "No evidence collected.",
           "collectedBy": "Collected By",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "The hash could not be copied"
         },
         "evidenceType": {
           "file": "File",

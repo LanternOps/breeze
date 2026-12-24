@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), transaction: vi.fn() },
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
@@ -45,7 +46,7 @@ vi.mock('../services/incidentAccess', async (importOriginal) => ({
   scopeIncidentsForCaller: scope.scopeIncidentsForCaller,
 }));
 
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import { incidentRoutes } from './incidents';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -217,6 +218,14 @@ describe('POST /incidents/:id/status', () => {
     const again = transaction(stored({ status: 'recovering', containedAt: earlier }));
     await post('/status', { status: 'contained' });
     expect(again.set.mock.calls[0]![0].containedAt ?? earlier).toBe(earlier);
+  });
+
+  it('publishes only once the change is committed', async () => {
+    vi.mocked(runAfterDbContextCommit).mockImplementationOnce(() => undefined); // the commit did not come
+    transaction(stored());
+    expect((await post('/status', { status: 'analyzing' })).status).toBe(200);
+    expect(runAfterDbContextCommit).toHaveBeenCalledTimes(1);
+    expect(publishEvent).not.toHaveBeenCalled();
   });
 
   it('answers 200 when the event cannot be published', async () => {
