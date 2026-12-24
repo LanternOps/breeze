@@ -3,6 +3,7 @@ import {
   buildComplianceDeviceRows,
   complianceDeviceListFields,
   devicePercent,
+  newestScanTime,
   pageComplianceDevices,
   summarizeComplianceDevices,
   type ComplianceDeviceDetail,
@@ -188,5 +189,21 @@ describe('pageComplianceDevices', () => {
   it('treats search text literally (no wildcard semantics)', () => {
     expect(pageComplianceDevices(fixture(), { status: 'all', search: '%', limit: 50, offset: 0 }).total).toBe(0);
     expect(pageComplianceDevices(fixture(), { status: 'all', search: 'host_', limit: 50, offset: 0 }).total).toBe(0);
+  });
+});
+
+describe('newestScanTime', () => {
+  const full = new Date('2026-12-02T10:00:00.000Z');
+  it('takes the later of the last row check and the last full scan, or the only one there is', () => {
+    expect(newestScanTime(undefined, null)).toBeUndefined();
+    expect(newestScanTime('2026-12-01 10:00:00+00', undefined)).toBe('2026-12-01 10:00:00+00');
+    expect(newestScanTime(null, full)).toBe('2026-12-02T10:00:00.000Z');
+    expect(newestScanTime('2026-12-01 10:00:00+00', full)).toBe('2026-12-02T10:00:00.000Z');
+    expect(newestScanTime('2026-12-03 10:00:00+00', full)).toBe('2026-12-03 10:00:00+00');
+  });
+
+  it('gives a compliant device its last full scan, which left no row', () => {
+    const [row] = buildComplianceDeviceRows([detail('a', { lastPatchScanAt: full })], new Map(), new Set(['a']));
+    expect(row).toMatchObject({ compliant: true, lastScannedAt: '2026-12-02T10:00:00.000Z' });
   });
 });

@@ -6,6 +6,7 @@ import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { enableFlow, type EnableFlowResult } from './api';
+import { FlowTargetCount } from './FlowTargetCount';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from './FleetMaxTargetsField';
 
 interface EnableErrorBody {
@@ -138,6 +139,7 @@ export function FlowEnableDialog({
       <div className="space-y-4" data-testid="flow-enable-dialog">
         <h2 className="text-lg font-semibold">{t('enable.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('enable.body')}</p>
+        <FlowTargetCount flow={flow} orgId={flow.orgId ?? undefined} />
 
         {triggers.some((trigger) => trigger.type === 'event') && (
           <p className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="flow-enable-event-scope">

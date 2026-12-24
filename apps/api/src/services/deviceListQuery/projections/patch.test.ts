@@ -194,7 +194,12 @@ describe('patch projection: filter fields', () => {
       if (TIME_FIELDS.some((field) => name.startsWith(field))) expect(render(leaf).sql, name).not.toMatch(/max\(/);
     }
     const before = render(fields['patch.lastScannedAt']!.compile('before', '2026-12-01T00:00:00Z', {})).sql;
-    expect(before).toMatch(/^\(EXISTS \(.*dp\.last_checked_at IS NOT NULL\) AND NOT EXISTS \(.*dp\.last_checked_at >= /s);
+    // The device's own scan time decides before a row is read, and is never NULL under the NOT.
+    const own = String.raw`coalesce\(\("devices"\."last_patch_scan_at" AT TIME ZONE 'UTC'\)`;
+    expect(before).toMatch(new RegExp(
+      String.raw`^\(\(${own} IS NOT NULL, false\) OR EXISTS \(.*dp\.last_checked_at IS NOT NULL\)\) AND NOT \(${own} >= .*, false\) OR EXISTS \(.*dp\.last_checked_at >= `, 's'));
+    // An install time has nothing to do with the last scan.
+    expect(render(fields['patch.lastInstalledAt']!.compile('isNotNull', undefined, {})).sql).not.toContain('last_patch_scan_at');
   });
 
   it('refuses an operator it does not take, and values that are not its type, with FilterValueError', () => {

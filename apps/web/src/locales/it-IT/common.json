@@ -534,7 +534,6 @@
         "filter": "Filtro avanzato"
       },
       "allManaged": "Include tutti i dispositivi gestiti",
-      "totalDevices": "{{count}} dispositivi totali",
       "selectedDevices": "{{count}} dispositivi selezionati",
       "searchDevices": "Cerca dispositivi…",
       "noDevices": "Nessun dispositivo trovato",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} gruppo selezionato",
       "selectedGroups_other": "{{count}} gruppi selezionati",
       "selectedDevices_one": "{{count}} dispositivo selezionato",
-      "selectedDevices_other": "{{count}} dispositivi selezionati"
+      "selectedDevices_other": "{{count}} dispositivi selezionati",
+      "count": {
+        "label": "Numero di dispositivi",
+        "loading": "Conteggio dei dispositivi…",
+        "devices_one": "{{count}} dispositivo",
+        "devices_other": "{{count}} dispositivi",
+        "inOrganizations_one": "{{devices}} in {{count}} organizzazione",
+        "inOrganizations_other": "{{devices}} in {{count}} organizzazioni",
+        "atLeastOrganizations": "Almeno {{devices}}, nelle organizzazioni che puoi vedere",
+        "atLeastSites": "Almeno {{devices}}, nei siti che puoi vedere",
+        "failed": "Impossibile caricare il numero di dispositivi",
+        "chooseOrganization": "Scegli un'organizzazione per vedere quanti dispositivi vengono raggiunti.",
+        "refusedFields": "Questo filtro non raggiunge alcun dispositivo durante l'esecuzione: {{fields}} è segnalato dal dispositivo stesso, quindi un'esecuzione non lo usa.",
+        "refusedGroup": "Questo filtro non raggiunge alcun dispositivo durante l'esecuzione: usa un gruppo di dispositivi che non può essere la destinazione di un'esecuzione.",
+        "runReaches": "Un'esecuzione avviata ora raggiunge:"
+      },
+      "groupsLoading": "Caricamento dei gruppi di dispositivi…",
+      "groupsFailed": "Impossibile caricare i gruppi di dispositivi",
+      "ownerChange": {
+        "title": "Cambiare il proprietario?",
+        "message": "I dispositivi, i gruppi di dispositivi e i siti scelti come destinazione appartengono al proprietario attuale. Vengono rimossi e li scegli di nuovo.",
+        "confirm": "Cambia e rimuovi"
+      }
     },
     "preview": {
       "title": "Dispositivi corrispondenti",
