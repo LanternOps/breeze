@@ -419,16 +419,27 @@ describe('the device as it is now', () => {
   });
 });
 
+describe('who is signed in', () => {
+  it('is not "No one" on the narrow line when it could not be read', async () => {
+    answers['GET /devices/dev-1/sessions/active'] = () => Response.json({ error: 'x' }, { status: 500 });
+    await show();
+    const line = screen.getByTestId('ticket-endpoint-line-state');
+    await waitFor(() => expect(line).toHaveTextContent('Signed in: Unknown'));
+    expect(line).not.toHaveTextContent('No one signed in');
+  });
+});
+
 describe('the alerts of a ticket', () => {
   it('draws one kind of row in both lists, with the status', async () => {
     await show([link('a2', { alertStatus: 'resolved', alertSeverity: 'critical' })] as never);
     const linked = screen.getByTestId('ticket-alert-a2');
     expect(linked).toHaveTextContent('Critical');
     expect(linked).toHaveTextContent('Resolved');
-    expect(within(linked).queryByRole('button')).toBeNull();
+    // As on the alerts page, a resolved alert can still be dismissed, from the menu.
+    expect(within(linked).getAllByRole('button')).toEqual([screen.getByTestId('ticket-alert-menu-a2')]);
     const own = screen.getByTestId('ticket-endpoint-alert-a1');
     expect(own).toHaveTextContent('Active');
-    expect(within(own).getAllByRole('button')).toHaveLength(2);
+    expect(within(own).getAllByRole('button')).toHaveLength(3);
     expect(within(own).getByRole('link')).toHaveAttribute('href', '/alerts#a1');
   });
 
@@ -522,9 +533,60 @@ describe('the alerts of a ticket', () => {
     expect(screen.getByTestId('ticket-alert-status-a3')).toHaveTextContent('Resolved');
   });
 
-  it.each(['suppressed', 'dismissed', 'resolved'])('offers nothing for a %s alert', async (alertStatus) => {
-    await show([link('a2', { alertStatus })] as never);
+  it('offers nothing for a dismissed alert', async () => {
+    await show([link('a2', { alertStatus: 'dismissed' })] as never);
     expect(within(screen.getByTestId('ticket-alert-a2')).queryByRole('button')).toBeNull();
+  });
+
+  const itemsOf = async (testId: string) => {
+    fireEvent.click(screen.getByTestId(testId));
+    return within(await screen.findByRole('menu')).getAllByRole('menuitem').map((el) => el.getAttribute('data-testid'));
+  };
+
+  it.each([
+    ['active', ['suppress', 'dismiss']],
+    ['acknowledged', ['suppress', 'dismiss']],
+    ['suppressed', ['unsuppress', 'dismiss']],
+    ['resolved', ['dismiss']],
+  ])('the menu of a %s alert offers %s, as the alerts page does', async (alertStatus, actions) => {
+    await show([link('a2', { alertStatus })] as never);
+    expect(await itemsOf('ticket-alert-menu-a2')).toEqual(actions.map((a) => `ticket-alert-${a}-a2`));
+  });
+
+  it('suppresses from the ticket: asks for how long, then shows the new state in the row', async () => {
+    answers['POST /alerts/a1/suppress'] = () => ({ id: 'a1', status: 'suppressed' });
+    await show([link('a1')] as never);
+    answers['GET /devices/dev-1/alerts?status=active&limit=3'] = () => ({ data: [] });
+    fireEvent.click(screen.getByTestId('ticket-alert-menu-a1'));
+    fireEvent.click(await screen.findByTestId('ticket-alert-suppress-a1'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Alert a1');
+    expect(calls('POST')).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Suppress' }));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-status-a1')).toHaveTextContent('Suppressed'));
+    expect(calls('POST').map(([url]) => url)).toEqual(['/alerts/a1/suppress']);
+    expect(await screen.findByTestId('ticket-endpoint-no-alerts')).toBeInTheDocument();
+  });
+
+  it('ends a suppression from the ticket and shows the status the server gave back', async () => {
+    answers['POST /alerts/a2/unsuppress'] = () => ({ id: 'a2', status: 'acknowledged' });
+    await show([link('a2', { alertStatus: 'suppressed' })] as never);
+    fireEvent.click(screen.getByTestId('ticket-alert-menu-a2'));
+    fireEvent.click(await screen.findByTestId('ticket-alert-unsuppress-a2'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-status-a2')).toHaveTextContent('Acknowledged'));
+  });
+
+  it('dismisses the alert of the device only after the question', async () => {
+    answers['POST /alerts/a1/dismiss'] = () => ({ id: 'a1', status: 'dismissed' });
+    await show();
+    answers['GET /devices/dev-1/alerts?status=active&limit=3'] = () => ({ data: [] });
+    fireEvent.click(screen.getByTestId('ticket-endpoint-alert-menu-a1'));
+    fireEvent.click(await screen.findByTestId('ticket-endpoint-alert-dismiss-a1'));
+    const confirm = await screen.findByTestId('alert-dismiss-confirm');
+    expect(calls('POST')).toEqual([]);
+    fireEvent.click(confirm);
+    expect(await screen.findByTestId('ticket-endpoint-no-alerts')).toBeInTheDocument();
+    expect(calls('POST').map(([url]) => url)).toEqual(['/alerts/a1/dismiss']);
   });
 
   it('resolves through the dialog of the alerts list', async () => {
@@ -539,12 +601,12 @@ describe('the alerts of a ticket', () => {
     expect(calls('POST')).toEqual([['/alerts/a1/resolve', { note: 'Freed space' }]]);
   });
 
-  it.each([['alerts:acknowledge', 'resolve'], ['alerts:write', 'ack']])('without %s only the other action is there', async (perm, left) => {
+  it.each([['alerts:acknowledge', ['resolve', 'menu']], ['alerts:write', ['ack']]])('without %s only %s is there', async (perm, left) => {
     denied.add(perm);
     await show([link('a1')] as never);
     const row = within(screen.getByTestId('ticket-alert-a1'));
-    expect(row.getAllByRole('button')).toHaveLength(1);
-    expect(row.getByTestId(`ticket-alert-${left}-a1`)).toBeInTheDocument();
+    expect(row.getAllByRole('button')).toHaveLength(left.length);
+    for (const part of left) expect(row.getByTestId(`ticket-alert-${part}-a1`)).toBeInTheDocument();
   });
 
   it('never lets an older answer bring an alert back', async () => {
