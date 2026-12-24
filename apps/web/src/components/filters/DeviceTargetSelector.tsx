@@ -164,7 +164,7 @@ export function DeviceTargetSelector({
   const [notPartnerSavedGroup, setNotPartnerSavedGroup] = useState<string | null>(null);
 
   const filterConditions = value.filter ?? EMPTY_FILTER;
-  const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
+  const { preview, loading: previewLoading, error: previewError, incomplete: previewIncomplete, refresh } = useFilterPreview(
     activeMode === 'filter' ? filterConditions : null,
     { enabled: showPreview && activeMode === 'filter', orgId }
   );
@@ -503,6 +503,7 @@ export function DeviceTargetSelector({
                 preview={preview}
                 loading={previewLoading}
                 error={previewError}
+                incomplete={previewIncomplete}
                 onRefresh={refresh}
               />
             )}

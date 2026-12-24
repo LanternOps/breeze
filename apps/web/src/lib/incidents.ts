@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { runAction } from './runAction';
 import type { EdrDetectionDto } from '@breeze/shared';
 import type { S1Threat, HuntressIncident } from './edr';
@@ -94,7 +95,7 @@ export async function promoteToIncident(
   return runAction<{ id: string }>({
     suppressErrorToast: opts.suppressErrorToast,
     request: () =>
-      fetchWithAuth('/incidents', {
+      fetchForOrg(input.orgId, '/incidents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),

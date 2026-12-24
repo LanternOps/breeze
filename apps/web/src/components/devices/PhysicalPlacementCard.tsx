@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { MapPin } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
@@ -80,6 +80,7 @@ function validate(form: FormState, t: (key: string) => string): { errors: FormEr
 }
 
 export default function PhysicalPlacementCard({ subject, id, linkedDeviceName, onSaved }: PhysicalPlacementCardProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');

@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "@/stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import {
   suppressSecondFactorStepUpToast,
@@ -66,6 +67,7 @@ export default function RecoveryKeysPanel(props: RecoveryKeysPanelProps) {
   );
 }
 function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("security");
   const [data, setData] = useState<PanelData | null>(null);
   const [loading, setLoading] = useState(true);

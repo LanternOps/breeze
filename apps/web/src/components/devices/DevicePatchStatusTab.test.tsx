@@ -220,7 +220,7 @@ describe('DevicePatchStatusTab', () => {
 
     render(<DevicePatchStatusTab deviceId={deviceId} osType="macos" />);
 
-    await screen.findByText('Installed 121.0.6167.184 -> 122.0.6261.57');
+    await screen.findByText('Installed 121.0.6167.184 → 122.0.6261.57');
     await screen.findByText('Homebrew');
 
     const installButton = await screen.findByRole('button', { name: /Install 3rd-party patches \(1\)/i });
@@ -1500,7 +1500,7 @@ describe('DevicePatchStatusTab', () => {
       phase = 'rescanned';
       await vi.advanceTimersByTimeAsync(5_000);
 
-      expect(await screen.findByText(/1 patch\(es\) installed successfully/)).toBeInTheDocument();
+      expect(await screen.findByText(/1 patch installed successfully/)).toBeInTheDocument();
       expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
     }, 15000);
 

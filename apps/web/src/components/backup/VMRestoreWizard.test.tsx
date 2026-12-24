@@ -704,7 +704,7 @@ describe('VMRestoreWizard', () => {
             },
           }, false, 403);
         }
-        return makeJsonResponse({ error: 'Instant boot service unavailable' }, false, 500);
+        return makeJsonResponse({ error: 'Instant boot service unavailable', code: 'restore_job_not_created' }, false, 500);
       }
       return base(input, init);
     });

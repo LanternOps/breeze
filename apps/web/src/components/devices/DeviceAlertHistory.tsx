@@ -37,8 +37,8 @@ type DeviceAlertHistoryProps = {
 
 type ActionableItem = { id: string; title: string; status: string };
 
-function formatDateTime(value?: string, timezone?: string) {
-  if (!value) return "Not reported";
+function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
+  if (!value) return missing;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -256,7 +256,7 @@ export default function DeviceAlertHistory({
             const known = severityConfig[severity as AlertSeverity];
             const alertId = alert.id;
             const status = (alert.status || "").toLowerCase();
-            const title = alert.title || alert.summary || alert.message || "Alert reported";
+            const title = alert.title || alert.summary || alert.message || t("recordWords.alertReported");
             const actionable: ActionableItem | null = alertId
               ? { id: alertId, title, status }
               : null;
@@ -292,6 +292,7 @@ export default function DeviceAlertHistory({
                       {formatDateTime(
                         alert.createdAt || alert.timestamp,
                         effectiveTimezone,
+                        t("recordWords.notReported"),
                       )}
                     </p>
                     {alertId && (

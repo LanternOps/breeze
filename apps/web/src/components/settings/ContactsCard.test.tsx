@@ -496,10 +496,19 @@ describe('ContactsCard — tells its host when contacts changed (#9954)', () => 
     expect(onContactsChanged).not.toHaveBeenCalled();
   });
 
+  it('after a delete that may have happened (500 without a code)', async () => {
+    mockApi();
+    const onContactsChanged = await renderWithCallback();
+    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: 'Internal Server Error' }, 500));
+    await deleteContact('c-ada');
+    await waitFor(() => expect(onContactsChanged).toHaveBeenCalledTimes(1));
+    expect(showToastMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'warning' }));
+  });
+
   it('not when the delete is refused', async () => {
     mockApi();
     const onContactsChanged = await renderWithCallback();
-    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: 'Nope' }, 500));
+    fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: 'Nope' }, 409));
     await deleteContact('c-ada');
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })),

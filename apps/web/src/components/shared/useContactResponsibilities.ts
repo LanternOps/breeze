@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { usePermissions } from '../../lib/permissions';
 
 export type ResponsibilityScope = 'device_group' | 'site' | 'organization';
@@ -65,7 +65,7 @@ export function useContactResponsibilities({
     const query = deviceId
       ? `deviceId=${encodeURIComponent(deviceId)}`
       : `siteId=${encodeURIComponent(siteId as string)}`;
-    fetchWithAuth(`/orgs/organizations/${orgId}/contact-responsibilities?${query}`)
+    fetchForOrg(orgId, `/orgs/organizations/${orgId}/contact-responsibilities?${query}`)
       .then(async (res) => {
         if (!res.ok) {
           // "Not yours to see" / "no such record": an answer, not an outage.

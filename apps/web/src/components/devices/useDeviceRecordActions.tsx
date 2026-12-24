@@ -19,6 +19,7 @@ import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
 import { fetchWithAuth } from "../../stores/auth";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import {
   sendDeviceCommand,
   executeScript,
@@ -31,6 +32,7 @@ import {
   wakeFriendlyErrorMessage,
 } from "../../services/deviceActions";
 import { navigateTo } from "@/lib/navigation";
+import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
@@ -42,6 +44,39 @@ import "../../lib/i18n";
  * every menu of the page, and by one that comes back while the first waits.
  */
 const removing = new Map<string, "undo" | "sending">();
+
+/** How long a removal waits for Undo. */
+const UNDO_MS = 5000;
+
+/**
+ * Sends a removal once its time for Undo is over, or at once when the page goes
+ * away before that: the person confirmed it, so a reload must not drop it.
+ * Returns what Undo calls; false = too late, the request is on its way.
+ */
+function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): () => boolean {
+  removing.set(deviceId, "undo");
+  let settled = false;
+  const settle = () => {
+    if (settled) return false;
+    settled = true;
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", onLeave);
+    return true;
+  };
+  const start = (leaving: boolean) => {
+    if (!settle()) return;
+    removing.set(deviceId, "sending");
+    void send(leaving).finally(() => removing.delete(deviceId));
+  };
+  const onLeave = () => start(true);
+  const timer = setTimeout(() => start(false), UNDO_MS);
+  window.addEventListener("pagehide", onLeave);
+  return () => {
+    if (!settle()) return false;
+    removing.delete(deviceId);
+    return true;
+  };
+}
 
 export interface DeviceRecordActionsHost {
   deviceId: string;
@@ -158,17 +193,18 @@ export function useDeviceRecordActions({
 
   // `force` is only ever true when the operator chose "Delete anyway" in the
   // force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
-  const runPermanentDelete = async (device: Device, force: boolean) => {
+  const runPermanentDelete = async (device: Device, force: boolean, keepalive = false) => {
     try {
       await permanentDeleteRequest(device.id, {
         force,
-        errorFallback: `Failed to delete ${named(device)}`,
+        keepalive,
+        errorFallback: t("devicesPage.toasts.deleteFailed", { hostname: named(device) }),
       });
       // No warning branch: the API returns `{ success: true }` and nothing
       // else since #2787.
       showToast({
         type: "success",
-        message: `${named(device)} has been permanently deleted`,
+        message: t("deviceRecord.toasts.deleted", { hostname: named(device) }),
       });
       if (isShown(device)) onRemoved();
     } catch (err) {
@@ -183,7 +219,7 @@ export function useDeviceRecordActions({
       if (state || !(err instanceof ActionError)) {
         showToast({
           type: "error",
-          message: `Failed to delete ${named(device)}`,
+          message: t("devicesPage.toasts.deleteFailed", { hostname: named(device) }),
         });
       }
     }
@@ -230,10 +266,13 @@ export function useDeviceRecordActions({
           const result = await (restartOptions
             ? sendDeviceCommand(device.id, action, undefined, restartOptions)
             : sendDeviceCommand(device.id, action));
-          const label =
-            action === "reboot_safe_mode"
-              ? t("deviceDetailPage.rebootToSafeMode")
-              : action.charAt(0).toUpperCase() + action.slice(1);
+          const label = {
+            // The names of the menu.
+            reboot: t("deviceListV2.actions.reboot"),
+            reboot_safe_mode: t("deviceListV2.actions.rebootSafeMode"),
+            shutdown: t("deviceListV2.actions.shutdown"),
+            lock: t("deviceListV2.actions.lock"),
+          }[action];
           // #5128 W2 — a 201 means "a row was inserted", not "the machine
           // acted"; `result.delivery` is the dispatch core's own outcome, so
           // an offline device gets the honest "runs when it reconnects" copy
@@ -258,7 +297,7 @@ export function useDeviceRecordActions({
           showToast({
             type: "success",
             message: result.delivery !== "queued_offline"
-              ? `${label} command sent to ${named(device)}`
+              ? t("deviceRecord.toasts.commandSent", { action: label, hostname: named(device) })
               : result.deliverBy
                 ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy) })
                 : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
@@ -272,7 +311,7 @@ export function useDeviceRecordActions({
             const hostname = named(device);
             showToast({
               type: "success",
-              message: `Wake packet sent to ${hostname} via ${wake.relay.hostname} (${wake.broadcast}). Watching for it to come online…`,
+              message: t("devicesPage.toasts.wakeSentWatching", { hostname, relay: wake.relay.hostname, broadcast: wake.broadcast }),
             });
             const wakeController = new AbortController();
             wakeWatchersRef.current.add(wakeController);
@@ -281,13 +320,13 @@ export function useDeviceRecordActions({
                 if (outcome === "online") {
                   showToast({
                     type: "success",
-                    message: `${hostname} is now online.`,
+                    message: t("devicesPage.toasts.deviceOnline", { hostname }),
                   });
                   await reload();
                 } else if (outcome === "timeout") {
                   showToast({
                     type: "error",
-                    message: `${hostname} did not come online within 4 minutes. Check ethernet + BIOS WoL.`,
+                    message: t("devicesPage.toasts.wakeTimeout", { hostname }),
                   });
                 }
                 // 'aborted' is silent — user navigated away or page reloaded.
@@ -314,7 +353,7 @@ export function useDeviceRecordActions({
           await sendDeviceCommand(device.id, "refresh_inventory");
           showToast({
             type: "success",
-            message: `Inventory refresh requested for ${named(device)}. Fresh data in 1–2 minutes.`,
+            message: t("devicesPage.toasts.inventoryRefreshRequested", { hostname: named(device) }),
           });
           break;
         }
@@ -330,7 +369,7 @@ export function useDeviceRecordActions({
           await exitMaintenanceMode(device.id);
           showToast({
             type: "success",
-            message: `${named(device)} ${t("deviceDetailPage.takenOutOf")} maintenance mode`,
+            message: t("deviceRecord.toasts.maintenanceEnded", { hostname: named(device) }),
           });
           // Refetch rather than assume: exit returns the device to its REAL
           // liveness state (online/offline by last-seen), never a blind
@@ -350,8 +389,9 @@ export function useDeviceRecordActions({
           return;
 
         case "deploy-software":
-          // Carry the device into the deploy wizard via the hash (#2866).
-          void navigateTo(`/software#deploy=${device.id}`);
+          // Carry the device into the deploy wizard via the hash (#2866), with
+          // its organization: the wizard works in the header's, which may be another.
+          void navigateTo(deployDevicesPath([device.id], device.orgId));
           return;
 
         case "run-script":
@@ -383,8 +423,8 @@ export function useDeviceRecordActions({
                 fetchWithAuth(`/devices/${device.id}/homebrew-bootstrap`, {
                   method: "POST",
                 }),
-              errorFallback: `Failed to queue Homebrew install for ${named(device)}`,
-              successMessage: `Homebrew install queued for ${named(device)}. It runs as the signed-in console user.`,
+              errorFallback: t("deviceRecord.toasts.homebrewFailed", { hostname: named(device) }),
+              successMessage: t("deviceRecord.toasts.homebrewQueued", { hostname: named(device) }),
             });
           } catch (err) {
             // 401 → the auth redirect is the feedback; any other ActionError was
@@ -424,40 +464,25 @@ export function useDeviceRecordActions({
         }
 
         case "clear-sessions": {
-          const result = await clearDeviceSessions(device.id);
+          const result = await clearDeviceSessions(device.id, device.orgId);
           showToast({
             type: "success",
-            message: `Cleared ${result.cleaned} session${result.cleaned !== 1 ? t("deviceDetailPage.s") : ""} for ${named(device)}`,
+            message: t("deviceRecord.toasts.sessionsCleared", { count: result.cleaned, hostname: named(device) }),
           });
           break;
         }
 
         case "decommission": {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let cancelled = false;
-          removing.set(device.id, "undo");
-          showToast({
-            type: "undo",
-            message: `Removing "${named(device)}"...`,
-            duration: 5000,
-            onUndo: () => {
-              cancelled = true;
-              removing.delete(device.id);
-              showToast({
-                type: "success",
-                message: t("deviceDetailPage.decommissionCancelled"),
-                duration: 2000,
-              });
-            },
-          });
-          setTimeout(async () => {
-            if (cancelled) return;
-            removing.set(device.id, "sending");
+          // The request waits 5 seconds, so that Undo can stop it.
+          const undo = removeAfterUndo(device.id, async (leaving) => {
             try {
-              await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
+              await decommissionDevice(device.id, {
+                uninstallAgent: opts?.uninstallAgent ?? true,
+                keepalive: leaving,
+              });
               showToast({
                 type: "success",
-                message: `${named(device)} has been removed`,
+                message: t("deviceRecord.toasts.removed", { hostname: named(device) }),
               });
               if (isShown(device)) onRemoved();
             } catch (err) {
@@ -466,12 +491,23 @@ export function useDeviceRecordActions({
                 message:
                   err instanceof Error
                     ? err.message
-                    : `Failed to remove ${named(device)}`,
+                    : t("deviceRecord.toasts.removeFailed", { hostname: named(device) }),
               });
-            } finally {
-              removing.delete(device.id);
             }
-          }, 5000);
+          });
+          showToast({
+            type: "undo",
+            message: t("deviceRecord.toasts.removing", { hostname: named(device) }),
+            duration: UNDO_MS,
+            onUndo: () => {
+              if (!undo()) return void refuseBusy();
+              showToast({
+                type: "success",
+                message: t("deviceDetailPage.decommissionCancelled"),
+                duration: 2000,
+              });
+            },
+          });
           return;
         }
 
@@ -484,8 +520,8 @@ export function useDeviceRecordActions({
                 fetchWithAuth(`/devices/${device.id}/restore`, {
                   method: "POST",
                 }),
-              errorFallback: `Failed to restore ${named(device)}`,
-              successMessage: `${named(device)} has been restored`,
+              errorFallback: t("deviceRecord.toasts.restoreFailed", { hostname: named(device) }),
+              successMessage: t("deviceRecord.toasts.restored", { hostname: named(device) }),
             });
             await reload();
             return;
@@ -498,16 +534,14 @@ export function useDeviceRecordActions({
         }
 
         case "permanent-delete": {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let pdCancelled = false;
-          removing.set(device.id, "undo");
+          // The request waits 5 seconds, so that Undo can stop it.
+          const undo = removeAfterUndo(device.id, (leaving) => runPermanentDelete(device, false, leaving));
           showToast({
             type: "undo",
-            message: `Permanently deleting "${named(device)}"...`,
-            duration: 5000,
+            message: t("deviceRecord.toasts.deleting", { hostname: named(device) }),
+            duration: UNDO_MS,
             onUndo: () => {
-              pdCancelled = true;
-              removing.delete(device.id);
+              if (!undo()) return void refuseBusy();
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.permanentDeleteCancelled"),
@@ -515,17 +549,11 @@ export function useDeviceRecordActions({
               });
             },
           });
-          setTimeout(async () => {
-            if (pdCancelled) return;
-            removing.set(device.id, "sending");
-            await runPermanentDelete(device, false);
-            removing.delete(device.id);
-          }, 5000);
           return;
         }
 
         default:
-          showToast({ type: "error", message: `Unknown action: ${action}` });
+          showToast({ type: "error", message: t("devicesPage.toasts.unknownAction", { action }) });
       }
       if (isShown(device)) onActed?.();
     } catch (err) {
@@ -534,7 +562,7 @@ export function useDeviceRecordActions({
         message:
           err instanceof Error
             ? err.message
-            : `Failed to ${action} ${named(device)}`,
+            : t("deviceRecord.toasts.actionFailed", { action, hostname: named(device) }),
       });
     } finally {
       markSending(false);
@@ -551,12 +579,12 @@ export function useDeviceRecordActions({
 
     try {
       markSending(true);
-      const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId);
+      const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId, device.orgId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
         showToast({
           type: "success",
-          message: `Script "${script.name}" queued for ${named(device)}`,
+          message: t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
         });
         if (isShown(device)) {
           onScriptQueued?.(target.executionId);
@@ -583,7 +611,7 @@ export function useDeviceRecordActions({
   };
 
   const dialogs = device && (
-    <>
+    <RecordOrgProvider value={device.orgId || undefined}>
       {pendingRemove && (
         <RemoveDeviceDialog
           open
@@ -644,7 +672,7 @@ export function useDeviceRecordActions({
         onSaved={() => {
           showToast({
             type: "success",
-            message: `${named(device)} moved to new site`,
+            message: t("deviceRecord.toasts.movedToSite", { hostname: named(device) }),
           });
           void reload();
         }}
@@ -656,7 +684,7 @@ export function useDeviceRecordActions({
         onCompleted={() => {
           showToast({
             type: "success",
-            message: `${named(device)} ${t("deviceDetailPage.putInto")} maintenance mode`,
+            message: t("deviceRecord.toasts.maintenanceStarted", { hostname: named(device) }),
           });
           void reload();
         }}
@@ -666,10 +694,14 @@ export function useDeviceRecordActions({
           open
           device={{ id: device.id, hostname: named(device), orgId: device.orgId, orgName: device.orgName }}
           onClose={() => setMoveOrgDialogOpen(false)}
-          onCompleted={({ targetOrgName }) => {
+          onCompleted={({ targetOrgName, lost }) => {
             showToast({
               type: "success",
-              message: t("deviceDetailPage.movedToOrg", { hostname: named(device), orgName: targetOrgName }),
+              message: [
+                t("deviceDetailPage.movedToOrg", { hostname: named(device), orgName: targetOrgName }),
+                lost && lost.customFieldValues > 0 && t("deviceDetailPage.movedLostValues", { count: lost.customFieldValues }),
+                lost && lost.staticGroupMemberships > 0 && t("deviceDetailPage.movedLostGroups", { count: lost.staticGroupMemberships }),
+              ].filter(Boolean).join(". "),
             });
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.
@@ -688,7 +720,7 @@ export function useDeviceRecordActions({
         deviceId={device.id}
         helperLifecycleMode={device.helperLifecycleMode ?? null}
       />
-    </>
+    </RecordOrgProvider>
   );
 
   return { handleAction, dialogs };

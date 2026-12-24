@@ -560,7 +560,9 @@
       "matchCount_one": "coincidencia de dispositivo",
       "matchCount_other": "los dispositivos coinciden",
       "showing": "Mostrando {{shown}} de {{total}}",
-      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales"
+      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales",
+      "loadFailed": "No se pudieron cargar los dispositivos coincidentes",
+      "finishCondition": "Complete la condición abierta para ver los dispositivos coincidentes"
     },
     "operators": {
       "equals": "es",
@@ -3520,5 +3522,8 @@
     },
     "incidentObject": "incidente de seguridad",
     "siteObject": "sitio"
+  },
+  "stepUp": {
+    "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo."
   }
 }

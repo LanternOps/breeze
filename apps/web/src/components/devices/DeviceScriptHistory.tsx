@@ -4,7 +4,7 @@ import { Terminal, RefreshCw, Eye, X, ChevronDown, ChevronRight, ChevronUp, Copy
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { handleActionError } from '@/lib/runAction';
 import {
@@ -132,15 +132,15 @@ function ScriptSourceBadge({ execution, testId }: { execution: ScriptExecution; 
 // gets the disabled "Stopping…" affordance instead of a new stop.
 const CANCELLABLE_STATUSES = new Set<ExecutionStatus>(['pending', 'queued', 'running']);
 
-function formatDateTime(value?: string, timezone?: string) {
-  if (!value) return 'Not reported';
+function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
+  if (!value) return missing;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : formatUserDateTime(date, timezone ? { timeZone: timezone } : undefined);
 }
 
-function formatDuration(ms?: number, seconds?: number) {
+function formatDuration(ms: number | undefined, seconds: number | undefined, missing: string) {
   const totalSeconds = seconds ?? (ms ? Math.round(ms / 1000) : undefined);
-  if (!totalSeconds && totalSeconds !== 0) return 'Not reported';
+  if (!totalSeconds && totalSeconds !== 0) return missing;
   if (totalSeconds < 1) return '<1s';
   if (totalSeconds < 60) return `${totalSeconds}s`;
   const minutes = Math.floor(totalSeconds / 60);
@@ -355,6 +355,7 @@ function QueuedExpiry({
 }
 
 export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlightExecutionId, deviceStatus }: DeviceScriptHistoryProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { t: tScripts } = useTranslation('scripts');
   const [executions, setExecutions] = useState<ScriptExecution[]>([]);
@@ -480,11 +481,11 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         name: item.scriptName ?? item.name ?? t('deviceScriptHistory.unnamedScript'),
         status,
         executionStatus,
-        startedAt: isCancelledBeforeDelivery(status, item.cancelPrevStatus) ? '—' : formatDateTime(item.startedAt ?? item.createdAt, effectiveTimezone),
-        completedAt: formatDateTime(item.completedAt, effectiveTimezone),
+        startedAt: isCancelledBeforeDelivery(status, item.cancelPrevStatus) ? '—' : formatDateTime(item.startedAt ?? item.createdAt, effectiveTimezone, t('recordWords.notReported')),
+        completedAt: formatDateTime(item.completedAt, effectiveTimezone, t('recordWords.notReported')),
         duration: isCancelledBeforeDelivery(status, item.cancelPrevStatus)
           ? tScripts('executionDetails.fields.durationNotRun')
-          : formatDuration(item.durationMs, item.durationSeconds ?? duration),
+          : formatDuration(item.durationMs, item.durationSeconds ?? duration, t('recordWords.notReported')),
         raw: item,
       };
     });
@@ -534,6 +535,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         errorFallback: tScripts('executionHistory.errors.cancelFailed'),
         noLongerCancellableMessage: tScripts('executionHistory.errors.noLongerCancellable'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
+        orgId: orgId || undefined,
       });
       await fetchHistory(true);
     } catch (err) {
@@ -586,6 +588,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       parameters,
       runAs,
       tScripts('scriptExecutionsPage.errors.execute'),
+      orgId || undefined,
     ).catch((err: unknown) => {
       // It may be running, and the message points to the runs. The message does not wait for them.
       if (err instanceof UnknownOutcomeError) void fetchHistory(true);
@@ -867,7 +870,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         const selectedStatus = toExecutionStatus(selectedExecution.status) ?? 'pending';
         const neverRan = isCancelledBeforeDelivery(selectedStatus, selectedExecution.cancelPrevStatus);
         const purgedNote = selectedExecution.outputPurgedAt
-          ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone) })
+          ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone, t('recordWords.notReported')) })
           : undefined;
         // #14316 — a queued run past its delivery deadline reads as the reaped (failed) run.
         const shownStatus = resolveEffectiveExecutionStatus(selectedStatus, selectedExecution.deliverBy);
@@ -927,13 +930,13 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                 <div className="rounded-md border bg-muted/20 p-4">
                   <p className="text-xs font-medium text-muted-foreground">{t('deviceScriptHistory.metadata.startedAt')}</p>
                   <p className="text-sm font-medium mt-1">
-                    {neverRan ? '—' : formatDateTime(selectedExecution.startedAt ?? selectedExecution.createdAt, effectiveTimezone)}
+                    {neverRan ? '—' : formatDateTime(selectedExecution.startedAt ?? selectedExecution.createdAt, effectiveTimezone, t('recordWords.notReported'))}
                   </p>
                 </div>
                 <div className="rounded-md border bg-muted/20 p-4">
                   <p className="text-xs font-medium text-muted-foreground">{t('deviceScriptHistory.metadata.completedAt')}</p>
                   <p className="text-sm font-medium mt-1">
-                    {formatDateTime(selectedExecution.completedAt, effectiveTimezone)}
+                    {formatDateTime(selectedExecution.completedAt, effectiveTimezone, t('recordWords.notReported'))}
                   </p>
                 </div>
                 <div className="rounded-md border bg-muted/20 p-4">
@@ -949,7 +952,8 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                     ) : (
                       formatDuration(
                         selectedExecution.durationMs,
-                        selectedExecution.durationSeconds ?? computeDurationSeconds(selectedExecution.startedAt ?? selectedExecution.createdAt, selectedExecution.completedAt)
+                        selectedExecution.durationSeconds ?? computeDurationSeconds(selectedExecution.startedAt ?? selectedExecution.createdAt, selectedExecution.completedAt),
+                        t('recordWords.notReported')
                       )
                     )}
                   </p>

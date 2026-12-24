@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { ENABLE_EDR_INTEGRATIONS, ENABLE_ENDPOINT_AV_FEATURES } from '../../lib/featureFlags';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '../../lib/runAction';
 import DeviceSecurityStatus from '../security/DeviceSecurityStatus';
 import RecoveryKeysPanel from '../security/RecoveryKeysPanel';
@@ -94,6 +94,7 @@ function compactPath(value: string): string {
 }
 
 export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceSecurityTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { t: tSecurity } = useTranslation('security');
   const [threats, setThreats] = useState<ThreatRecord[]>([]);

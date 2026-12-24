@@ -6,8 +6,14 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupJobs, backupSnapshots, devices, hypervVms } from '../../db/schema';
 import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
-import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
-import { executeCommand, executeCommandWithSystemPrecheck, CommandTypes } from '../../services/commandQueue';
+import {
+  dbAccessContextFromAuth,
+  requireMfa,
+  requirePermission,
+  requireScope,
+  withAuthDbAccessContext,
+} from '../../middleware/auth';
+import { executeCommandWithSystemPrecheck, CommandTypes } from '../../services/commandQueue';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { PERMISSIONS } from '../../services/permissions';
 import { dispatchTrackedDbRestore } from './dbRestoreJob';
@@ -56,6 +62,10 @@ import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
+import { executeWrite } from '../systemTools/deviceWrite';
+import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { captureException } from '../../services/sentry';
+import { pgErrorCode } from '../../utils/pgErrors';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
@@ -86,16 +96,6 @@ function hostDidNotAnswer(c: Context, details: { backupJobId?: string } = {}) {
   // Never 502 or 504: the proxy in front replaces such answers with its own page,
   // and the code is lost (routes/systemTools/fileBrowserHelpers.ts).
   return c.json({ error: 'The host did not answer in time', code: 'command_timeout', ...details }, 503);
-}
-
-/**
- * True when no answer came: the command timed out here, or the agent lost the
- * helper that ran it (its texts are in agent/internal/sessionbroker). What the
- * helper started can go on without it.
- */
-function isUnanswered(result: { status: string; error?: string | null }): boolean {
-  return result.status === 'timeout' || (result.status === 'failed'
-    && /session closed while waiting for response|sessionbroker: command timed out/.test(result.error ?? ''));
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -263,6 +263,10 @@ hypervRoutes.get(
 
 // ── POST /hyperv/discover/:deviceId — Trigger VM discovery ──────────
 
+// This route, /checkpoints and /vm-state are registered in
+// middleware/selfManagedDbContextRoutes.ts: they hold no request transaction
+// while the host works (1 to 2 min). They check in one short context of the
+// caller, wait with none held, and store in another.
 hypervRoutes.post(
   '/discover/:deviceId',
   requireScope('organization', 'partner', 'system'),
@@ -277,28 +281,32 @@ hypervRoutes.post(
     }
 
     const { deviceId } = c.req.valid('param');
-    const authorization = await authorizeRouteResilienceResources(c, orgId, [
-      { kind: 'device', id: deviceId, role: 'target' },
-    ], 'verify');
+    const refs = [{ kind: 'device', id: deviceId, role: 'target' }] as const;
+    const authorization = await withAuthDbAccessContext(auth, () =>
+      authorizeRouteResilienceResources(c, orgId, refs, 'verify'));
     if (!authorization.ok) return authorization.response;
 
-    const result = await executeCommand(
+    const result = await executeWrite(
       deviceId,
       CommandTypes.HYPERV_DISCOVER,
       {},
-      { userId: auth?.user?.id, timeoutMs: 60000 }
+      { userId: auth?.user?.id, timeoutMs: 60000, expectedOrgId: orgId },
+      dbAccessContextFromAuth(auth),
     );
 
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    const entry = { orgId, action: 'hyperv.discover', resourceType: 'device', resourceId: deviceId };
+    auditUnsuccessful(c, result, entry);
+    if (result.neverSent) return commandNotSent(c);
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
     if (result.status === 'failed') {
       return c.json(
-        { error: result.error || 'Failed to discover Hyper-V VMs' },
+        { error: result.error || 'Failed to discover Hyper-V VMs', code: COMMAND_FAILED_CODE },
         500
       );
     }
-    if (result.status === 'timeout') return hostDidNotAnswer(c);
 
     // Parse discovered VMs and upsert into the database. D20-A: the manual
     // "parse once, unwrap again if it's still a string" here is exactly what
@@ -309,6 +317,7 @@ hypervRoutes.post(
     // also sent when the host's answer held no list at all.
     let discoveredVMs: any[] = [];
     let read = false;
+    let isJson = true;
     try {
       if (result.stdout) {
         const parsed = parseAgentJsonStdout(result.stdout);
@@ -316,33 +325,21 @@ hypervRoutes.post(
         discoveredVMs = Array.isArray(parsed) ? parsed : [];
       }
     } catch {
-      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
+      isJson = false;
     }
 
-    if (Array.isArray(discoveredVMs)) {
-      for (const vm of discoveredVMs) {
-        await db
-          .insert(hypervVms)
-          .values({
-            orgId,
-            deviceId,
-            vmId: vm.id || '',
-            vmName: vm.name || 'unknown',
-            generation: vm.generation || 1,
-            state: vm.state || 'unknown',
-            vhdPaths: vm.vhdPaths || [],
-            memoryMb: vm.memoryMb || null,
-            processorCount: vm.processorCount || null,
-            rctEnabled: vm.rctEnabled || false,
-            hasPassthroughDisks: vm.hasPassthrough || false,
-            checkpoints: vm.checkpoints || [],
-            notes: vm.notes || null,
-            lastDiscoveredAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [hypervVms.deviceId, hypervVms.vmId],
-            set: {
+    // Also when there is nothing to store: the checks in it decide who sees the answer.
+    try {
+      const outcome = await storeAfterDeviceWait(c, auth, {
+        orgId, deviceId, commandType: CommandTypes.HYPERV_DISCOVER, refs, operation: 'verify',
+      }, async () => {
+        for (const vm of discoveredVMs) {
+          await db
+            .insert(hypervVms)
+            .values({
+              orgId,
+              deviceId,
+              vmId: vm.id || '',
               vmName: vm.name || 'unknown',
               generation: vm.generation || 1,
               state: vm.state || 'unknown',
@@ -355,18 +352,44 @@ hypervRoutes.post(
               notes: vm.notes || null,
               lastDiscoveredAt: new Date(),
               updatedAt: new Date(),
-            },
-          });
-      }
+            })
+            .onConflictDoUpdate({
+              target: [hypervVms.deviceId, hypervVms.vmId],
+              set: {
+                vmName: vm.name || 'unknown',
+                generation: vm.generation || 1,
+                state: vm.state || 'unknown',
+                vhdPaths: vm.vhdPaths || [],
+                memoryMb: vm.memoryMb || null,
+                processorCount: vm.processorCount || null,
+                rctEnabled: vm.rctEnabled || false,
+                hasPassthroughDisks: vm.hasPassthrough || false,
+                checkpoints: vm.checkpoints || [],
+                notes: vm.notes || null,
+                lastDiscoveredAt: new Date(),
+                updatedAt: new Date(),
+              },
+            });
+        }
+      });
+      if ('response' in outcome) return outcome.response;
+    } catch (err) {
+      // The host has answered: say that, and not that the discovery failed.
+      // The code, not the error: its message carries query params.
+      console.error('[backup:hyperv] discovery result not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
+      captureException(err);
+      writeRouteAudit(c, { ...entry, result: 'failure', details: { code: 'result_not_saved' } });
+      return c.json({
+        error: 'The host answered, but its list of virtual machines could not be saved. Refresh it again.',
+        code: 'result_not_saved',
+      }, 503);
+    }
+    if (!isJson) {
+      writeRouteAudit(c, { ...entry, details: { outcome: 'unreadable' } });
+      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
     }
 
-    writeRouteAudit(c, {
-      orgId,
-      action: 'hyperv.discover',
-      resourceType: 'device',
-      resourceId: deviceId,
-      details: { vmCount: discoveredVMs.length },
-    });
+    writeRouteAudit(c, { ...entry, details: { vmCount: discoveredVMs.length } });
 
     return c.json({
       vms: discoveredVMs,
@@ -480,7 +503,7 @@ hypervRoutes.post(
         .returning();
 
       if (!backupJob) {
-        return { response: c.json({ error: 'Failed to create backup job' }, 500) };
+        return { response: c.json({ error: 'Failed to create backup job', code: 'backup_job_not_created' }, 500) };
       }
       return {
         backupJob,
@@ -637,7 +660,10 @@ hypervRoutes.post(
 
     if (result.status === 'failed') {
       return c.json(
-        { error: result.error || 'Hyper-V backup failed' },
+        {
+          error: result.error || 'Hyper-V backup failed',
+          ...(isUnanswered(result) ? {} : { code: COMMAND_FAILED_CODE }),
+        },
         500
       );
     }
@@ -849,63 +875,71 @@ hypervRoutes.post(
 
     const { deviceId, vmId } = c.req.valid('param');
     const payload = c.req.valid('json');
-    const authorization = await authorizeRouteResilienceResources(c, orgId, [
-      { kind: 'device', id: deviceId, role: 'target' },
-      { kind: 'vm', id: vmId, role: 'source' },
-    ], 'verify');
-    if (!authorization.ok) return authorization.response;
+    const checked = await withAuthDbAccessContext(auth, async (): Promise<{ response: Response } | { vmName: string }> => {
+      const authorization = await authorizeRouteResilienceResources(c, orgId, [
+        { kind: 'device', id: deviceId, role: 'target' },
+        { kind: 'vm', id: vmId, role: 'source' },
+      ], 'verify');
+      if (!authorization.ok) return { response: authorization.response };
 
-    // Look up the VM name from our records.
-    const [vm] = await db
-      .select({ vmName: hypervVms.vmName })
-      .from(hypervVms)
-      .where(
-        and(
-          eq(hypervVms.deviceId, deviceId),
-          eq(hypervVms.id, vmId),
-          eq(hypervVms.orgId, orgId)
+      // Look up the VM name from our records.
+      const [vm] = await db
+        .select({ vmName: hypervVms.vmName })
+        .from(hypervVms)
+        .where(
+          and(
+            eq(hypervVms.deviceId, deviceId),
+            eq(hypervVms.id, vmId),
+            eq(hypervVms.orgId, orgId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    if (!vm) {
-      return c.json({ error: 'VM not found' }, 404);
-    }
+      if (!vm) {
+        return { response: c.json({ error: 'VM not found' }, 404) };
+      }
+      return { vmName: vm.vmName };
+    });
+    if ('response' in checked) return checked.response;
+    const { vmName } = checked;
 
-    const result = await executeCommand(
+    const result = await executeWrite(
       deviceId,
       CommandTypes.HYPERV_CHECKPOINT,
       {
-        vmName: vm.vmName,
+        vmName,
         action: payload.action,
         checkpointName: payload.checkpointName || '',
       },
-      { userId: auth?.user?.id, timeoutMs: 120000 }
+      { userId: auth?.user?.id, timeoutMs: 120000, expectedOrgId: orgId },
+      dbAccessContextFromAuth(auth),
     );
 
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed' && !isUnanswered(result)) {
-      return c.json(
-        { error: result.error || 'Checkpoint operation failed' },
-        500
-      );
-    }
-
-    writeRouteAudit(c, {
+    const entry = {
       orgId,
       action: `hyperv.checkpoint.${payload.action}`,
       resourceType: 'hyperv_vm',
       resourceId: vmId,
       details: {
         deviceId,
-        vmName: vm.vmName,
+        vmName,
         checkpointAction: payload.action,
         checkpointName: payload.checkpointName,
       },
-    });
+    };
+    auditUnsuccessful(c, result, entry);
+    if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return hostDidNotAnswer(c);
+    if (result.status === 'failed') {
+      return c.json(
+        { error: result.error || 'Checkpoint operation failed', code: COMMAND_FAILED_CODE },
+        500
+      );
+    }
+    writeRouteAudit(c, entry);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
@@ -934,61 +968,69 @@ hypervRoutes.post(
 
     const { deviceId, vmId } = c.req.valid('param');
     const payload = c.req.valid('json');
-    const authorization = await authorizeRouteResilienceResources(c, orgId, [
-      { kind: 'device', id: deviceId, role: 'target' },
-      { kind: 'vm', id: vmId, role: 'source' },
-    ], 'verify');
-    if (!authorization.ok) return authorization.response;
+    const checked = await withAuthDbAccessContext(auth, async (): Promise<{ response: Response } | { vmName: string }> => {
+      const authorization = await authorizeRouteResilienceResources(c, orgId, [
+        { kind: 'device', id: deviceId, role: 'target' },
+        { kind: 'vm', id: vmId, role: 'source' },
+      ], 'verify');
+      if (!authorization.ok) return { response: authorization.response };
 
-    // Look up the VM name.
-    const [vm] = await db
-      .select({ vmName: hypervVms.vmName })
-      .from(hypervVms)
-      .where(
-        and(
-          eq(hypervVms.deviceId, deviceId),
-          eq(hypervVms.id, vmId),
-          eq(hypervVms.orgId, orgId)
+      // Look up the VM name.
+      const [vm] = await db
+        .select({ vmName: hypervVms.vmName })
+        .from(hypervVms)
+        .where(
+          and(
+            eq(hypervVms.deviceId, deviceId),
+            eq(hypervVms.id, vmId),
+            eq(hypervVms.orgId, orgId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    if (!vm) {
-      return c.json({ error: 'VM not found' }, 404);
-    }
+      if (!vm) {
+        return { response: c.json({ error: 'VM not found' }, 404) };
+      }
+      return { vmName: vm.vmName };
+    });
+    if ('response' in checked) return checked.response;
+    const { vmName } = checked;
 
-    const result = await executeCommand(
+    const result = await executeWrite(
       deviceId,
       CommandTypes.HYPERV_VM_STATE,
       {
-        vmName: vm.vmName,
+        vmName,
         targetState: payload.state,
       },
-      { userId: auth?.user?.id, timeoutMs: 60000 }
+      { userId: auth?.user?.id, timeoutMs: 60000, expectedOrgId: orgId },
+      dbAccessContextFromAuth(auth),
     );
 
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed' && !isUnanswered(result)) {
-      return c.json(
-        { error: result.error || 'VM state change failed' },
-        500
-      );
-    }
-
-    writeRouteAudit(c, {
+    const entry = {
       orgId,
       action: `hyperv.vm_state.${payload.state}`,
       resourceType: 'hyperv_vm',
       resourceId: vmId,
       details: {
         deviceId,
-        vmName: vm.vmName,
+        vmName,
         targetState: payload.state,
       },
-    });
+    };
+    auditUnsuccessful(c, result, entry);
+    if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return hostDidNotAnswer(c);
+    if (result.status === 'failed') {
+      return c.json(
+        { error: result.error || 'VM state change failed', code: COMMAND_FAILED_CODE },
+        500
+      );
+    }
+    writeRouteAudit(c, entry);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;

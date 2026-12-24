@@ -68,7 +68,7 @@ describe('Earlier chats', () => {
       api.listConversations.mockResolvedValue(list);
       const { container } = render(<EarlierChats {...props} />);
       await act(async () => {});
-      expect(api.listConversations).toHaveBeenCalledWith(DEVICE);
+      expect(api.listConversations).toHaveBeenCalledWith(DEVICE, 'o');
       expect(container).toBeEmptyDOMElement();
     },
   );
@@ -165,7 +165,7 @@ describe('Earlier chats', () => {
     });
     render(<EarlierChats {...props} />);
     await screen.findByText('Please reboot');
-    expect(api.getConversation).toHaveBeenCalledWith(CID);
+    expect(api.getConversation).toHaveBeenCalledWith(CID, undefined, 'o');
     // technician vs user clearly distinguished, attested username shown
     expect(screen.getByTestId('chat-message-m1').getAttribute('data-direction')).toBe('to_user');
     const reply = screen.getByTestId('chat-message-m2');
@@ -228,7 +228,7 @@ describe('Earlier chats', () => {
     api.closeConversation.mockResolvedValue({ conversation: conv({ status: 'closed', closeReason: 'technician' }) });
     render(<EarlierChats {...props} />);
     fireEvent.click(await screen.findByTestId('chat-end'));
-    await waitFor(() => expect(api.closeConversation).toHaveBeenCalledWith(CID, expect.any(Object)));
+    await waitFor(() => expect(api.closeConversation).toHaveBeenCalledWith(CID, expect.any(Object), 'o'));
     await waitFor(() => expect(screen.queryByTestId('chat-message-body')).toBeNull());
     expect(screen.getByTestId('chat-status').textContent).toContain('ended');
   });

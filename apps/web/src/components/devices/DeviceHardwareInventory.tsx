@@ -5,6 +5,7 @@ import AssetCircuitCard from "./AssetCircuitCard";
 import HashLink from "../shared/HashLink";
 import StorageHealthSection from "./hardware/StorageHealthSection";
 import { formatNumber } from "@/lib/i18n/format";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -97,15 +98,15 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
-function formatGb(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "Not reported";
+function formatGb(value: number | null | undefined, t: TFunction): string {
+  if (value === null || value === undefined) return t("recordWords.notReported");
   if (value >= 1024)
     return `${formatNumber(value / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} TB`;
   return `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
 }
 
-function formatRam(valueMb: number | null | undefined): string {
-  if (valueMb === null || valueMb === undefined) return "Not reported";
+function formatRam(valueMb: number | null | undefined, t: TFunction): string {
+  if (valueMb === null || valueMb === undefined) return t("recordWords.notReported");
   const gb = valueMb / 1024;
   return gb >= 1
     ? `${formatNumber(gb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
@@ -143,28 +144,31 @@ function summarizeSpeed(
   return { label, kind };
 }
 
-function getHealthBadge(health?: string, status?: string) {
+function getHealthBadge(t: TFunction, health?: string, status?: string) {
   const normalized = (health || status || "").toLowerCase();
+  // A word the server uses for a known state is translated; any other is shown as reported.
+  const labelFor = (state: "healthy" | "warning" | "critical" | "unknown") =>
+    normalized === "" || normalized === state ? t(/* i18n-dynamic */ `recordWords.health.${state}`) : health || status || "";
   if (["healthy", "ok", "good", "normal"].includes(normalized)) {
     return {
-      label: health || status || "Healthy",
+      label: labelFor("healthy"),
       className: "bg-success/15 text-success border-success/30",
     };
   }
   if (["warning", "degraded"].includes(normalized)) {
     return {
-      label: health || status || "Warning",
+      label: labelFor("warning"),
       className: "bg-warning/15 text-warning border-warning/30",
     };
   }
   if (["critical", "failed", "error"].includes(normalized)) {
     return {
-      label: health || status || "Critical",
+      label: labelFor("critical"),
       className: "bg-destructive/15 text-destructive border-destructive/30",
     };
   }
   return {
-    label: health || status || "Unknown",
+    label: labelFor("unknown"),
     className: "bg-muted/40 text-muted-foreground border-muted",
   };
 }
@@ -237,20 +241,20 @@ export default function DeviceHardwareInventory({
 
       return {
         key: disk.id ?? `${disk.name ?? disk.model ?? "disk"}-${index}`,
-        name: disk.name ?? disk.mountPoint ?? disk.model ?? `Disk ${index + 1}`,
-        sizeLabel: formatGb(sizeGb),
+        name: disk.name ?? disk.mountPoint ?? disk.model ?? t("recordWords.hardware.disk", { number: index + 1 }),
+        sizeLabel: formatGb(sizeGb, t),
         usedLabel:
           usedGb !== null
-            ? formatGb(usedGb)
+            ? formatGb(usedGb, t)
             : t("deviceHardwareInventory.notReported"),
         percentLabel:
           computedPercent !== null
             ? `${computedPercent}%`
             : t("deviceHardwareInventory.notReported"),
-        health: getHealthBadge(disk.health, disk.status),
+        health: getHealthBadge(t, disk.health, disk.status),
       };
     });
-  }, [disks]);
+  }, [disks, t]);
 
   // #5351: slot usage + speed for the memory card. No module rows and no
   // memoryObservedAt = the agent never reported slot inventory (it needs an
@@ -321,13 +325,13 @@ export default function DeviceHardwareInventory({
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Cpu className="h-4 w-4" />
             CPU
           </div>
           <p className="mt-3 text-lg font-semibold">
-            {hardware?.cpuModel || "Not reported"}
+            {hardware?.cpuModel || t("recordWords.notReported")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {hardware?.cpuCores
@@ -337,13 +341,13 @@ export default function DeviceHardwareInventory({
           </p>
         </div>
 
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <MemoryStick className="h-4 w-4" />
             {t("deviceHardwareInventory.memory")}{" "}
           </div>
           <p className="mt-3 text-lg font-semibold">
-            {formatRam(hardware?.ramTotalMb)}
+            {formatRam(hardware?.ramTotalMb, t)}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("deviceHardwareInventory.totalInstalledRam")}
@@ -392,19 +396,19 @@ export default function DeviceHardwareInventory({
                 data-testid="memory-max-capacity"
               >
                 {t("deviceHardwareInventory.memoryMaxCapacity", {
-                  capacity: formatRam(hardware.memoryMaxCapacityMb),
+                  capacity: formatRam(hardware.memoryMaxCapacityMb, t),
                 })}
               </p>
             )}
         </div>
 
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <HardDrive className="h-4 w-4" />
             {t("deviceHardwareInventory.storage")}{" "}
           </div>
           <p className="mt-3 text-lg font-semibold">
-            {formatGb(totalStorageGb)}
+            {formatGb(totalStorageGb, t)}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("deviceHardwareInventory.totalDiskCapacity")}
@@ -413,7 +417,7 @@ export default function DeviceHardwareInventory({
       </div>
 
       <div
-        className="rounded-lg border bg-card p-6 shadow-xs"
+        className="min-w-0 rounded-lg border bg-card p-6 shadow-xs"
         data-testid="memory-modules-card"
       >
         <h3 className="text-sm font-semibold">
@@ -525,7 +529,7 @@ export default function DeviceHardwareInventory({
                       {slot}
                       <td className="whitespace-nowrap px-4 py-3">
                         {module.capacityMb
-                          ? formatRam(module.capacityMb)
+                          ? formatRam(module.capacityMb, t)
                           : "—"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
@@ -577,7 +581,7 @@ export default function DeviceHardwareInventory({
       <StorageHealthSection deviceId={deviceId} />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">
               {t("deviceHardwareInventory.diskDrives")}
@@ -590,7 +594,7 @@ export default function DeviceHardwareInventory({
               {t("deviceHardwareInventory.storageHistoryLink")}
             </HashLink>
           </div>
-          <div className="mt-4 overflow-hidden rounded-md border">
+          <div className="relative mt-4 overflow-x-auto rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -651,7 +655,7 @@ export default function DeviceHardwareInventory({
           </div>
         </div>
 
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
           <h3 className="text-sm font-semibold">
             {t("deviceHardwareInventory.networkAdapters")}
           </h3>
@@ -665,9 +669,9 @@ export default function DeviceHardwareInventory({
                 const name =
                   adapter.name ??
                   adapter.interfaceName ??
-                  `Adapter ${index + 1}`;
-                const ip = adapter.ipAddress ?? adapter.ip ?? "Not reported";
-                const mac = adapter.macAddress ?? adapter.mac ?? "Not reported";
+                  t("recordWords.hardware.adapter", { number: index + 1 });
+                const ip = adapter.ipAddress ?? adapter.ip ?? t("recordWords.notReported");
+                const mac = adapter.macAddress ?? adapter.mac ?? t("recordWords.notReported");
                 const speed = adapter.speedMbps
                   ? `${adapter.speedMbps} Mbps`
                   : t("deviceHardwareInventory.speedNotReported");
@@ -677,9 +681,9 @@ export default function DeviceHardwareInventory({
                     className="rounded-md border p-3"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-sm font-medium">
-                        <Network className="h-4 w-4 text-muted-foreground" />
-                        {name}
+                      <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                        <Network className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 break-words">{name}</span>
                       </div>
                       {adapter.isPrimary && (
                         <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -688,13 +692,13 @@ export default function DeviceHardwareInventory({
                       )}
                     </div>
                     <dl className="mt-3 space-y-1 text-xs text-muted-foreground">
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-3">
                         <dt>{t("deviceHardwareInventory.ipAddress")}</dt>
-                        <dd className="font-mono">{ip}</dd>
+                        <dd className="min-w-0 break-all text-right font-mono">{ip}</dd>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-3">
                         <dt>{t("deviceHardwareInventory.macAddress")}</dt>
-                        <dd className="font-mono">{mac}</dd>
+                        <dd className="min-w-0 break-all text-right font-mono">{mac}</dd>
                       </div>
                       <div className="flex justify-between">
                         <dt>{t("deviceHardwareInventory.linkSpeed")}</dt>

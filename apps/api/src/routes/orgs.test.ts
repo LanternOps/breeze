@@ -7725,6 +7725,18 @@ describe('org routes', () => {
           expect.objectContaining({ id: 'site-a1', orgId: ORG_A, orgName: 'Alpha' }),
         ]);
         expect(inArray).toHaveBeenCalledWith(sites.id, ['site-a1']);
+        // The web asks such a user for a site when they create a device group.
+        expect(body.limitedToSites).toBe(true);
+      });
+
+      it('says that a user without any site is limited to sites, and says nothing for an unconfined one', async () => {
+        const read = async (allowedSiteIds?: string[]) => {
+          setAuthContext({ scope: 'partner', partnerId: 'partner-123', accessibleOrgIds: [ORG_A], allowedSiteIds });
+          return (await (await app.request('/orgs/sites')).json()) as Record<string, unknown>;
+        };
+        expect(await read([])).toMatchObject({ data: [], limitedToSites: true });
+        mockCrossOrgPage([{ id: 'site-a1', orgId: ORG_A }], [{ id: ORG_A, name: 'Alpha' }]);
+        expect(await read()).not.toHaveProperty('limitedToSites');
       });
 
       it('scopes an org-scoped caller to its own org and still names it', async () => {

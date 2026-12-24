@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -66,13 +67,11 @@ function formatDateTime(value?: string | null): string {
   });
 }
 
-function formatAssignment(value?: string): string {
-  if (!value) return "Unknown";
+function formatAssignment(value: string | undefined, t: TFunction): string {
   if (value === "dhcp") return "DHCP";
   if (value === "vpn") return "VPN";
-  if (value === "link-local") return "Link-local";
-  if (value === "static") return "Static";
-  return "Unknown";
+  const word = value === "link-local" || value === "static" ? value : "unknown";
+  return t(/* i18n-dynamic */ `recordWords.ipAssignment.${word}`);
 }
 
 function badgeClassForAssignment(value?: string): string {
@@ -337,7 +336,7 @@ export default function DeviceIpHistoryTab({
             <option key={value} value={value}>
               {value === "all"
                 ? t("deviceIpHistoryTab.allAssignments")
-                : formatAssignment(value)}
+                : formatAssignment(value, t)}
             </option>
           ))}
         </select>
@@ -470,7 +469,7 @@ export default function DeviceIpHistoryTab({
                       <span
                         className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAssignment(row.assignmentType)}`}
                       >
-                        {formatAssignment(row.assignmentType)}
+                        {formatAssignment(row.assignmentType, t)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">

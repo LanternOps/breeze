@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // runAction calls showToast; mock it so we can assert error surfaces without
@@ -1340,5 +1341,45 @@ describe('DeviceInfoTab — a custom field value the definition refuses', () => 
     const message = '“Asset Tag” is too short: the minimum length is 5.';
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message }));
+  });
+});
+
+describe('DeviceInfoTab — custom fields of the device\'s organization', () => {
+  const field = (id: string, name: string, orgId: string | null) => ({
+    id, name, orgId, partnerId: orgId ? null : 'partner-1', fieldKey: id, type: 'text', options: null,
+    required: false, defaultValue: null, deviceTypes: null,
+  });
+  let fieldsAnswer: () => Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, orgId: 'org-device' });
+      if (url === '/custom-fields') return fieldsAnswer();
+      return makeJsonResponse({}, false, 404);
+    });
+  });
+
+  it('offers the fields of all organizations and of its own, not those of another one', async () => {
+    fieldsAnswer = () => makeJsonResponse({
+      data: [field('shared', 'Asset owner', null), field('own', 'Door code', 'org-device'), field('other', 'Vault code', 'org-other')],
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.getByText('Door code')).toBeInTheDocument();
+    expect(screen.queryByText('Vault code')).toBeNull();
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/custom-fields', { orgIdOverride: 'org-device' });
+  });
+
+  it('says that the fields could not be read and reads them again', async () => {
+    fieldsAnswer = () => makeJsonResponse({}, false, 500);
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const failed = await screen.findByTestId('device-custom-fields-error');
+    expect(failed).toHaveTextContent('The custom fields could not be loaded');
+    fieldsAnswer = () => makeJsonResponse({ data: [field('shared', 'Asset owner', null)] });
+    fireEvent.click(within(failed).getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-custom-fields-error')).toBeNull();
   });
 });
