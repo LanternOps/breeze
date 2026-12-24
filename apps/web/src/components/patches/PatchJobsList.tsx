@@ -10,6 +10,7 @@ import { asList } from '@/lib/asList';
 import '../../lib/i18n';
 import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
 
 export type PatchJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -29,11 +30,11 @@ export type PatchJobRow = {
 const JOBS_PAGE_LIMIT = 25;
 
 const STATUS_STYLES: Record<PatchJobStatus, string> = {
-  scheduled: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
-  running: 'bg-amber-500/20 text-amber-700 border-amber-500/40',
-  completed: 'bg-green-500/20 text-green-700 border-green-500/40',
-  failed: 'bg-red-500/20 text-red-700 border-red-500/40',
-  cancelled: 'bg-muted text-muted-foreground border-border',
+  scheduled: PATCH_CHIP.info,
+  running: PATCH_CHIP.warn,
+  completed: PATCH_CHIP.good,
+  failed: PATCH_CHIP.bad,
+  cancelled: PATCH_CHIP.neutral,
 };
 
 function normalizeJob(row: Record<string, unknown>): PatchJobRow {

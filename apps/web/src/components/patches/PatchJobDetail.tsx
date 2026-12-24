@@ -10,6 +10,7 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import type { PatchJobStatus } from './PatchJobsList';
 import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
 
 /**
  * Skip reasons that get a sentence on the device row: an update ring deleted or
@@ -255,10 +256,10 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                         <span
                           className={cn(
                             'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
-                            result.status === 'completed' && 'border-green-500/40 bg-green-500/20 text-green-700',
-                            result.status === 'failed' && 'border-red-500/40 bg-red-500/20 text-red-700',
-                            (result.status === 'running' || result.status === 'queued') && 'border-amber-500/40 bg-amber-500/20 text-amber-700',
-                            (result.status === 'pending' || result.status === 'skipped') && 'border-border bg-muted text-muted-foreground',
+                            result.status === 'completed' && PATCH_CHIP.good,
+                            result.status === 'failed' && PATCH_CHIP.bad,
+                            (result.status === 'running' || result.status === 'queued') && PATCH_CHIP.warn,
+                            (result.status === 'pending' || result.status === 'skipped') && PATCH_CHIP.neutral,
                           )}
                         >
                           {result.status}

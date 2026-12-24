@@ -31,6 +31,7 @@ import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type 
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { mergePatchesHash, parsePatchesHash, type ComplianceStatusSelection } from './patchesHash';
 import { usePatchComplianceExport } from './usePatchComplianceExport';
+import { PATCH_CHIP } from './patchChips';
 
 type DevicePage = { total: number; limit: number; offset: number };
 
@@ -406,7 +407,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
         )}
       </div>
       {error && loaded && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -450,12 +451,12 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
 
       {/* Status banners */}
       {bulkError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {bulkError}
         </div>
       )}
       {bulkSuccess && (
-        <div className="rounded-md border border-green-500/40 bg-green-500/10 px-4 py-2 text-sm text-green-700">
+        <div className="rounded-md border border-success/40 bg-success/10 px-4 py-2 text-sm text-success-ink">
           {bulkSuccess}
         </div>
       )}
@@ -546,22 +547,22 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                     </td>
                     <td className="px-3 py-2.5">
                       {isCompliant ? (
-                        <span className="inline-flex items-center rounded-full border border-green-500/40 bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.good}`}>
                           {t('patchComplianceView.status.ok')}
                         </span>
                       ) : device.criticalMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.bad}`}>
                           {t('patchComplianceView.status.outstanding', { count: device.pendingPatches })}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-xs font-medium text-orange-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.warn}`}>
                           {t('patchComplianceView.status.outstanding', { count: device.pendingPatches })}
                         </span>
                       )}
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">
                       {device.approvedMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-green-500/40 bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.good}`}>
                           {device.approvedMissing}
                         </span>
                       ) : (
@@ -570,7 +571,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">
                       {device.unapprovedMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-xs font-medium text-orange-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.warn}`}>
                           {device.unapprovedMissing}
                         </span>
                       ) : (
@@ -579,7 +580,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                     </td>
                     <td className="px-3 py-2.5 tabular-nums" data-testid={`failed-installs-${device.id}`}>
                       {device.failedMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.bad}`}>
                           {device.failedMissing}
                         </span>
                       ) : (
@@ -591,7 +592,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">
                       {device.thirdPartyMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.late}`}>
                           {device.thirdPartyMissing}
                         </span>
                       ) : (
@@ -600,7 +601,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                     </td>
                     <td className="px-3 py-2.5">
                       {device.criticalMissing > 0 ? (
-                        <span className="inline-flex items-center rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-700">
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.bad}`}>
                           {device.criticalMissing}
                         </span>
                       ) : (
@@ -632,7 +633,7 @@ function LegacyPatchComplianceView({ ringId }: Pick<PatchComplianceViewProps, 'r
                         ) : (
                           <span
                             data-testid={`compliance-${device.id}-pending-reboot`}
-                            className="inline-flex items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-xs font-medium text-orange-700"
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${PATCH_CHIP.warn}`}
                           >
                             <RotateCcw className="h-3 w-3" />
                             {t('patchComplianceView.reboot.yes')}

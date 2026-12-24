@@ -576,7 +576,7 @@ export default function PatchTab({
             </button>
           </div>
         ) : (
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <select
               data-testid="approval-ring-select"
               aria-label={i18n.t(
@@ -584,7 +584,7 @@ export default function PatchTab({
               )}
               value={selectedRingId}
               onChange={(e) => setSelectedRingId(e.target.value)}
-              className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              className="h-10 min-w-0 flex-1 basis-56 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="">
                 {i18n.t(

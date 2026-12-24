@@ -103,10 +103,10 @@ function ComplianceBadge({ percent, t }: { percent?: number; t: TFunction<'patch
 
   const color =
     percent >= 90
-      ? 'bg-success/15 text-success border-success/30'
+      ? 'bg-success/15 text-success-ink border-success/30'
       : percent >= 70
-        ? 'bg-warning/15 text-warning border-warning/30'
-        : 'bg-destructive/15 text-destructive border-destructive/30';
+        ? 'bg-warning/15 text-warning-ink border-warning/30'
+        : 'bg-destructive/15 text-destructive-ink border-destructive/30';
 
   return (
     <span
@@ -297,7 +297,7 @@ export default function UpdateRingList({
               paginatedRings.map((ring) => (
                 <tr key={ring.id} className="text-sm">
                   <td className="px-4 py-3">
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary-ink">
                       {ring.ringOrder}
                     </span>
                   </td>

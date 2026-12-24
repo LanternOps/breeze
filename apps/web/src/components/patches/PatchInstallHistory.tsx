@@ -25,6 +25,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
+import { PATCH_CHIP } from './patchChips';
 
 type PatchResult = {
   id?: string;
@@ -82,27 +83,27 @@ const typeConfig: Record<string, { labelKey: string; icon: typeof Download }> = 
 const statusConfig: Record<string, { labelKey: string; color: string; icon: typeof CheckCircle }> = {
   completed: {
     labelKey: 'patchInstallHistory.status.completed',
-    color: 'bg-success/15 text-success border-success/30',
+    color: 'bg-success/15 text-success-ink border-success/30',
     icon: CheckCircle,
   },
   failed: {
     labelKey: 'patchInstallHistory.status.failed',
-    color: 'bg-destructive/15 text-destructive border-destructive/30',
+    color: PATCH_CHIP.bad,
     icon: XCircle,
   },
   pending: {
     labelKey: 'patchInstallHistory.status.pending',
-    color: 'bg-warning/15 text-warning border-warning/30',
+    color: PATCH_CHIP.warn,
     icon: Clock,
   },
   running: {
     labelKey: 'patchInstallHistory.status.running',
-    color: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
+    color: PATCH_CHIP.info,
     icon: Loader2,
   },
   timeout: {
     labelKey: 'patchInstallHistory.status.timeout',
-    color: 'bg-warning/15 text-warning border-warning/30',
+    color: PATCH_CHIP.warn,
     icon: AlertTriangle,
   },
 };
@@ -558,19 +559,19 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
         {result?.installedCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.installed')}</p>
-            <p className="text-lg font-semibold text-green-700">{result.installedCount}</p>
+            <p className="text-lg font-semibold text-success-ink">{result.installedCount}</p>
           </div>
         )}
         {result?.failedCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.failed')}</p>
-            <p className="text-lg font-semibold text-red-700">{result.failedCount}</p>
+            <p className="text-lg font-semibold text-destructive-ink">{result.failedCount}</p>
           </div>
         )}
         {isScan && result?.pendingCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.pending')}</p>
-            <p className="text-lg font-semibold text-yellow-700">{result.pendingCount}</p>
+            <p className="text-lg font-semibold text-warning-ink">{result.pendingCount}</p>
           </div>
         )}
         {isScan && result?.scannedCount != null && (
@@ -581,7 +582,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
         )}
         {result?.rebootRequired && (
           <div className="rounded-md border border-yellow-400/50 bg-yellow-500/10 p-3">
-            <p className="text-xs font-medium text-yellow-700">{t('patchInstallHistory.detail.rebootRequired')}</p>
+            <p className="text-xs font-medium text-warning-ink">{t('patchInstallHistory.detail.rebootRequired')}</p>
             <p className="text-sm font-medium text-yellow-800">{t('patchInstallHistory.detail.yes')}</p>
           </div>
         )}
@@ -601,7 +602,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
       {/* Error message */}
       {(entry.status === 'failed' || entry.status === 'timeout') && result?.errorMessage && (
         <div className="rounded-md border border-red-500/40 bg-red-500/5 p-4">
-          <p className="text-xs font-semibold text-red-700 mb-1">{t('patchInstallHistory.detail.error')}</p>
+          <p className="text-xs font-semibold text-destructive-ink mb-1">{t('patchInstallHistory.detail.error')}</p>
           <p className="text-sm text-red-800 whitespace-pre-wrap">{result.errorMessage}</p>
         </div>
       )}
@@ -642,12 +643,12 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
                         </td>
                         <td className="px-4 py-2">
                           {isInstalled ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-success/15 border border-success/30 px-2 py-0.5 text-xs font-medium text-success">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-success/15 border border-success/30 px-2 py-0.5 text-xs font-medium text-success-ink">
                               <CheckCircle className="h-3 w-3" />
                               {t('patchInstallHistory.detail.installed')}
                             </span>
                           ) : isFailed ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive-ink">
                               <XCircle className="h-3 w-3" />
                               {t('patchInstallHistory.detail.failed')}
                             </span>
@@ -664,7 +665,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
                         </td>
                         <td className="px-4 py-2 text-xs text-muted-foreground max-w-xs">
                           {patch.errorMessage ? (
-                            <span className="text-red-600 truncate block" title={patch.errorMessage}>
+                            <span className="text-destructive-ink truncate block" title={patch.errorMessage}>
                               {patch.errorMessage}
                             </span>
                           ) : (

@@ -10,6 +10,7 @@ import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Switch } from '../shared/Switch';
 import type { RingFeatureUpdates, RingHeldCount } from './UpdateRingList';
+import { PATCH_SEVERITY_CHIP } from './patchChips';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
 const RELEASE_TOKEN = /^\d{2}H[12]$/i;
@@ -215,16 +216,11 @@ const categoryOptions = [
   { value: 'definitions', labelKey: 'updateRingForm.categories.definitions' },
 ];
 
-// Severity is a domain-ordered scale (Critical > Important > Moderate > Low),
-// distinct from the success/warning/error *status* tokens. Each step uses a
-// tinted fill with a -700/-800 foreground that clears 4.5:1 in light mode, plus
-// a -300 dark-mode foreground — the previous `text-yellow-700 on yellow/10`
-// chip failed contrast and had no dark variant.
 const severityOptions: { value: Severity; labelKey: string; active: string }[] = [
-  { value: 'critical', labelKey: 'updateRingForm.severities.critical', active: 'border-red-500/40 bg-red-500/15 text-red-700 dark:text-red-300' },
-  { value: 'important', labelKey: 'updateRingForm.severities.important', active: 'border-orange-500/40 bg-orange-500/15 text-orange-700 dark:text-orange-300' },
-  { value: 'moderate', labelKey: 'updateRingForm.severities.moderate', active: 'border-yellow-500/50 bg-yellow-500/15 text-yellow-800 dark:text-yellow-300' },
-  { value: 'low', labelKey: 'updateRingForm.severities.low', active: 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300' },
+  { value: 'critical', labelKey: 'updateRingForm.severities.critical', active: PATCH_SEVERITY_CHIP.critical },
+  { value: 'important', labelKey: 'updateRingForm.severities.important', active: PATCH_SEVERITY_CHIP.important },
+  { value: 'moderate', labelKey: 'updateRingForm.severities.moderate', active: PATCH_SEVERITY_CHIP.moderate },
+  { value: 'low', labelKey: 'updateRingForm.severities.low', active: PATCH_SEVERITY_CHIP.low },
 ];
 
 const inputClass =

@@ -23,6 +23,7 @@ import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { PATCH_CHIP } from './patchChips';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -146,10 +147,10 @@ export function adoptStatusLink(hash: string): string | null {
 // ---------------------------------------------------------------------------
 
 const TONES = {
-  green: 'border-green-500/40 bg-green-500/10 text-green-700',
-  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-700',
-  red: 'border-red-500/40 bg-red-500/10 text-red-700',
-  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-700',
+  green: PATCH_CHIP.good,
+  orange: PATCH_CHIP.warn,
+  red: PATCH_CHIP.bad,
+  violet: PATCH_CHIP.late,
 } as const;
 
 function Pill({ tone, testId, children }: { tone: keyof typeof TONES; testId?: string; children: ReactNode }) {

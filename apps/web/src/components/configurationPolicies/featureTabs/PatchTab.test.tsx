@@ -896,6 +896,9 @@ describe('PatchTab', () => {
     const editable = render(<PatchTab {...baseProps} existingLink={link} />);
     expect(await screen.findByTestId('patch-edit-ring')).toBeInTheDocument();
     expect(screen.getByTestId('patch-new-ring')).toBeInTheDocument();
+    // On a narrow page the buttons go under the field, not out of the card.
+    expect(screen.getByTestId('approval-ring-select')).toHaveClass('min-w-0', 'flex-1');
+    expect(screen.getByTestId('patch-new-ring').parentElement).toHaveClass('flex-wrap');
     editable.unmount();
 
     render(

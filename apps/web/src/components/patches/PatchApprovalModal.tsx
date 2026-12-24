@@ -37,19 +37,19 @@ const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionK
   approve: {
     labelKey: 'patchApprovalModal.actions.approve.label',
     descriptionKey: 'patchApprovalModal.actions.approve.description',
-    color: 'border-success/30 bg-success/10 text-success',
+    color: 'border-success/30 bg-success/10 text-success-ink',
     icon: CheckCircle
   },
   decline: {
     labelKey: 'patchApprovalModal.actions.decline.label',
     descriptionKey: 'patchApprovalModal.actions.decline.description',
-    color: 'border-destructive/30 bg-destructive/10 text-destructive',
+    color: 'border-destructive/30 bg-destructive/10 text-destructive-ink',
     icon: XCircle
   },
   defer: {
     labelKey: 'patchApprovalModal.actions.defer.label',
     descriptionKey: 'patchApprovalModal.actions.defer.description',
-    color: 'border-warning/30 bg-warning/10 text-warning',
+    color: 'border-warning/30 bg-warning/10 text-warning-ink',
     icon: Clock
   }
 };
@@ -264,7 +264,7 @@ export default function PatchApprovalModal({
         {isUnapprove ? (
           <p
             data-testid="patch-unapprove-summary"
-            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
           >
             {t('patchApprovalModal.unapproveSummary')}
           </p>
@@ -356,7 +356,7 @@ export default function PatchApprovalModal({
         {approvalAccess !== 'allowed' && !submitError && (
           <div
             data-testid="patch-approval-scope-notice"
-            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
           >
             {approvalAccess === 'denied'
               ? deniedReason
@@ -365,7 +365,7 @@ export default function PatchApprovalModal({
         )}
 
         {submitError && (
-          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
             {submitError}
           </div>
         )}

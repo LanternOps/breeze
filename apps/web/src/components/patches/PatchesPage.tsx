@@ -1191,7 +1191,7 @@ export default function PatchesPage() {
             <div
               data-testid="patches-truncated-notice"
               data-cause={patchesIncomplete.cause}
-              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400"
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning-ink"
             >
               <span>
                 {t(
@@ -1206,7 +1206,7 @@ export default function PatchesPage() {
                   type="button"
                   onClick={fetchPatches}
                   data-testid="patches-reload"
-                  className="ml-auto rounded-md border border-amber-500/40 px-2 py-1 text-xs font-medium hover:bg-amber-500/20"
+                  className="ml-auto rounded-md border border-warning/40 px-2 py-1 text-xs font-medium hover:bg-warning/20"
                 >
                   {t('patchList.actions.tryAgain')}
                 </button>
