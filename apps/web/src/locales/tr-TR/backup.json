@@ -1734,6 +1734,7 @@
     "policyLegalHold": "Saklama temizliği, bu cihaza uygulanan bir politikada ayarlanmış yasal bekletme tarafından engelleniyor. Bekletmeyi yalnızca bu anlık görüntüde kaldırmak onu kaldırmaz.",
     "immutable": "Saklama temizliği bu anlık görüntünün değişmezlik aralığı tarafından engelleniyor.",
     "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için son geri yükleme noktası olduğu için bu anlık görüntüyü süresi dolduktan sonra da tutar.",
+    "lastComplete": "Saklama, aynı verilerin daha yeni bir tam yedeği olmadığı için bu anlık görüntüyü süresi dolduktan sonra da tutar. Daha yeni bir eksik yedekleme onun yerini almaz.",
     "unknown": "Saklama temizliği şu anda bu anlık görüntü için engelleniyor."
   },
   "restoreStartUnknown": {

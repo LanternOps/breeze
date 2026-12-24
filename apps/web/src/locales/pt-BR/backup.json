@@ -1734,6 +1734,7 @@
     "policyLegalHold": "A limpeza de retenção está bloqueada por uma retenção legal definida em uma política que se aplica a este dispositivo. Liberar a retenção apenas neste snapshot não a remove.",
     "immutable": "A limpeza de retenção está bloqueada pela janela de imutabilidade deste snapshot.",
     "lastRestorePoint": "A retenção mantém este snapshot após o vencimento porque ele é o último ponto de restauração deste dispositivo e configuração.",
+    "lastComplete": "A retenção mantém este snapshot após o vencimento porque não há um backup completo mais recente dos mesmos dados. Um backup incompleto mais recente não o substitui.",
     "unknown": "A limpeza de retenção está bloqueada no momento para este snapshot."
   },
   "restoreStartUnknown": {

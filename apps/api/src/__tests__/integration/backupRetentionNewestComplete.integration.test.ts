@@ -12,13 +12,15 @@ import { getTestDb } from './setup';
 
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { withDbAccessContext } from '../../db';
+import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs, backupProfiles, backupSnapshots, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
   deviceGroupMemberships, deviceGroups, devices,
 } from '../../db/schema';
 import { cleanupExpiredSnapshots } from '../../jobs/backupRetention';
 import { resolveRetentionBlockers } from '../../services/backupRetentionBlockers';
+import { loadDeviceBackupPolicies } from '../../services/backupSelectionPolicies';
+import { resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import {
   addBackupPolicy, addDestination, addDevice, addSnapshot, FILES, HYPER_V, nameOf, namesLeft, seedRetentionTenant,
   SQL_SERVER, sqlDatabase, virtualMachine, type RetentionTenant,
@@ -87,6 +89,18 @@ describe('the newest complete backup of a selection', () => {
     await addSnapshot(t, 'old', { ageDays: 40, expired: true, link });
 
     expect(await cleanUp(t)).toMatchObject({ left: ['newer'], marked: [] });
+  });
+
+  it.each([true, false])('the closing backup of a large backup in parts replaces it, also a partial one, once checked (%s)', async checked => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    await addSnapshot(t, 'closing', { ageDays: 2, expired: false, status: 'partial', link,
+      snapshot: { coverageKind: 'selection_complete', seedPromotedAt: checked ? new Date() : null } });
+    await addSnapshot(t, 'old', { ageDays: 40, expired: true, link });
+
+    expect((await cleanUp(t)).marked).toEqual(checked ? [] : ['old']);
+    expect((await namesLeft(t.deviceId)).includes('old')).toBe(!checked);
   });
 
   it('is kept for each selection when every snapshot has expired', async () => {
@@ -236,6 +250,18 @@ describe('databases and virtual machines', () => {
   });
 });
 
+/** The policies read for many devices are the ones the resolver finds for each. */
+async function matchesResolver(deviceIds: string[]) {
+  await withSystemDbAccessContext(async () => {
+    const loaded = await loadDeviceBackupPolicies(deviceIds);
+    for (const id of deviceIds) {
+      const policy = await resolveBackupConfigForDevice(id);
+      const { featureLinkId, configId, selectionSpecs, selectionError, settings } = policy ?? {};
+      expect(loaded.get(id)!.inForce).toEqual(policy && { featureLinkId, configId, selectionSpecs, selectionError, settings });
+    }
+  });
+}
+
 describe('as long as the selection exists', () => {
   type Change = (t: RetentionTenant, policy: Awaited<ReturnType<typeof addBackupPolicy>>) => Promise<unknown>;
   const db = getTestDb;
@@ -271,6 +297,7 @@ describe('as long as the selection exists', () => {
     await addSnapshot(t, 'complete', { ageDays: 40, expired: true, link: policy.linkId });
     await addSnapshot(t, 'older', { ageDays: 41, expired: true, link: policy.linkId });
     await change(t, policy);
+    await matchesResolver([t.deviceId]);
 
     expect(await cleanUp(t)).toMatchObject(kept
       ? { left: ['partial', 'complete'], marked: ['complete'] }
@@ -291,6 +318,7 @@ describe('as long as the selection exists', () => {
       await addSnapshot(run, `partial-${level}`, { ageDays: 1, expired: false, status: 'partial', link });
       await addSnapshot(run, `complete-${level}`, { ageDays: 40, expired: true, link });
     }
+    await matchesResolver([...deviceIds, t.deviceId]);
     // The closest level wins: of the first three devices only the site's policy applies.
     expect((await listed(t, deviceIds)).complete).toEqual(['complete-device_group', 'complete-site']);
     await cleanupExpiredSnapshots(t.orgId);
@@ -304,6 +332,7 @@ describe('as long as the selection exists', () => {
     const run = { ...t, configId };
     await livePartial(run, link);
     await addSnapshot(run, 'complete', { ageDays: 40, expired: true, link });
+    await matchesResolver([t.deviceId]);
 
     expect(await cleanUp(run)).toMatchObject({ left: ['partial', 'complete'], marked: ['complete'] });
   });
