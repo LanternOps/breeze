@@ -117,6 +117,17 @@ describe('incident background passes pick a winner in the database', () => {
     expect(updateSets.some((s) => 'timeline' in s)).toBe(false);
   });
 
+  it('escalates with the status the incident has under the lock, not the one from the scan', async () => {
+    selectResults.push([STALE]);
+    updateReturnResults.push([{ id: 'inc-1', status: 'analyzing', timeline: [] }]); // somebody moved it since the scan
+    updateReturnResults.push([]);
+    await __testOnly.runIncidentSlaMonitorPass();
+
+    const appended = updateSets.find((s) => 'timeline' in s) as { timeline: Array<{ metadata: { status: string } }> };
+    expect(appended.timeline.at(-1)!.metadata.status).toBe('analyzing');
+    expect(publishEventMock.mock.calls[0]![2]).toMatchObject({ status: 'analyzing' });
+  });
+
   it('publishes incident.escalated only for the pass that won the swap', async () => {
     selectResults.push([STALE]);
     updateReturnResults.push([{ id: 'inc-1' }]);   // won the CAS
