@@ -34,9 +34,9 @@ export default function PasswordPolicyDetailsDrawer({ deviceName, checks, onClos
                   {c.result === "unknown" ? (
                     <span className="text-muted-foreground">{t("securityPasswordPolicyPage.unknown")}</span>
                   ) : c.pass ? (
-                    <span className="text-emerald-600">{t("securityPasswordPolicyPage.pass")}</span>
+                    <span className="text-success-ink">{t("securityPasswordPolicyPage.pass")}</span>
                   ) : (
-                    <span className="text-red-600">{t("securityPasswordPolicyPage.fail")}</span>
+                    <span className="text-destructive-ink">{t("securityPasswordPolicyPage.fail")}</span>
                   )}
                 </td>
                 <td className="py-1 text-muted-foreground">{c.current ?? <MissingValue reason="notReported" filterable />}</td>

@@ -20,8 +20,6 @@ const FILES = [
   'devices/filesystem/CleanupRunHistory.tsx',
   'billing/shared/statusPillRoles.ts',
 ];
-/** Changed by other open pull requests. */
-const ELSEWHERE = /security\/(SecurityScanManager|PasswordPolicy\w*)\.tsx$/;
 
 const files = [
   ...FOLDERS.flatMap((folder) =>
@@ -29,7 +27,7 @@ const files = [
       .filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
       .map((file) => join(folder, file))),
   ...FILES,
-].filter((file) => !ELSEWHERE.test(file));
+];
 
 const HUE = '(?:success|warning|destructive|primary|info|[a-z]+-\\d00)';
 const TINT = new RegExp(`(?:^|\\s)bg-(?:${HUE}/\\d+|[a-z]+-(?:50|100))(?:\\s|$)`);
