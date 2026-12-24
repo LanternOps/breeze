@@ -103,8 +103,8 @@ describe('the device record speaks the operator language', () => {
     } });
     const text = await shown(<DeviceEffectiveConfigTab deviceId="d1" />, /18:00/);
     expect(text).toContain('Dauer (Stunden): 3');
-    expect(text).toContain('Wiederholung: wöchentlich, Sa');
-    expect(text).toContain('Aus 1 zugewiesenen Richtlinie ermittelt');
+    expect(text).toContain('Wiederholung: wöchentlich am Samstag');
+    expect(text).toContain('Aus 1 zugewiesener Richtlinie ermittelt');
     expect(text).toContain('1 durchgesetzte Funktion');
     expect(text).not.toMatch(/recurrence|duration hours|weekly/i);
   });

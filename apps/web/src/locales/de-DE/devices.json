@@ -1119,7 +1119,7 @@
       "peripheralNoRule": "Für keine Geräteklasse gibt es eine Regel, daher sind Peripheriegeräte erlaubt.",
       "peripheralClassesUnreadable": "Die Regel des Geräts je Geräteklasse konnte nicht gelesen werden. Der Tab „Peripheriegeräte“ zeigt die Regeln, die es erhält."
     },
-    "summaryPolicies_one": "Aus {{count}} zugewiesenen Richtlinie ermittelt",
+    "summaryPolicies_one": "Aus {{count}} zugewiesener Richtlinie ermittelt",
     "summaryPolicies_other": "Aus {{count}} zugewiesenen Richtlinien ermittelt",
     "summaryFeatures_one": "{{count}} durchgesetzte Funktion",
     "summaryFeatures_other": "{{count}} durchgesetzte Funktionen",
