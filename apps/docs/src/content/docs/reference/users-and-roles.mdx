@@ -140,6 +140,43 @@ Role changes, removals, MFA resets and resent invites from these routes follow t
 
 These changes are recorded in the organisation's audit log under the usual actions (`user.invite`, `user.invite.resend`, `user.role.assign`, `user.remove`, `user.mfa_reset`), with `actorScope: "partner"` in the details. The organisation's own administrators with `audit:read` see them.
 
+### Move a team member into an organisation
+
+A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step: `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
+
+```json
+{
+  "orgId": "<org-uuid>",
+  "roleId": "<org-role-uuid>",
+  "siteIds": ["<site-uuid>"],
+  "stepUpGrant": "<grant-uuid>"
+}
+```
+
+Roles and sites follow the same rules as an [invite into an organisation](#invite-someone-into-an-organisation). The answer is `200 { userId, orgId, roleId, siteIds }`.
+
+**What changes.** The person's partner membership is deleted and an organisation membership is created; their account is homed in the organisation. They are signed out everywhere: sessions, refresh tokens, MCP OAuth grants and live remote sessions end. Their password, MFA factors and passkeys stay, so they sign in as before and land in the organisation (under its SSO when the organisation enforces it). Every human API key they created, on any organisation of your partner, is revoked. Keys of organisation service principals they created are left working; the audit row lists them so they can be rotated. Open tickets of other organisations assigned to them are unassigned when they can no longer work them. There is no single call that undoes a move.
+
+**When the move is refused.** Nothing is written, and the response carries a `code`:
+
+| Status | Code | When |
+|---|---|---|
+| `403` | `USER_MOVE_SELF` | You named yourself. |
+| `404` | `NOT_FOUND` | The person is not on your partner team, or you can't reach the organisation. |
+| `403` | `USER_MOVE_PLATFORM_ADMIN` | The person is a platform administrator. |
+| `409` | `USER_MOVE_OTHER_PARTNER` | The person also belongs to another partner, or to an organisation of another partner. |
+| `409` | `USER_MOVE_PARTNER_MISMATCH` | The account is homed under another partner. |
+| `409` | `USER_MOVE_HAS_ORG_MEMBERSHIP` | The person is already a member of one of your organisations (`orgIds` lists them). |
+| `409` | `USER_MOVE_OWNS_SERVICE_PRINCIPALS` | The person owns active partner service principals (`servicePrincipals` lists them). Disable them first: once the owner leaves the team, no key of theirs works. |
+| `409` | `USER_MOVE_NOT_ACTIVE` | The account is invited or disabled. Remove an invited person and invite them into the organisation instead. |
+| `409` | `USER_MOVE_NO_SIGN_IN` | The person has no password and the organisation has no active SSO provider, so they could not sign in. |
+| `403` | `USER_MOVE_OUTRANKED` | The person's partner role is above yours. |
+| `400` / `403` | `VALIDATION_FAILED` / `ACCESS_DENIED` | The role is not an organisation role of this organisation, or is above your own permissions; or `siteIds` is empty or names a site of another organisation. |
+| `403` | `STEP_UP_REQUIRED` | No grant, or one that is stale, used or bound to something else. |
+| `409` | `CONFLICT` | The person's role or your own access changed while the request ran, or the organisation can't take members now. Retry. |
+
+**Audit.** The partner's log gets `user.move_to_org.source`, with the previous partner role and organisation access and the revoked keys. The organisation's log gets `user.move_to_org.target`, with the role, sites and the number of revoked keys on that organisation, and nothing about your other customers. Each revoked key gets an `api_key.revoke` row on its own organisation. A refused move records `user.move_to_org.refused` in the partner's log, except the first request of a step-up flow that carries no grant yet.
+
 ### Self-Service Profile
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.
@@ -740,6 +777,8 @@ Mounted under `/api/v1/orgs`. Partner token with access to every organisation, i
 | `POST` | `/orgs/:orgId/users/:userId/role` | `users:write` + MFA | Give a member another organisation role. |
 | `DELETE` | `/orgs/:orgId/users/:userId` | `users:delete` + MFA | Remove a member from the organisation. |
 | `POST` | `/orgs/:orgId/users/:userId/mfa/reset` | `users:write` + MFA | Clear a member's MFA so they re-enroll at next login. |
+
+`POST /users/:id/move-to-org` (`users:invite` + `users:delete` + MFA + a `user_move_org` step-up grant) moves a partner team member into one of these organisations. See [Move a team member into an organisation](#move-a-team-member-into-an-organisation).
 
 ### Role Endpoints
 

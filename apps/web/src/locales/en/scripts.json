@@ -139,7 +139,6 @@
         "label": "Stop & Notify",
         "description": "If an action cannot be started on a device, the remaining actions do not run on that device, and the channel below is told.",
         "alsoNotified": "Also notified:",
-        "unknownChannel": "Unknown channel ({{id}})",
         "removeChannel": "Stop notifying {{name}}"
       },
       "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
@@ -225,7 +224,13 @@
     "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
     "channels": {
       "loadFailed": "The notification channels could not be loaded."
-    }
+    },
+    "lists": {
+      "reading": "More entries are being read: {{shown}} of {{total}} so far.",
+      "failedPart": "Only {{shown}} of {{total}} entries could be read. The others are not offered here.",
+      "changed": "The list changed while it was read. An entry can be missing."
+    },
+    "notInList": "{{name}} (not in the list)"
   },
   "automationList": {
     "elevated": "Elevated",
@@ -255,6 +260,17 @@
       "lastRun": "Last Run"
     },
     "empty": "No automations found. Try adjusting your search or filters.",
+    "read": {
+      "reading": "Reading the jobs: {{read}} of {{total}} so far.",
+      "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
+      "monitors": "{{count}} of them belong to a monitor and are not listed here.",
+      "monitors_one": "{{count}} of them belongs to a monitor and is not listed here.",
+      "monitors_other": "{{count}} of them belong to a monitor and are not listed here.",
+      "failed": "Only {{read}} of {{total}} jobs could be read. Search, tabs and filters look only in these.",
+      "changed": "The list changed while it was being read. A job can be missing.",
+      "emptySoFar": "No match in the {{read}} jobs read so far. The rest is still being read.",
+      "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
+    },
     "partnerWideTitle": "Partner-wide automation — applies to every organization",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
@@ -407,6 +423,11 @@
       "delete": "Failed to delete automation"
     },
     "loading": "Loading automations...",
+    "refreshFailed": "The list could not be read again. It shows the jobs as they were before.",
+    "link": {
+      "missing": "The job in this link is not here. It was deleted, belongs to a monitor, or you have no access to it.",
+      "failed": "The job in this link could not be read."
+    },
     "title": "Jobs",
     "description": "Scheduled, on-demand, webhook and event-driven automations.",
     "actions": {
@@ -520,7 +541,7 @@
     "relativeTime": {
       "yesterday": "Yesterday {{time}}"
     },
-    "searchPlaceholder": "Search...",
+    "searchPlaceholder": "Search this page…",
     "filters": {
       "allStatus": "All Status",
       "allTime": "All Time",
@@ -547,7 +568,6 @@
       "timeoutCancelTooLate": "Timed out — your stop request arrived too late",
       "cancelFailed": "Stop failed — the device could not stop the process"
     },
-    "summary": "{{shown}} of {{total}}",
     "headers": {
       "script": "Script",
       "started": "Started",
@@ -555,6 +575,10 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "pageOnly": {
+      "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
+      "empty": "No run on this page matches. There can be one on the other pages."
+    },
     "errors": {
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
@@ -565,10 +589,6 @@
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
       "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     }
   },
   "scriptAiInput": {

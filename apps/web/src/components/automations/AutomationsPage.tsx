@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
-import AutomationList, { type Automation } from './AutomationList';
+import AutomationList, { type Automation, type JobListRead } from './AutomationList';
 import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
@@ -23,6 +23,9 @@ import { conversionErrorMessage, listConversions } from './conversion/conversion
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { readWholeList } from '@/lib/readWholeList';
+import { wasNeverSent } from '@/lib/neverSent';
+import { ErrorState } from '../shared/states';
 
 type ModalMode = 'closed' | 'delete' | 'history' | 'run';
 
@@ -120,6 +123,21 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
   };
 }
 
+/**
+ * The single device group a job targets, so that its run history can link to
+ * that group's review list. Partner-wide jobs have none: their groups have no
+ * web review list yet.
+ */
+function targetGroupOf(row: unknown): string | null {
+  if (!isPlainRecord(row) || row.orgId === null) return null;
+  const target = isPlainRecord(row.conditions) ? row.conditions : null;
+  const ids = target?.type === 'groups' && Array.isArray(target.groupIds) ? target.groupIds : [];
+  return ids.length === 1 && typeof ids[0] === 'string' ? ids[0] : null;
+}
+
+/** 1,000 jobs, 100 at a time. The list names the limit when it is reached. */
+const JOB_PAGES_MAX = 10;
+
 /** The conversions list route caps `limit` at 100; 20 pages covers 2,000 live conversions per state. */
 const CONVERSION_PAGE_SIZE = 100;
 const CONVERSION_PAGES_MAX = 20;
@@ -137,9 +155,6 @@ function parseRunsHash(hash: string): HistoryAddress | undefined {
   return automationId ? { automationId, runId: runId || null } : undefined;
 }
 
-/** The session could not be renewed, so the request never left (errors of `stores/auth`). */
-const NEVER_SENT: readonly string[] = ['AuthSessionExpiredError', 'AuthThrottledError', 'AuthRefreshUnavailableError'];
-
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
@@ -152,7 +167,11 @@ export default function AutomationsPage() {
   // the cancel route re-checks this on every request.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [automations, setAutomations] = useState<Automation[]>([]);
-  const targetGroupByAutomation = useRef<Map<string, string>>(new Map());
+  const targetGroupByAutomation = useRef<Map<string, string | null>>(new Map());
+  // How much of the list `automations` is.
+  const [read, setRead] = useState<JobListRead>({ state: 'reading', read: 0, total: 0, hidden: 0 });
+  // The list on screen is a finished one, but reading it again did not succeed.
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -187,46 +206,70 @@ export default function AutomationsPage() {
     setConvertId(null);
   };
 
-  // `background` reloads (after a conversion) keep the page mounted: the
-  // full-page spinner would unmount the banner and the open panel's state.
-  const fetchAutomations = useCallback(async (background = false) => {
-    try {
-      if (!background) setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/automations');
-      if (!response.ok) {
-        throw new Error(stableT('automationsPage.errors.fetch'));
-      }
-      const data = await response.json();
-      const rows = data.data ?? data.automations ?? [];
-      // The target lives in `conditions`; remember the single device group an
-      // automation targets so its run history can link to that group's review list.
-      // Partner-wide automations are skipped: their groups have no web review list yet.
-      const groups = new Map<string, string>();
-      if (Array.isArray(rows)) {
-        for (const row of rows) {
-          if (!isPlainRecord(row) || row.orgId === null) continue;
-          const id = asString(row.id);
-          const target = isPlainRecord(row.conditions) ? row.conditions : null;
-          if (id && target?.type === 'groups' && Array.isArray(target.groupIds) && target.groupIds.length === 1 && typeof target.groupIds[0] === 'string') {
-            groups.set(id, target.groupIds[0]);
-          }
-        }
-      }
-      targetGroupByAutomation.current = groups;
+  // `reading`: an answer is still to come. `settled`: the rows on screen are a
+  // finished read; another one then runs behind them and replaces them at its
+  // end only. `rows`: how many the server sent for what is on screen.
+  const listRef = useRef({ asked: 0, reading: false, settled: false, rows: 0 });
+  const fetchAutomations = useCallback(async () => {
+    const list = listRef.current;
+    const mine = ++list.asked;
+    const wanted = () => mine === list.asked;
+    const behind = list.settled;
+    list.reading = true;
+    setError(undefined);
+    setRefreshFailed(false);
+    if (!behind) {
+      setRead((prev) => ({ ...prev, state: 'reading' }));
+      if (list.rows === 0) setLoading(true);
+    }
+    const show = (rows: unknown[], total: number, state: JobListRead['state']) => {
+      list.rows = rows.length;
+      targetGroupByAutomation.current = new Map(
+        rows.filter(isPlainRecord).map((row) => [asString(row.id) ?? '', targetGroupOf(row)]),
+      );
       // Monitor-managed automations (#5287) are compiled artifacts of their
       // monitor, not Jobs an operator manages here — hide them from the list.
       // (Non-monitor-managed automations still show, including agent-managed
       // ones, which render read-only inline instead of being hidden — #3824.)
-      setAutomations(
-        Array.isArray(rows)
-          ? rows.map((row: unknown) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId)
-          : []
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('automationsPage.errors.generic'));
-    } finally {
+      const jobs = rows.map((row) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId);
+      setAutomations(jobs);
+      setRead({ state, read: rows.length, total, hidden: rows.length - jobs.length });
       setLoading(false);
+    };
+    try {
+      const answer = await readWholeList<unknown>(async (page, limit) => {
+        const response = await fetchWithAuth(`/automations?page=${page}&limit=${limit}`);
+        if (!response.ok) throw new Error(stableT('automationsPage.errors.fetch'));
+        return response.json();
+      }, {
+        id: (row) => (isPlainRecord(row) ? asString(row.id) : undefined) ?? '',
+        maxPages: JOB_PAGES_MAX,
+        aliasKeys: ['automations'],
+        wanted,
+        // Never fewer rows than are on screen already (Retry, a read that started over).
+        onPage: behind ? undefined : (rows, total) => {
+          if (rows.length >= list.rows) show(rows, total ?? rows.length, 'reading');
+        },
+      });
+      if (!answer) return;
+      if (behind && answer.end === 'changed') setRefreshFailed(true);
+      else {
+        show(answer.rows, answer.total, answer.end);
+        list.settled = answer.end !== 'changed';
+      }
+    } catch (err) {
+      if (!wanted()) return;
+      console.warn('[AutomationsPage] could not read the jobs', err);
+      if (behind) setRefreshFailed(true);
+      else {
+        setRead((prev) => ({ ...prev, state: 'failed' }));
+        if (list.rows === 0) setError(err instanceof Error ? err.message : stableT('automationsPage.errors.generic'));
+      }
+    } finally {
+      if (wanted()) {
+        list.reading = false;
+        setLoading(false);
+      }
     }
   }, [stableT]);
 
@@ -257,7 +300,9 @@ export default function AutomationsPage() {
   }, []);
 
   useEffect(() => {
-    fetchAutomations();
+    void fetchAutomations();
+    const list = listRef.current;
+    return () => { list.asked += 1; }; // what is still under way is for nobody
   }, [fetchAutomations]);
 
   useEffect(() => {
@@ -290,7 +335,7 @@ export default function AutomationsPage() {
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
           }).catch((err: unknown) => {
-            neverSent = err instanceof Error && NEVER_SENT.includes(err.name);
+            neverSent = wasNeverSent(err);
             throw err;
           }),
         errorFallback: t('automationsPage.errors.run'),
@@ -306,7 +351,7 @@ export default function AutomationsPage() {
         action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
         duration: RUN_TOAST_MS,
       });
-      void fetchAutomations(true);
+      void fetchAutomations();
     } catch (err) {
       if (err instanceof ActionError && !neverSent && gaveNoAnswer(err.status, err.body)) {
         showToast({
@@ -340,6 +385,9 @@ export default function AutomationsPage() {
       setAutomations(prev =>
         prev.map(a => (a.id === automation.id ? { ...a, enabled } : a))
       );
+      setLinked((prev) => (prev?.job?.id === automation.id ? { ...prev, job: { ...prev.job, enabled } } : prev));
+      // A read that is under way can hold the job as it was before.
+      if (listRef.current.reading) void fetchAutomations();
     } catch (err) {
       handleActionError(err, fallback);
     }
@@ -375,8 +423,10 @@ export default function AutomationsPage() {
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });
-      await fetchAutomations();
+      const deletedId = selectedAutomation.id;
+      setAutomations((prev) => prev.filter((a) => a.id !== deletedId));
       handleCloseModal();
+      void fetchAutomations();
     } catch (err) {
       // runAction already toasted; keep the confirmation modal open so the
       // operator can retry or cancel, and do not refetch as if it succeeded.
@@ -394,9 +444,39 @@ export default function AutomationsPage() {
         onOpen: openConversion,
       }
     : undefined;
-  const panelAutomation = flowsOn && convertId ? automations.find((a) => a.id === convertId) ?? null : null;
-
-  const historyAutomation = history ? automations.find((a) => a.id === history.automationId) ?? null : null;
+  // A link can name a job that no page read so far holds: it is read by itself.
+  const linkedId = history?.automationId ?? (flowsOn ? convertId : null);
+  const listedJob = linkedId ? automations.find((a) => a.id === linkedId) ?? null : null;
+  const [linked, setLinked] = useState<{ id: string; job: Automation | null; groupId: string | null; failed: boolean } | null>(null);
+  const [linkedTry, setLinkedTry] = useState(0);
+  const readsLinked = linkedId !== null && !loading && !error && !listedJob;
+  useEffect(() => {
+    if (!readsLinked || !linkedId) return;
+    let active = true;
+    const answer = (job: Automation | null, groupId: string | null, failed: boolean) => {
+      if (active) setLinked({ id: linkedId, job, groupId, failed });
+    };
+    setLinked((prev) => (prev?.id === linkedId && prev.job ? prev : null));
+    void (async () => {
+      try {
+        const response = await fetchWithAuth(`/automations/${encodeURIComponent(linkedId)}`);
+        if (!response.ok) return answer(null, null, response.status >= 500 || response.status === 429);
+        const body = await response.json();
+        const row = isPlainRecord(body?.automation) ? body.automation : body;
+        const job = isPlainRecord(row) && row.id === linkedId ? toListAutomation(row, stableT) : null;
+        // A monitor's own automation is no job, also not by its address.
+        answer(job?.managedByMonitorId ? null : job, targetGroupOf(row), false);
+      } catch (err) {
+        console.warn('[AutomationsPage] could not read the linked job', err);
+        answer(null, null, true);
+      }
+    })();
+    return () => { active = false; };
+  }, [readsLinked, linkedId, linkedTry, stableT]);
+  const linkedJob = listedJob ?? (linked?.id === linkedId ? linked?.job ?? null : null);
+  const linkProblem = readsLinked && linked?.id === linkedId && !linked?.job ? (linked?.failed ? 'failed' : 'missing') : null;
+  const panelAutomation = flowsOn && convertId && linkedId === convertId ? linkedJob : null;
+  const historyAutomation = history ? linkedJob : null;
 
   if (loading) {
     return (
@@ -448,7 +528,7 @@ export default function AutomationsPage() {
           canWrite={canWrite}
           orgId={currentOrgId}
           onConverted={() => {
-            void fetchAutomations(true);
+            void fetchAutomations();
             void fetchConversions();
           }}
         />
@@ -477,14 +557,28 @@ export default function AutomationsPage() {
         ))}
       </nav>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      {linkProblem && (
+        <ErrorState
+          size="sm"
+          title={t(/* i18n-dynamic */ `automationsPage.link.${linkProblem}`)}
+          onRetry={linkProblem === 'failed' ? () => setLinkedTry((n) => n + 1) : undefined}
+          testId={`automations-link-${linkProblem}`}
+        />
+      )}
+
+      {refreshFailed && (
+        <ErrorState
+          size="sm"
+          title={t('automationsPage.refreshFailed')}
+          onRetry={() => void fetchAutomations()}
+          testId="automations-refresh-failed"
+        />
       )}
 
       <AutomationList
         automations={automations}
+        read={read}
+        onReadAgain={() => void fetchAutomations()}
         onEdit={handleEdit}
         onDelete={handleDelete}
         onRun={handleRun}
@@ -504,8 +598,9 @@ export default function AutomationsPage() {
           canWrite={canWrite}
           onClose={closeConversion}
           onChanged={() => {
-            void fetchAutomations(true);
+            void fetchAutomations();
             void fetchConversions();
+            setLinkedTry((n) => n + 1);
           }}
         />
       )}
@@ -552,7 +647,7 @@ export default function AutomationsPage() {
           automationName={historyAutomation.name}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
-          reviewGroupIdForRun={() => targetGroupByAutomation.current.get(historyAutomation.id) ?? null}
+          reviewGroupIdForRun={() => (listedJob ? targetGroupByAutomation.current.get(historyAutomation.id) : linked?.groupId) ?? null}
         />
       )}
     </div>

@@ -113,7 +113,7 @@ describe('Automation editor channels (#14908)', () => {
       actions: [{ type: 'send_notification', notificationChannelId: GONE }],
       notificationTargets: { channelIds: [GONE] },
     });
-    expect(shown(failureChannel())).toBe(`Unknown channel (${GONE})`);
+    expect(shown(failureChannel())).toBe(`${GONE} (not in the list)`);
   });
 
   it('removes it on purpose', async () => {

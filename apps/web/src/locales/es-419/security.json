@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Decisiones recientes",
       "empty": "Aún no hay solicitudes decididas.",
-      "amongNewest_one": "En la solicitud más reciente",
-      "amongNewest_other": "Entre las {{count}} solicitudes más recientes",
-      "noneAmongNewest_one": "La solicitud más reciente aún no se ha decidido.",
-      "noneAmongNewest_other": "Ninguna de las {{count}} solicitudes más recientes se ha decidido aún."
+      "newest": "{{count}} decisiones recientes, la última primero",
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
     },
     "expires": {
       "expired": "venció"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Líneas de base",
+    "searchPlaceholder": "Buscar nombre de línea de base...",
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar",
@@ -2181,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
+    "searchPlaceholder": "Buscar comprobación, dispositivo o línea de base...",
     "tooltip": "Correcciones automatizadas para comprobaciones fallidas de CIS. Cada uno debe aprobarse antes de su ejecución en el dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos los estados",
@@ -2983,9 +2983,5 @@
     "secretHidden": "oculto (secreto)",
     "variableWithheld": "definido por su variable del inquilino",
     "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
-  },
-  "cisHardeningListCap": {
-    "notice": "Se muestran {{shown}} de {{total}} filas.",
-    "searchHint": "La búsqueda y el orden abarcan solo estas filas."
   }
 }

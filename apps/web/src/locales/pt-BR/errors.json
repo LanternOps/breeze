@@ -97,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Esta solicitação ainda está em andamento. Aguarde um instante e envie novamente.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Nenhuma organização recebeu uma implantação. Envie a solicitação novamente para tentar de novo.",
   "PARTNER_MEMBER_USE_MOVE": "Esta pessoa já está na sua equipe. Use Mover para organização.",
-  "MEMBER_OF_ANOTHER_ORG": "Esta pessoa já é membro de outra organização sua."
+  "MEMBER_OF_ANOTHER_ORG": "Esta pessoa já é membro de outra organização sua.",
+  "USER_MOVE_SELF": "Você não pode mover a si mesmo para uma organização.",
+  "USER_MOVE_PLATFORM_ADMIN": "Um administrador da plataforma não pode ser movido para uma organização.",
+  "USER_MOVE_OTHER_PARTNER": "Esta pessoa também pertence a outro parceiro e não pode ser movida.",
+  "USER_MOVE_PARTNER_MISMATCH": "Esta conta pertence a outro parceiro e não pode ser movida.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Esta pessoa já é membro de uma organização e não pode ser movida.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Esta pessoa é dona de service principals ativos. Desative-os antes de mover esta pessoa.",
+  "USER_MOVE_NOT_ACTIVE": "Só uma conta ativa pode ser movida.",
+  "USER_MOVE_NO_SIGN_IN": "Esta pessoa não tem senha e a organização não tem um provedor de SSO ativo, então ela não conseguiria entrar depois da mudança.",
+  "USER_MOVE_OUTRANKED": "Você não pode mover alguém com um papel acima do seu."
 }

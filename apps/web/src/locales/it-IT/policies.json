@@ -27,16 +27,25 @@
       "complianceStatus": "Stato di conformità",
       "perDeviceEvaluationOfThisPolicyS": "Valutazione per dispositivo delle regole di conformità di questo criterio (rivalutata automaticamente).",
       "coverageNote": "I numeri sono gli ultimi risultati delle regole attuali del criterio. Un dispositivo a cui il criterio non si applica più conserva qui il suo ultimo risultato.",
+      "coverageMspOwnRules": "Questo criterio è gestito dall'MSP: i numeri comprendono i dispositivi che può vedere qui. Contano anche i dispositivi dei criteri che ereditano queste regole.",
+      "coverageMspInheritedRules": "Questo criterio è gestito dall'MSP: i numeri comprendono i dispositivi che può vedere qui. Le regole sono ereditate: contano anche i dispositivi del criterio padre e degli altri criteri che le ereditano.",
+      "noRulesTitle": "Questo criterio non ha regole di conformità",
+      "noRulesDescription": "Aggiunga regole nella funzione Conformità di questo criterio. I risultati appariranno qui.",
+      "notEvaluatedTitle": "Ancora nessuna valutazione",
+      "notEvaluatedDescription": "Assegni questo criterio a dei dispositivi se non si applica ancora a nessuno. I risultati appaiono qui dopo la loro prossima valutazione.",
+      "noneHereTitle": "Nessun risultato per i dispositivi che può vedere qui",
+      "noneHereDescription": "Assegni loro questo criterio se non si applica ancora. I risultati appaiono qui dopo la loro prossima valutazione.",
+      "statuses": {
+        "compliant": "Conforme",
+        "non_compliant": "Non conforme",
+        "pending": "In sospeso",
+        "error": "Errore"
+      },
       "total": "Totale",
-      "compliant": "Conforme",
-      "nonCompliant": "Non conforme",
       "check": "Controllo",
       "lastChecked": "Ultimo controllo",
-      "noComplianceResultsYetAssignThisPolicy": "Non ci sono ancora risultati di conformità. Assegna questo criterio ai dispositivi e aggiungi regole di conformità; lo stato apparirà dopo la prossima valutazione.",
-      "summary": "L'elenco mostra i primi {{shown}} di {{total}} risultati. I numeri comprendono tutti i risultati.",
       "notCollectedProbeLimit": "Non raccolto (limite di rilevamenti)",
-      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio.",
-      "notAvailableForMspManagedPolicy": "Lo stato di conformità non è disponibile qui per un criterio gestito dall'MSP. Per vedere i risultati di un dispositivo per questo criterio, apra la scheda Conformità del dispositivo."
+      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviato",

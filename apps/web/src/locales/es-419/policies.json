@@ -27,16 +27,25 @@
       "complianceStatus": "Estado de cumplimiento",
       "perDeviceEvaluationOfThisPolicyS": "Evaluación por dispositivo de las reglas de cumplimiento de esta política (reevaluada automáticamente).",
       "coverageNote": "Los números son los últimos resultados de las reglas actuales de la política. Un dispositivo que ya no está en la política conserva aquí su último resultado.",
+      "coverageMspOwnRules": "El MSP administra esta política: los números abarcan los dispositivos que usted puede ver aquí. También cuentan los dispositivos de las políticas que heredan estas reglas.",
+      "coverageMspInheritedRules": "El MSP administra esta política: los números abarcan los dispositivos que usted puede ver aquí. Las reglas son heredadas: también cuentan los dispositivos de la política principal y de las demás políticas que las heredan.",
+      "noRulesTitle": "Esta política no tiene reglas de cumplimiento",
+      "noRulesDescription": "Agregue reglas en la función Cumplimiento de esta política. Sus resultados aparecerán aquí.",
+      "notEvaluatedTitle": "Aún no se ha evaluado nada",
+      "notEvaluatedDescription": "Asigne esta política a dispositivos si aún no se aplica a ninguno. Los resultados aparecen aquí después de su próxima evaluación.",
+      "noneHereTitle": "No hay resultados en los dispositivos que puede ver aquí",
+      "noneHereDescription": "Asígneles esta política si aún no se les aplica. Los resultados aparecen aquí después de su próxima evaluación.",
+      "statuses": {
+        "compliant": "Conforme",
+        "non_compliant": "No conforme",
+        "pending": "Pendiente",
+        "error": "Error"
+      },
       "total": "Total",
-      "compliant": "Conforme",
-      "nonCompliant": "No conforme",
       "check": "Comprobar",
       "lastChecked": "Última comprobación",
-      "noComplianceResultsYetAssignThisPolicy": "Aún no hay resultados de cumplimiento. Asigne esta política a dispositivos y agregue reglas de cumplimiento; El estado aparece después de la siguiente evaluación.",
-      "summary": "La lista muestra los primeros {{shown}} de {{total}} resultados. Los números abarcan todos los resultados.",
       "notCollectedProbeLimit": "No recopilado (límite de sondeos)",
-      "notCollectedProbeLimitHint": "La lista de sondeos de cumplimiento de esta organización está llena, por lo que al menos una comprobación de aquí no se recopila. No se evalúa, no genera alertas ni se corrige hasta que la lista tenga espacio.",
-      "notAvailableForMspManagedPolicy": "El estado de cumplimiento no está disponible aquí para una política administrada por el MSP. Para ver los resultados de un dispositivo con esta política, abra la pestaña Cumplimiento del dispositivo."
+      "notCollectedProbeLimitHint": "La lista de sondeos de cumplimiento de esta organización está llena, por lo que al menos una comprobación de aquí no se recopila. No se evalúa, no genera alertas ni se corrige hasta que la lista tenga espacio."
     },
     "configPolicyDetailPage": {
       "archived": "Archivado",

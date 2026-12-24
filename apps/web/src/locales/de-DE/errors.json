@@ -97,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Diese Anfrage läuft noch. Warten Sie einen Moment und senden Sie sie erneut.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Keine Organisation hat eine Bereitstellung erhalten. Senden Sie die Anfrage erneut, um es zu wiederholen.",
   "PARTNER_MEMBER_USE_MOVE": "Diese Person ist bereits in Ihrem Team. Verwenden Sie „In Organisation verschieben“.",
-  "MEMBER_OF_ANOTHER_ORG": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen."
+  "MEMBER_OF_ANOTHER_ORG": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen.",
+  "USER_MOVE_SELF": "Sie können sich nicht selbst in eine Organisation verschieben.",
+  "USER_MOVE_PLATFORM_ADMIN": "Ein Plattformadministrator kann nicht in eine Organisation verschoben werden.",
+  "USER_MOVE_OTHER_PARTNER": "Diese Person gehört auch zu einem anderen Partner und kann nicht verschoben werden.",
+  "USER_MOVE_PARTNER_MISMATCH": "Dieses Konto gehört zu einem anderen Partner und kann nicht verschoben werden.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Diese Person ist bereits Mitglied einer Organisation und kann nicht verschoben werden.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Diese Person besitzt aktive Service Principals. Deaktivieren Sie sie, bevor Sie diese Person verschieben.",
+  "USER_MOVE_NOT_ACTIVE": "Nur ein aktives Konto kann verschoben werden.",
+  "USER_MOVE_NO_SIGN_IN": "Diese Person hat kein Passwort und die Organisation keinen aktiven SSO-Anbieter, daher könnte sie sich nach dem Verschieben nicht anmelden.",
+  "USER_MOVE_OUTRANKED": "Sie können niemanden verschieben, dessen Rolle über Ihrer liegt."
 }

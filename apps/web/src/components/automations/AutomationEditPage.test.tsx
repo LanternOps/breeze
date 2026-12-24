@@ -539,7 +539,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
       mockJobAndChannels(['c1', 'c3']);
       render(<AutomationEditPage automationId="automation-1" />);
       expect(await screen.findByText('Channel c3')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Unknown channel (c2)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying c2 (not in the list)' }));
       await renameAndSave('Renamed');
       expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c1', 'c3'], emails: ['oncall@example.com'] });
     });
@@ -580,7 +580,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
       await open({ notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
       const select = screen.getByTestId<HTMLSelectElement>('automation-failure-channel');
       await waitFor(() => expect(select).toHaveTextContent('Channel c1'));
-      expect(select.selectedOptions[0]).toHaveTextContent('Unknown channel (gone)');
+      expect(select.selectedOptions[0]).toHaveTextContent('gone (not in the list)');
 
       fireEvent.click(screen.getByRole('button', { name: /^Stop Execution/ }));
       save();
