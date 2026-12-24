@@ -3153,7 +3153,8 @@
       "invalidRelay": "aktarıcı seçimi geçersiz",
       "policyNotReady": "Wake-on-LAN ilkesi tarafından engellendi (hazır değil)",
       "policyLookupFailed": "Wake-on-LAN ilkesi denetlenemedi — yeniden deneyin",
-      "other": "uyandırılamadı"
+      "other": "uyandırılamadı",
+      "notAssigned": "henüz bir kuruluşa atanmamış"
     },
     "linkGroup": {
       "spansGroups": "Bu cihazlar zaten farklı bağlantı gruplarında: {{names}}. En fazla bir gruptan cihaz seçin veya önce birinin bağlantısını kaldırın.",

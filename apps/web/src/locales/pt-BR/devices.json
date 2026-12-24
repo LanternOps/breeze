@@ -3153,7 +3153,8 @@
       "invalidRelay": "com seleção de relay inválida",
       "policyNotReady": "bloqueados pela política de Wake-on-LAN (não prontos)",
       "policyLookupFailed": "cuja política de Wake-on-LAN não pôde ser verificada — tente novamente",
-      "other": "não puderam ser ativados"
+      "other": "não puderam ser ativados",
+      "notAssigned": "ainda não atribuídos a uma organização"
     },
     "linkGroup": {
       "spansGroups": "Estes dispositivos já estão em grupos de vínculo diferentes: {{names}}. Selecione dispositivos de no máximo um grupo ou desvincule um primeiro.",

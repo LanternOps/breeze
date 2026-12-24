@@ -575,6 +575,13 @@ describe('deviceActions service', () => {
   });
 
   describe('summarizeBulkWakeFailures', () => {
+    it('says why for the refusals that are not about the network', () => {
+      const failure = (code: string) => ({ deviceId: code, code: code as never, message: 'raw' });
+      expect(summarizeBulkWakeFailures(['TENANT_INACTIVE', 'TENANT_INACTIVE', 'SITE_ACCESS_DENIED', 'DEVICE_PENDING_ASSIGNMENT'].map(failure))).toBe(
+        "1 in a site you cannot access; 1 not assigned to an organization yet; This device's organization or partner is not active. It can only receive removal and stop commands. (2)",
+      );
+    });
+
     it('groups TARGET_ONLINE skips and says an unknown code in one general phrase', () => {
       expect(summarizeBulkWakeFailures([
         { deviceId: 'a', code: 'TARGET_ONLINE', message: 'Online' },

@@ -195,7 +195,7 @@ describe('Security trends', () => {
   it('says that there are no points yet, without a score or a trend, and another period can be read', async () => {
     serve(fetchWithAuth, { '/security/trends?period=90d': trend([point], 71), '/security/trends': trend([], 0) });
     render(<TrendsPage />);
-    expect(await screen.findByTestId('security-trends-not-measured')).toHaveTextContent('No device was measured yet');
+    expect(await screen.findByTestId('security-trends-not-measured')).toHaveTextContent('No device was measured in this period');
     for (const text of ['0', '+0', 'stable']) expect(screen.queryByText(text)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /90 days/i }));
     expect(await screen.findByTestId('security-trends-current-score')).toHaveTextContent('71');

@@ -984,7 +984,7 @@
     "securityTrends": "Security Trends",
     "trend": "Trend",
     "unableToLoadTrendsData": "Unable to load trends data.",
-    "notMeasuredTitle": "No device was measured yet",
+    "notMeasuredTitle": "No device was measured in this period",
     "notMeasuredDescription": "The score appears after a device has sent its security data.",
     "value30Days": "30 Days",
     "value7Days": "7 Days",

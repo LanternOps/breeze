@@ -721,7 +721,7 @@ export default function SsoProviderForm({
           </button>
         )}
 
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-col gap-3 sm:ml-auto sm:flex-row">
           <button
             type="button"
             onClick={onCancel}

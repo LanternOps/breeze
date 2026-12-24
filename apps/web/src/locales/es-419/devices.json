@@ -3153,7 +3153,8 @@
       "invalidRelay": "con selección de agente de retransmisión no válida",
       "policyNotReady": "bloqueados por su política de Wake-on-LAN (no listos)",
       "policyLookupFailed": "cuya política de Wake-on-LAN no se pudo verificar — reintentar",
-      "other": "no se pudieron activar"
+      "other": "no se pudieron activar",
+      "notAssigned": "aún sin asignar a una organización"
     },
     "linkGroup": {
       "spansGroups": "Estos dispositivos ya están en grupos de vinculación distintos: {{names}}. Selecciona dispositivos de un solo grupo como máximo o desvincula uno primero.",

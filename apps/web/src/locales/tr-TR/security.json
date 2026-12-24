@@ -984,7 +984,7 @@
     "securityTrends": "Güvenlik Trendleri",
     "trend": "Trend",
     "unableToLoadTrendsData": "Trend verileri yüklenemiyor.",
-    "notMeasuredTitle": "Henüz hiçbir cihaz ölçülmedi",
+    "notMeasuredTitle": "Bu dönemde hiçbir cihaz ölçülmedi",
     "notMeasuredDescription": "Puan, bir cihaz güvenlik verilerini gönderdikten sonra görünür.",
     "value30Days": "30 Gün",
     "value7Days": "7 Gün",

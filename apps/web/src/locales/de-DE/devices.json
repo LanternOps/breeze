@@ -3153,7 +3153,8 @@
       "invalidRelay": "mit ungültiger Relay-Auswahl",
       "policyNotReady": "durch ihre Wake-on-LAN-Richtlinie blockiert (nicht bereit)",
       "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen",
-      "other": "konnten nicht aufgeweckt werden"
+      "other": "konnten nicht aufgeweckt werden",
+      "notAssigned": "noch keiner Organisation zugeordnet"
     },
     "linkGroup": {
       "spansGroups": "Diese Geräte gehören bereits zu verschiedenen Verknüpfungsgruppen: {{names}}. Wählen Sie Geräte aus höchstens einer Gruppe oder heben Sie zuerst eine Verknüpfung auf.",

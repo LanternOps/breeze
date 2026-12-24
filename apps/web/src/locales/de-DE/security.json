@@ -984,7 +984,7 @@
     "securityTrends": "Sicherheitstrends",
     "trend": "Trend",
     "unableToLoadTrendsData": "Trenddaten können nicht geladen werden.",
-    "notMeasuredTitle": "Noch kein Gerät wurde gemessen",
+    "notMeasuredTitle": "In diesem Zeitraum wurde kein Gerät gemessen",
     "notMeasuredDescription": "Die Bewertung erscheint, sobald ein Gerät seine Sicherheitsdaten gesendet hat.",
     "value30Days": "30 Tage",
     "value7Days": "7 Tage",

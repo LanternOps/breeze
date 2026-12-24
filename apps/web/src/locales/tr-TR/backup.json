@@ -330,8 +330,8 @@
       "fileErrors": "Son yedekleme dosya hatalarıyla tamamlandı",
       "failures_one": "{{count}} başarısız yedekleme",
       "failures_other": "Art arda {{count}} başarısız yedekleme",
-      "unsuccessful_one": "{{count}} sonuçsuz yedekleme",
-      "unsuccessful_other": "Art arda {{count}} sonuçsuz yedekleme",
+      "unsuccessful_one": "{{count}} başarıyla tamamlanmayan yedekleme",
+      "unsuccessful_other": "Art arda {{count}} başarıyla tamamlanmayan yedekleme",
       "lastUnsuccessful": "Son başarısız: {{date}}",
       "completedAt": "Tamamlandı: {{date}}"
     }
