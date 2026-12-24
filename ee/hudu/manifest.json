@@ -39,7 +39,7 @@
   "publicRoutes": [],
   "agentRoutes": false,
   "jobs": [
-    { "id": "hudu-sync", "kind": "cron", "interval": "1h", "description": "Sync Hudu companies, contacts, assets, docs, passwords into Breeze" }
+    { "name": "hudu-sync", "cron": "0 * * * *" }
   ],
   "aiTools": [],
   "tenancy": {
