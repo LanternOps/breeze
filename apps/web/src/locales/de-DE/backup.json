@@ -157,7 +157,6 @@
     "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
     "notStoppable": "Nur wartende und laufende Aufträge können gestoppt werden",
     "viewDetails": "Details anzeigen",
-    "stopManyTitle": "{{count}} Backup-Aufträge stoppen?",
     "stopManyMessage": "{{count}} wartende oder laufende Backup-Aufträge werden gestoppt. Bereits beendete Aufträge bleiben unverändert.",
     "jobDetailsTitle": "Backup-Auftrag auf {{device}}",
     "bulkCode": {
@@ -189,7 +188,26 @@
     "failedCount_other": "{{count}} fehlgeschlagen",
     "failedFilesTooltip": "Dateien, die bei dieser Sicherung fehlgeschlagen sind",
     "filesNotBackedUp_one": "{{count}} Datei nicht gesichert",
-    "filesNotBackedUp_other": "{{count}} Dateien nicht gesichert"
+    "filesNotBackedUp_other": "{{count}} Dateien nicht gesichert",
+    "kind": {
+      "file": "Dateien",
+      "system_image": "System-Image",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Systemstatus"
+    },
+    "trigger": {
+      "scheduled": "Geplant",
+      "manual": "Manuell gestartet",
+      "incremental": "Inkrementell"
+    },
+    "stopTitle_one": "{{count}} Backup-Auftrag stoppen?",
+    "stopTitle_other": "{{count}} Backup-Aufträge stoppen?",
+    "stopOneMessage": "Die wartende oder laufende Sicherung von {{device}} wird gestoppt.",
+    "stopped_one": "{{formatted}} gestoppt",
+    "stopped_other": "{{formatted}} gestoppt",
+    "stoppedOf": "{{stopped}} von {{total}} gestoppt",
+    "alreadyStopped": "Bereits gestoppt"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",
@@ -300,7 +318,11 @@
         "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
       },
       "leftOutHeading": "Ausgelassen:"
-    }
+    },
+    "showRecent": "Letzte anzeigen",
+    "viewAll": "Alle anzeigen",
+    "nothingBackedUpYet": "Es ist noch nichts gesichert.",
+    "setUpBackup": "Backup einrichten"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
@@ -440,13 +462,15 @@
     "filesScanned": "Gescannte Dateien: {{files}}",
     "filesChecked": "Geprüfte Dateien: {{files}}",
     "activePhase": {
-      "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
+      "waiting_for_device": "Wartet, bis sich das Gerät verbindet",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
       "waiting_for_previous_run": "Wartet auf die Freigabe einer unterbrochenen Sicherung",
       "checking": "Bereits hochgeladene Daten werden geprüft",
       "resuming": "Unterbrochene Sicherung wird fortgesetzt",
       "scanning": "Dateien werden durchsucht",
-      "backing_up": "Wird gesichert"
+      "backing_up": "Wird gesichert",
+      "waiting_for_turn": "Wartet, bis sie an der Reihe ist",
+      "sent": "An das Gerät gesendet, wartet auf den Start"
     },
     "activeJobs": {
       "title": "Laufende Sicherung",
@@ -462,7 +486,9 @@
         "mssql": "SQL Server-Sicherung",
         "hyperv": "Hyper-V-Sicherung"
       }
-    }
+    },
+    "lastBackupCancelled": "Die letzte Sicherung wurde abgebrochen",
+    "lastBackupSkipped": "Die letzte geplante Sicherung wurde übersprungen"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Tresorstatus wird geladen...",
@@ -494,7 +520,8 @@
     "unavailableNotice": "Clientseitige Verschlüsselungsschlüssel sind noch nicht verfügbar. Hier aufgeführte Schlüssel werden nicht zum Verschlüsseln von Backups verwendet.",
     "providerEncryptionNote": "Backups werden derzeit vom Speicheranbieter im Ruhezustand verschlüsselt, sofern das Speicherziel dies unterstützt (serverseitige Amazon-S3-Verschlüsselung).",
     "statusActive": "Aktiv",
-    "statusInactive": "Inaktiv"
+    "statusInactive": "Inaktiv",
+    "loadFailed": "Die Verschlüsselungsschlüssel konnten nicht geladen werden"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Laden von Hyper-V-VMs...",
@@ -1755,5 +1782,12 @@
     "confirmVm": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite erstellt die virtuelle Maschine oder ihre Datenträgerdatei noch einmal und kann überschreiben, was die erste geschrieben hat.",
     "confirm": "Weitere Wiederherstellung zulassen",
     "waiting": "Warten auf die Antwort zur Wiederherstellung von {{device}}, gestartet am {{time}}. Bis dahin kann hier keine weitere Wiederherstellung gestartet werden."
+  },
+  "stats": {
+    "total_backups": "Aufträge gesamt",
+    "snapshots": "Snapshots",
+    "success_rate": "Erfolgsquote (24 Std.)",
+    "devices_covered": "Geräte mit Wiederherstellungspunkt",
+    "storage_used": "Belegter Speicher"
   }
 }

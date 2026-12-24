@@ -74,6 +74,7 @@ vi.mock('../../db/schema', () => ({
     configId: 'backup_snapshots.config_id',
     size: 'backup_snapshots.size',
   },
+  sites: { id: 'sites.id', name: 'sites.name' },
   devices: {
     id: 'devices.id',
     orgId: 'devices.org_id',
@@ -204,7 +205,7 @@ describe('backup dashboard routes', () => {
       ]))
       .mockReturnValueOnce(chainMock([{ count: 1 }]))
       .mockReturnValueOnce(chainMock([{ count: 1 }]))
-      .mockReturnValueOnce(chainMock([{ count: 1 }]))
+      .mockReturnValueOnce(chainMock([{ count: 1, deviceIds: [DEVICE_ID] }]))
       .mockReturnValueOnce(chainMock([{ completed: 1, failed: 0, running: 0, pending: 0 }]))
       .mockReturnValueOnce(chainMock([
         makeRecentJob({ deviceId: DEVICE_ID, deviceName: 'Allowed Device' }),
@@ -1493,6 +1494,7 @@ describe('backup dashboard routes', () => {
             transferredSize: null,
             lastProgressAt: null,
             lastKeepaliveAt: new Date('2026-11-05T10:06:00.000Z'),
+            catchUpUntil: new Date('2026-11-06T10:00:00.000Z'),
           }),
           inFlight({ id: 'job-running', seedSeriesId: 'series-1', transferredSize: 0 }),
           inFlight({ id: 'job-done', status: 'completed', completedAt: new Date('2026-11-04T10:00:00.000Z'), startedAt: new Date('2026-11-04T09:00:00.000Z') }),
@@ -1516,7 +1518,8 @@ describe('backup dashboard routes', () => {
         lastKeepaliveAt: '2026-11-05T10:06:00.000Z',
         resumedAt: '2026-11-05T10:02:00.000Z',
       });
-      expect(data.activeJobs[1]).toMatchObject({ seedSeriesId: null, status: 'pending', startedAt: null, resumedAt: null });
+      expect(data.activeJobs[1]).toMatchObject({ seedSeriesId: null, status: 'pending', startedAt: null, resumedAt: null, waitingForDevice: true });
+      expect(data.activeJobs[0].waitingForDevice).toBe(false);
 
       // One grouped query, scoped to the active ids and to resumed write sessions.
       const where = JSON.stringify(sessionsChain.where.mock.calls[0]);
@@ -1917,6 +1920,32 @@ describe('backup dashboard routes', () => {
       expect(body.data.overdueDevices).toEqual([]);
     });
 
+    it('counts devices with a restore point as protected, not devices with a policy', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
+        { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
+        { deviceId: OTHER_DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
+      ]);
+      getProviderCoverageMock.mockResolvedValueOnce(new Map([[FAILING_DEVICE_ID, { covered: true, health: 'healthy' }]]));
+      selectMock
+        .mockReturnValueOnce(chainMock([{ count: 1 }]))
+        .mockReturnValueOnce(chainMock([{ count: 3 }]))
+        .mockReturnValueOnce(chainMock([{ count: 4, deviceIds: [DEVICE_ID, FAILING_DEVICE_ID] }]));
+
+      const { data } = await (await app.request('/backup/dashboard')).json();
+
+      expect(data.totals).toMatchObject({ snapshots: 4, policies: 2 });
+      expect(data.coverage.protectedDevices).toBe(2);
+    });
+
+    it('names the site of an overdue device', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValue([{ deviceId: DEVICE_ID, configId: 'c', featureLinkId: 'f' }]);
+      selectMock.mockReturnValue(chainMock([{ id: DEVICE_ID, displayName: 'PC', status: 'online', siteName: 'Main office' }]));
+      const { data } = await (await app.request('/backup/overdue-devices')).json();
+      expect(data[0]).toMatchObject({ id: DEVICE_ID, siteName: 'Main office' });
+      resolveAllBackupAssignedDevicesMock.mockReset();
+      resolveAllBackupAssignedDevicesMock.mockResolvedValue([]);
+    });
+
     it('counts a provider-covered device as protected', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderCoverageMock.mockResolvedValueOnce(
@@ -2008,7 +2037,7 @@ describe('backup dashboard routes', () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
       selectMock.mockImplementation((...args: unknown[]) => {
         const fields = (args[0] ?? {}) as Record<string, unknown>;
-        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname,status,backupVersion'
+        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname,status,backupVersion,siteName'
           ? [{ id: DEVICE_ID, displayName: null, hostname: 'file-server' }]
           : []);
       });

@@ -157,7 +157,6 @@
     "failedToCancelJob": "İş iptal edilemedi",
     "notStoppable": "Yalnızca sıradaki ve çalışan işler durdurulabilir",
     "viewDetails": "Ayrıntıları göster",
-    "stopManyTitle": "{{count}} yedekleme işi durdurulsun mu?",
     "stopManyMessage": "Sıradaki veya çalışan {{count}} yedekleme işi durdurulacak. Zaten bitmiş işler olduğu gibi kalır.",
     "jobDetailsTitle": "{{device}} üzerindeki yedekleme işi",
     "bulkCode": {
@@ -189,7 +188,26 @@
     "failedCount_other": "{{count}} başarısız oldu",
     "failedFilesTooltip": "Bu yedekleme sırasında başarısız olan dosyalar",
     "filesNotBackedUp_one": "{{count}} dosya yedeklenmedi",
-    "filesNotBackedUp_other": "{{count}} dosya yedeklenmedi"
+    "filesNotBackedUp_other": "{{count}} dosya yedeklenmedi",
+    "kind": {
+      "file": "Dosyalar",
+      "system_image": "Sistem görüntüsü",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Sistem durumu"
+    },
+    "trigger": {
+      "scheduled": "Zamanlanmış",
+      "manual": "Elle başlatıldı",
+      "incremental": "Artımlı"
+    },
+    "stopTitle_one": "{{count}} yedekleme işi durdurulsun mu?",
+    "stopTitle_other": "{{count}} yedekleme işi durdurulsun mu?",
+    "stopOneMessage": "{{device}} cihazının bekleyen veya çalışan yedeklemesi durdurulacak.",
+    "stopped_one": "{{formatted}} durduruldu",
+    "stopped_other": "{{formatted}} durduruldu",
+    "stoppedOf": "{{total}} işten {{stopped}} tanesi durduruldu",
+    "alreadyStopped": "Zaten durdurulmuş"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",
@@ -300,7 +318,11 @@
         "seed_not_due": "İlk yedeklemenin sonraki bölümünün zamanı henüz gelmedi"
       },
       "leftOutHeading": "Dışarıda kalanlar:"
-    }
+    },
+    "showRecent": "Son işleri göster",
+    "viewAll": "Tümünü göster",
+    "nothingBackedUpYet": "Henüz hiçbir şey yedeklenmedi.",
+    "setUpBackup": "Yedeklemeyi ayarla"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",
@@ -440,13 +462,15 @@
     "filesScanned": "Taranan dosyalar: {{files}}",
     "filesChecked": "Kontrol edilen dosyalar: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
+      "waiting_for_device": "Cihazın bağlanması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
       "waiting_for_previous_run": "Kesintiye uğrayan bir çalıştırmanın serbest bırakılması bekleniyor",
       "checking": "Zaten yüklenmiş veriler denetleniyor",
       "resuming": "Yarıda kalan bir yedekleme sürdürülüyor",
       "scanning": "Dosyalar taranıyor",
-      "backing_up": "Yedekleniyor"
+      "backing_up": "Yedekleniyor",
+      "waiting_for_turn": "Sırasını bekliyor",
+      "sent": "Cihaza gönderildi, başlaması bekleniyor"
     },
     "activeJobs": {
       "title": "Yedekleme devam ediyor",
@@ -462,7 +486,9 @@
         "mssql": "SQL Server yedeklemesi",
         "hyperv": "Hyper-V yedeklemesi"
       }
-    }
+    },
+    "lastBackupCancelled": "Son yedekleme iptal edildi",
+    "lastBackupSkipped": "Son zamanlanmış yedekleme atlandı"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Kasa durumu yükleniyor...",
@@ -494,7 +520,8 @@
     "unavailableNotice": "İstemci tarafı şifreleme anahtarları henüz kullanılabilir değil. Burada listelenen anahtarlar hiçbir yedeği şifrelemek için kullanılmaz.",
     "providerEncryptionNote": "Yedekler bugün, hedef destekliyorsa depolama sağlayıcısı tarafından bekleme halinde şifrelenir (Amazon S3 sunucu tarafı şifreleme).",
     "statusActive": "Etkin",
-    "statusInactive": "Etkin değil"
+    "statusInactive": "Etkin değil",
+    "loadFailed": "Şifreleme anahtarları yüklenemedi"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Hyper-V VM'leri yükleniyor...",
@@ -1755,5 +1782,12 @@
     "confirmVm": "İlk geri yükleme çoktan çalışmış veya hâlâ sürüyor olabilir. İkincisi sanal makineyi veya disk dosyasını bir kez daha oluşturur ve ilkinin yazdıklarının üzerine yazabilir.",
     "confirm": "Başka geri yüklemeye izin ver",
     "waiting": "{{device}} için {{time}} tarihinde başlatılan geri yüklemenin yanıtı bekleniyor. O zamana kadar buradan başka geri yükleme başlatılamaz."
+  },
+  "stats": {
+    "total_backups": "Toplam iş",
+    "snapshots": "Anlık görüntüler",
+    "success_rate": "Başarı oranı (24 sa)",
+    "devices_covered": "Geri yükleme noktası olan cihazlar",
+    "storage_used": "Kullanılan depolama"
   }
 }

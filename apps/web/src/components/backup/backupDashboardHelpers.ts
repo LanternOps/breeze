@@ -65,8 +65,7 @@ export type OverdueDevice = {
   id?: string;
   name: string;
   lastBackup?: string;
-  schedule?: string;
-  owner?: string;
+  siteName?: string | null;
   online?: boolean;
   /** A backup of it is pending or running. */
   running?: boolean;

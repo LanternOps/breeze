@@ -9,6 +9,7 @@ import {
   backupConfigs,
   backupJobs,
   backupSnapshots,
+  sites,
   devices,
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   RESTORABLE_BACKUP_JOB_STATUSES,
@@ -27,11 +28,12 @@ import {
   isSkippedBackupMessage,
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
+  stripInternalTagPrefix,
   type ActiveBackupJob,
   type BackupFailureCategory,
   type BackupFailureCause,
 } from '@breeze/shared';
-import { backupJobColumns, backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, isWaitingForDevice, getNextRun, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
 import { loadActiveBackupSelections } from '../../services/backupJobCreation';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
@@ -385,7 +387,7 @@ async function resolveAttentionItems(
         if (!reason && job.errorLog) {
           reason = classifyBackupFailureDetail(job).cause === 'helper_stopped'
             ? HELPER_STOPPED.backup
-            : splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+            : splitReparseSkipNotice(stripInlineIndexDropNote(stripInternalTagPrefix(job.errorLog)).warning).diagnostic;
         }
       }
 
@@ -464,7 +466,7 @@ const overdueDevicesQuerySchema = z.object({
 });
 
 type OverdueDevice = {
-  id: string; name: string; lastBackup: string | null; seeding?: boolean;
+  id: string; name: string; siteName: string | null; lastBackup: string | null; seeding?: boolean;
   online: boolean;
   /** A job for a part of its backup is pending or running. */
   running: boolean;
@@ -494,8 +496,9 @@ async function resolveOverdueDevices(
   if (overdue.length === 0) return { devices: [], total: 0, counts };
 
   const deviceRows = await db
-    .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname, status: devices.status, backupVersion: devices.backupVersion })
+    .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname, status: devices.status, backupVersion: devices.backupVersion, siteName: sites.name })
     .from(devices)
+    .leftJoin(sites, eq(sites.id, devices.siteId))
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, overdue.map((a) => a.deviceId))));
   const deviceById = new Map(deviceRows.map((row) => [row.id, row]));
   const isActive = await loadActiveBackupSelections(orgId);
@@ -516,6 +519,7 @@ async function resolveOverdueDevices(
       device: {
         id,
         name: device?.displayName ?? device?.hostname ?? id.slice(0, 8),
+        siteName: device?.siteName ?? null,
         ...(firstParty.get(id)?.seeding ? { seeding: true } : {}),
         lastBackup,
         online: device?.status === 'online',
@@ -676,7 +680,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
 
   // Run the required aggregation queries in parallel. A failure in any of them
   // is a 500. The optional reads that degrade instead run after this block.
-  const [configCount, jobCount, snapshotCount, last24hStats, storageStats, recentJobsRaw, storageProviders] =
+  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
     await Promise.all([
       db
         .select({ count: sql<number>`count(*)::int` })
@@ -688,12 +692,17 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         .from(backupJobs)
         .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve(0) : db
-        .select({ count: sql<number>`count(*)::int` })
+      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : db
+        .select({
+          count: sql<number>`count(*)::int`,
+          // The devices behind the restore points, without those that are gone.
+          deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where exists (
+            select 1 from ${devices} where ${devices.id} = ${backupSnapshots.deviceId} and ${devices.status} <> 'decommissioned'))`,
+        })
         .from(backupSnapshots)
         .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope,
           sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`))
-        .then((r) => r[0]?.count ?? 0),
+        .then((r) => ({ count: r[0]?.count ?? 0, deviceIds: r[0]?.deviceIds ?? [] })),
       noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
@@ -793,9 +802,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     providerError = true;
   }
 
-  // A device the vendor protects counts as protected even when no first-party
-  // policy is assigned to it (spec D4).
-  const protectedDevices = new Set(assignedDeviceIds);
+  // Protected means there is something to restore: a restore point here, or one
+  // at the vendor, which counts even when no first-party policy is assigned to
+  // the device (spec D4). A policy alone has stored nothing yet.
+  const protectedDevices = new Set(devicesWithRestorePoint);
   for (const [deviceId, coverage] of providerCoverage) {
     if (coverage.covered) protectedDevices.add(deviceId);
   }
@@ -934,6 +944,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     verifiedFiles: j.verifiedFiles ?? null,
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
+    waitingForDevice: isWaitingForDevice(j),
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
     phaseFiles: j.phaseFiles ?? undefined,
     bytesProcessed: j.bytesProcessed ?? undefined,

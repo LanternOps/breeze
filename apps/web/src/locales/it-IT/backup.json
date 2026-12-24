@@ -157,7 +157,6 @@
     "failedToCancelJob": "Impossibile annullare il processo",
     "notStoppable": "Solo i processi in coda e in esecuzione possono essere interrotti",
     "viewDetails": "Mostra dettagli",
-    "stopManyTitle": "Interrompere {{count}} processi di backup?",
     "stopManyMessage": "{{count}} processi di backup in coda o in esecuzione verranno interrotti. I processi già terminati restano invariati.",
     "jobDetailsTitle": "Processo di backup su {{device}}",
     "bulkCode": {
@@ -189,7 +188,26 @@
     "failedCount_other": "{{count}} non riusciti",
     "failedFilesTooltip": "File non riusciti durante questo backup",
     "filesNotBackedUp_one": "{{count}} file non salvato",
-    "filesNotBackedUp_other": "{{count}} file non salvati"
+    "filesNotBackedUp_other": "{{count}} file non salvati",
+    "kind": {
+      "file": "File",
+      "system_image": "Immagine di sistema",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Stato del sistema"
+    },
+    "trigger": {
+      "scheduled": "Pianificato",
+      "manual": "Avviato manualmente",
+      "incremental": "Incrementale"
+    },
+    "stopTitle_one": "Interrompere {{count}} processo di backup?",
+    "stopTitle_other": "Interrompere {{count}} processi di backup?",
+    "stopOneMessage": "Il backup di {{device}}, in coda o in esecuzione, verrà interrotto.",
+    "stopped_one": "{{formatted}} interrotto",
+    "stopped_other": "{{formatted}} interrotti",
+    "stoppedOf": "{{stopped}} di {{total}} interrotti",
+    "alreadyStopped": "Già interrotti"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",
@@ -300,7 +318,11 @@
         "seed_not_due": "La prossima parte del primo backup non è ancora prevista"
       },
       "leftOutHeading": "Esclusi:"
-    }
+    },
+    "showRecent": "Mostra recenti",
+    "viewAll": "Mostra tutti",
+    "nothingBackedUpYet": "Non è ancora stato eseguito alcun backup.",
+    "setUpBackup": "Configura il backup"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",
@@ -440,13 +462,15 @@
     "filesScanned": "File analizzati: {{files}}",
     "filesChecked": "File controllati: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
+      "waiting_for_device": "In attesa che il dispositivo si connetta",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
       "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
       "checking": "Controllo dei dati già caricati",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
-      "backing_up": "Backup in esecuzione"
+      "backing_up": "Backup in esecuzione",
+      "waiting_for_turn": "In attesa del proprio turno",
+      "sent": "Inviato al dispositivo, in attesa dell'avvio"
     },
     "activeJobs": {
       "title": "Backup in corso",
@@ -462,7 +486,9 @@
         "mssql": "Backup di SQL Server",
         "hyperv": "Backup di Hyper-V"
       }
-    }
+    },
+    "lastBackupCancelled": "L'ultimo backup è stato annullato",
+    "lastBackupSkipped": "L'ultimo backup pianificato è stato saltato"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Caricamento stato vault...",
@@ -494,7 +520,8 @@
     "unavailableNotice": "Le chiavi di crittografia lato client non sono ancora disponibili. Le chiavi elencate qui non vengono usate per crittografare alcun backup.",
     "providerEncryptionNote": "Oggi i backup sono crittografati a riposo dal provider di archiviazione, quando la destinazione lo supporta (crittografia lato server di Amazon S3).",
     "statusActive": "Attiva",
-    "statusInactive": "Inattiva"
+    "statusInactive": "Inattiva",
+    "loadFailed": "Impossibile caricare le chiavi di crittografia"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Caricamento VM Hyper-V...",
@@ -1755,5 +1782,12 @@
     "confirmVm": "Il primo ripristino potrebbe essere già stato eseguito o essere ancora in corso. Un secondo crea un’altra volta la macchina virtuale o il suo file disco e può sovrascrivere ciò che ha scritto il primo.",
     "confirm": "Consenti un altro ripristino",
     "waiting": "In attesa della risposta per il ripristino di {{device}} avviato il {{time}}. Fino ad allora qui non è possibile avviare un altro ripristino."
+  },
+  "stats": {
+    "total_backups": "Processi totali",
+    "snapshots": "Snapshot",
+    "success_rate": "Tasso di successo (24 ore)",
+    "devices_covered": "Dispositivi con un punto di ripristino",
+    "storage_used": "Spazio utilizzato"
   }
 }

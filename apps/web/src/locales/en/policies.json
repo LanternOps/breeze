@@ -553,7 +553,17 @@
         "lockDestinationsDenied": "You are not allowed to read the backup destinations, so it is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
         "providerLockOnceRead": "Whether provider-enforced WORM can be chosen is known once the backup destinations are read.",
         "destinationsNotReadNotSaved": "The backup destinations were not read when you pressed Save, so the chosen destination and lock could not be checked. Save again once they are read.",
-        "lockPerOrganization": "The default destination of each organization decides whether its provider supports the chosen lock. This is not checked here."
+        "lockPerOrganization": "The default destination of each organization decides whether its provider supports the chosen lock. This is not checked here.",
+        "lastTestFailed": "Last test failed",
+        "testReason": {
+          "host_not_found": "The server name of the storage endpoint could not be found. Check the endpoint for a typing error.",
+          "refused": "The storage server refused the connection. Check the endpoint and its port.",
+          "unreachable": "The storage server could not be reached.",
+          "timeout": "The storage server did not answer in time.",
+          "certificate": "The certificate of the storage server could not be verified.",
+          "access_denied": "The storage refused the access key. Check the key, its secret and its rights on the bucket.",
+          "bucket_not_found": "The bucket was not found. Check its name and region."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",

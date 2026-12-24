@@ -22,7 +22,7 @@ import ReparseSkipNotice from './ReparseSkipNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
-import { type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
+import { derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
@@ -42,6 +42,9 @@ type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' 
 
 type BackupJobRaw = JobPhaseFields & LaterPartFields & {
   autoRefusal?: string | null;
+  /** Absent on an older API during a rolling deploy, like `waitingForDevice`. */
+  kind?: string | null;
+  waitingForDevice?: boolean;
   seedSeriesId?: string | null;
   id: string;
   type: string;
@@ -87,6 +90,8 @@ type BackupJob = JobPhaseFields & LaterPartFields & {
   deviceHostname?: string | null;
   configName: string;
   type: string;
+  kind: JobKind | null;
+  waitingForDevice?: boolean;
   status: JobStatus;
   startedAt: string | null;
   completedAt: string | null;
@@ -118,8 +123,14 @@ type BackupJob = JobPhaseFields & LaterPartFields & {
   writerPhase?: 'waiting_for_previous_writer';
 };
 
+type JobKind = 'file' | 'system_image' | 'mssql' | 'hyperv';
+const KINDS: readonly string[] = ['file', 'system_image', 'system_state', 'mssql', 'hyperv'] satisfies JobKind[];
+const TRIGGERS: readonly string[] = ['scheduled', 'manual', 'incremental'];
+
 // Poll the jobs list while any job is running so progress/speed stay live.
 const POLL_MS = 5000;
+// A queued job can wait for hours, so a list with nothing running polls slower.
+const QUEUED_POLL_MS = 15_000;
 // Statuses a job can no longer leave — used to reconcile optimistic cancels
 // against a possibly-stale poll response.
 const TERMINAL_STATUSES: readonly JobStatus[] = ['checkpointed', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'];
@@ -234,6 +245,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     deviceHostname: raw.deviceHostname,
     configName: raw.configName ?? '--',
     type: raw.type ?? '--',
+    kind: KINDS.includes(raw.kind ?? '') ? raw.kind as JobKind : null,
+    waitingForDevice: raw.waitingForDevice,
     status,
     startedAt: raw.startedAt ?? null,
     completedAt: raw.completedAt ?? null,
@@ -364,14 +377,18 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     fetchJobs();
   }, [fetchJobs, readAgain]);
 
-  // Poll while any job is running so live progress and speed keep updating.
-  const hasRunning = useMemo(() => jobs.some((job) => job.status === 'running'), [jobs]);
+  // Poll while any job is running or queued: progress and speed keep updating,
+  // and a queued job that starts shows it without a reload.
+  const pollMs = useMemo(
+    () => (jobs.some((job) => job.status === 'running') ? POLL_MS : jobs.some((job) => job.status === 'queued') ? QUEUED_POLL_MS : null),
+    [jobs],
+  );
   useEffect(() => {
-    if (hasRunning && !pollRef.current) {
+    if (pollMs !== null && !pollRef.current) {
       pollRef.current = setInterval(() => {
         void fetchJobs();
-      }, POLL_MS);
-    } else if (!hasRunning && pollRef.current) {
+      }, pollMs);
+    } else if (pollMs === null && pollRef.current) {
       clearInterval(pollRef.current);
       pollRef.current = null;
     }
@@ -381,7 +398,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         pollRef.current = null;
       }
     };
-  }, [hasRunning, fetchJobs]);
+  }, [pollMs, fetchJobs]);
 
 
   const onBeginStop = useCallback((jobId: string) => {
@@ -436,8 +453,10 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     }
   }, [view.job, jobs, jobDetails, loadingDetailsId, openDetails]);
 
+  const [bulkStops, setBulkStops] = useState(0);
   const { actions, element: actionsElement } = useBackupJobActions({
     rows: jobs,
+    onBulkStopped: () => setBulkStops((n) => n + 1),
     onStopped,
     onStopFailed,
     onBeginStop,
@@ -489,6 +508,8 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     return { isRunning, percent, speedBps, showFiles, isStalled, stalledMinutes, etaMs, phase, waitLabel };
   };
 
+  const kindLabel = (job: BackupJob) => (job.kind ? t(/* i18n-dynamic */ `backupJobList.kind.${job.kind}`) : null);
+
   const columns: ListColumn<BackupJob>[] = [
     {
       id: 'device',
@@ -513,9 +534,18 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       id: 'type',
       label: t('backupJobList.type'),
       sortKey: 'type',
-      exportValue: (job) => job.type,
+      exportValue: (job) => kindLabel(job) ?? job.type,
       card: 'field',
-      cell: (job) => <span className="capitalize text-muted-foreground">{job.type}</span>,
+      cell: (job) => {
+        const kind = kindLabel(job);
+        const trigger = TRIGGERS.includes(job.type) ? t(/* i18n-dynamic */ `backupJobList.trigger.${job.type}`) : job.type;
+        return (
+          <div>
+            {kind && <p data-testid="backup-job-kind">{kind}</p>}
+            <p className={cn('text-muted-foreground', kind && 'text-xs')}>{trigger}</p>
+          </div>
+        );
+      },
     },
     {
       id: 'status',
@@ -548,6 +578,11 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
               >
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('backupJobList.failedCount', { count: job.errorCount })}
+              </span>
+            )}
+            {job.status === 'queued' && (
+              <span data-testid="backup-job-queued-wait" className="text-xs text-muted-foreground">
+                {t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${derivePendingPhase(job)}`)}
               </span>
             )}
             {waitLabel && (
@@ -701,6 +736,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         actions={actions}
         bulkEmptyHint={t('backupJobList.notStoppable')}
         narrowKey={JSON.stringify([view.config])}
+        selectionKey={String(bulkStops)}
         toolbar={(api) => (
           <div className="grid w-full gap-3 md:grid-cols-3">
             <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">

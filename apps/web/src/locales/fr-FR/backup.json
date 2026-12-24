@@ -157,7 +157,6 @@
     "failedToCancelJob": "Échec de l'annulation de la tâche",
     "notStoppable": "Seules les tâches en attente et en cours peuvent être arrêtées",
     "viewDetails": "Afficher les détails",
-    "stopManyTitle": "Arrêter {{count}} tâches de sauvegarde ?",
     "stopManyMessage": "{{count}} tâches de sauvegarde en attente ou en cours seront arrêtées. Les tâches déjà terminées restent telles quelles.",
     "jobDetailsTitle": "Tâche de sauvegarde sur {{device}}",
     "bulkCode": {
@@ -189,7 +188,26 @@
     "failedCount_other": "{{count}} en échec",
     "failedFilesTooltip": "Fichiers en échec lors de cette sauvegarde",
     "filesNotBackedUp_one": "{{count}} fichier non sauvegardé",
-    "filesNotBackedUp_other": "{{count}} fichiers non sauvegardés"
+    "filesNotBackedUp_other": "{{count}} fichiers non sauvegardés",
+    "kind": {
+      "file": "Fichiers",
+      "system_image": "Image système",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "État du système"
+    },
+    "trigger": {
+      "scheduled": "Planifiée",
+      "manual": "Lancée manuellement",
+      "incremental": "Incrémentielle"
+    },
+    "stopTitle_one": "Arrêter {{count}} tâche de sauvegarde ?",
+    "stopTitle_other": "Arrêter {{count}} tâches de sauvegarde ?",
+    "stopOneMessage": "La sauvegarde de {{device}}, en attente ou en cours, sera arrêtée.",
+    "stopped_one": "{{formatted}} arrêtée",
+    "stopped_other": "{{formatted}} arrêtées",
+    "stoppedOf": "{{stopped}} sur {{total}} arrêtées",
+    "alreadyStopped": "Déjà arrêtées"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",
@@ -300,7 +318,11 @@
         "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
       },
       "leftOutHeading": "Non inclus :"
-    }
+    },
+    "showRecent": "Afficher les récentes",
+    "viewAll": "Tout afficher",
+    "nothingBackedUpYet": "Rien n'est encore sauvegardé.",
+    "setUpBackup": "Configurer la sauvegarde"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",
@@ -440,13 +462,15 @@
     "filesScanned": "Fichiers analysés: {{files}}",
     "filesChecked": "Fichiers vérifiés: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
+      "waiting_for_device": "En attente de la connexion de l'appareil",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
       "waiting_for_previous_run": "En attente de la libération d’une exécution interrompue",
       "checking": "Vérification des données déjà envoyées",
       "resuming": "Reprise d’une sauvegarde interrompue",
       "scanning": "Analyse des fichiers",
-      "backing_up": "Sauvegarde en cours"
+      "backing_up": "Sauvegarde en cours",
+      "waiting_for_turn": "En attente de son tour",
+      "sent": "Envoyée à l'appareil, en attente de démarrage"
     },
     "activeJobs": {
       "title": "Sauvegarde en cours d’exécution",
@@ -462,7 +486,9 @@
         "mssql": "Sauvegarde SQL Server",
         "hyperv": "Sauvegarde Hyper-V"
       }
-    }
+    },
+    "lastBackupCancelled": "La dernière sauvegarde a été annulée",
+    "lastBackupSkipped": "La dernière sauvegarde planifiée a été ignorée"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Chargement de l’état du coffre...",
@@ -494,7 +520,8 @@
     "unavailableNotice": "Les clés de chiffrement côté client ne sont pas encore disponibles. Les clés listées ici ne servent à chiffrer aucune sauvegarde.",
     "providerEncryptionNote": "Aujourd'hui, les sauvegardes sont chiffrées au repos par le fournisseur de stockage, lorsque la destination le prend en charge (chiffrement côté serveur d'Amazon S3).",
     "statusActive": "Active",
-    "statusInactive": "Inactive"
+    "statusInactive": "Inactive",
+    "loadFailed": "Les clés de chiffrement n'ont pas pu être chargées"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Chargement des Hyper-V VMs...",
@@ -1755,5 +1782,12 @@
     "confirmVm": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde crée à nouveau la machine virtuelle ou son fichier de disque et peut écraser ce que la première a écrit.",
     "confirm": "Autoriser une autre restauration",
     "waiting": "En attente de la réponse pour la restauration de {{device}} lancée le {{time}}. D’ici là, aucune autre restauration ne peut être lancée ici."
+  },
+  "stats": {
+    "total_backups": "Total des tâches",
+    "snapshots": "Instantanés",
+    "success_rate": "Taux de réussite (24 h)",
+    "devices_covered": "Appareils avec un point de restauration",
+    "storage_used": "Stockage utilisé"
   }
 }

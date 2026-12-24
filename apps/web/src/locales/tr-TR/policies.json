@@ -553,7 +553,17 @@
         "lockDestinationsDenied": "Yedekleme hedeflerini okuma izniniz yok, bu nedenle sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
         "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM’un seçilip seçilemeyeceği, yedekleme hedefleri okunduktan sonra belli olur.",
         "destinationsNotReadNotSaved": "Kaydet’e bastığınızda yedekleme hedefleri okunmamıştı, bu nedenle seçilen hedef ve kilit denetlenemedi. Hedefler okunduktan sonra yeniden kaydedin.",
-        "lockPerOrganization": "Sağlayıcının seçilen kilidi destekleyip desteklemediğini her kuruluşun varsayılan hedefi belirler. Bu burada denetlenmez."
+        "lockPerOrganization": "Sağlayıcının seçilen kilidi destekleyip desteklemediğini her kuruluşun varsayılan hedefi belirler. Bu burada denetlenmez.",
+        "lastTestFailed": "Son test başarısız",
+        "testReason": {
+          "host_not_found": "Depolama uç noktasının sunucu adı bulunamadı. Yazım hatası olup olmadığını denetleyin.",
+          "refused": "Depolama sunucusu bağlantıyı reddetti. Uç noktayı ve bağlantı noktasını denetleyin.",
+          "unreachable": "Depolama sunucusuna ulaşılamadı.",
+          "timeout": "Depolama sunucusu zamanında yanıt vermedi.",
+          "certificate": "Depolama sunucusunun sertifikası doğrulanamadı.",
+          "access_denied": "Depolama, erişim anahtarını reddetti. Anahtarı, gizli anahtarını ve bucket üzerindeki izinlerini denetleyin.",
+          "bucket_not_found": "Bucket bulunamadı. Adını ve bölgesini denetleyin."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",

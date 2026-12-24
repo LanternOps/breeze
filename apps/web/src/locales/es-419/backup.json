@@ -157,7 +157,6 @@
     "failedToCancelJob": "No se pudo cancelar el trabajo",
     "notStoppable": "Solo se pueden detener los trabajos en cola y en ejecución",
     "viewDetails": "Ver detalles",
-    "stopManyTitle": "¿Detener {{count}} trabajos de copia de seguridad?",
     "stopManyMessage": "Se detendrán {{count}} trabajos de copia de seguridad en cola o en ejecución. Los trabajos que ya terminaron no cambian.",
     "jobDetailsTitle": "Trabajo de copia de seguridad en {{device}}",
     "bulkCode": {
@@ -189,7 +188,26 @@
     "failedCount_other": "{{count}} con errores",
     "failedFilesTooltip": "Archivos que fallaron durante esta copia de seguridad",
     "filesNotBackedUp_one": "{{count}} archivo no respaldado",
-    "filesNotBackedUp_other": "{{count}} archivos no respaldados"
+    "filesNotBackedUp_other": "{{count}} archivos no respaldados",
+    "kind": {
+      "file": "Archivos",
+      "system_image": "Imagen del sistema",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Estado del sistema"
+    },
+    "trigger": {
+      "scheduled": "Programada",
+      "manual": "Iniciada manualmente",
+      "incremental": "Incremental"
+    },
+    "stopTitle_one": "¿Detener {{count}} trabajo de copia de seguridad?",
+    "stopTitle_other": "¿Detener {{count}} trabajos de copia de seguridad?",
+    "stopOneMessage": "Se detendrá la copia de seguridad en cola o en curso de {{device}}.",
+    "stopped_one": "{{formatted}} detenido",
+    "stopped_other": "{{formatted}} detenidos",
+    "stoppedOf": "{{stopped}} de {{total}} detenidos",
+    "alreadyStopped": "Ya se habían detenido"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -300,7 +318,11 @@
         "seed_not_due": "La siguiente parte de la primera copia de seguridad aún no corresponde"
       },
       "leftOutHeading": "Quedan fuera:"
-    }
+    },
+    "showRecent": "Mostrar recientes",
+    "viewAll": "Ver todos",
+    "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
+    "setUpBackup": "Configurar copias de seguridad"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",
@@ -440,13 +462,15 @@
     "filesScanned": "Archivos analizados: {{files}}",
     "filesChecked": "Archivos comprobados: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Enviado al dispositivo, esperando a que comience",
+      "waiting_for_device": "Esperando a que el dispositivo se conecte",
       "queued_on_device": "Esperando a que termine otro respaldo en este dispositivo",
       "waiting_for_previous_run": "Esperando a que se libere una ejecución interrumpida",
       "checking": "Comprobando datos ya subidos",
       "resuming": "Reanudando un respaldo interrumpido",
       "scanning": "Analizando archivos",
-      "backing_up": "Respaldando"
+      "backing_up": "Respaldando",
+      "waiting_for_turn": "Esperando su turno",
+      "sent": "Enviado al dispositivo, esperando a que comience"
     },
     "activeJobs": {
       "title": "Respaldo en curso",
@@ -462,7 +486,9 @@
         "mssql": "Respaldo de SQL Server",
         "hyperv": "Respaldo de Hyper-V"
       }
-    }
+    },
+    "lastBackupCancelled": "La última copia de seguridad se canceló",
+    "lastBackupSkipped": "La última copia de seguridad programada se omitió"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Cargando estado de la bóveda...",
@@ -494,7 +520,8 @@
     "unavailableNotice": "Las claves de cifrado del lado del cliente aún no están disponibles. Las claves que aparecen aquí no se usan para cifrar ninguna copia de seguridad.",
     "providerEncryptionNote": "Hoy, las copias de seguridad las cifra en reposo el proveedor de almacenamiento, cuando el destino lo admite (cifrado del lado del servidor de Amazon S3).",
     "statusActive": "Activa",
-    "statusInactive": "Inactiva"
+    "statusInactive": "Inactiva",
+    "loadFailed": "No se pudieron cargar las claves de cifrado"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Cargando máquinas virtuales Hyper-V...",
@@ -1755,5 +1782,12 @@
     "confirmVm": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda crea otra vez la máquina virtual o su archivo de disco y puede sobrescribir lo que escribió la primera.",
     "confirm": "Permitir otra restauración",
     "waiting": "Esperando la respuesta de la restauración de {{device}} iniciada el {{time}}. Hasta entonces no se puede iniciar aquí otra restauración."
+  },
+  "stats": {
+    "total_backups": "Trabajos totales",
+    "snapshots": "Instantáneas",
+    "success_rate": "Tasa de éxito (24 h)",
+    "devices_covered": "Dispositivos con punto de restauración",
+    "storage_used": "Almacenamiento usado"
   }
 }

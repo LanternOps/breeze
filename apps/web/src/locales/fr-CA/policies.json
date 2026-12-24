@@ -553,7 +553,17 @@
         "lockDestinationsDenied": "Vous n’êtes pas autorisé à lire les destinations de sauvegarde, on ne sait donc pas si le fournisseur prend en charge le verrouillage choisi. Le verrouillage reste tel qu’il est enregistré.",
         "providerLockOnceRead": "On saura si le WORM imposé par le fournisseur peut être choisi une fois les destinations de sauvegarde lues.",
         "destinationsNotReadNotSaved": "Les destinations de sauvegarde n’étaient pas lues au moment de l’enregistrement, la destination et le verrouillage choisis n’ont donc pas pu être vérifiés. Enregistrez de nouveau une fois qu’elles sont lues.",
-        "lockPerOrganization": "La destination par défaut de chaque organisation détermine si son fournisseur prend en charge le verrouillage choisi. Cela n’est pas vérifié ici."
+        "lockPerOrganization": "La destination par défaut de chaque organisation détermine si son fournisseur prend en charge le verrouillage choisi. Cela n’est pas vérifié ici.",
+        "lastTestFailed": "Échec du dernier test",
+        "testReason": {
+          "host_not_found": "Le nom du serveur du point de terminaison est introuvable. Vérifiez qu'il est bien écrit.",
+          "refused": "Le serveur de stockage a refusé la connexion. Vérifiez le point de terminaison et son port.",
+          "unreachable": "Le serveur de stockage est injoignable.",
+          "timeout": "Le serveur de stockage n'a pas répondu à temps.",
+          "certificate": "Le certificat du serveur de stockage n'a pas pu être vérifié.",
+          "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
+          "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",

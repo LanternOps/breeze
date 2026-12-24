@@ -608,6 +608,44 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText(/Backup health looks good/)).toBeTruthy();
   });
 
+  it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0 }, totals: { jobs: 0, snapshots: 0 },
+    });
+    render(<BackupDashboard />);
+    const notes = await screen.findAllByTestId('backup-nothing-yet');
+    expect(notes).toHaveLength(2);
+    for (const note of notes) {
+      expect(note).toHaveTextContent('Nothing is backed up yet');
+      expect(within(note).getByRole('link')).toHaveAttribute('href', '/backup#profiles');
+    }
+    expect(screen.queryByText(/Nothing overdue/)).toBeNull();
+    expect(screen.queryByText(/Backup health looks good/)).toBeNull();
+    expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
+  });
+
+  it('shows the reason of a recent job without internal tags, and the site of an overdue device', async () => {
+    serveOverview({
+      overdueDevices: [
+        { id: 'd1', name: 'PC-1', siteName: 'Main office', lastBackup: null },
+        { id: 'd2', name: 'PC-2', lastBackup: null },
+      ],
+      attentionItems: [],
+      recentJobs: [
+        { id: 'j1', deviceName: 'Alpha', status: 'failed', errorLog: '[stale-backup-reaper] No progress for 30 minutes' },
+        { id: 'j2', deviceName: 'Beta', status: 'cancelled', errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)' },
+      ],
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByText('No progress for 30 minutes')).toBeTruthy();
+    expect(screen.queryByText(/stale-backup-reaper/)).toBeNull();
+    expect(screen.queryByText(/2026-12-08T06/)).toBeNull();
+    expect(screen.getByText(/Skipped: previous run still running/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
+    expect(screen.getByText('Main office')).toBeTruthy();
+    expect(screen.queryByText(/Unassigned/)).toBeNull();
+  });
+
   it('shows no success rate, not 0%, when nothing finished in 24 hours (F22)', async () => {
     serveOverview({ jobsLast24h: { completed: 0, failed: 0, partial: 0, running: 1, queued: 0 } });
     render(<BackupDashboard />);
@@ -805,7 +843,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    await screen.findByText('Success Rate (24h)');
+    await screen.findByText('Success rate (24h)');
     // 1 completed of (1 completed + 1 partial) = 50%, not 100%.
     expect(screen.getByText('50%')).toBeTruthy();
   });
@@ -1076,7 +1114,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    await screen.findByText('Success Rate (24h)');
+    await screen.findByText('Success rate (24h)');
     // (1 completed + 1 completed_with_errors) of 2 total = 100%.
     expect(screen.getByText('100%')).toBeTruthy();
   });

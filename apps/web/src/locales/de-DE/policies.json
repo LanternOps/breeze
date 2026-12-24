@@ -553,7 +553,17 @@
         "lockDestinationsDenied": "Sie dürfen die Sicherungsziele nicht lesen, daher ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt. Die Sperre bleibt, wie sie gespeichert ist.",
         "providerLockOnceRead": "Ob die vom Speicheranbieter erzwungene WORM-Sperre gewählt werden kann, steht fest, sobald die Sicherungsziele gelesen sind.",
         "destinationsNotReadNotSaved": "Die Sicherungsziele waren beim Speichern noch nicht gelesen, daher konnten das gewählte Ziel und die Sperre nicht geprüft werden. Speichern Sie erneut, sobald sie gelesen sind.",
-        "lockPerOrganization": "Das Standardziel jeder Organisation entscheidet, ob ihr Anbieter die gewählte Sperre unterstützt. Das wird hier nicht geprüft."
+        "lockPerOrganization": "Das Standardziel jeder Organisation entscheidet, ob ihr Anbieter die gewählte Sperre unterstützt. Das wird hier nicht geprüft.",
+        "lastTestFailed": "Letzter Test fehlgeschlagen",
+        "testReason": {
+          "host_not_found": "Der Servername des Speicher-Endpunkts wurde nicht gefunden. Prüfen Sie den Endpunkt auf Tippfehler.",
+          "refused": "Der Speicherserver hat die Verbindung abgelehnt. Prüfen Sie den Endpunkt und den Port.",
+          "unreachable": "Der Speicherserver ist nicht erreichbar.",
+          "timeout": "Der Speicherserver hat nicht rechtzeitig geantwortet.",
+          "certificate": "Das Zertifikat des Speicherservers konnte nicht überprüft werden.",
+          "access_denied": "Der Speicher hat den Zugriffsschlüssel abgelehnt. Prüfen Sie den Schlüssel, das Geheimnis und die Rechte für den Bucket.",
+          "bucket_not_found": "Der Bucket wurde nicht gefunden. Prüfen Sie Name und Region."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",

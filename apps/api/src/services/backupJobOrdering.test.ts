@@ -5,6 +5,8 @@ vi.mock('../db/schema', () => ({
     id: 'backup_jobs.id',
     startedAt: 'backup_jobs.started_at',
     createdAt: 'backup_jobs.created_at',
+    status: 'backup_jobs.status',
+    errorLog: 'backup_jobs.error_log',
   },
 }));
 
@@ -21,9 +23,10 @@ const {
 
 /** Renders a mocked drizzle order term to a comparable string. */
 function render(term: any): string {
+  if (typeof term === 'string') return term;
   if (term.op === 'desc') return `${term.value} desc`;
   return term.strings
-    .map((s: string, i: number) => s + (i < term.values.length ? String(term.values[i]) : ''))
+    .map((s: string, i: number) => s + (i < term.values.length ? render(term.values[i]) : ''))
     .join('')
     .trim();
 }
@@ -38,21 +41,11 @@ function job(overrides: Partial<{ id: string; startedAt: Date | null; createdAt:
 }
 
 describe('latestBackupRunOrderBy', () => {
-  it('orders by started_at desc NULLS LAST, then created_at, then id', () => {
-    expect(latestBackupRunOrderBy.map(render)).toEqual([
-      'backup_jobs.started_at desc nulls last',
-      'backup_jobs.created_at desc',
-      'backup_jobs.id desc',
-    ]);
-  });
-
-  it('does not order by created_at first — created_at is only the insert clock', () => {
-    expect(render(latestBackupRunOrderBy[0])).not.toContain('created_at');
-  });
-
-  it('never uses a bare DESC on started_at (Postgres would put NULLs FIRST)', () => {
-    const startedTerm = render(latestBackupRunOrderBy[0]);
-    expect(startedTerm).toContain('nulls last');
+  it('orders by the time of the run NULLS LAST, then created_at, then id', () => {
+    const terms = latestBackupRunOrderBy.map(render);
+    // started_at first; created_at stands in only for a run that ended without starting.
+    expect(terms[0]).toMatch(/^coalesce\(backup_jobs\.started_at, case when .* then backup_jobs\.created_at end\) desc nulls last$/s);
+    expect(terms.slice(1)).toEqual(['backup_jobs.created_at desc', 'backup_jobs.id desc']);
   });
 });
 
@@ -101,6 +94,28 @@ describe('compareBackupRunRecency', () => {
 
     expect([completed, pending].sort(compareBackupRunRecency)[0]).toBe(completed);
     expect([pending, completed].sort(compareBackupRunRecency)[0]).toBe(completed);
+  });
+
+  it('puts runs that failed before they started where they were created', () => {
+    const at = (time: string) => new Date(`2026-08-05T${time}:00.000Z`);
+    const completed = { ...job({ id: 'completed', startedAt: at('06:35'), createdAt: at('06:32') }), status: 'completed' };
+    const failed = ['07:00', '08:00', '09:00'].map((time) => ({
+      ...job({ id: `failed-${time}`, startedAt: null, createdAt: at(time) }), status: 'failed', errorLog: 'Device is offline',
+    }));
+
+    expect([completed, ...failed].sort(compareBackupRunRecency).map((j) => j.id))
+      .toEqual(['failed-09:00', 'failed-08:00', 'failed-07:00', 'completed']);
+  });
+
+  it('puts a run cancelled before it started where it was created, but not a skipped occurrence', () => {
+    const running = { ...job({ id: 'running', startedAt: new Date('2026-08-05T06:35:00.000Z') }), status: 'running' };
+    const never = { ...job({ startedAt: null, createdAt: new Date('2026-08-05T07:00:00.000Z') }), status: 'cancelled' };
+    const cancelled = { ...never, id: 'cancelled', errorLog: 'Cancelled by user' };
+    // Written while an earlier run of the same selection is still under way.
+    const skipped = { ...never, id: 'skipped', errorLog: 'Skipped: the previous backup is still running' };
+
+    expect([running, cancelled].sort(compareBackupRunRecency)[0]).toBe(cancelled);
+    expect([running, skipped].sort(compareBackupRunRecency)[0]).toBe(running);
   });
 
   it('still surfaces a pending job when nothing has ever run', () => {

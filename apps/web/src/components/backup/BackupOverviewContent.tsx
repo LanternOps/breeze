@@ -32,6 +32,7 @@ import {
   attentionIconMap,
   buildLinePath,
   formatBytes,
+  formatTime,
   localizeIsoTimestamps,
   resolveJobConfig,
   resolveJobDevice,
@@ -46,6 +47,7 @@ import {
 } from './backupDashboardHelpers';
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
+import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 
@@ -140,6 +142,20 @@ function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
   );
 }
 
+const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate', 'devices_covered', 'storage_used'];
+
+function NothingBackedUp() {
+  const { t } = useTranslation('backup');
+  return (
+    <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
+      <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
+      <a href="/backup#profiles" className="mt-1 inline-block font-medium text-primary hover:underline">
+        {t('backupOverviewContent.setUpBackup')}
+      </a>
+    </div>
+  );
+}
+
 export type BackupOverviewContentProps = {
   stats: BackupStat[];
   recentJobs: BackupJob[];
@@ -151,6 +167,8 @@ export type BackupOverviewContentProps = {
   /** The list could not be worked out, so an empty one says nothing. */
   overdueUnknown: boolean;
   attentionUnknown: boolean;
+  /** Known to have no restore point at all, so an empty list is no all-clear. */
+  nothingBackedUp: boolean;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
   error?: string;
@@ -179,7 +197,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, showAllJobs, setShowAllJobs, error,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, error,
     runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
@@ -271,7 +289,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               >
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <StatIcon className="h-4 w-4" />
-                  {stat.name ?? 'Metric'}
+                  {STAT_IDS.includes(stat.id ?? '') ? t(/* i18n-dynamic */ `stats.${stat.id}`) : stat.name}
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-2xl font-semibold text-foreground">
@@ -305,7 +323,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               onClick={() => setShowAllJobs(!showAllJobs)}
               className="text-sm font-medium text-primary hover:text-primary/80"
             >
-              {showAllJobs ? 'Show recent' : 'View all'}
+              {showAllJobs ? t('backupOverviewContent.showRecent') : t('backupOverviewContent.viewAll')}
             </button>
           </div>
           {showAllJobs ? (
@@ -336,7 +354,11 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
                   : mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
-                const diagnostic = translateSeedLog(job.errorLog ?? job.warning, t, job.autoRefusal);
+                const rawLog = job.errorLog ? stripInternalTagPrefix(job.errorLog) : job.warning;
+                const skipped = isSkippedBackupMessage(job.status, rawLog);
+                const diagnostic = skipped && rawLog
+                  ? formatSkipReason(rawLog, formatTime)
+                  : translateSeedLog(rawLog, t, job.autoRefusal);
                 const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(diagnostic).warning).diagnostic;
                 return (
                   <div
@@ -368,13 +390,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     {/* #9543: skipped reparse points are informational and
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
-                      <div className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
-                        job.warning || job.status === 'completed'
+                      <div data-testid="backup-recent-job-reason" className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+                        job.status === 'cancelled'
+                          ? 'text-muted-foreground'
+                          : job.warning || job.status === 'completed'
                           ? 'border-warning/20 bg-warning/5 text-warning'
                           : 'border-destructive/20 bg-destructive/5 text-destructive'
                       )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} />
+                        <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={skipped} />
                         <span className="line-clamp-2">{jobDiagnostic}</span>
                       </div>
                     ) : null}
@@ -473,7 +497,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 onRetry={fetchOverview}
               />
             )}
-            {overdueDevices.length === 0 ? overdueUnknown ? null : (
+            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
@@ -518,7 +542,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             </div>
           )}
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? attentionUnknown ? null : (
+            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (

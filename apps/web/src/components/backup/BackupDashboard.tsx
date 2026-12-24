@@ -117,6 +117,7 @@ function BackupDashboardInner() {
   useEffect(() => {
     if (linkedJob) setShowAllJobs(true);
   }, [linkedJob]);
+  const [nothingBackedUp, setNothingBackedUp] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   // The API cuts both lists; these say how many there are in all.
@@ -150,6 +151,7 @@ function BackupDashboardInner() {
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
       setAttentionUnknown(attentionFailed);
       setOverdueUnknown(overdueFailed);
+      setNothingBackedUp(overview.coverage?.protectedDevices === 0 && !overdueFailed);
 
       // Build stats from structured API response or accept pre-built stats array
       if (Array.isArray(overview.stats)) {
@@ -157,8 +159,8 @@ function BackupDashboardInner() {
       } else if (overview.jobsLast24h || overview.totals) {
         const builtStats: BackupStat[] = [];
         if (overview.totals) {
-          builtStats.push({ id: 'total_backups', name: 'Total Jobs', value: overview.totals.jobs ?? 0 });
-          builtStats.push({ id: 'snapshots', name: 'Snapshots', value: overview.totals.snapshots ?? 0 });
+          builtStats.push({ id: 'total_backups', value: overview.totals.jobs ?? 0 });
+          builtStats.push({ id: 'snapshots', value: overview.totals.snapshots ?? 0 });
         }
         if (overview.jobsLast24h) {
           const j = overview.jobsLast24h;
@@ -172,14 +174,14 @@ function BackupDashboardInner() {
           const rate = total24h > 0 ? Math.round((((j.completed ?? 0) + completedWithErrors24h) / total24h) * 100) : null;
           // Nothing finished: there is no rate, which is not a rate of 0%.
           builtStats.push(rate === null
-            ? { id: 'success_rate', name: 'Success Rate (24h)', value: '--', changeType: 'neutral' }
-            : { id: 'success_rate', name: 'Success Rate (24h)', value: `${rate}%`, changeType: rate >= 90 ? 'positive' : rate >= 70 ? 'neutral' : 'negative' });
+            ? { id: 'success_rate', value: '--', changeType: 'neutral' }
+            : { id: 'success_rate', value: `${rate}%`, changeType: rate >= 90 ? 'positive' : rate >= 70 ? 'neutral' : 'negative' });
         }
         if (overview.coverage) {
-          builtStats.push({ id: 'devices_covered', name: 'Devices Protected', value: overdueFailed ? '--' : overview.coverage.protectedDevices ?? 0 });
+          builtStats.push({ id: 'devices_covered', value: overdueFailed ? '--' : overview.coverage.protectedDevices ?? 0 });
         }
         if (overview.storage) {
-          builtStats.push({ id: 'storage_used', name: 'Storage Used', value: formatBytes(overview.storage.totalBytes ?? 0) });
+          builtStats.push({ id: 'storage_used', value: formatBytes(overview.storage.totalBytes ?? 0) });
         }
         setStats(builtStats);
       } else {
@@ -406,6 +408,7 @@ function BackupDashboardInner() {
           attentionItems={attentionItems}
           overdueUnknown={overdueUnknown}
           attentionUnknown={attentionUnknown}
+          nothingBackedUp={nothingBackedUp}
           showAllJobs={showAllJobs}
           setShowAllJobs={setShowAllJobs}
           error={error}

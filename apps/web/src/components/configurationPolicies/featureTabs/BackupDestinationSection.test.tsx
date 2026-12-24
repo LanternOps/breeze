@@ -191,6 +191,28 @@ describe('BackupDestinationSection for a read-only viewer (#12469)', () => {
     expect(screen.queryByRole('button', { name: /New destination/ })).toBeNull();
   });
 
+  it.each([
+    ['host_not_found', /server name .* could not be found/i],
+    ['access_denied', /refused the access key/i],
+  ])('shows the last test failed (%s), in words, in place of Active', (reason, words) => {
+    const failed = {
+      ...(config as object), enabled: true,
+      lastTest: { status: 'failed', reason, checkedAt: '2026-12-01T10:00:00.000Z' },
+      providerCapabilities: { objectLock: { supported: false, checkedAt: '2026-12-01T10:00:00.000Z', error: 'getaddrinfo ENOTFOUND x' } },
+    };
+    render(<BackupDestinationSection {...baseProps} configs={[failed as never]} selectedConfigId="cfg-1" />);
+    expect(screen.getByTestId('backup-destination-state')).toHaveTextContent('Last test failed');
+    expect(screen.queryByText('Active')).toBeNull();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/ENOTFOUND/)).toBeNull();
+  });
+
+  it('says a destination passed its last test', () => {
+    const passed = { ...(config as object), enabled: true, lastTest: { status: 'success', reason: null, checkedAt: '2026-12-01T10:00:00.000Z' } };
+    render(<BackupDestinationSection {...baseProps} configs={[passed as never]} selectedConfigId="cfg-1" />);
+    expect(screen.getByTestId('backup-destination-state')).toHaveTextContent('Active');
+  });
+
   it('an editor gets them', () => {
     render(<BackupDestinationSection {...baseProps} configs={[config]} selectedConfigId="cfg-1" />);
     expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
