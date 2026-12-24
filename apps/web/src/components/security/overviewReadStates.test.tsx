@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -152,6 +152,28 @@ describe('Security score', () => {
     for (const text of ['0/100', 'F', 'critical', 'Antivirus']) expect(screen.queryByText(text)).toBeNull();
   });
 
+  it('says how many devices sent no data beside the affected ones, and gives no score to an unmeasured part', async () => {
+    const part = (category: string, over: object) => ({ category, label: 'From the API', weight: 10, totalDevices: 9, ...over });
+    serve(fetchWithAuth, { '/security/score-breakdown': () => answer({ data: {
+      overallScore: 71, grade: 'C', devicesAudited: 9,
+      components: [
+        part('av_health', { score: 60, status: 'critical', affectedDevices: 2, noDataDevices: 7 }),
+        part('open_ports', { score: null, status: 'no_data', affectedDevices: 0, noDataDevices: 9 }),
+        part('firewall', { score: 95, status: 'good', affectedDevices: 0, noDataDevices: 0 }),
+      ],
+    } }) });
+    render(<ScoreDetailPage />);
+    expect(await screen.findByTestId('security-score-no-data-av_health')).toHaveTextContent('7 devices sent no data');
+    expect(screen.getByText('2/9')).toBeInTheDocument();
+    const ports = screen.getByText('Open ports').closest('tr')!;
+    expect(ports).toHaveTextContent('Not reported');
+    expect(ports).toHaveTextContent('No data');
+    expect(ports.querySelector('.bg-red-500')).toBeNull();
+    expect(within(ports).queryByText('0%')).toBeNull();
+    expect(screen.queryByTestId('security-score-no-data-firewall')).toBeNull();
+    expect(screen.queryByText('From the API')).toBeNull();
+  });
+
   it.each(FAULTS)('says the failure after %s and Retry shows the score', async (_name, fault) => {
     const routes: Record<string, Handler> = { '/security/score-breakdown': fault };
     serve(fetchWithAuth, routes);
@@ -177,6 +199,7 @@ describe('Security trends', () => {
     for (const text of ['0', '+0', 'stable']) expect(screen.queryByText(text)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /90 days/i }));
     expect(await screen.findByTestId('security-trends-current-score')).toHaveTextContent('71');
+    expect(screen.getByText('Improving')).toBeInTheDocument();
   });
 
   it.each(FAULTS)('never shows the numbers of another period after %s', async (_name, fault) => {

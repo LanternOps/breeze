@@ -209,9 +209,9 @@ describe('security fleet reads — site ceiling', () => {
     expect((await get('/threats')).body.data).toEqual([]);
     expect((await get('/posture')).body.data).toEqual([]);
     expect((await get('/dashboard')).body.data).toMatchObject({
-      totalDevices: 0, totalThreatsDetected: 0, securityScore: 0, trend: [],
+      totalDevices: 0, totalThreatsDetected: 0, securityScore: null, trend: [],
     });
-    expect((await get('/score-breakdown')).body.data).toMatchObject({ overallScore: 0, devicesAudited: 0 });
+    expect((await get('/score-breakdown')).body.data).toMatchObject({ overallScore: null, devicesAudited: 0 });
     expect((await get('/trends?period=7d')).body.data.dataPoints).toEqual([]);
   });
 

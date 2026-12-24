@@ -90,7 +90,7 @@ describe('get_cis_compliance', () => {
     // Exact count, not a floor: `outputNameOf` depends on Drizzle internals
     // (`fieldAlias` / `name`), so a silently-shrinking array would otherwise make
     // the uniqueness assertion pass vacuously.
-    expect(names.length, `resolved names: ${names.join(', ')}`).toBe(19);
+    expect(names.length, `resolved names: ${names.join(', ')}`).toBe(20);
     expect(new Set(names).size, `duplicate output columns: ${names.join(', ')}`).toBe(names.length);
 
     // The two that actually collided must now be explicitly disambiguated.
@@ -119,6 +119,7 @@ describe('get_cis_compliance', () => {
       devicesAudited: 0,
       failingDevices: 0,
       compliantDevices: 0,
+      scanFailedDevices: 0,
     });
   });
 
@@ -153,18 +154,18 @@ describe('get_cis_compliance', () => {
       if (call === 1) return chain(cols);
       if (call === 2) {
         summaries.push(cols);
-        return chain([{ total: 1, averageScore: null, failingDevices: 0 }]);
+        return chain([{ total: 1, averageScore: null, devicesAudited: 0, failingDevices: 0, scanFailedDevices: 1 }]);
       }
       return chain([{ orgId: 'org-1', deviceId: 'd1', deviceHostname: 'h1', checkedAt: new Date(), score: 100, totalChecks: 0 }]);
     });
 
     const parsed = JSON.parse(await handlerFor('get_cis_compliance')({}, makeAuth()));
 
-    expect(parsed.summary).toMatchObject({ averageScore: null, devicesAudited: 1 });
-    expect(parsed.results).toHaveLength(1);
-    // The stored 100 of such a scan stays out of the average.
+    expect(parsed.summary).toMatchObject({ averageScore: null, devicesAudited: 0, scanFailedDevices: 1 });
+    expect(parsed.results).toEqual([expect.objectContaining({ score: null, scanFailure: { kind: 'nothing_evaluated', reason: null } })]);
+    // Only counted scans enter the average (cisAverageScore.integration.test.ts runs it).
     const average = summaries[0]!.averageScore as { queryChunks: Array<{ value?: string[] }> };
-    expect(average.queryChunks.flatMap((chunk) => chunk?.value ?? []).join(' ')).toMatch(/filter \(where .* > 0\)/);
+    expect(average.queryChunks.flatMap((chunk) => chunk?.value ?? []).join(' ')).toMatch(/filter \(where /);
   });
 
   /**

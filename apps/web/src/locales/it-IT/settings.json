@@ -3410,7 +3410,8 @@
           "no_ring_resolved": "Il dispositivo non ha un anello di aggiornamento",
           "ring_reference_invalid": "L'anello di aggiornamento del criterio non è valido",
           "unsupported_user_scope": "Installazione per utente che Breeze non può ancora applicare",
-          "device_not_in_org": "Il dispositivo non appartiene a questa organizzazione"
+          "device_not_in_org": "Il dispositivo non appartiene a questa organizzazione",
+          "deferred_by_decision": "Rimandata: attende la data o una nuova decisione"
         },
         "failureClasses": {
           "transient": "Transitorio",

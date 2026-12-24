@@ -51,28 +51,38 @@ vi.mock('./AddPackageModal', () => ({
   },
 }));
 vi.mock('./SoftwareVersionManager', () => ({
-  default: ({ catalogId, builtinReadOnly }: { catalogId: string; builtinReadOnly?: boolean }) => (
-    <div data-testid="version-manager-probe" data-builtin-readonly={String(Boolean(builtinReadOnly))}>
+  default: ({ catalogId, builtinReadOnly, canWrite }: { catalogId: string; builtinReadOnly?: boolean; canWrite?: boolean }) => (
+    <div data-testid="version-manager-probe" data-builtin-readonly={String(Boolean(builtinReadOnly))} data-can-write={String(canWrite)}>
       versions:{catalogId}
     </div>
   ),
 }));
 vi.mock('./DeploymentList', () => ({
-  default: (props: { onSelectDeployment?: (id: string) => void }) => (
+  default: (props: { onSelectDeployment?: (id: string, orgId?: string) => void }) => (
     <div data-testid="deployment-list-probe">
       <button
         type="button"
         data-testid="select-deployment"
-        onClick={() => props.onSelectDeployment?.('dep-7')}
+        onClick={() => props.onSelectDeployment?.('dep-7', 'org-1')}
       >
         select
       </button>
     </div>
   ),
 }));
+vi.mock('./fleetDeployment/FleetRequestView', () => ({
+  default: (props: { requestId: string; onSelectDeployment?: (id: string, orgId: string) => void }) => (
+    <div data-testid="fleet-request-probe">
+      request:{props.requestId}
+      <button type="button" data-testid="select-fleet-deployment" onClick={() => props.onSelectDeployment?.('dep-9', 'org-2')}>
+        select
+      </button>
+    </div>
+  ),
+}));
 vi.mock('./DeploymentProgress', () => ({
-  default: (props: { deploymentId: string; onBack?: () => void }) => (
-    <div data-testid="deployment-progress-probe">
+  default: (props: { deploymentId: string; orgId?: string; onBack?: () => void }) => (
+    <div data-testid="deployment-progress-probe" data-org={props.orgId}>
       progress:{props.deploymentId}
       <button type="button" data-testid="progress-back" onClick={() => props.onBack?.()}>
         back
@@ -735,6 +745,26 @@ describe('SoftwareCatalog edit', () => {
     await waitFor(() => expect(listReads().length).toBe(reads + 1));
   });
 
+  it.each([
+    ['read alone', [], []],
+    ['write', ['write'], ['Add Package', 'Edit TestApp', 'Delete']],
+    ['execute', ['execute'], ['Bulk Deploy', 'Deploy', 'Deploy in the record']],
+  ])('offers what the account may do: %s', async (_name, granted, offered) => {
+    perms.can = (resource, action) => resource === 'devices' && ['read', ...granted].includes(action);
+    render(<SoftwareCatalog />);
+    const card = await screen.findByTestId(/^catalog-card-/);
+    const shown = (name: string, within_: HTMLElement) => within(within_).queryByRole('button', { name }) !== null;
+    const seen = ['Add Package', 'Bulk Deploy'].filter((name) => shown(name, document.body));
+    for (const name of ['Edit TestApp', 'Deploy']) if (shown(name, card)) seen.push(name);
+    fireEvent.click(screen.getByText('TestApp'));
+    const record = await screen.findByRole('dialog');
+    if (shown('Delete', record)) seen.push('Delete');
+    if (shown('Deploy', record)) seen.push('Deploy in the record');
+    expect(seen.sort()).toEqual([...offered].sort());
+    fireEvent.click(within(record).getByRole('button', { name: 'Versions' }));
+    expect(screen.getByTestId('version-manager-probe')).toHaveAttribute('data-can-write', String(granted.includes('write')));
+  });
+
   it('shows no Edit without the permission to change software', async () => {
     perms.can = (resource, action) => !(resource === 'devices' && action === 'write');
     render(<SoftwareCatalog />);
@@ -961,6 +991,38 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     expect(window.location.hash).toBe('#deployments');
   });
 
+  it('keeps the filters of the deployment list in the address, also after a deployment was opened from it', async () => {
+    routeDeployments();
+    setHash('deployments&status=failed&page=2');
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('select-deployment'));
+    expect(window.location.hash).toBe('#deployment=dep-7&org=org-1');
+    fireEvent.click(await screen.findByTestId('progress-back'));
+    expect(await screen.findByTestId('deployment-list-probe')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#deployments&status=failed&page=2');
+  });
+
+  it('a deployment of a fleet request opens with its organization, again after a reload, and Back returns to the request', async () => {
+    routeDeployments();
+    setHash('fleet-request=req-1');
+    const first = render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('select-fleet-deployment'));
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveTextContent('progress:dep-9');
+    expect(screen.getByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    // The address alone opens the same deployment.
+    const link = window.location.hash;
+    first.unmount();
+    setHash('');
+    setHash(link.slice(1));
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    fireEvent.click(screen.getByTestId('progress-back'));
+    expect(await screen.findByTestId('fleet-request-probe')).toHaveTextContent('request:req-1');
+    expect(window.location.hash).toBe('#fleet-request=req-1');
+  });
+
   it('selecting a deployment in the list navigates to its progress view via the hash', async () => {
     routeDeployments();
     setHash('deployments');
@@ -972,7 +1034,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     expect(await screen.findByTestId('deployment-progress-probe')).toHaveTextContent(
       'progress:dep-7',
     );
-    expect(window.location.hash).toBe('#deployment=dep-7');
+    expect(window.location.hash).toBe('#deployment=dep-7&org=org-1');
   });
 
   it('consumes #deploy=<ids> (#2866): opens the wizard with the devices pre-selected and clears the hash', async () => {

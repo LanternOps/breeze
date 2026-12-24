@@ -114,6 +114,7 @@ export function useListData<Row, Q>({
   columns,
   dataKey,
   enabled,
+  refreshToken = 0,
 }: {
   source: ListSource<Row, Q>;
   state: ListQueryState;
@@ -125,6 +126,8 @@ export function useListData<Row, Q>({
    */
   dataKey: string;
   enabled: boolean;
+  /** A change reads the page shown again without a loading state (server sources only). */
+  refreshToken?: number;
 }): ListData<Row, Q> {
   const settled = useSettledState(state, enabled);
   const [reloadToken, setReloadToken] = useState(0);
@@ -191,6 +194,33 @@ export function useListData<Row, Q>({
     // `settled` and `source` are left out on purpose: `queryKey` covers the part of
     // `settled` the server sees, and the source object may be rebuilt every render.
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
+
+  // The quiet re-read. Its request ends when the query changes: that load wins.
+  const quietToken = useRef(refreshToken);
+  const quietReady = result !== null && result.dataKey === dataKey && !loading && error === null;
+  useEffect(() => {
+    if (quietToken.current === refreshToken) return undefined;
+    quietToken.current = refreshToken;
+    const current = sourceRef.current;
+    if (!enabled || !quietReady || current.kind !== 'server') return undefined;
+    const query = current.toServerQuery({ ...settled, includeTotal: true });
+    const controller = new AbortController();
+    current.load(query, controller.signal).then(
+      (page) => {
+        if (controller.signal.aborted) return;
+        if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
+        setResult((shown) => ({
+          rows: page.rows, total: page.total ?? shown?.total ?? null, query, state: settled, dataKey, setKey: settledKey,
+        }));
+      },
+      (err: unknown) => {
+        if (controller.signal.aborted || isAbort(err)) return;
+        console.warn('[list] re-reading the rows failed; the ones shown stay', err);
+      },
+    );
+    return () => controller.abort();
+    // `quietReady` and `settled` are read at the time of the change only.
+  }, [refreshToken, enabled, queryKey, totalKey, dataKey, reloadToken]);
 
   const matches = source.kind === 'static' ? source.matches : undefined;
   const allRows = source.kind === 'static' ? source.rows : null;

@@ -38,6 +38,12 @@ const BREEZE_ASSIST_PRODUCT_NAMES = new Set([
   'breeze helper',
 ]);
 
+/** Every protected name, trimmed and lowercased, for a query that must agree with {@link isProtectedSoftwareTitle}. */
+export const PROTECTED_SOFTWARE_TITLE_NAMES: readonly string[] = [
+  ...BREEZE_AGENT_PRODUCT_NAMES,
+  ...BREEZE_ASSIST_PRODUCT_NAMES,
+];
+
 /** True when a reported software name is the Breeze agent's own installer entry. */
 export function isBreezeAgentProductName(name: string): boolean {
   return BREEZE_AGENT_PRODUCT_NAMES.has(name.trim().toLowerCase());

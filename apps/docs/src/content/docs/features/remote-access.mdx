@@ -671,7 +671,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions` | Create a session (body: `deviceId`, `type`) |
 | GET | `/remote/sessions` | List sessions (`?deviceId=&status=&type=&includeEnded=`) |
 | GET | `/remote/sessions/:id` | Get session details |
-| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
+| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&orgId=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `orgId` is one of your organizations, by default all of them; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
 | DELETE | `/remote/sessions/stale` | Terminate all pending, connecting, and active sessions |
 | GET | `/remote/devices/:deviceId/active-sessions` | Live sessions on a device (all users), for the [Who's Connected](#whos-connected) banner |
 | GET | `/remote/ice-servers` | Get ICE/TURN server configuration for WebRTC |

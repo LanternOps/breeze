@@ -17,7 +17,8 @@ export default function KeyedBuiltinDetail({
   onDeploy,
 }: {
   row: BuiltinPackageRow | undefined;
-  onDeploy: () => void;
+  /** Not given to a user who may not deploy: then no Deploy is offered. */
+  onDeploy?: () => void;
 }) {
   useTranslation("policies");
 
@@ -85,6 +86,7 @@ export default function KeyedBuiltinDetail({
           </dl>
         </div>
       )}
+      {onDeploy && (
       <div className="flex justify-end">
         <button
           type="button"
@@ -94,6 +96,7 @@ export default function KeyedBuiltinDetail({
           {i18n.t("policies:software.softwareCatalog.deploy2")}
         </button>
       </div>
+      )}
     </div>
   );
 }

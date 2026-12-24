@@ -1371,7 +1371,9 @@
         "identity": "identità",
         "automation": "automazione",
         "asset": "asset"
-      }
+      },
+      "userNotPicked": "Scegli l'utente dall'elenco. Il filtro non viene applicato.",
+      "result": "Risultato"
     },
     "auditLogDetail": {
       "title": "Dettaglio log di audit",
@@ -1435,7 +1437,8 @@
       "results": {
         "success": "Riuscita",
         "failure": "Non riuscita",
-        "denied": "Negata"
+        "denied": "Negata",
+        "dispatched": "Inviata"
       },
       "object": "log di audit",
       "exportCut": "Corrispondono {{total}} righe. L'esportazione scrive solo le {{limit}} più recenti e lo indica nel file. Filtra per un periodo più breve per ottenere le altre.",

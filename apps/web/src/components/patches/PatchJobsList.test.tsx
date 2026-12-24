@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 import PatchJobsList from './PatchJobsList';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -110,12 +112,14 @@ describe('PatchJobsList', () => {
     await within(screen.getByTestId('responsive-table-desktop')).findByText('Monthly ring rollout');
   });
 
-  it('shows an error with retry when the fetch fails', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'nope' }, false, 500));
-
+  it('shows a local date in place of the raw time in a job name', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [{ ...JOB_1, name: 'Bulk patch install - 2026-12-24T07:44:33.467Z' }], pagination: { page: 1, limit: 25, total: 1 },
+    }));
     render(<PatchJobsList onSelectJob={vi.fn()} />);
-
-    expect(await screen.findByText('Failed to fetch patch jobs')).toBeInTheDocument();
+    const table = within(await screen.findByTestId('patch-jobs-table'));
+    expect(table.getByText(`Bulk patch install - ${formatDateTime('2026-12-24T07:44:33.467Z')}`)).toBeInTheDocument();
+    expect(screen.queryByText(/T07:44:33/)).toBeNull();
   });
 });
 

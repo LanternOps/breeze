@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { acquireScrollLock } from './scrollLock';
+import { useToastDrawerOffset } from './toastDrawerOffset';
 
 // Reference counter for stacked dialogs — only restore scroll when all dialogs close
 
@@ -270,6 +271,9 @@ export function Dialog({
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<Element | null>(null);
+
+  // As with a Drawer: a toast bottom right would cover the buttons of a wide dialog.
+  useToastDrawerOffset(open);
 
   useEffect(() => {
     if (!open) return;

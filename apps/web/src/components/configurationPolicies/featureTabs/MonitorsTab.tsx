@@ -153,7 +153,9 @@ export default function MonitorsTab({
     setCatalogLoading(true);
     // The effect re-runs after a conversion and on Retry. An error stays until the
     // answer, so that Retry keeps its place, and does not outlive a good refetch.
-    fetchWithAuth(meta.fetchUrl)
+    // The monitors of the policy's own organization, whichever one the header shows;
+    // for a policy of all organizations, every monitor the caller may see.
+    fetchWithAuth(meta.fetchUrl, typeof orgId === "string" ? { orgIdOverride: orgId } : { skipOrgIdInjection: true })
       .then(async (res) => {
         const json = await readBody<{ data?: unknown } | null>(res);
         // An answer without the list must not read as "no monitors".
@@ -190,14 +192,17 @@ export default function MonitorsTab({
     return () => {
       cancelled = true;
     };
-  }, [meta.fetchUrl, catalogRevision]);
+  }, [meta.fetchUrl, catalogRevision, orgId]);
 
   const catalogById = new Map(catalog.map((c) => [c.id, c]));
   const attachedIds = new Set(items.map((it) => it.monitorId));
   // A partner-owned policy can only attach partner-wide monitors (the API
-  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372). The full
+  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372), and an
+  // organization's policy only its own and the partner-wide ones. The full
   // catalog stays available for resolving names of already-attached items.
-  const attachable = isPartnerPolicy ? catalog.filter((c) => c.orgId === null) : catalog;
+  const attachable = isPartnerPolicy
+    ? catalog.filter((c) => c.orgId === null)
+    : catalog.filter((c) => !orgId || typeof c.orgId !== "string" || c.orgId === orgId);
   const availableToAttach = attachable.filter((c) => !attachedIds.has(c.id));
 
   const builtIns = attachable.filter((c) => Boolean(c.builtinKey));
@@ -295,7 +300,7 @@ export default function MonitorsTab({
       // Remove = stop overriding: an empty `replace` link would block every
       // monitor the parent attaches, so the kept link goes back to cumulative.
       inlineSettings: { items: [], inheritance: "cumulative", ...intervalPayload() },
-    });
+    }, { successMessage: i18n.t("policies:configurationPolicies.featureTabs.removedDone") });
     if (result) {
       onLinkChanged(result, "monitors");
       setCheckIntervalEdited(false);
@@ -307,7 +312,7 @@ export default function MonitorsTab({
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id, { successMessage: i18n.t("common:states.saved") });
+    const ok = await remove(existingLink.id, { toParent: true });
     // D11 retains an empty link when it owns collection settings.
     // Read back the server state so that interval remains visible after revert.
     if (ok) await refreshLinks();

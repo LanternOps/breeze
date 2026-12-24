@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (state: { currentOrgId: string; organizations: never[] }) => unknown) =>
     selector({ currentOrgId: 'org-1', organizations: [] }),
@@ -50,7 +54,7 @@ describe('apply requests that could not be read', () => {
     fireEvent.click(screen.getByTestId('baseline-approvals-failed-retry'));
     expect(await screen.findByText('Windows audit')).toBeInTheDocument();
     expect(screen.queryByTestId('baseline-approvals-failed')).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith(REQUESTS))).toHaveLength(2);
   });
 
   it('a refusal says that access is missing, without Retry', async () => {

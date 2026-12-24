@@ -50,6 +50,7 @@ const apply = () => fireEvent.click(screen.getByRole('button', { name: 'Apply Fi
 
 describe('AuditLogViewer tells what the trail is', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/audit');
     fetchMock.mockReset();
     serve([entry('a')], { total: 1, totalPages: 1 });
   });
@@ -58,6 +59,7 @@ describe('AuditLogViewer tells what the trail is', () => {
     ['success', 'Succeeded'],
     ['failure', 'Failed'],
     ['denied', 'Denied'],
+    ['dispatched', 'Sent'],
   ])('shows in the row that an action ended as %s', async (result, words) => {
     serve([entry('a', { result })], { total: 1, totalPages: 1 });
     render(<AuditLogViewer />);

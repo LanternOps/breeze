@@ -110,9 +110,8 @@ function FlowRun({ runId }: { runId: string }) {
         )}
 
         {run.errorCode && run.errorCode !== 'unknown_outcome' && (
-          <p className="text-sm text-destructive" data-testid="flow-run-error-code">
+          <p className="text-sm text-destructive" data-testid="flow-run-error-code" title={run.errorCode}>
             {t(/* i18n-dynamic */ `runDetail.error.${run.errorCode}`, { defaultValue: run.errorCode })}
-            <span className="ml-2 font-mono text-xs text-muted-foreground">{run.errorCode}</span>
           </p>
         )}
 

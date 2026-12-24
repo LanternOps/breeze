@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '../../db';
-import { devices, securityScans } from '../../db/schema';
+import { deviceCommands, devices, securityScans } from '../../db/schema';
 import { hasSatisfiedMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import type { AuthContext } from '../../middleware/auth';
@@ -39,6 +39,24 @@ async function canAccessDeviceSite(
   if (!userPerms?.allowedSiteIds) return true;
   if (typeof deviceSiteId !== 'string') return false;
   return canAccessSite(userPerms, deviceSiteId);
+}
+
+/**
+ * Of these commands, the ones the device has not fetched yet. The claim marks a
+ * scan `running` when it queues the command, so that it counts against the limits.
+ * `deviceId` must be one the caller was let through for.
+ */
+async function undeliveredCommandIds(deviceId: string, commandIds: string[]): Promise<Set<string>> {
+  if (commandIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      inArray(deviceCommands.id, commandIds),
+      eq(deviceCommands.status, 'pending'),
+    ));
+  return new Set(rows.map((row) => row.id));
 }
 
 export const scansRoutes = new Hono();
@@ -158,7 +176,13 @@ scansRoutes.get(
       scans = scans.filter((scan) => matchDateRange(scan.startedAt, dateRange.start, dateRange.end));
     }
 
-    const mapped = scans.map((scan) => ({
+    const { data: shown, ...paging } = paginate(scans, page, limit);
+    const undelivered = await undeliveredCommandIds(
+      device.id,
+      shown.flatMap((scan) => (scan.status === 'running' && scan.commandId ? [scan.commandId] : [])),
+    );
+
+    const data = shown.map((scan) => ({
       id: scan.id,
       deviceId: device.id,
       deviceName: device.hostname,
@@ -166,6 +190,7 @@ scansRoutes.get(
       orgId: device.orgId,
       scanType: scan.scanType,
       status: scan.status,
+      waitingForDevice: scan.status === 'running' && !!scan.commandId && undelivered.has(scan.commandId),
       startedAt: scan.startedAt?.toISOString() ?? null,
       finishedAt: scan.completedAt?.toISOString() ?? null,
       threatsFound: scan.threatsFound ?? 0,
@@ -178,6 +203,6 @@ scansRoutes.get(
       queueExpiresAt: scan.queueExpiresAt?.toISOString() ?? null
     }));
 
-    return c.json(paginate(mapped, page, limit));
+    return c.json({ data, ...paging });
   }
 );

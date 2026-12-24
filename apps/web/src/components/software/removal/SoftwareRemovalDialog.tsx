@@ -43,6 +43,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
 import { removalProgressHash } from '../softwareDeviceList';
+import { keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
 
@@ -255,6 +256,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
         ].filter(Boolean);
         showToast({ type: notQueued > 0 ? 'warning' : 'success', message: parts.join(' '), action: showDevices });
       }
+      if (keepPosted && result?.keepRemoving) showKeepRemovingOn([name], result.keepRemoving);
       onQueued?.(result);
       onClose();
     } catch (err) {
@@ -291,7 +293,11 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
   } else if (count === 0) {
     message = (
       <span data-testid="software-removal-empty">
-        {selection ? t('policies:software.removal.nothingSelected') : t('policies:software.removal.nothingToRemove')}
+        {selection
+          ? t('policies:software.removal.nothingSelected')
+          : (plan?.skipped.length ?? 0) > 0
+            ? t('policies:software.removal.allSkipped')
+            : t('policies:software.removal.nothingToRemove')}
       </span>
     );
   } else message = t('policies:software.removal.message', { count });
@@ -418,7 +424,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
           {keepOffered && keepOrg && keepCoverage && (
             <div className="space-y-1">
               {keepOn ? (
-                <p data-testid="software-removal-keep-on">{t('policies:software.titleRemoval.keepRemovingOn')}</p>
+                <p data-testid="software-removal-keep-on">{keepRemovingState(summary!)}</p>
               ) : (
                 <label className="flex items-start gap-2">
                   <input

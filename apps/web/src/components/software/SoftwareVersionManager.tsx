@@ -203,6 +203,8 @@ interface SoftwareVersionManagerProps {
   /** #6958: a Breeze-pinned built-in (builtinPackageKey set). Versions are
    *  managed by Breeze: no add, edit or promote here (the API answers 403). */
   builtinReadOnly?: boolean;
+  /** The signed-in user may change software (`devices.write`). Without it the versions are shown, with nothing to change them. */
+  canWrite?: boolean;
   /** Who owns the package (#11412). Partner-owned packages are written through
    *  the same upload routes, but only by a full-partner admin. */
   ownerScope?: "organization" | "partner";
@@ -219,6 +221,7 @@ export default function SoftwareVersionManager({
   catalogId: propCatalogId,
   embedded = false,
   builtinReadOnly = false,
+  canWrite = true,
   ownerScope = "organization",
   canManagePartnerWide,
   integrationProvider,
@@ -252,6 +255,7 @@ export default function SoftwareVersionManager({
   // Without S3 configured the upload routes 503, so gray the file picker out
   // up front instead of failing after the user chose a file.
   const { enabled: uploadsEnabled } = usePackageUploadsGate();
+  const readOnly = builtinReadOnly || !canWrite;
   const partnerWriteBlocked =
     ownerScope === "partner" && canManagePartnerWide === false;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -949,7 +953,7 @@ export default function SoftwareVersionManager({
               "policies:software.softwareVersionManager.builtinVersionsReadOnly",
             )}
           </p>
-        ) : (
+        ) : canWrite && (
         <button
           type="button"
           disabled={saving}
@@ -1604,7 +1608,7 @@ export default function SoftwareVersionManager({
                       {entry.fileType ? entry.fileType.toUpperCase() : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      {builtinReadOnly ? (
+                      {readOnly ? (
                         entry.id === latestId && (
                           <span className="text-xs font-medium text-muted-foreground">
                             {i18n.t(
@@ -1634,7 +1638,7 @@ export default function SoftwareVersionManager({
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {!builtinReadOnly && (
+                      {!readOnly && (
                       <button
                         type="button"
                         data-testid={`version-edit-${entry.id}`}

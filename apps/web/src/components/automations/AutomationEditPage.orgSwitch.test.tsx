@@ -2,6 +2,7 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pickEntity, pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 
 const net = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', async () => ({ ...(await vi.importActual<object>('../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
@@ -65,11 +66,10 @@ const open = async () => {
   render(<AutomationEditPage isNew />);
   await screen.findByRole('button', { name: /create/i });
 };
-const script = () => document.getElementById('action-0-script') as HTMLSelectElement;
+const script = () => screen.getByTestId('action-0-script');
 const fill = async (org: string) => {
   fireEvent.change(document.getElementById('automation-name')!, { target: { value: 'Nightly' } });
-  await waitFor(() => expect(script().querySelector(`option[value="script-${org}"]`)).not.toBeNull());
-  fireEvent.change(script(), { target: { value: `script-${org}` } });
+  await pickEntity(script(), `Clean ${org}`);
 };
 const save = () => fireEvent.click(screen.getByRole('button', { name: /create/i }));
 
@@ -81,7 +81,7 @@ describe('a new job and the organization in the header', () => {
     expect(screen.queryByTestId('new-record-org-elsewhere')).toBeNull();
     await header(B);
     expect(screen.getByTestId('new-record-org-elsewhere')).toHaveTextContent('Acme');
-    expect(script()).toHaveValue(`script-${A}`);
+    expect(pickedEntity(script())).toBe(`Clean ${A}`);
     save();
     await waitFor(() => expect(created()).toHaveLength(1));
     expect(created()[0]).toMatchObject({ orgId: A, asked: A, ownerScope: 'organization' });
@@ -110,7 +110,7 @@ describe('a new job and the organization in the header', () => {
     fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
     expect(await screen.findByLabelText(/Group org-b/)).not.toBeChecked();
     expect(screen.getByTestId('automation-target-groups-empty')).toBeInTheDocument();
-    expect(script()).toHaveValue('');
+    expect(pickedEntity(script())).toBe('Select a script...');
     for (const list of LISTS) expect([list, reads(list).at(-1)]).toEqual([list, B]);
     fireEvent.click(screen.getByLabelText(/Group org-b/));
     await fill(B);

@@ -1371,7 +1371,9 @@
         "identity": "Identität",
         "automation": "Automatisierung",
         "asset": "Asset"
-      }
+      },
+      "userNotPicked": "Wählen Sie den Benutzer aus der Liste aus. Der Filter wird nicht angewendet.",
+      "result": "Ergebnis"
     },
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
@@ -1435,7 +1437,8 @@
       "results": {
         "success": "Erfolgreich",
         "failure": "Fehlgeschlagen",
-        "denied": "Verweigert"
+        "denied": "Verweigert",
+        "dispatched": "Gesendet"
       },
       "object": "Auditprotokolle",
       "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",

@@ -277,6 +277,12 @@ export const DASHBOARD_METRICS = {
     visible: patchesGate,
     testId: 'dashboard-patch-noncompliant-link',
   },
+  'patch.devicesNotScanned': {
+    kind: 'count',
+    href: () => patchesHref('not-scanned'),
+    visible: patchesGate,
+    testId: 'dashboard-patch-not-scanned-link',
+  },
   'patch.installed': {
     kind: 'exempt',
     reason: 'Counts device×patch rows; no list shows that grain.',

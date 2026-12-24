@@ -10,7 +10,9 @@ import type { PatchIneligibleReason } from './aiPatchPlan';
  *  - `auto_approved`  — the device's update ring approves it (category rule or
  *                       ring auto-approve); the next scheduled run installs it.
  *  - `deferred`       — the ring will approve it once its deferral window ends
- *                       (`holdUntil`; null when the patch cannot prove its age).
+ *                       (`holdUntil`; null when the patch cannot prove its age), or
+ *                       somebody deferred it (reason `deferred_by_decision`;
+ *                       `holdUntil` null = until somebody decides).
  *  - `needs_approval` — nothing approves it; it needs a manual approval.
  *  - `excluded`       — the policy's sources, the ring's category filter, an
  *                       app rule or a version hold (reason `held_version`)

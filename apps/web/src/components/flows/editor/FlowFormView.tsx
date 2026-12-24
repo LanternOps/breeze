@@ -52,7 +52,7 @@ const logPickerError = (reason: unknown) => console.error('[FlowFormView] could 
 export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const { rows: scriptRows, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
+  const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
   const channelsRead = useFlowLookup('channels', true, logPickerError, orgId ?? null);
   const { rows: channelRows, failed: channelsFailed } = channelsRead;
   const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
@@ -144,7 +144,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
         />
       )}
 
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} channels={channels} readOnly={readOnly} />
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
 
     </fieldset>
       {/* Outside the fieldset: a flow that is only read still offers Retry. The section disables its own controls. */}

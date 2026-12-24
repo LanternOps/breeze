@@ -104,6 +104,13 @@ function attemptRuleRuns(plan: PlanNode): number {
     .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
 }
 
+/** How many devices the "was it scanned" rule was evaluated for (`evidence` is its patch row read). */
+function scanEvidenceRuns(plan: PlanNode): number {
+  return nodesOf(plan)
+    .filter((node) => node['Relation Name'] === 'device_patches' && node.Alias?.startsWith('evidence'))
+    .reduce((sum, node) => sum + (node['Actual Loops'] ?? 0), 0);
+}
+
 /** How many times an aggregate ran: once per device when a value is computed device by device. */
 function aggregateRuns(plan: PlanNode): number {
   return nodesOf(plan)
@@ -228,9 +235,13 @@ describe('POST /devices/query: the work of a patch sort and a patch filter', () 
     for (const key of ['patch.attention', 'patch.pending', 'patch.critical', 'patch.os', 'patch.thirdParty', 'patch.staleImages',
       'patch.lastScannedAt', 'patch.lastInstalledAt', 'patch.lastActivity']) {
       const { page } = await listPlans(f, { sort: { key, dir: 'desc' } });
-      // The page's `installable` (#14586) reads its devices' pending rows once more.
-      misses.push(...over(`${key} patch rows`, rowsRead(page, 'device_patches'), (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS + PAGE_PENDING));
+      // The page's `installable` (#14586) reads its devices' pending rows once more, and its `compliant` one row
+      // of each device: that it was scanned.
+      misses.push(...over(`${key} patch rows`, rowsRead(page, 'device_patches'),
+        (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS + PAGE_PENDING + PAGE_SIZE));
       misses.push(...over(`${key} aggregates`, aggregateRuns(page), DEVICES / 2));
+      // Whether a device was scanned is read for the page's devices, not for every matching one.
+      expect(scanEvidenceRuns(page), key).toBe(PAGE_SIZE);
     }
     expect(misses).toEqual([]);
   }, 120_000);

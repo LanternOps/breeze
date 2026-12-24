@@ -138,21 +138,22 @@ const workbookRels = (sheetCount: number) => XML_DECL
     `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
   + '</Relationships>';
 
-function worksheetXml(rows: readonly unknown[], fallbackHeaders: readonly string[] = []): string {
+function worksheetXml({ rows, headers: fallbackHeaders = [], headLines = [] }: Omit<XlsxSheet, 'name'>): string {
   const headers = rows.length > 0 ? Object.keys(rows[0] as Record<string, unknown>) : [...fallbackHeaders];
-  if (rows.length + 1 > XLSX_MAX_ROWS) {
-    throw new XlsxLimitError(`Report has ${rows.length} rows; an Excel worksheet holds at most ${XLSX_MAX_ROWS - 1} plus a header row`);
+  const headerRow = headLines.length + 1;
+  if (rows.length + headerRow > XLSX_MAX_ROWS) {
+    throw new XlsxLimitError(`Report has ${rows.length} rows; an Excel worksheet holds at most ${XLSX_MAX_ROWS - headerRow} plus a header row`);
   }
   if (headers.length > XLSX_MAX_COLUMNS) {
     throw new XlsxLimitError(`Report has ${headers.length} columns; an Excel worksheet holds at most ${XLSX_MAX_COLUMNS}`);
   }
 
-  const sheetRows: string[] = [];
+  const sheetRows = headLines.map((line, i) => rowXml(i + 1, [line]));
   if (headers.length > 0) {
-    sheetRows.push(rowXml(1, headers));
+    sheetRows.push(rowXml(headerRow, headers));
     rows.forEach((row, i) => {
       const record = row as Record<string, unknown>;
-      sheetRows.push(rowXml(i + 2, headers.map((h) => record[h])));
+      sheetRows.push(rowXml(headerRow + 1 + i, headers.map((h) => record[h])));
     });
   }
 
@@ -160,15 +161,23 @@ function worksheetXml(rows: readonly unknown[], fallbackHeaders: readonly string
     + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
     + (headers.length > 0
       ? '<sheetViews><sheetView workbookViewId="0">'
-        + '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+        + `<pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/>`
         + '</sheetView></sheetViews>'
       : '')
     + `<sheetData>${sheetRows.join('')}</sheetData>`
     + '</worksheet>';
 }
 
-/** `headers` is the header row of a sheet with no rows; otherwise the first row's keys are used. */
-export type XlsxSheet = { name: string; rows: readonly unknown[]; headers?: readonly string[] };
+/**
+ * `headers` is the header row of a sheet with no rows; otherwise the first row's keys are used.
+ * `headLines` are facts about the whole sheet, one a row above the header row.
+ */
+export type XlsxSheet = {
+  name: string;
+  rows: readonly unknown[];
+  headers?: readonly string[];
+  headLines?: readonly string[];
+};
 
 /**
  * Serialize named sheets to one .xlsx workbook. Each sheet's header row is its
@@ -183,7 +192,7 @@ export function sheetsToXlsx(sheets: readonly XlsxSheet[]): Uint8Array<ArrayBuff
     'xl/_rels/workbook.xml.rels': strToU8(workbookRels(sheets.length)),
   };
   sheets.forEach((sheet, i) => {
-    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(worksheetXml(sheet.rows, sheet.headers));
+    files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(worksheetXml(sheet));
   });
   // fflate allocates a plain (non-shared) ArrayBuffer; narrowing the type lets
   // callers hand it straight to `new Blob([...])` and Hono's `c.body()`.
@@ -196,6 +205,9 @@ export function sheetsToXlsx(sheets: readonly XlsxSheet[]): Uint8Array<ArrayBuff
  * workbook with an empty sheet. Throws `XlsxLimitError` when the rows or
  * columns exceed what an Excel worksheet can hold.
  */
-export function rowsToXlsx(rows: readonly unknown[]): Uint8Array<ArrayBuffer> {
-  return sheetsToXlsx([{ name: SHEET_NAME, rows }]);
+export function rowsToXlsx(
+  rows: readonly unknown[],
+  { headLines }: Pick<XlsxSheet, 'headLines'> = {},
+): Uint8Array<ArrayBuffer> {
+  return sheetsToXlsx([{ name: SHEET_NAME, rows, headLines }]);
 }

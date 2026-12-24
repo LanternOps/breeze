@@ -1098,3 +1098,10 @@ describe('ScriptForm opens the collapsed section holding the first error (#12669
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+it('shows a category that the bulk action set as free text', async () => {
+  render(<ScriptForm defaultValues={{ name: 'x', category: 'Onboarding' }} />);
+  const select = await screen.findByLabelText<HTMLSelectElement>('Category');
+  expect(select).toHaveValue('Onboarding');
+  expect([...select.options].map((option) => option.value)).toEqual(expect.arrayContaining(['Onboarding', 'Maintenance']));
+});

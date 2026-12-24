@@ -128,3 +128,23 @@ describe('SecurityScanManager device display name (#14589)', () => {
     expect(screen.getAllByText('Workstation 1')).toHaveLength(2);
   });
 });
+
+describe('SecurityScanManager active scans', () => {
+  it('says that a scan waits for its device, not that it runs', async () => {
+    mockScans([
+      { ...scan('s1', 'running', 0), finishedAt: null, waitingForDevice: true },
+      { ...scan('s2', 'running', 0), finishedAt: null, waitingForDevice: false },
+      { ...scan('s3', 'queued', 0), finishedAt: null, startedAt: null },
+    ]);
+    render(<SecurityScanManager />);
+
+    const waiting = await screen.findByTestId('scan-active-status-s1');
+    expect(waiting).toHaveTextContent('Waiting for the device');
+    expect(waiting).not.toHaveTextContent(/running/i);
+    expect(waiting.parentElement).not.toHaveTextContent('Started');
+    const running = screen.getByTestId('scan-active-status-s2');
+    expect(running).toHaveTextContent('Running');
+    expect(running.parentElement).toHaveTextContent('Started');
+    expect(screen.getByTestId('scan-active-status-s3')).toHaveTextContent('Queued');
+  });
+});

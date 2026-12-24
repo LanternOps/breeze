@@ -19,6 +19,7 @@ import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError }
 import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
+import { HeldPatchesNote } from './HeldPatchesNote';
 import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
 import { queuePatchInstall, queuePatchScan, type PatchInstallOutcome } from './patchBulkRequests';
 import {
@@ -49,6 +50,10 @@ interface PendingAction {
   id: DevicePageBulkActionId;
   deviceIds: string[];
   orgNames: string[];
+  /** Every ticked row, also those the action does not take. */
+  ticked: number;
+  /** Why rows are left out, one entry per reason. */
+  leftOut: Array<{ reason: string; count: number }>;
 }
 
 const LIST_TEST_ID = 'patch-compliance-list';
@@ -230,7 +235,18 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
       run: async (targets) => {
         const rows = rowsOf(targets, appliesTo);
         if (rows.length === 0) return;
-        setPending({ id, deviceIds: rows.map((row) => row.id), orgNames: [...new Set(rows.map((row) => row.orgName))] });
+        const leftOut = new Map<string, number>();
+        for (const row of rowsOf(targets, () => true)) {
+          const verdict = appliesTo(row);
+          if (verdict !== true) leftOut.set(verdict.reason, (leftOut.get(verdict.reason) ?? 0) + 1);
+        }
+        setPending({
+          id,
+          deviceIds: rows.map((row) => row.id),
+          orgNames: [...new Set(rows.map((row) => row.orgName))],
+          ticked: targets.mode === 'ids' ? targets.ids.length : rows.length,
+          leftOut: [...leftOut].map(([reason, count]) => ({ reason, count })),
+        });
       },
     });
     return [
@@ -272,6 +288,17 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
       </div>
     ) : null;
 
+  // The list confirms "all matching" itself and does not say here which devices
+  // it resolved, so held versions cannot be named there.
+  const matchingNote = (action: string) => (
+    <>
+      {chosenNote(action)}
+      {action === 'patch-install' && (
+        <p data-testid="patch-install-held-matching" className="mt-3 text-sm text-muted-foreground">{t('patchComplianceView.held.matching')}</p>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <PatchComplianceSummaryBar
@@ -298,12 +325,12 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
         ) : null}
       </StateRegion>
       {exportError && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {exportError}
         </div>
       )}
       {exportSuccess && (
-        <div role="status" className="rounded-md border border-green-500/40 bg-green-500/10 px-4 py-2 text-sm text-green-700">
+        <div role="status" className="rounded-md border border-success/40 bg-success/10 px-4 py-2 text-sm text-success-ink">
           {exportSuccess}
         </div>
       )}
@@ -332,7 +359,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
           handlers={{}}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
-          matchingNote={chosenNote}
+          matchingNote={matchingNote}
           onRowsLoaded={handleRowsLoaded}
           refreshKey={listKey}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
@@ -367,6 +394,14 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
                 })
           }
         >
+          {pending.leftOut.length > 0 && (
+            <div data-testid="patch-install-left-out" className="mt-3 space-y-1 text-sm text-muted-foreground">
+              {pending.leftOut.map(({ reason, count }) => (
+                <p key={reason}>{t('patchComplianceView.confirm.leftOut', { count, ticked: pending.ticked, reason })}</p>
+              ))}
+            </div>
+          )}
+          {pending.id === 'patch-install' && <HeldPatchesNote deviceIds={pending.deviceIds} />}
           {chosenNote(pending.id)}
         </ConfirmDialog>
       )}

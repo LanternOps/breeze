@@ -459,7 +459,7 @@
       "title": "Cumplimiento de parches",
       "installed": "Instalados",
       "failed": "Fallidos",
-      "devicesCompliant": "{{compliant}} de {{total}} dispositivos totalmente parchados",
+      "devicesCompliant": "{{compliant}} de {{total}} dispositivos escaneados totalmente parchados",
       "criticalPending": "{{count}} parches críticos pendientes",
       "criticalPending_one": "{{count}} parche crítico pendiente",
       "criticalPending_other": "{{count}} parches críticos pendientes",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} dispositivos necesitan parches",
       "viewPendingDevices": "Ver dispositivos con parches pendientes",
       "viewFailedDevices": "Ver dispositivos con parches fallidos",
-      "viewCriticalDevices": "Ver dispositivos con parches críticos"
+      "viewCriticalDevices": "Ver dispositivos con parches críticos",
+      "noneScanned": "Aún no se ha escaneado ningún dispositivo en busca de parches",
+      "devicesNotScanned_one": "{{count}} dispositivo sin escanear",
+      "devicesNotScanned_other": "{{count}} dispositivos sin escanear"
     },
     "vuln": {
       "title": "Vulnerabilidades",
@@ -532,10 +535,10 @@
       },
       "allManaged": "Se dirige a todos los dispositivos administrados",
       "totalDevices": "total de dispositivos {{count}}",
-      "selectedDevices": "dispositivos {{count}} seleccionados",
+      "selectedDevices": "{{count}} dispositivos seleccionados",
       "searchDevices": "Buscar dispositivos…",
       "noDevices": "No se encontraron dispositivos",
-      "selectedGroups": "grupos {{count}} seleccionados",
+      "selectedGroups": "{{count}} grupos seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
@@ -544,7 +547,11 @@
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos.",
       "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino.",
       "conditionIncompleteNext": "Completa o quita la condición «{{field}}» antes de continuar.",
-      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar."
+      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar.",
+      "selectedGroups_one": "{{count}} grupo seleccionado",
+      "selectedGroups_other": "{{count}} grupos seleccionados",
+      "selectedDevices_one": "{{count}} dispositivo seleccionado",
+      "selectedDevices_other": "{{count}} dispositivos seleccionados"
     },
     "preview": {
       "title": "Dispositivos coincidentes",
@@ -3412,7 +3419,28 @@
       "failed_other": "No se pudieron cambiar {{formatted}}",
       "unchanged": "{{formatted}} ya tenían esa configuración",
       "unchanged_one": "{{formatted}} ya tenía esa configuración",
-      "unchanged_other": "{{formatted}} ya tenían esa configuración"
+      "unchanged_other": "{{formatted}} ya tenían esa configuración",
+      "done": {
+        "deleted_one": "{{formatted}} eliminado",
+        "deleted_other": "{{formatted}} eliminados",
+        "enabled_one": "{{formatted}} habilitado",
+        "enabled_other": "{{formatted}} habilitados",
+        "disabled_one": "{{formatted}} deshabilitado",
+        "disabled_other": "{{formatted}} deshabilitados",
+        "moved_one": "{{formatted}} movido a la categoría",
+        "moved_other": "{{formatted}} movidos a la categoría",
+        "deleted": "{{formatted}} eliminados",
+        "enabled": "{{formatted}} habilitados",
+        "disabled": "{{formatted}} deshabilitados",
+        "moved": "{{formatted}} movidos a la categoría"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} de {{total}} eliminados",
+        "enabled": "{{changed}} de {{total}} habilitados",
+        "disabled": "{{changed}} de {{total}} deshabilitados",
+        "moved": "{{changed}} de {{total}} movidos a la categoría"
+      },
+      "namesMore": "{{names}} y {{more}} más"
     }
   },
   "stateParts": {

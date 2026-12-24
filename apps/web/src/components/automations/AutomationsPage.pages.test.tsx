@@ -61,7 +61,7 @@ describe('AutomationsPage reads every job', () => {
   it('finds a job of the third page, and counts all of them', async () => {
     list = jobs(240);
     render(<AutomationsPage />);
-    await screen.findByText('240 of 240 automations');
+    await screen.findByText('240 of 240 jobs');
     expect(listReads()).toEqual([1, 2, 3].map((p) => `/automations?page=${p}&limit=100`));
     search('Job 231');
     expect(screen.getByText('Job 231')).toBeInTheDocument();
@@ -100,30 +100,30 @@ describe('AutomationsPage reads every job', () => {
     expect(screen.getByText('Job 1')).toBeInTheDocument();
     status = {};
     fireEvent.click(screen.getByTestId('automations-read-failed-retry'));
-    expect(await screen.findByText('240 of 240 automations')).toBeInTheDocument();
+    expect(await screen.findByText('240 of 240 jobs')).toBeInTheDocument();
     expect(screen.queryByTestId('automations-read-failed')).toBeNull();
   });
 
   it('replaces the rows after a background read only when that is complete', async () => {
     list = jobs(240);
     render(<AutomationsPage />);
-    await screen.findByText('240 of 240 automations');
+    await screen.findByText('240 of 240 jobs');
     const second = deferred();
     gate[2] = second.wait;
     list = [job(1, { name: 'Renamed' }), ...jobs(230).slice(1)];
     fireEvent.click(screen.getByTestId('automation-run-job-1'));
     await waitFor(() => expect(listReads()).toHaveLength(5));
     expect(screen.getByText('Job 1')).toBeInTheDocument();
-    expect(screen.getByText('240 of 240 automations')).toBeInTheDocument();
+    expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
     await act(async () => second.open());
     expect(await screen.findByText('Renamed')).toBeInTheDocument();
-    expect(screen.getByText('230 of 230 automations')).toBeInTheDocument();
+    expect(screen.getByText('230 of 230 jobs')).toBeInTheDocument();
   });
 
   it.each(['failed', 'changed'])('says so when the background read %s, and keeps the rows', async (how) => {
     list = jobs(240);
     render(<AutomationsPage />);
-    await screen.findByText('240 of 240 automations');
+    await screen.findByText('240 of 240 jobs');
     if (how === 'failed') status[2] = 500;
     else {
       const normal = fetchMock.getMockImplementation()!;
@@ -135,7 +135,7 @@ describe('AutomationsPage reads every job', () => {
     fireEvent.click(screen.getByTestId('automation-run-job-1'));
     expect(await screen.findByTestId('automations-refresh-failed')).toBeInTheDocument();
     expect(screen.getByText('Job 1')).toBeInTheDocument();
-    expect(screen.getByText('240 of 240 automations')).toBeInTheDocument();
+    expect(screen.getByText('240 of 240 jobs')).toBeInTheDocument();
   });
 
   it('does not open an automation that belongs to a monitor by its address', async () => {
@@ -149,7 +149,7 @@ describe('AutomationsPage reads every job', () => {
   it('never lets an older read replace a newer one', async () => {
     list = jobs(3);
     render(<AutomationsPage />);
-    await screen.findByText('3 of 3 automations');
+    await screen.findByText('3 of 3 jobs');
     const slow = deferred();
     gate[1] = slow.wait;
     list = [job(1, { name: 'Older answer' })];
@@ -174,7 +174,7 @@ describe('AutomationsPage reads every job', () => {
     fireEvent.click(screen.getByTestId('automation-toggle-job-1'));
     await waitFor(() => expect(screen.getByTestId('automation-toggle-job-1')).not.toBeChecked());
     await act(async () => second.open());
-    await screen.findByText('150 of 150 automations');
+    await screen.findByText('150 of 150 jobs');
     expect(screen.getByTestId('automation-toggle-job-1')).not.toBeChecked();
   });
 

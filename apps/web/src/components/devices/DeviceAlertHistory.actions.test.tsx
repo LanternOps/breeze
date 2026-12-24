@@ -64,6 +64,19 @@ const renderIt = async () => {
 };
 const btn = (kind: string, id: string) => screen.queryByTestId(`device-alert-${kind}-${id}`);
 
+describe('DeviceAlertHistory — severity and the tab', () => {
+  it('shows the severity as the Alerts page does, and tells the tab after an action', async () => {
+    h.granted.add('alerts:acknowledge');
+    rows = [{ ...row('a1', 'active'), severity: 'high' }];
+    const onChanged = vi.fn();
+    render(<DeviceAlertHistory deviceId="dev-1" timezone="UTC" onChanged={onChanged} />);
+    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-700');
+    expect(onChanged).not.toHaveBeenCalled();
+    fireEvent.click(btn('ack', 'a1')!);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+});
+
 describe('DeviceAlertHistory — status + link', () => {
   it('shows a status badge on every row and links the title to /alerts/<id>', async () => {
     await renderIt();

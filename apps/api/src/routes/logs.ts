@@ -69,6 +69,7 @@ const oneTimeChoice = (filters: { lastHours?: unknown; timeRange?: unknown }) =>
 const ONE_TIME_CHOICE_ERROR = { message: 'Use either lastHours or timeRange', path: ['lastHours'] };
 
 const logSearchSchema = logSearchFieldsSchema.extend({
+  orgId: z.string().guid().optional(),
   lastHours: lastHoursSchema.optional(),
   // A saved search holds its fields under `filters`. Here they stand at the top
   // level, and a range left in there must not be dropped in silence.
@@ -79,6 +80,7 @@ const logSearchSchema = logSearchFieldsSchema.extend({
 }).refine(oneTimeChoice, ONE_TIME_CHOICE_ERROR);
 
 const aggregationQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
   start: z.string().optional(),
   end: z.string().optional(),
   bucket: z.enum(['hour', 'day']).optional(),
@@ -92,6 +94,7 @@ const aggregationQuerySchema = z.object({
 });
 
 const trendsQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
   start: z.string().optional(),
   end: z.string().optional(),
   minLevel: levelSchema.optional(),
@@ -225,7 +228,10 @@ logsRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const payload = c.req.valid('json');
-    const { savedQueryId, lastHours, filters: _savedShape, ...fields } = payload;
+    const { orgId, savedQueryId, lastHours, filters: _savedShape, ...fields } = payload;
+    if (orgId && !auth.canAccessOrg(orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
     const inlineFilters: LogSearchInput = lastHours === undefined
       ? fields
       : { ...fields, timeRange: resolveSavedTimeRange({ lastHours }, new Date()) };
@@ -242,7 +248,8 @@ logsRoutes.post(
 
       // Apply the live authorization ceiling last: neither an inline filter nor
       // saved JSON may widen it. [] deliberately reaches logSearch as deny-all.
-      filters.allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      filters.orgId = orgId;
+      filters.allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, orgId);
       filters.allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
@@ -342,14 +349,18 @@ logsRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
 
     try {
-      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, query.orgId);
       const allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
       const canReadSensitiveCategory = await canReadSensitiveEventLogCategory(auth);
       const payload = await getLogAggregation(auth, {
+        orgId: query.orgId,
         start: query.start,
         end: query.end,
         bucket: query.bucket,
@@ -386,14 +397,18 @@ logsRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access denied for requested org' }, 403);
+    }
 
     try {
-      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth);
+      const allowedDeviceIds = await resolveCurrentLogReadDeviceIds(auth, query.orgId);
       const allowedSiteIds = auth.allowedSiteIds === undefined
         ? null
         : Array.from(new Set(auth.allowedSiteIds)).sort();
       const canReadSensitiveCategory = await canReadSensitiveEventLogCategory(auth);
       const payload = await getLogTrends(auth, {
+        orgId: query.orgId,
         start: query.start,
         end: query.end,
         minLevel: query.minLevel,

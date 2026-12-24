@@ -1,6 +1,7 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { entityChoices, pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -63,6 +64,7 @@ beforeEach(() => {
   });
 });
 
+const script = () => screen.getByTestId('action-0-script');
 const chosen = (label: string) => {
   const select = screen.getByLabelText<HTMLSelectElement>(label);
   return select.options[select.selectedIndex]?.textContent;
@@ -78,9 +80,9 @@ const save = async () => {
 describe('AutomationEditPage script and software choices', () => {
   it('offers every script and package, and names the stored ones of a later page', async () => {
     render(<AutomationEditPage automationId="a1" />);
-    await waitFor(() => expect(chosen('Script')).toBe('script 120'));
+    await waitFor(() => expect(pickedEntity(script())).toBe('script 120'));
     await waitFor(() => expect(chosen('Software')).toBe('package 120'));
-    expect(within(screen.getByLabelText('Script')).getByText('script 130')).toBeInTheDocument();
+    expect(entityChoices(script())).toContain('script 130');
     for (const path of ['/scripts', '/software/catalog']) {
       expect(reads(path)).toEqual([`${path}?page=1&limit=100`, `${path}?page=2&limit=100`]);
     }
@@ -93,7 +95,7 @@ describe('AutomationEditPage script and software choices', () => {
     actions = [{ type: 'run_script', scriptId: 'gone-s' }, { type: 'deploy_software', catalogId: 'gone-p' }];
     single = { '/scripts/gone-s': { id: 'gone-s', name: 'Old cleanup' }, '/software/catalog/gone-p': { data: { id: 'gone-p', name: 'Old viewer' } } };
     render(<AutomationEditPage automationId="a1" />);
-    await waitFor(() => expect(chosen('Script')).toBe('Old cleanup (not in the list)'));
+    await waitFor(() => expect(pickedEntity(script())).toBe('Old cleanup (not in the list)'));
     await waitFor(() => expect(chosen('Software')).toBe('Old viewer (not in the list)'));
     const body = await save();
     expect(body.name).toBe('Nightly 2');
@@ -106,7 +108,7 @@ describe('AutomationEditPage script and software choices', () => {
   it('shows the id of one whose name cannot be read, and of a channel', async () => {
     actions = [{ type: 'run_script', scriptId: 'gone-s' }, { type: 'send_notification', notificationChannelId: 'gone-c' }];
     render(<AutomationEditPage automationId="a1" />);
-    await waitFor(() => expect(chosen('Script')).toBe('gone-s (not in the list)'));
+    await waitFor(() => expect(pickedEntity(script())).toBe('gone-s (not in the list)'));
     await waitFor(() => expect(chosen('Notification Channel')).toBe('gone-c (not in the list)'));
     const body = await save();
     expect(body.actions).toEqual([
@@ -119,13 +121,13 @@ describe('AutomationEditPage script and software choices', () => {
     failing = '/scripts';
     render(<AutomationEditPage automationId="a1" />);
     expect(await screen.findByTestId('automation-scripts-failed')).toBeInTheDocument();
-    expect(chosen('Script')).toBe('script-120');
+    expect(pickedEntity(script())).toBe('script-120');
     // What was read is offered, and is not called everything.
-    expect(within(screen.getByLabelText('Script')).getByText('script 100')).toBeInTheDocument();
+    expect(entityChoices(script())).toContain('script 100');
     expect(screen.getByTestId('automation-scripts-failed')).toHaveTextContent('100 of 130');
     failing = null;
     fireEvent.click(screen.getByTestId('automation-scripts-retry'));
-    await waitFor(() => expect(chosen('Script')).toBe('script 120'));
+    await waitFor(() => expect(pickedEntity(script())).toBe('script 120'));
     expect(screen.queryByTestId('automation-scripts-failed')).toBeNull();
   });
 
@@ -134,11 +136,11 @@ describe('AutomationEditPage script and software choices', () => {
     second = new Promise((resolve) => { open = resolve; });
     render(<AutomationEditPage automationId="a1" />);
     expect(await screen.findByTestId('automation-scripts-reading')).toHaveTextContent('100 of 130');
-    expect(within(screen.getByLabelText('Script')).getByText('script 100')).toBeInTheDocument();
+    expect(entityChoices(script())).toContain('script 100');
     // Nothing is claimed about the stored one while its page is still to come.
-    expect(chosen('Script')).toBe('script-120');
+    expect(pickedEntity(script())).toBe('script-120');
     await act(async () => { open(); });
-    await waitFor(() => expect(chosen('Script')).toBe('script 120'));
+    await waitFor(() => expect(pickedEntity(script())).toBe('script 120'));
     expect(screen.queryByTestId('automation-scripts-reading')).toBeNull();
   });
 

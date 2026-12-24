@@ -567,6 +567,29 @@ describe('all matching resolution', () => {
     expect(clear.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, permitted, required].sort());
   });
 
+  it('clear counts the eligible titles that keep removing, over every page; the other actions say nothing', async () => {
+    const f = await seedTenancy();
+    const [kept, unticked, denied, disabled] = ['kept', 'unticked', 'denied', 'none'].map((n) => `${n}-${f.suffix}`) as [string, string, string, string];
+    await installTitles(f.orgA, f.deviceA, [kept, unticked, denied, disabled].map((name) => ({ name, vendor: 'Acme' })));
+    const [list] = await getTestDb().insert(softwarePolicies).values({
+      orgId: f.orgA, name: 'Default Blocklist', mode: 'blocklist',
+      rules: { software: [
+        { name: kept.toUpperCase(), vendor: 'acme', autoRemove: true },
+        { name: unticked, vendor: 'Acme', autoRemove: true },
+        { name: denied, vendor: 'Acme' },
+      ] } as never,
+    }).returning({ id: softwarePolicies.id });
+    const ask = (action: string) => targets(f.p1.token, {
+      query: { orgId: f.orgA, search: f.suffix }, excluded: [{ name: unticked, vendor: 'Acme' }], action,
+    });
+    expect(await ask('clear')).toMatchObject({ eligibleCount: 2, keepRemovingCount: 1 });
+    expect(await ask('approve')).not.toHaveProperty('keepRemovingCount');
+
+    // A list that is not active keeps nothing removed.
+    await getTestDb().update(softwarePolicies).set({ isActive: false }).where(eq(softwarePolicies.id, list!.id));
+    expect(await ask('clear')).toMatchObject({ keepRemovingCount: 0 });
+  });
+
   it('query.orgId the caller cannot reach is 403', async () => {
     const f = await seedTenancy();
     await installTitles(f.orgC, f.deviceC, [{ name: `p2-${f.suffix}`, vendor: 'Acme' }]);

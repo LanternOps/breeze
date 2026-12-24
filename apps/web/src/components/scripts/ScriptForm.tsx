@@ -406,6 +406,7 @@ export default function ScriptForm({
     return () => window.removeEventListener('keydown', handler);
   }, [togglePanel]);
 
+  const storedCategory = defaultValues?.category ?? '';
   const watchLanguage = watch('language');
   const watchOsTypes = watch('osTypes');
   const watchParameters = watch('parameters');
@@ -718,7 +719,8 @@ export default function ScriptForm({
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register('category')}
           >
-            {categoryOptions.map(cat => (
+            {/* A category typed in the list's bulk action is one of these too. */}
+            {(categoryOptions.includes(storedCategory) ? categoryOptions : [storedCategory, ...categoryOptions]).filter(Boolean).map(cat => (
               <option key={cat} value={cat}>
                 {cat}
               </option>

@@ -133,7 +133,7 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
     const banner = await screen.findByTestId('jobs-migration-banner');
     const newJob = screen.getByTestId('automations-new');
     expect(newJob.getAttribute('href')).toBe('/jobs/new');
-    expect(newJob.textContent).toBe('New Automation');
+    expect(newJob.textContent).toBe('New job');
     // The banner must not tell people that new jobs are made somewhere else.
     expect(banner.textContent).not.toMatch(/new jobs are made in flows/i);
     expect(banner.textContent).toMatch(/still create/i);

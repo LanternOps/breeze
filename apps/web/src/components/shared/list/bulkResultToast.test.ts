@@ -75,6 +75,38 @@ describe('bulkResultMessage', () => {
   });
 });
 
+describe('bulkResultMessage with the action and the names', () => {
+  it.each([
+    ['deleted', '3 deleted', '1 of 3 deleted'],
+    ['enabled', '3 enabled', '1 of 3 enabled'],
+    ['disabled', '3 disabled', '1 of 3 disabled'],
+    ['moved', '3 moved to the category', '1 of 3 moved to the category'],
+  ] as const)('%s is what the toast says', (action, all, some) => {
+    expect(bulkResultMessage(result({ total: 3, succeeded: 3 }), labels, { action }).message).toBe(all);
+    expect(bulkResultMessage(result({ total: 3, succeeded: 1, failed: 2 }), labels, { action }).message).toBe(some);
+  });
+
+  it('names up to three skipped items per reason, then how many more', () => {
+    const skipped = (id: string, code?: Code) => ({ id, outcome: 'skipped', ...(code ? { code } : {}) });
+    const out = bulkResultMessage(
+      result({
+        total: 7, succeeded: 1, skipped: 5, failed: 1, skippedReasons: { NOT_FOUND: 4, GOVERNED_BY_OTHER_POLICY: 1 },
+        results: [
+          { id: 'ok', outcome: 'succeeded' }, skipped('a', 'NOT_FOUND'), skipped('b', 'NOT_FOUND'), skipped('c', 'NOT_FOUND'),
+          skipped('d', 'NOT_FOUND'), skipped('gone', 'GOVERNED_BY_OTHER_POLICY'), { id: 'e', outcome: 'failed' },
+        ],
+      }),
+      labels,
+      { action: 'deleted', nameOf: (id) => (id === 'gone' ? undefined : `Item ${id}`) },
+    );
+    expect(out.details).toEqual([
+      '4 skipped: Not found (Item a, Item b, Item c and 1 more)',
+      '1 skipped: Named by another policy',
+      '1 could not be changed (Item e)',
+    ]);
+  });
+});
+
 describe('showBulkResult', () => {
   beforeEach(() => showToastMock.mockReset());
 

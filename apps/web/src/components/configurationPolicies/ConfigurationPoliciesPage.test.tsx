@@ -12,12 +12,13 @@ const POLICY = {
 };
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
+const authState = vi.hoisted(() => ({ user: null as null | { permissions: { resource: string; action: string }[] } }));
 
 // The page reads the signed-in user's permissions for Copy (#12309); no user
 // here, so the server would decide.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchWithAuthMock,
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: null, tokens: null }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authState.user, tokens: null }),
 }));
 const orgState = vi.hoisted(() => ({ value: { currentOrgId: null as string | null, organizations: [] as { id: string; name: string }[] } }));
 vi.mock('../../stores/orgStore', () => ({
@@ -544,5 +545,26 @@ describe('ConfigurationPoliciesPage never sends the switcher org as orgId (revie
     expect(applyOrgId(url, { skipOrgIdInjection: true, ambient: ORG_A })).not.toContain('orgId=' + ORG_A);
     // Without it, the switcher's org would be added and ANDed by the API.
     expect(applyOrgId(url, { ambient: ORG_A })).toContain(`orgId=${ORG_A}`);
+  });
+});
+
+describe('ConfigurationPoliciesPage for a user who may not write policies', () => {
+  const list = (rows: unknown[]) =>
+    fetchWithAuthMock.mockResolvedValue({ ok: true, json: async () => ({ data: rows, pagination: { page: 1, limit: 25, total: rows.length } }) });
+  const newLinks = () => [...document.querySelectorAll('a[href="/configuration-policies/new"]')];
+
+  it('does not offer New Policy, in the header or in the empty list', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'read' }] };
+    list([]);
+    const viewer = render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-empty')).toBeInTheDocument();
+    expect(newLinks()).toEqual([]);
+    viewer.unmount();
+
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-empty')).toBeInTheDocument();
+    expect(newLinks()).toHaveLength(2);
+    authState.user = null;
   });
 });
