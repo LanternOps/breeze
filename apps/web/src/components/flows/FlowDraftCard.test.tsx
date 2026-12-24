@@ -98,7 +98,7 @@ describe('FlowDraftCard', () => {
     render(<FlowDraftCard flow={payload().flow as never} validation={payload().validation as never} />);
     const card = screen.getByTestId('flow-draft-card');
     expect(card.textContent).toContain('Nightly offline report');
-    expect(card.textContent).toContain('0 2 * * *');
+    expect(card.textContent).toContain('daily 02:00');
     const steps = within(card).getAllByTestId(/^flow-step-[abc]$/);
     expect(steps).toHaveLength(3);
     expect(within(steps[2]).getByTestId('flow-step-c-tier').textContent).toContain('2');
@@ -128,7 +128,7 @@ describe('FlowDraftCard — a document with several triggers (#13824)', () => {
     ]))!;
     render(<FlowDraftCard {...parsed} />);
     const card = screen.getByTestId('flow-draft-card');
-    expect(card).toHaveTextContent('15 6 * * *');
+    expect(card).toHaveTextContent('daily 06:15');
     expect(card).toHaveTextContent('device.online');
   });
 

@@ -5,8 +5,9 @@
  * exactly as Deny does (writeInventoryDefaultLists: the same lock, placement
  * check, re-link and refusals; it creates the list when there is none), then
  * sets `autoRemove` on the title's own rule and turns enforcement on for the
- * list. `remediationOptions.autoUninstall` is never touched, so the other
- * titles on the list stay detected and are not removed. The compliance and
+ * list. `remediationOptions.autoUninstall` is never touched, and the call is
+ * refused when enforcement is off and the list would remove other titles once
+ * it is on, so the other titles on the list stay detected and are not removed. The compliance and
  * remediation workers then remove the flagged title from every device the
  * list governs (per-rule arming, softwarePolicyService.evaluateRuleArming).
  *
@@ -60,6 +61,8 @@ export interface KeepRemovingParams {
   orgId: string;
   titles: SoftwareTitleKey[];
   actorUserId: string;
+  /** The write is the assistant's: refused, as its Approve and Deny are, when the default configuration policy carries other settings of its own. Default 'user'. */
+  actor?: 'user' | 'ai';
   audit: (event: RouteAuditInput) => void;
 }
 
@@ -148,6 +151,25 @@ export function planRuleFlags(
   return { rules: next, changed };
 }
 
+/**
+ * The list's rules for other titles that carry the keep removing flag. While
+ * enforcement is off they remove nothing; turning it on would start them. A
+ * protected title is never removed, whatever rule names it.
+ */
+export function otherFlaggedTitles(rules: unknown, titles: readonly SoftwareTitleKey[]): SoftwareTitleKey[] {
+  return readRules(rules).software
+    .filter((rule) => rule.autoRemove === true
+      && !(typeof rule.name === 'string' && isProtectedSoftwareTitle(rule.name))
+      && !titles.some((title) => ruleMatchesTitle(rule, title)))
+    .map((rule) => ({
+      name: typeof rule.name === 'string' ? rule.name : '',
+      vendor: typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null,
+    }));
+}
+
+/** Most titles a refusal names. */
+const MAX_NAMED_TITLES = 20;
+
 async function queueComplianceCheck(policyId: string, generation: number): Promise<string | undefined> {
   try {
     await scheduleSoftwareComplianceCheck(policyId, undefined, generation);
@@ -173,7 +195,7 @@ function writeAudits(
       orgId: params.orgId,
       policyId: policy.id,
       action: on ? KEEP_REMOVING_AUDIT_ACTIONS.on : KEEP_REMOVING_AUDIT_ACTIONS.off,
-      actor: 'user',
+      actor: params.actor ?? 'user',
       actorId: params.actorUserId,
       details,
     }));
@@ -196,7 +218,11 @@ function writeAudits(
  */
 async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   const [row] = await tx
-    .select({ enforceMode: softwarePolicies.enforceMode, remediationOptions: softwarePolicies.remediationOptions })
+    .select({
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
+      rules: softwarePolicies.rules,
+    })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.orgId, orgId),
@@ -255,7 +281,8 @@ async function denyAndArm(
     action: 'deny',
     titles,
     actorUserId: params.actorUserId,
-    actor: 'user',
+    actor: params.actor ?? 'user',
+    refuseForeignConfigLink: params.actor === 'ai',
     audit: params.audit,
   });
   if ('refusal' in denied) {
@@ -281,6 +308,11 @@ async function denyAndArm(
     if (!row) throw new Error('The Default Blocklist disappeared during the write');
     const plan = planRuleFlags(row.rules, titles, true);
     const enforcementTurnedOn = row.enforceMode !== true;
+    // The list the check judged is locked since. One saved under this name after it (there was
+    // none to lock) is judged here.
+    if (enforcementTurnedOn && (readSoftwarePolicyAutoUninstall(row.remediationOptions) || otherFlaggedTitles(row.rules, titles).length > 0)) {
+      throw new PolicyChangedDuringWriteError();
+    }
     let generation = row.approvalGeneration;
     if (plan.changed.length > 0 || enforcementTurnedOn) {
       const [updated] = await tx
@@ -324,12 +356,15 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     // lock, then the list row.
     await takeDefaultListsLock(tx, params.orgId);
     const blocklist = await lockDefaultBlocklist(tx, params.orgId);
+    const enforcementOff = !!blocklist && blocklist.enforceMode !== true;
     return {
       approved: await titlesOnDefaultAllowlist(params.orgId, titles),
       // Turning enforcement on for a list whose automatic uninstall is already
       // on would arm removal of EVERY title on it, not just these.
-      armsWholeList: !!blocklist && blocklist.enforceMode !== true
-        && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+      armsWholeList: enforcementOff && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+      // Switching Enforce off is how a person pauses the titles already set to
+      // be removed. Turning it on for these titles would start those again.
+      armsOthers: enforcementOff ? otherFlaggedTitles(blocklist.rules, titles) : [],
     };
   });
   if (prechecked.armsWholeList) {
@@ -339,6 +374,17 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       body: {
         error: 'The Default Blocklist has automatic uninstall on with enforcement off. Turning on keep removing would remove every application on it. Edit the list in the policy editor instead.',
         code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+      },
+    };
+  }
+  if (prechecked.armsOthers.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'Enforcement is off on the Default Blocklist, and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead.',
+        code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+        titles: prechecked.armsOthers.slice(0, MAX_NAMED_TITLES),
       },
     };
   }

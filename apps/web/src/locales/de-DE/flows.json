@@ -116,7 +116,8 @@
       "create_alert": "Warnung auslösen"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "openDelivery": "Zustellungseinstellungen öffnen"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Noch keine Ausführungen.",
     "emptyFiltered": "Keine Ausführungen entsprechen diesem Filter.",
+    "newer_one": "{{count}} neuere Ausführung wird nicht angezeigt.",
+    "newer_other": "{{count}} neuere Ausführungen werden nicht angezeigt.",
+    "showNewest": "Neueste Ausführungen anzeigen",
     "status": {
       "queued": "In der Warteschlange",
       "running": "Läuft",
@@ -283,9 +287,19 @@
     },
     "filter": {
       "label": "Nach Status filtern",
-      "all": "Alle Status"
+      "all": "Alle Status",
+      "unknown": "Unbekannter Status"
     },
-    "loadFailed": "Ausführungen konnten nicht geladen werden."
+    "scope": {
+      "limited": "Nur die Ausführungen von {{org}} werden angezeigt.",
+      "limitedUnnamed": "Nur die Ausführungen der ausgewählten Organisation werden angezeigt.",
+      "all": "Die Ausführungen aller Ihrer Organisationen werden angezeigt.",
+      "showAll": "Alle Organisationen anzeigen",
+      "showOne": "Nur {{org}} anzeigen",
+      "showOneUnnamed": "Nur die ausgewählte Organisation anzeigen"
+    },
+    "loadFailed": "Ausführungen konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt den zuletzt gelesenen Stand."
   },
   "runDetail": {
     "title": "Ablaufausführung",
@@ -447,7 +461,6 @@
     "title": "Letzte Zustellungen",
     "empty": "Noch keine Zustellungen.",
     "loadFailed": "Zustellungen konnten nicht geladen werden.",
-    "loadMore": "Mehr laden",
     "hidden": "Zustell-IDs und Organisationswerte sind mit Ihrem Zugriff ausgeblendet.",
     "columns": {
       "received": "Empfangen",

@@ -71,6 +71,7 @@ import { startManualRun, cancelFlowRun, listFlowRuns, getFlowRun, getFlowRunStep
 import { createOrRotateWebhookSecret } from '../services/flows/webhook/secret';
 import { listWebhookDeliveries } from '../services/flows/webhook/deliveries';
 import { registerFlowLimitsRoutes } from './flowLimits';
+import { encodeFlowRunsCursor } from '../services/flows/runsCursor';
 import { flowsRoutes } from './flows';
 
 const FLOW_ID = '11111111-1111-4111-8111-111111111111';
@@ -201,7 +202,7 @@ describe('flows routes', () => {
 
     it.each(routes.filter(([, perm]) => perm === 'automations:read'))('%s (a read) never asks for MFA', async (_n, _p, call) => {
       setAuth({ scope: 'organization', orgId: ORG_ID, mfaUnsatisfied: true } as never);
-      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
       vi.mocked(getFlowRun).mockResolvedValue({ id: RUN_ID, steps: [] } as never);
       vi.mocked(getFlowRunStep).mockResolvedValue({ id: STEP_ID } as never);
       const res = await call();
@@ -301,12 +302,40 @@ describe('flows routes', () => {
     });
 
     it('GET /:id/runs passes filters and validates them', async () => {
-      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0 });
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null });
       const res = await flowsRoutes.request(`/${FLOW_ID}/runs?status=failed&orgId=${ORG_ID}&limit=50&offset=5`);
       expect(res.status).toBe(200);
       expect(listFlowRuns).toHaveBeenCalledWith(expect.anything(), { flowId: FLOW_ID, orgId: ORG_ID, status: 'failed', limit: 50, offset: 5 });
       expect((await flowsRoutes.request(`/${FLOW_ID}/runs?limit=101`)).status).toBe(400);
       expect((await flowsRoutes.request(`/${FLOW_ID}/runs?status=bogus`)).status).toBe(400);
+    });
+
+    it('GET /:id/runs leaves the count out only on skipCount=true', async () => {
+      vi.mocked(listFlowRuns).mockResolvedValue({ runs: [], total: null, newer: null, startCursor: null, nextCursor: null });
+      const asked = async (query: string) => {
+        vi.mocked(listFlowRuns).mockClear();
+        const res = await flowsRoutes.request(`/${FLOW_ID}/runs${query}`);
+        return { status: res.status, body: await res.json(), skipCount: vi.mocked(listFlowRuns).mock.calls[0]?.[1].skipCount };
+      };
+      expect(await asked('?skipCount=true')).toMatchObject({ status: 200, skipCount: true, body: { total: null, newer: null } });
+      expect((await asked('')).skipCount).toBeFalsy();
+      expect((await asked('?skipCount=false')).skipCount).toBeFalsy();
+      expect(await asked('?skipCount=1')).toMatchObject({ status: 400, skipCount: undefined });
+    });
+
+    it('GET /:id/runs takes a cursor, and refuses one it cannot read or one beside an offset', async () => {
+      const page = { runs: [], total: 0, newer: 0, startCursor: null, nextCursor: null };
+      vi.mocked(listFlowRuns).mockResolvedValue(page);
+      const key = { t: '2026-10-20T02:00:00.123456Z', id: RUN_ID };
+      const res = await flowsRoutes.request(`/${FLOW_ID}/runs?limit=50&cursor=${encodeFlowRunsCursor(key)}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(page);
+      expect(vi.mocked(listFlowRuns).mock.calls[0]![1]).toMatchObject({ flowId: FLOW_ID, limit: 50, cursor: { ...key, from: false } });
+      vi.mocked(listFlowRuns).mockClear();
+      expect((await flowsRoutes.request(`/${FLOW_ID}/runs?cursor=bogus`)).status).toBe(400);
+      expect((await flowsRoutes.request(`/${FLOW_ID}/runs?cursor=`)).status).toBe(400);
+      expect((await flowsRoutes.request(`/${FLOW_ID}/runs?offset=5&cursor=${encodeFlowRunsCursor(key)}`)).status).toBe(400);
+      expect(listFlowRuns).not.toHaveBeenCalled();
     });
 
     it('GET /runs/:runId is not captured by /:id and requests body-less detail', async () => {

@@ -505,6 +505,10 @@
       "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
       "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
       "dismiss": "Descartar os patches escolhidos"
+    },
+    "heldNotice": {
+      "message": "Mostrando apenas os patches pendentes que este anel retém indefinidamente: eles não têm data de lançamento, então o adiamento nunca termina. Aprove-os manualmente para liberá-los.",
+      "showAll": "Mostrar todos os patches"
     }
   },
   "patchJobsList": {
@@ -710,6 +714,10 @@
         "label": "Restaurar a versão anterior quando uma atualização remove o aplicativo",
         "description": "Se uma atualização deixa o aplicativo ausente, o agente reinstala a versão que o dispositivo tinha antes."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Patches pendentes sem data de lançamento: {{patches}} (dispositivos aguardando: {{devices}})",
+      "explanation": "A retenção conta a partir da data de lançamento, então com estas configurações ela nunca termina para eles. Eles continuam retidos até você aprová-los manualmente."
     }
   },
   "updateRingList": {
@@ -732,7 +740,8 @@
       "compliance": "Conformidade",
       "updated": "Atualizado",
       "actions": "Ações",
-      "autoApprove": "Aprovação automática"
+      "autoApprove": "Aprovação automática",
+      "heldIndefinitely": "Retidos indefinidamente"
     },
     "badges": {
       "manual": "Manual",
@@ -742,7 +751,9 @@
       "appRules_other": "{{count}} regras de aplicativo",
       "featureUpdatesNewest": "Atualizações de recursos: mais recente",
       "featureUpdatesPinned": "Atualizações de recursos: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} retidos indefinidamente em {{ring}} (dispositivos aguardando: {{devices}}). Mostrar estes patches.",
+    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual."
   },
   "ringAppRules": {
     "applicationRules": "Regras de aplicativos",

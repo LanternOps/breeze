@@ -212,7 +212,7 @@
         "unknownTriggerType": "Questa automazione ha un tipo di trigger che questa versione non riconosce (\"{{type}}\"). Viene mantenuto così com'è salvato; aggiungi un trigger per sostituirlo.",
         "removeLastConfirm": "Rimuovi trigger",
         "quietPeriod": "Periodo di quiete (minuti)",
-        "quietPeriodHelp": "Minuti di attesa dopo un’esecuzione su un dispositivo prima che un trigger possa avviare di nuovo qui questa automazione. 0 lo disattiva.",
+        "quietPeriodHelp": "Un dispositivo esegue questa automazione al massimo una volta in questo numero di minuti, contati dall’orario pianificato o dall’evento. 0: ogni trigger avvia un’esecuzione.",
         "errTriggerLimit": "Un’automazione può avere fino a {{max}} trigger.",
         "errScheduleLimit": "Un’automazione può avere fino a {{max}} trigger di pianificazione.",
         "errCron": "Inserisci un’espressione cron a cinque campi, ad esempio 0 */6 * * *.",

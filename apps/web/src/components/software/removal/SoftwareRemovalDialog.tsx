@@ -46,6 +46,13 @@ import { removalProgressHash } from '../softwareDeviceList';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
 
+/** The refusal with the titles it is about, as the server listed them. */
+function withTitles(message: string, body: unknown): string {
+  const titles = (body as { titles?: unknown } | null | undefined)?.titles;
+  const names = Array.isArray(titles) ? titles.flatMap((title) => (typeof title?.name === 'string' ? [title.name] : [])) : [];
+  return names.length > 0 ? `${message} (${names.join(', ')})` : message;
+}
+
 /** What the dialog needs of a selected device row. */
 export interface RemovalRowFacts {
   id: string;
@@ -217,10 +224,10 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
             }),
           }),
         errorFallback: t('policies:software.removal.failed'),
-        friendly: (code) => {
+        friendly: (code, _message, data) => {
           switch (code) {
             case 'ARM_REMOVE_EXECUTE_DENIED': return t('errors:ARM_REMOVE_EXECUTE_DENIED');
-            case 'KEEP_REMOVING_WOULD_ARM_LIST': return t('errors:KEEP_REMOVING_WOULD_ARM_LIST');
+            case 'KEEP_REMOVING_WOULD_ARM_LIST': return withTitles(t('errors:KEEP_REMOVING_WOULD_ARM_LIST'), data);
             case 'KEEP_REMOVING_APPROVED': return t('errors:KEEP_REMOVING_APPROVED');
             case 'SOFTWARE_POLICY_CHANGED': return t('policies:software.removal.keepRemovingListChanged');
             default: return undefined;
