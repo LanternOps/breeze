@@ -660,7 +660,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Reter versões que estão falhando",
-        "description": "Quando uma versão remove um aplicativo ou falha ao instalar em vários dispositivos, o Breeze deixa de instalá-la em todos."
+        "description": "Quando uma versão remove um aplicativo ou falha ao instalar em vários dispositivos, o Breeze deixa de instalá-la nessa organização e, quando uma segunda relata o mesmo, em todas as organizações."
       },
       "restorePrevious": {
         "label": "Restaurar a versão anterior quando uma atualização remove o aplicativo",
