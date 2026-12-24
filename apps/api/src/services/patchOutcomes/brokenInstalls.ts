@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { BrokenInstallRestoreResult } from '@breeze/shared';
 import { db } from '../../db';
-import { deviceBrokenInstalls } from '../../db/schema';
+import { deviceBrokenInstalls, deviceCommands } from '../../db/schema';
 import type { PatchFinalizerExecutor } from '../patchJobFinalizer';
 import { brokenInstallDisplayNameSql } from './brokenInstallName';
 import type { StoredOutcome } from './ingest';
@@ -159,6 +159,37 @@ export async function loadBrokenInstallForDevice(recordId: string, deviceId: str
     .where(and(eq(deviceBrokenInstalls.id, recordId), eq(deviceBrokenInstalls.deviceId, deviceId)))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * The command on `deviceId` that a second repair or re-check of the app would run beside, or null.
+ * Whoever asks a second time (the answer to the first was lost, the page was loaded again, or another
+ * person did it) must not queue it twice. A repair waits for an earlier repair; a re-check waits for
+ * an earlier check too, and for a repair, which reads the app again at its end. The queue is
+ * read by device alone: the caller has already authorized `deviceId`.
+ */
+export async function findUnfinishedAppCommand(
+  deviceId: string,
+  key: ProviderKey,
+  action: 'repair' | 'recheck',
+): Promise<string | null> {
+  const names = (app: SQL) => sql`(${app}->>'provider' = ${key.provider} AND lower(${app}->>'packageId') = lower(${key.packageId}))`;
+  const repair = and(eq(deviceCommands.type, 'repair_package'), names(sql`${deviceCommands.payload}`));
+  const packages = sql`${deviceCommands.payload}->'packages'`;
+  const check = and(
+    eq(deviceCommands.type, 'verify_packages'),
+    sql`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${packages}) = 'array' THEN ${packages} ELSE '[]'::jsonb END) app WHERE ${names(sql`app`)})`,
+  );
+  const [row] = await db
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      inArray(deviceCommands.status, ['pending', 'sent']),
+      action === 'repair' ? repair : or(repair, check),
+    ))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 /**

@@ -4,6 +4,9 @@ import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { noteMissingPatchLinkFollowed } from './MissingPatchSection';
+import { encodeMissingPatchHash, parsePatchesHash } from './patchesHash';
 
 export type PatchDevice = {
   deviceId: string;
@@ -24,18 +27,21 @@ type Props = {
   patchTitle: string;
   count: number;
   loadDevices: LoadPatchDevices;
+  /** For a second number of the same row. */
+  testId?: string;
 };
 
 /**
  * The approval list's device count (#8728) and, on click, the hostnames
  * behind it. Hostnames are fetched on demand — never in the list payload — one
- * page at a time.
+ * page at a time. "Open as a list" leads to the same devices on the Compliance
+ * tab's device list, where they can be selected and patched.
  *
  * Portalled into `document.body` with `position: fixed` for the same reason as
  * `ActionMenu`: the row lives inside `ResponsiveTable`'s `overflow-x-auto`
  * wrapper, which clips an `absolute` popup.
  */
-export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }: Props) {
+export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, testId }: Props) {
   const { t } = useTranslation(['patches', 'devices']);
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<PatchDevice[]>([]);
@@ -90,6 +96,12 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
     void loadPage(1);
   };
 
+  // The popover is the last element of the page: with the focus left on the number, the keyboard would
+  // have to pass every row below it to reach the names and the link.
+  useEffect(() => {
+    if (open) popoverRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onMouseDown = (event: MouseEvent) => {
@@ -98,8 +110,8 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
       requestRef.current++;
       setOpen(false);
     };
-    // On the document, not the popover: focus stays on the trigger after a
-    // click, and Escape should close it from there too.
+    // On the document, not the popover: Escape should close it also after the
+    // focus went elsewhere, such as from a "load more" that is gone.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
     };
@@ -149,7 +161,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t('patchList.outstandingDevices.open', { title: patchTitle })}
-        data-testid={`patch-row-${patchId}-devices`}
+        data-testid={testId ?? `patch-row-${patchId}-devices`}
         className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium hover:bg-muted"
       >
         {t('patchList.outstandingDevices.badge', { count })}
@@ -158,10 +170,11 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
         <div
           ref={popoverRef}
           role="dialog"
+          tabIndex={-1}
           aria-label={t('patchList.outstandingDevices.heading', { title: patchTitle })}
           data-testid="patch-devices-popover"
           style={style}
-          className="z-50 w-72 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+          className="z-50 w-72 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md focus:outline-hidden"
         >
           <p className="mb-2 text-xs font-semibold text-muted-foreground">
             {t('patchList.outstandingDevices.heading', { title: patchTitle })}
@@ -224,6 +237,19 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
               )}
             </>
           )}
+          <a
+            href={`/patches${encodeMissingPatchHash({ patchId, ringId: parsePatchesHash(window.location.hash).ringId })}`}
+            onClick={(event) => {
+              // A new tab leaves the page as it was: only a click taken here moves the focus to the list.
+              if (claimSamePageHashClick(event)) noteMissingPatchLinkFollowed();
+              requestRef.current++;
+              setOpen(false);
+            }}
+            data-testid="patch-devices-open-list"
+            className="mt-2 inline-flex min-h-6 items-center text-sm font-medium text-primary hover:underline"
+          >
+            {t('patchList.outstandingDevices.openAsList')}
+          </a>
         </div>,
         document.body
       )}

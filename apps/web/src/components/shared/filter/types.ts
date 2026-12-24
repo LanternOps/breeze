@@ -72,6 +72,8 @@ export interface FilterGroupMenuProps {
 
 export interface PresetChip {
   label: string;
+  /** Removes the page's filter: the chip then has a remove button in place of the lock. */
+  onRemove?(): void;
   testId?: string;
 }
 

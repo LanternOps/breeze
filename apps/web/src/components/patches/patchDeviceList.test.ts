@@ -8,6 +8,7 @@ import {
   PATCH_COMPLIANCE_DEFAULT_COLUMNS,
   PATCH_COMPLIANCE_DEFAULT_SORT,
   adoptStatusLink,
+  missingPatchFilter,
   patchComplianceColumns,
   patchFilterFields,
   patchInclude,
@@ -26,9 +27,20 @@ describe('patch device list contract with the API', () => {
   const block = source.slice(source.indexOf('  filterFields: {'));
   const apiFields = [...block.slice(0, block.indexOf('\n  },')).matchAll(/^\s+'(patch\.\w+)':/gm)].map((m) => m[1]);
 
-  it('offers exactly the filter fields the projection has', () => {
+  // The list is narrowed to one patch from its number of devices, not in the picker.
+  const NOT_OFFERED = ['patch.missing'];
+
+  it('offers exactly the filter fields the projection has, less the one the address sets', () => {
     expect(apiFields.length).toBeGreaterThan(0);
-    expect(patchFilterFields(t).map((f) => f.key).sort()).toEqual([...apiFields].sort());
+    expect(apiFields).toEqual(expect.arrayContaining(NOT_OFFERED));
+    expect(patchFilterFields(t).map((f) => f.key).sort()).toEqual(apiFields.filter((key) => !NOT_OFFERED.includes(key)).sort());
+  });
+
+  it('the filter for one patch is a valid list query on a field the projection has', () => {
+    const filter = missingPatchFilter('6f9619ff-8b86-4d01-b42d-00cf4fc964ff');
+    expect(filter.conditions.map((c) => ('field' in c ? c.field : ''))).toEqual(NOT_OFFERED);
+    const parsed = deviceListQuerySchema.safeParse({ scope: {}, class: 'agent', page: 1, pageSize: 50, include: patchInclude(null), filter });
+    expect(parsed.error?.issues ?? []).toEqual([]);
   });
 
   it('every column sorts by a key the list accepts, and every default column exists', () => {

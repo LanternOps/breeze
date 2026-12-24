@@ -5821,7 +5821,8 @@
       "groupHidden": "Selected by a device group whose rule may use values devices report about themselves.",
       "projectionFields": {
         "softwareInstalled": "Application installed",
-        "softwareVersion": "Application version"
+        "softwareVersion": "Application version",
+        "patchMissing": "Missing patch"
       },
       "requestFailed": "The matching devices could not be loaded. Try again."
     },
