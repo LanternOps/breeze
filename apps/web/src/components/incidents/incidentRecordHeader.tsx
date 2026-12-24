@@ -72,21 +72,23 @@ function incidentActions(t: T, status: IncidentStatus, options: IncidentHeaderOp
     contained: t('longTail.incidents.IncidentDetailPage.steps.contained'),
     recovering: t('longTail.incidents.IncidentDetailPage.steps.recovering'),
   };
-  const steps = NEXT_STEPS[status].map((step, i): RecordAction<IncidentRecord> => ({
-    id: step,
-    label: stepLabel[step],
-    permission: 'alerts:write',
-    appliesTo: () => true,
-    surfaces,
-    // After recovery comes the close; going back to contained stays under More.
-    primary: i === 0 && status !== 'recovering',
-    busy: options.stepping,
+  const steps = NEXT_STEPS[status].map((step, i): RecordAction<IncidentRecord> => {
+    const action = {
+      id: step,
+      label: stepLabel[step],
+      permission: 'alerts:write' as const,
+      appliesTo: () => true as const,
+      surfaces,
+      // After recovery comes the close; going back to contained stays under More.
+      primary: i === 0 && status !== 'recovering',
+      busy: options.stepping,
+      run: () => options.onStep(step),
+    };
     // Containment starts the way out: there is no step back to the analysis.
-    ...(step === 'contained'
-      ? { confirm: 'warning' as const, confirmation: { message: t('longTail.incidents.IncidentDetailPage.steps.containedConfirm') } }
-      : {}),
-    run: () => options.onStep(step),
-  }));
+    return step === 'contained'
+      ? { ...action, confirm: 'warning', confirmation: { message: t('longTail.incidents.IncidentDetailPage.steps.containedConfirm') } }
+      : action;
+  });
   return [
     ...steps,
     {
