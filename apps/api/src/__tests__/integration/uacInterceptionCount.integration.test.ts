@@ -5,7 +5,7 @@
  */
 import './setup';
 import { describe, expect, it } from 'vitest';
-import { pamOrgConfig } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, pamOrgConfig } from '../../db/schema';
 import { buildPamConfigUpdate } from '../../routes/agents/helpers';
 import { countUacInterception } from '../../services/uacInterceptionCount';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -44,6 +44,16 @@ describe('UAC interception, counted by configuration policy', () => {
     await seedPolicy({ owner: { orgId: null, partnerId: w.partner.id }, links: pam(true), assignments: [{ level: 'partner', targetId: w.partner.id }] });
     expect(await w.count()).toEqual({ windowsDevices: 3, enabledDevices: 3 });
     await seedPolicy({ owner: { orgId: w.org.id, partnerId: null }, links: pam(false), assignments: [{ level: 'device', targetId: w.windows[0]! }] });
+    expect(await w.count()).toEqual({ windowsDevices: 3, enabledDevices: 2 });
+  });
+
+  runDb('a policy on a device group counts for its members only', async () => {
+    const w = await world();
+    const [group] = await getTestDb().insert(deviceGroups).values({ orgId: w.org.id, name: 'Laptops', type: 'static' }).returning();
+    await getTestDb().insert(deviceGroupMemberships).values([w.windows[0]!, w.windows[2]!].map((deviceId) => ({
+      groupId: group!.id, deviceId, orgId: w.org.id, addedBy: 'manual' as const,
+    })));
+    await seedPolicy({ owner: { orgId: w.org.id, partnerId: null }, links: pam(true), assignments: [{ level: 'device_group', targetId: group!.id }] });
     expect(await w.count()).toEqual({ windowsDevices: 3, enabledDevices: 2 });
   });
 

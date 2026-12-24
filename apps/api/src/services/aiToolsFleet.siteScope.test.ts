@@ -758,8 +758,8 @@ describe('SR5-20 manage_patches — compliance site scoping', () => {
       const keys = cols ? Object.keys(cols) : [];
       selected.push(keys);
       const rows = keys.includes('approved') ? [{ total: 3 }]
-        : keys.includes('devicesNeedingPatches') ? [{ pending: 4, installed: 2, failed: 0, missing: 0, devicesNeedingPatches: 3, scannedDevices: 8 }]
-          : [{ deviceCount: 10 }];
+        : keys.includes('devicesNeedingPatches') ? [{ pending: 4, installed: 2, failed: 0, missing: 0, devicesNeedingPatches: 3 }]
+          : [{ total: 10, scanned: 8 }];
       const where = () => Promise.resolve(rows);
       return { from: () => ({ where, innerJoin: () => ({ where }) }) };
     });

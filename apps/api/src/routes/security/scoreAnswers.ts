@@ -1,5 +1,5 @@
 import type { AuthContext } from '../../middleware/auth';
-import { summarizeFactor } from '../../services/securityFactorReading';
+import { hasSecurityReading, summarizeFactor } from '../../services/securityFactorReading';
 import type { SecurityPostureItem } from '../../services/securityPosture';
 import {
   buildBe9Recommendations,
@@ -37,13 +37,19 @@ function stateOf(score: number | null): 'good' | 'warning' | 'critical' | 'no_da
   return score >= 75 ? 'warning' : 'critical';
 }
 
+/** The average of the devices' overall scores; null when none of them sent a reading, only stand-ins. */
+export function averagePostureScore(posture: SecurityPostureItem[]): number | null {
+  return posture.some(hasSecurityReading) ? mean(posture.map((item) => item.overallScore)) : null;
+}
+
 /** The overall score, or null when no device was measured. */
 export function overallSecurityScore(
   posture: SecurityPostureItem[],
   statuses: StatusResponse[],
   threats: Parameters<typeof computeSecurityScore>[1],
 ): number | null {
-  if (posture.length > 0) return mean(posture.map((item) => item.overallScore));
+  const score = averagePostureScore(posture);
+  if (score !== null) return score;
   const reported = statuses.filter((status) => status.reported);
   return reported.length > 0 ? computeSecurityScore(reported, threats) : null;
 }
@@ -53,7 +59,7 @@ export function passwordPolicyAverage(posture: SecurityPostureItem[]): number | 
 }
 
 export function scoreBreakdown(posture: SecurityPostureItem[]) {
-  const overallScore = mean(posture.map((item) => item.overallScore));
+  const overallScore = averagePostureScore(posture);
   return {
     overallScore,
     grade: gradeOf(overallScore),

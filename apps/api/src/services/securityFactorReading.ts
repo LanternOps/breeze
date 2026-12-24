@@ -57,6 +57,16 @@ export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit:
   return factor.score < limit ? 'below' : 'ok';
 }
 
+/**
+ * Whether any factor of the device came from a reading. Every device gets a
+ * posture snapshot, also one that sent nothing: its overall score is made of
+ * stand-ins only. The OS version does not count, enrollment already sends it.
+ */
+export function hasSecurityReading({ factors }: Pick<SecurityPostureItem, 'factors'>): boolean {
+  return (Object.keys(factors) as SecurityFactorKey[]).some((key) => key !== 'os_currency'
+    && (!factors[key].dataGap || factorReading(key, factors[key], 0) !== 'no_data'));
+}
+
 /** What a set of devices says about one factor. */
 export interface FactorSummary {
   /** The average over the devices that sent a reading, null when none did. */

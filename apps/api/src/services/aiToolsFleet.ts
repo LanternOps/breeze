@@ -174,6 +174,7 @@ import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrgScope } from './aiToolWriteOrg';
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
+import { countPatchScannedDevices } from './patchScanEvidence';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -1552,25 +1553,20 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           installed: sql<number>`count(*) filter (where ${devicePatches.status} = 'installed')`,
           failed: sql<number>`count(*) filter (where ${devicePatches.status} = 'failed')`,
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
-          // A device without a patch row was never scanned: neither compliant nor not.
-          scannedDevices: sql<number>`count(distinct ${devicePatches.deviceId})`,
           // As on the Patches page: 'missing' is a tombstone, not an outstanding patch.
           devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES])})`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
           .where(and(orgIdIn(devicePatches.orgId, complianceOrgIds), ...populationConds));
 
-        const [deviceTotals] = await db.select({ deviceCount: sql<number>`count(*)` })
-          .from(devices)
-          .where(and(...populationConds));
-        const totalDevices = Number(deviceTotals?.deviceCount ?? 0);
-        const scannedDevices = Number(patchStats?.scannedDevices ?? 0);
+        // A device that was never scanned is neither compliant nor not.
+        const { scanned: scannedDevices, notScanned } = await countPatchScannedDevices(populationConds);
         const nonCompliant = Number(patchStats?.devicesNeedingPatches ?? 0);
         return JSON.stringify({
           snapshot: {
-            totalDevices,
+            totalDevices: scannedDevices + notScanned,
             scannedDevices,
-            notScannedDevices: Math.max(0, totalDevices - scannedDevices),
+            notScannedDevices: notScanned,
             compliantDevices: Math.max(0, scannedDevices - nonCompliant),
             nonCompliantDevices: nonCompliant,
             pendingPatches: Number(patchStats?.pending ?? 0),

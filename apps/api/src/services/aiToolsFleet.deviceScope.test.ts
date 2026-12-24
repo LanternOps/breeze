@@ -799,14 +799,14 @@ describe('manage_patches compliance — the org-wide snapshot is not for narrowe
         return { from: () => ({ where: () => Promise.resolve(orgDevices) }) };
       }
       if (keys.includes('devicesNeedingPatches')) {
-        const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1, scannedDevices: 1 }]);
+        const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1 }]);
         return { from: () => ({ innerJoin: () => ({ where }) }) };
+      }
+      if (keys.includes('scanned')) {
+        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ total: deviceCount, scanned: 1 }]); } }) };
       }
       if (keys.includes('total')) {
         return { from: () => ({ where: () => Promise.resolve([{ total: 3 }]) }) };
-      }
-      if (keys.includes('deviceCount')) {
-        return { from: () => ({ where: (cond: SQL) => { captured.count = cond; return Promise.resolve([{ deviceCount }]); } }) };
       }
       throw new Error(`unexpected select: ${keys.join(',')}`);
     });

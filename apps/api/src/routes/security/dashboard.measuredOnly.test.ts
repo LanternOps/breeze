@@ -86,6 +86,17 @@ describe('GET /dashboard: nothing measured is null, not 0', () => {
     expect(data).toMatchObject({ totalDevices: 2, securityScore: null, passwordPolicyCompliance: null, atRiskDevices: 0 });
   });
 
+  it('has no score when the snapshots hold stand-ins only, as for devices that never reported', async () => {
+    statusRowsMock.mockResolvedValue([unreported('a')]);
+    postureMock.mockResolvedValue([posture('a', gap(60), { os_currency: ok(90) })]);
+    expect((await read('dashboard')).securityScore).toBeNull();
+    expect(await read('score-breakdown')).toMatchObject({ overallScore: null, grade: null });
+    // One device with one reading is measured.
+    postureMock.mockResolvedValue([posture('a', gap(60)), posture('b', gap(60), { firewall: ok(100) })]);
+    expect((await read('dashboard')).securityScore).toBe(60);
+    expect(await read('score-breakdown')).toMatchObject({ overallScore: 60, grade: 'D' });
+  });
+
   it('scores the reporting devices alone when there is no posture yet', async () => {
     statusRowsMock.mockResolvedValue([statusRow({ deviceId: 'a' })]);
     const alone = (await read('dashboard')).securityScore;

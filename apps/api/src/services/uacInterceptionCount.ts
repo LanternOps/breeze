@@ -4,7 +4,7 @@ import { pamOrgConfig } from '../db/schema';
 import { PAM_DEFAULTS, parsePamSettings } from '../routes/agents/pamSettings';
 import type { ApplicabilityRule, DevicePolicySet } from './devicePolicySet';
 import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from './devicePolicySetBatch';
-import { executionCandidatesWithLink } from './executionGatedAssignments';
+import { executionCandidatesWithLink, primeExecutionGroups } from './executionGatedAssignments';
 
 export interface UacInterceptionCount {
   /** Windows devices asked; no other system has UAC. */
@@ -54,7 +54,10 @@ export async function countUacInterception(
   const byOrganization = await organizationAnswer(orgId);
   let enabledDevices = 0;
   for (let i = 0; i < ids.length; i += POLICY_SET_BATCH_SIZE) {
-    for (const set of (await loadDevicePolicySets(ids.slice(i, i + POLICY_SET_BATCH_SIZE), ['pam'])).values()) {
+    const sets = [...(await loadDevicePolicySets(ids.slice(i, i + POLICY_SET_BATCH_SIZE), ['pam'])).values()];
+    // The device groups that a policy names, judged for the whole batch in one read.
+    await primeExecutionGroups(sets);
+    for (const set of sets) {
       if ((await policyAnswer(set)) ?? byOrganization) enabledDevices += 1;
     }
   }

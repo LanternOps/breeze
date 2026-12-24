@@ -150,6 +150,11 @@ vi.mock('../../services/workloads/imageCompliance', () => ({
   containerImageComplianceTerms: vi.fn(async () => new Map())
 }));
 
+// The real SQL is covered by patchComplianceNotScanned.integration.test.ts.
+vi.mock('../../services/patchScanEvidence', () => ({
+  loadPatchScannedDevices: vi.fn(async () => new Set())
+}));
+
 // #11073: a lane that delivers everything, which a tech's install must not ask about.
 vi.mock('../../services/oemUpdates/laneDelivery', () => ({
   getVendorManagedClasses: vi.fn(async () => new Set(['driver', 'firmware'])),
@@ -176,6 +181,7 @@ import { resolvePartnerIdForOrg } from '../patches/helpers';
 import { loadDevicePatchApprovalView } from '../../services/devicePatchApprovalView';
 import { captureException } from '../../services/sentry';
 import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
+import { loadPatchScannedDevices } from '../../services/patchScanEvidence';
 import { getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
@@ -396,17 +402,20 @@ describe('device patch routes', () => {
     });
 
     it('has no percentage before the first scan, and 100 after one that found nothing', async () => {
-      const read = async (scan: unknown[]) => {
+      const read = async (scanned: string[]) => {
         vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
+        // Completed either way: whether it proves anything is the rule of the fleet pages.
+        const scan = { status: 'completed', createdAt: '2026-02-09T10:00:00.000Z', completedAt: '2026-02-09T10:00:00.000Z', result: null };
         vi.mocked(db.select)
           .mockReturnValueOnce(selectPatchStatusResult([]) as any)
-          .mockReturnValueOnce(selectWhereOrderLimitResult(scan) as any);
+          .mockReturnValueOnce(selectWhereOrderLimitResult([scan]) as any);
+        vi.mocked(loadPatchScannedDevices).mockResolvedValueOnce(new Set(scanned));
         const res = await app.request(`/devices/${DEVICE_ID}/patches`, { headers: { Authorization: 'Bearer token' } });
         return (await res.json()).data.compliancePercent;
       };
       expect(await read([])).toBeNull();
-      expect(await read([{ status: 'pending', createdAt: '2026-02-09T10:00:00.000Z', completedAt: null, result: null }])).toBeNull();
-      expect(await read([{ status: 'completed', createdAt: '2026-02-09T10:00:00.000Z', completedAt: '2026-02-09T10:00:00.000Z', result: null }])).toBe(100);
+      expect(await read([DEVICE_ID])).toBe(100);
+      expect(loadPatchScannedDevices).toHaveBeenLastCalledWith([DEVICE_ID]);
     });
 
     it('never lets unknown images change the percentage', async () => {

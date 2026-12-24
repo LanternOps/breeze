@@ -17,9 +17,8 @@
  * severity (`effectivePatchSeverityFor`); `os` and `thirdParty` by source;
  * `staleImages` (distinct container `(repository, tag)` with a replica behind);
  * `compliant` (false for an outstanding patch or a stale image, true for a
- * scanned device with neither, null when the device never sent a patch scan: it
- * has no `device_patches` row, in the ring or not, the rule of
- * `services/patchScanEvidence.ts`); `installable` (a patch
+ * scanned device with neither, null when the device never sent a patch scan, in
+ * the ring or not: `patchScanEvidenceSql`); `installable` (a patch
  * install would take the device: `bulkInstallableDeviceSql`, the rule of
  * `POST /patches/install`, which ignores the ring); `lastInstalledAt`,
  * `lastScannedAt` and the later of the two, `lastActivity`.
@@ -48,6 +47,7 @@ import { devicePatches, devices, patches, patchPolicies } from '../../../db/sche
 import { FilterValueError } from '../../filterEngine';
 import { bulkInstallableDeviceSql } from '../../patchBulkInstall';
 import { failedInstallAttemptPatchesSql } from '../../patchInstallAttemptSql';
+import { patchScanEvidenceSql } from '../../patchScanEvidence';
 import { patchRingNotFound } from '../errors';
 import type { DeviceListArgsCheck, DeviceListProjection, DeviceListProjectionFilterField } from './index';
 import {
@@ -82,12 +82,6 @@ const alias = sql.raw(PATCH_PROJECTION_ALIAS);
 
 const staleImageCount = (): SQL =>
   sql`(SELECT count(*)::int FROM (SELECT DISTINCT dw.image_repository, dw.image_tag ${staleImageRows(listedDevice())}) stale)`;
-
-/** The device sent a patch scan; the ring shown does not matter. */
-function scannedSql(): SQL {
-  const device = listedDevice();
-  return sql`EXISTS (SELECT 1 FROM ${devicePatches} dp WHERE dp.device_id = ${device.id} AND dp.org_id IS NOT DISTINCT FROM ${device.orgId})`;
-}
 
 function lateral(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
@@ -131,7 +125,7 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
                max(r.installed_at) FILTER (WHERE r.status = 'installed') AS last_installed_at,
                max(r.last_checked_at) AS last_scanned_at,
                ${staleImages} AS stale_images,
-               ${scannedSql()} AS scanned
+               ${patchScanEvidenceSql()} AS scanned
           FROM (${rows}) r
       ) c
   ) ${alias} ON true`;
@@ -256,13 +250,13 @@ const compliantField: DeviceListProjectionFilterField = {
     const needsUpdate = needsUpdateSql(parsed(args));
     switch (operator) {
       // Not measured, as null in the column.
-      case 'isNull': return sql`NOT (${scannedSql()} OR ${needsUpdate})`;
-      case 'isNotNull': return sql`(${scannedSql()} OR ${needsUpdate})`;
+      case 'isNull': return sql`NOT (${patchScanEvidenceSql()} OR ${needsUpdate})`;
+      case 'isNotNull': return sql`(${patchScanEvidenceSql()} OR ${needsUpdate})`;
       case 'equals':
       case 'notEquals':
         if (typeof value !== 'boolean') throw new FilterValueError('patch.compliant takes true or false');
         // A device that was not measured is on neither side.
-        return (operator === 'equals') === value ? sql`(${scannedSql()} AND NOT ${needsUpdate})` : needsUpdate;
+        return (operator === 'equals') === value ? sql`(${patchScanEvidenceSql()} AND NOT ${needsUpdate})` : needsUpdate;
       default: throw new FilterValueError(`patch.compliant does not take the ${operator} operator`);
     }
   },
