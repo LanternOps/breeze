@@ -155,6 +155,42 @@ describe('a filter that failed (#14888)', () => {
   });
 });
 
+describe('a list that could not be read, or was refused', () => {
+  const FAILED = "Couldn't load alerts";
+  it.each([
+    ['a 500', () => json({}, false)],
+    ['a network error', () => { throw new TypeError('Failed to fetch'); }],
+  ])('%s: Retry reads the list again; "All clear" is never claimed', async (_name, fault) => {
+    mockApi(fault as () => Response);
+    render(<AlertsPage />);
+    expect(await screen.findByText(FAILED)).toBeInTheDocument();
+    expect(screen.queryByText('Failed to fetch')).toBeNull();
+    expect(screen.queryByText('All clear')).toBeNull();
+    mockApi(() => listOf(TARGET));
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Disk almost full')).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).toBeNull();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  });
+
+  it.each([
+    ['without a filter', ''],
+    ['with a filter', link(severityIs('critical'))],
+    ['with a device filter', link(HOST)],
+  ])('a refusal %s says that access is missing, with no Retry; the filter bar stays', async (_name, hash) => {
+    mockApi(() => json({ error: 'Forbidden' }, false, 403));
+    window.location.hash = hash;
+    render(<AlertsPage />);
+    expect(await screen.findByText('Access denied')).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).toBeNull();
+    expect(screen.queryByText('All clear')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry|Try again/ })).toBeNull();
+    expect(screen.getByTestId('alert-filter')).toBeInTheDocument();
+  });
+});
+
 describe('permissions that arrive late, or not at all (#14888)', () => {
   const pathsAsked = () => fetchMock.mock.calls.map(([u]) => String(u));
 

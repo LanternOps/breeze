@@ -111,7 +111,8 @@ export default function EscalationPolicyDrawer({ open, policy, channels, orgId, 
                 </label>
               ))}
               <p>{t('deliveryPage.escalation.notifyUsers')}</p>
-              {users.status === 'error' && <div role="alert">{t('deliveryPage.loadFailed')} <button type="button" onClick={users.reload} data-testid={`escalation-step-${i}-users-retry`}>{t('common:actions.retry')}</button></div>}
+              {users.error?.kind === 'forbidden' && <p role="alert" data-testid={`escalation-step-${i}-users-refused`}>{t('common:shared.accessDenied.message')}</p>}
+              {users.status === 'error' && users.error?.kind !== 'forbidden' && <div role="alert">{t('deliveryPage.loadFailed')} <button type="button" onClick={users.reload} data-testid={`escalation-step-${i}-users-retry`}>{t('common:actions.retry')}</button></div>}
               {users.status === 'loading' && <p role="status">{t('deliveryPage.loading')}</p>}
               {users.data.map(user => <label key={user.id} className="flex gap-2">
                 <input type="checkbox" data-testid={`escalation-step-${i}-user-${user.id}`} aria-invalid={step.channelIds.length + step.userIds.length === 0 || undefined} aria-describedby={step.channelIds.length + step.userIds.length === 0 ? `${validationId}-${i}-targets` : undefined} checked={step.userIds.includes(user.id)}

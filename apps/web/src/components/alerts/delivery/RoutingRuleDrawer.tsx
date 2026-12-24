@@ -4,6 +4,7 @@ import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { loadErrorFromThrown, type LoadError } from '../../shared/states/loadError';
 import type { ChannelChoice } from './useDeliveryResource';
 import { isPartnerRail, type EscalationPolicy, type EditableRoutingRule } from './deliveryActions';
 
@@ -38,17 +39,17 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
     enabled: rule?.enabled ?? true, ownerScope,
   }));
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [sitesError, setSitesError] = useState(false);
+  const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [sitesAttempt, setSitesAttempt] = useState(0);
 
   useEffect(() => {
     setSites([]);
-    setSitesError(false);
+    setSitesError(null);
     if (!open || mode !== 'rule' || values.ownerScope !== 'organization' || !orgId) return;
     let cancelled = false;
     fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${orgId}`)
       .then((list) => { if (!cancelled) setSites(list); })
-      .catch(() => { if (!cancelled) setSitesError(true); });
+      .catch((err: unknown) => { if (!cancelled) setSitesError(loadErrorFromThrown(err)); });
     return () => { cancelled = true; };
   }, [open, mode, values.ownerScope, orgId, sitesAttempt]);
 
@@ -100,7 +101,10 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
             </ChipGroup>
             {values.ownerScope === 'organization' && (sites.length > 0 || sitesError) && (
               <ChipGroup label={t('deliveryPage.routing.sites')} hint={t('deliveryPage.routing.leaveEmptyForAll')}>
-                {sitesError && (
+                {sitesError?.kind === 'forbidden' && (
+                  <p role="alert" data-testid="routing-sites-refused" className="text-xs text-destructive">{t('common:shared.accessDenied.message')}</p>
+                )}
+                {sitesError && sitesError.kind !== 'forbidden' && (
                   <div role="alert" data-testid="routing-sites-error" className="flex items-center gap-2 text-xs text-destructive">
                     {t('deliveryPage.routing.sitesLoadFailed')}
                     <button type="button" data-testid="routing-sites-retry" onClick={() => setSitesAttempt((attempt) => attempt + 1)} className="rounded-md border px-2 py-1 text-xs">{t('common:actions.retry')}</button>

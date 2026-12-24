@@ -40,3 +40,20 @@ it('keeps unrelated rails usable', async () => {
   await waitFor(() => expect(hook.result.current.routing.status).toBe('error'));
   expect(hook.result.current.channels.status).toBe('success');
 });
+it.each([
+  [403, { kind: 'forbidden', retryable: false }],
+  [500, { kind: 'error', retryable: true }],
+])('says why a read failed: %i', async (status, error) => {
+  fetchMock.mockResolvedValue(response({}, status));
+  const hook = renderHook(() => useDeliveryResource('routing'));
+  await waitFor(() => expect(hook.result.current.status).toBe('error'));
+  expect(hook.result.current.error).toEqual(error);
+});
+it('a read without an answer can be retried', async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(response({ data: [{ id: 'a' }] }));
+  const hook = renderHook(() => useDeliveryResource<{ id: string }>('routing'));
+  await waitFor(() => expect(hook.result.current.error).toEqual({ kind: 'error', retryable: true }));
+  act(() => hook.result.current.reload());
+  await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'a' }]));
+  expect(hook.result.current.error).toBeNull();
+});
