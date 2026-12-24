@@ -88,6 +88,11 @@ func (c *cachingMac) live(d time.Duration) {
 	}
 }
 
+// reconnect is a new loop in the same process.
+func (c *cachingMac) reconnect() {
+	c.loop = c.connect(ipc.HelperBinaryDesktopHelper, c.agentNotice)
+}
+
 func (c *cachingMac) grant(sr, ax bool) {
 	if sr {
 		c.real.ScreenRecording, c.real.ScreenRecordingState = true, "granted"
@@ -165,6 +170,37 @@ func TestAccessibilityRepeatsComeFromAFreshProcess(t *testing.T) {
 	}
 	if mem := c.store.(*memRestartStore); mem.saves != 0 {
 		t.Fatal("wrote to the stale-denial restart's record")
+	}
+}
+
+// The restart for a daily Accessibility repeat is a new helper start, but not
+// one that asks for Screen Recording again: a helper that never restarted
+// would have asked once.
+func TestFreshRestartsDoNotRepeatTheScreenRecordingRequest(t *testing.T) {
+	c := newCachingMac(t, denied())
+	c.live(7 * 24 * time.Hour)
+	if len(c.restarts) < 7 {
+		t.Fatalf("%d restarts in a week, want at least one a day", len(c.restarts))
+	}
+	if len(c.srAsked) != 1 {
+		t.Fatalf("asked for Screen Recording %d times in a week, want once", len(c.srAsked))
+	}
+	// A start of any other kind, such as a sign-in, still asks once it is due.
+	c.now = c.now.Add(tccFreshRestartResume)
+	c.respawn()
+	if len(c.srAsked) != 2 {
+		t.Fatalf("asked %d times after an ordinary start, want 2", len(c.srAsked))
+	}
+}
+
+// A process whose start lies after the clock's time is of unknown age, so its
+// readings do not count as fresh.
+func TestFreshReadingWithTheClockMovedBack(t *testing.T) {
+	c := newCachingMac(t, denied())
+	c.live(5 * time.Minute)
+	c.loop.fresh.startedAt = c.now.Add(time.Hour)
+	if got := c.loop.fresh.before(freshActionAccessibility); got != freshRestarting {
+		t.Fatalf("outcome %v, want a restart", got)
 	}
 }
 
@@ -423,9 +459,10 @@ func TestFreshnessIsTheProcesssNotTheLoops(t *testing.T) {
 	c.live(13 * time.Minute) // Accessibility on record twice, the dialog shown
 	started, asked, restarts := helperStartedAt, len(c.axAsked), len(c.restarts)
 	c.now = c.now.Add(10 * time.Minute)
-	c.loop = c.start(ipc.HelperBinaryDesktopHelper, false)
-	helperStartedAt = started
-	c.loop.fresh.startedAt = started
+	c.reconnect()
+	if !c.loop.fresh.startedAt.Equal(started) {
+		t.Fatalf("the gate counts from %s, want the process's start %s", c.loop.fresh.startedAt, started)
+	}
 	c.step()
 	if len(c.restarts) != restarts+1 || len(c.axAsked) != asked+1 {
 		t.Fatalf("%d more restarts and %d more requests, want one of each", len(c.restarts)-restarts, len(c.axAsked)-asked)

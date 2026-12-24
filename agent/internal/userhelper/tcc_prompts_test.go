@@ -82,6 +82,12 @@ func (m *fakeMac) start(kind string, agentHandlesNotice bool) *tccCheckLoop {
 	setAccessibilityPromptedForTest(false)
 	permissionDialogShown.Store(false)
 	helperStartedAt = m.now
+	return m.connect(kind, agentHandlesNotice)
+}
+
+// connect is the loop of a new connection in the running process.
+func (m *fakeMac) connect(kind string, agentHandlesNotice bool) *tccCheckLoop {
+	m.t.Helper()
 	helperEnd, agentEnd := net.Pipe()
 	m.t.Cleanup(func() { _ = helperEnd.Close(); _ = agentEnd.Close() })
 	agent := ipc.NewConn(agentEnd)

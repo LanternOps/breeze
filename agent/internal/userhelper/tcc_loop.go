@@ -297,13 +297,17 @@ func startTCCLoop(conn *ipc.Conn, policy tccLoopPolicy, desktopContext string, s
 		markAccessibilityPrompted()
 		log.Info("desktop helper restarted itself for a stale TCC denial; skipping the consent prompts for this process")
 	}
-	asked := requestScreenRecordingAtLoopStart(policy, desktopContext, markers.screenRecording, now())
 	loop := newTCCCheckLoop(conn, policy, desktopContext, gate, markers, now)
-	if asked {
-		loop.screenRecordingAsked = loop.startedAt
-	}
 	if gate != nil {
 		loop.useFreshGate(freshStore, guard)
+	}
+	// A restart for a fresh reading is no new occasion to ask: the helper that
+	// restarted has asked, and without the restart it would not ask again.
+	if loop.afterFreshRestart && !loop.lastScreenRecordingRequest(loop.startedAt).IsZero() {
+		return loop
+	}
+	if requestScreenRecordingAtLoopStart(policy, desktopContext, markers.screenRecording, now()) {
+		loop.screenRecordingAsked = loop.startedAt
 	}
 	return loop
 }
