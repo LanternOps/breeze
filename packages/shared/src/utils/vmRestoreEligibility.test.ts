@@ -32,4 +32,15 @@ describe('vmRestoreRefusal', () => {
     expect(vmRestoreRefusal(linux, 'hyperv')).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'platform' });
     expect(vmRestoreRefusal(linux, 'rebuild')).toBeNull();
   });
+
+  it.each(['macos', 'linux'])('refuses a file backup of a %s device for the Hyper-V engine', (deviceOs) => {
+    expect(vmRestoreRefusal({ backupType: 'file', deviceOs }, 'hyperv')).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'platform' });
+  });
+
+  it('allows the backup of a Windows device, of an unknown one, and one that records a Windows layout itself', () => {
+    expect(vmRestoreRefusal({ backupType: 'file', deviceOs: 'windows' }, 'hyperv')).toBeNull();
+    expect(vmRestoreRefusal({ backupType: 'file', deviceOs: null }, 'hyperv')).toBeNull();
+    // The device was set up again with another system after this backup.
+    expect(vmRestoreRefusal({ backupType: 'system_image', layoutPlatform: 'windows', deviceOs: 'linux' }, 'hyperv')).toBeNull();
+  });
 });

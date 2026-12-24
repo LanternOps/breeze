@@ -452,6 +452,21 @@ describe('VMRestoreWizard', () => {
       expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^5 backups are not listed/);
     });
 
+    it('leaves out the file backups of devices that do not run Windows, and keeps those of an unknown system', async () => {
+      mockSnapshots([
+        { id: 'mac', label: 'Mac files', createdAt: at, backupType: 'file', deviceOs: 'macos' },
+        { id: 'lin', label: 'Linux files', createdAt: at, backupType: 'file', deviceOs: 'linux' },
+        { id: 'win', label: 'Windows files', createdAt: at, backupType: 'file', deviceOs: 'windows' },
+        { id: 'old', label: 'Older files', createdAt: at, backupType: 'file', deviceOs: null },
+      ]);
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findByRole('button', { name: /Windows files/ })).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Older files/ })).toBeTruthy();
+      expect(screen.queryByText('Mac files')).toBeNull();
+      expect(screen.queryByText('Linux files')).toBeNull();
+      expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^2 backups are not listed/);
+    });
+
     it('says why the list is empty when no backup can become a machine', async () => {
       mockSnapshots(unsuitable);
       render(<VMRestoreWizard orgId="org-1" />);

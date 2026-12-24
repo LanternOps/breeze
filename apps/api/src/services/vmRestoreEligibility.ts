@@ -1,11 +1,30 @@
 import { vmRestoreRefusal, type VmRestoreRefusal } from '@breeze/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { backupJobs } from '../db/schema';
+import { backupJobs, devices } from '../db/schema';
 import { resolveSnapshotPlatform } from './bareMetalRebuildSchemas';
 
-/** `jobId` is required: a caller that leaves it out would let a backup of the system state pass. */
-type SnapshotSource = { backupType?: string | null; metadata?: unknown; layoutManifest?: unknown; jobId: string | null };
+/**
+ * `jobId` and `deviceId` are required: a caller that leaves them out would let a
+ * backup of the system state, or of a device that does not run Windows, pass.
+ */
+type SnapshotSource = {
+  backupType?: string | null;
+  metadata?: unknown;
+  layoutManifest?: unknown;
+  jobId: string | null;
+  deviceId: string | null;
+};
+
+/** The operating system of each of these devices; one that is not found is not in the map. */
+export async function deviceOsTypes(deviceIds: string[]): Promise<Map<string, string>> {
+  if (deviceIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: devices.id, osType: devices.osType })
+    .from(devices)
+    .where(inArray(devices.id, [...new Set(deviceIds)]));
+  return new Map(rows.map((row) => [row.id, row.osType]));
+}
 
 /**
  * Which of these jobs ran a system image selection without the whole machine.
@@ -38,7 +57,11 @@ export async function snapshotVmRestoreRefusal(
     backupKind: typeof kind === 'string' ? kind : null,
     layoutPlatform: resolveSnapshotPlatform(snapshot.layoutManifest),
   };
-  const refusal = vmRestoreRefusal(source, engine);
+  let refusal = vmRestoreRefusal(source, engine);
+  if (!refusal && engine === 'hyperv' && !source.layoutPlatform && snapshot.deviceId) {
+    const deviceOs = (await deviceOsTypes([snapshot.deviceId])).get(snapshot.deviceId);
+    refusal = vmRestoreRefusal({ ...source, deviceOs }, engine);
+  }
   if (refusal || snapshot.backupType !== 'system_image' || !snapshot.jobId) return refusal;
   const systemStateOnly = (await systemStateOnlyJobIds([snapshot.jobId])).has(snapshot.jobId);
   return vmRestoreRefusal({ ...source, systemStateOnly }, engine);

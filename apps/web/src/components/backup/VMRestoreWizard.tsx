@@ -82,6 +82,8 @@ type Snapshot = {
   /** What the backup holds, from GET /backup/snapshots (absent on an older API). */
   backupType?: string | null;
   backupKind?: string | null;
+  /** The system of the device, for a backup that records no platform itself. */
+  deviceOs?: string | null;
   /** The run stored the system state and no files. */
   systemStateOnly?: boolean;
 };

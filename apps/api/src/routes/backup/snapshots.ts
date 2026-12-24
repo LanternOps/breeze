@@ -14,7 +14,7 @@ import {
 } from '../../services/backupSnapshotStorage';
 import { resolveSnapshotPlatform } from '../../services/bareMetalRebuildSchemas';
 import { PERMISSIONS } from '../../services/permissions';
-import { systemStateOnlyJobIds } from '../../services/vmRestoreEligibility';
+import { deviceOsTypes, systemStateOnlyJobIds } from '../../services/vmRestoreEligibility';
 import { resolveScopedOrgId } from './helpers';
 import {
   snapshotImmutabilityApplySchema,
@@ -326,7 +326,12 @@ snapshotsRoutes.get(
     const blockers = await resolveRetentionBlockers(orgId, [...new Set(rows.map((row) => row.deviceId))], { listedSnapshots: rows });
     // Only these can hold the system state alone; Restore as VM leaves them out.
     const systemStateOnly = await systemStateOnlyJobIds(rows.filter((row) => row.backupType === 'system_image').map((row) => row.jobId));
-    const data = rows.map((row) => ({ ...toSnapshotResponse(row, blockers), systemStateOnly: systemStateOnly.has(row.jobId) }));
+    const osTypes = await deviceOsTypes(rows.map((row) => row.deviceId));
+    const data = rows.map((row) => ({
+      ...toSnapshotResponse(row, blockers),
+      systemStateOnly: systemStateOnly.has(row.jobId),
+      deviceOs: osTypes.get(row.deviceId) ?? null,
+    }));
     return c.json({ data: await attachDeviceNames(orgId, data) });
   }
 );

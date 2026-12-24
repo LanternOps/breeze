@@ -7,8 +7,9 @@
 // (it is restored on the Hyper-V tab).
 //
 // The Hyper-V engine (restore as a VM, instant boot) writes a Windows disk; a
-// backup that records another platform is left to the rebuild engine, which
-// checks the platform itself.
+// backup of another platform is left to the rebuild engine, which checks the
+// platform itself. The recorded disk layout says the platform; a file backup
+// records none, and there the system of the device decides. Neither known: allowed.
 
 export const SNAPSHOT_NOT_VM_RESTORABLE = 'snapshot_not_vm_restorable';
 
@@ -21,6 +22,8 @@ export type VmRestoreSource = {
   backupKind?: string | null;
   /** Platform of the recorded disk layout; null when the run recorded none. */
   layoutPlatform?: string | null;
+  /** devices.os_type of the device that was backed up; null when the device is not known. */
+  deviceOs?: string | null;
   /** A system image run without the whole machine: disk layout and system state, no files. */
   systemStateOnly?: boolean;
 };
@@ -35,7 +38,7 @@ const MESSAGES: Record<VmRestoreRefusalReason, string> = {
   database: 'A SQL Server backup holds a database, not a machine. Restore it as a SQL Server database.',
   virtual_machine: 'This backup is a Hyper-V virtual machine already. Restore it as a Hyper-V virtual machine.',
   system_state: 'This backup holds the system state, not the files of the machine. Choose a backup of the whole machine or of its files.',
-  platform: 'This backup is not of a Windows system. Use the rebuild engine for it.',
+  platform: 'This backup is not of a Windows system. The rebuild engine takes a backup of the whole Linux machine; files alone cannot become a machine.',
 };
 
 const VM_KINDS = new Set(['hyperv_export', 'hyperv_checkpoint']);
@@ -46,7 +49,8 @@ function refusalReason(source: VmRestoreSource, engine: 'hyperv' | 'rebuild'): V
   if (source.backupType === 'database' || DATABASE_KINDS.has(kind)) return 'database';
   if (source.backupType === 'application' || VM_KINDS.has(kind)) return 'virtual_machine';
   if (source.systemStateOnly) return 'system_state';
-  if (engine === 'hyperv' && source.layoutPlatform && source.layoutPlatform !== 'windows') return 'platform';
+  const platform = source.layoutPlatform || source.deviceOs;
+  if (engine === 'hyperv' && platform && platform !== 'windows') return 'platform';
   return null;
 }
 
