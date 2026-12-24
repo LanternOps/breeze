@@ -507,6 +507,10 @@
       "installsAllApproved": "Her cihaz yalnızca bu seçimi değil, sırası gelen tüm onaylı yamaları alır.",
       "listNotNarrowed": "Liste yamaya göre filtrelenemediği için bu seçime ihtiyaç duymayan cihazları da gösterir.",
       "dismiss": "Seçilen yamaları bırak"
+    },
+    "heldNotice": {
+      "message": "Yalnızca bu halkanın süresiz beklettiği bekleyen yamalar gösteriliyor: yayın tarihleri olmadığından erteleme süresi hiç bitmez. Serbest bırakmak için manuel olarak onaylayın.",
+      "showAll": "Tüm yamaları göster"
     }
   },
   "patchJobsList": {
@@ -712,6 +716,10 @@
         "label": "Bir güncelleme uygulamayı kaldırırsa önceki sürümü geri koy",
         "description": "Güncelleme uygulamayı eksik bırakırsa aracı, cihazın önceden sahip olduğu sürümü yeniden kurar."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Yayın tarihi olmayan bekleyen yamalar: {{patches}} (bekleyen cihaz: {{devices}})",
+      "explanation": "Bekletme süresi yayın tarihinden başlar; bu ayarlarla bu yamalar için hiç bitmez. Siz manuel olarak onaylayana kadar bekletilirler."
     }
   },
   "updateRingList": {
@@ -734,7 +742,8 @@
       "compliance": "Uyumluluk",
       "updated": "Güncellendi",
       "actions": "Eylemler",
-      "autoApprove": "Otomatik onaylama"
+      "autoApprove": "Otomatik onaylama",
+      "heldIndefinitely": "Süresiz bekletilen"
     },
     "badges": {
       "manual": "Manuel",
@@ -744,7 +753,9 @@
       "appRules_other": "{{count}} uygulama kuralı",
       "featureUpdatesNewest": "Özellik güncellemeleri: en yeni",
       "featureUpdatesPinned": "Özellik güncellemeleri: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} yama {{ring}} halkasında süresiz bekletiliyor (bekleyen cihaz: {{devices}}). Bu yamaları göster.",
+    "heldIndefinitelyHint": "Yayın tarihi olmayan bekleyen yamalar. Halkanın erteleme süresi bunlar için hiç bitmez; bu nedenle manuel onay beklerler."
   },
   "ringAppRules": {
     "applicationRules": "Başvuru Kuralları",

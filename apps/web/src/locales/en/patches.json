@@ -507,6 +507,10 @@
       "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
       "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
       "dismiss": "Forget the chosen patches"
+    },
+    "heldNotice": {
+      "message": "Showing only the pending patches this ring holds indefinitely: they have no release date, so its deferral window never ends. Approve them manually to release them.",
+      "showAll": "Show all patches"
     }
   },
   "patchJobsList": {
@@ -712,6 +716,10 @@
         "label": "Put the previous version back when an update removes the app",
         "description": "If an update leaves the app missing, the agent reinstalls the version the device had before."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Pending patches with no release date: {{patches}} (devices waiting: {{devices}})",
+      "explanation": "The hold counts from the release date, so with these settings it never ends for them. They stay held until you approve them manually."
     }
   },
   "updateRingList": {
@@ -734,7 +742,8 @@
       "compliance": "Compliance",
       "updated": "Updated",
       "actions": "Actions",
-      "autoApprove": "Auto-approve"
+      "autoApprove": "Auto-approve",
+      "heldIndefinitely": "Held indefinitely"
     },
     "badges": {
       "manual": "Manual",
@@ -744,7 +753,9 @@
       "appRules_other": "{{count}} app rules",
       "featureUpdatesNewest": "Feature updates: newest",
       "featureUpdatesPinned": "Feature updates: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} held indefinitely in {{ring}} (devices waiting: {{devices}}). Show these patches.",
+    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval."
   },
   "ringAppRules": {
     "applicationRules": "Application Rules",

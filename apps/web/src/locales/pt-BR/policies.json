@@ -211,7 +211,7 @@
         "unknownTriggerType": "Esta automação tem um tipo de gatilho que esta versão não reconhece (\"{{type}}\"). Ele é mantido como foi salvo; adicione um gatilho para substituí-lo.",
         "removeLastConfirm": "Remover gatilho",
         "quietPeriod": "Período de silêncio (minutos)",
-        "quietPeriodHelp": "Minutos de espera após uma execução em um dispositivo antes que um gatilho possa iniciar esta automação ali novamente. 0 desativa.",
+        "quietPeriodHelp": "Um dispositivo executa esta automação no máximo uma vez nesta quantidade de minutos, contados a partir do horário agendado ou do evento. 0: todo gatilho inicia uma execução.",
         "errTriggerLimit": "Uma automação pode ter até {{max}} gatilhos.",
         "errScheduleLimit": "Uma automação pode ter até {{max}} gatilhos de agendamento.",
         "errCron": "Informe uma expressão cron de cinco campos, por exemplo 0 */6 * * *.",

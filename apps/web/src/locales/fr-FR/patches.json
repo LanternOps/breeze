@@ -507,6 +507,10 @@
       "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés prévus pour lui, et pas uniquement cette sélection.",
       "listNotNarrowed": "La liste ne peut pas être filtrée par correctif : elle affiche donc aussi des appareils qui n’ont pas besoin de cette sélection.",
       "dismiss": "Oublier les correctifs sélectionnés"
+    },
+    "heldNotice": {
+      "message": "Seuls les correctifs en attente que cet anneau retient indéfiniment sont affichés : ils n’ont pas de date de publication, donc le report ne se termine jamais. Approuvez-les manuellement pour les libérer.",
+      "showAll": "Afficher tous les correctifs"
     }
   },
   "patchJobsList": {
@@ -712,6 +716,10 @@
         "label": "Remettre la version précédente quand une mise à jour supprime l'application",
         "description": "Si une mise à jour laisse l'application manquante, l'agent réinstalle la version que l'appareil avait auparavant."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Correctifs en attente sans date de publication : {{patches}} (appareils en attente : {{devices}})",
+      "explanation": "La retenue se compte à partir de la date de publication ; avec ces paramètres, elle ne se termine donc jamais pour eux. Ils restent retenus jusqu’à ce que vous les approuviez manuellement."
     }
   },
   "updateRingList": {
@@ -734,7 +742,8 @@
       "compliance": "Conformité",
       "updated": "Mise à jour",
       "actions": "Actions",
-      "autoApprove": "Approbation auto"
+      "autoApprove": "Approbation auto",
+      "heldIndefinitely": "Retenus indéfiniment"
     },
     "badges": {
       "manual": "Manuelle",
@@ -744,7 +753,9 @@
       "appRules_other": "{{count}} règles d'application",
       "featureUpdatesNewest": "Mises à jour de fonctionnalités : la plus récente",
       "featureUpdatesPinned": "Mises à jour de fonctionnalités : {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} retenus indéfiniment dans {{ring}} (appareils en attente : {{devices}}). Afficher ces correctifs.",
+    "heldIndefinitelyHint": "Correctifs en attente sans date de publication. Le report de l’anneau ne se termine jamais pour eux : ils attendent une approbation manuelle."
   },
   "ringAppRules": {
     "applicationRules": "Règles d’application",

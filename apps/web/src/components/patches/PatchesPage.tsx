@@ -18,7 +18,7 @@ import MissingAppsTab from './MissingAppsTab';
 import HeldVersionsTab from './HeldVersionsTab';
 import PatchJobsList from './PatchJobsList';
 import PatchJobDetail from './PatchJobDetail';
-import UpdateRingList, { type UpdateRingItem } from './UpdateRingList';
+import UpdateRingList, { type RingHeldCount, type UpdateRingItem } from './UpdateRingList';
 import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } from './UpdateRingForm';
 import RingSelector, { type UpdateRing } from './RingSelector';
 import SourceFilterChips from './SourceFilterChips';
@@ -44,7 +44,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
-import { orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
+import { encodePatchListHash, orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
 
 type TabKey = PatchesTab;
 
@@ -67,20 +67,16 @@ function getTabFromHash(): TabKey {
 }
 
 function parsePatchIdFromHash(hash: string): string | null {
-  const [tab, ...rest] = hash.split('/');
-  const id = rest.join('/');
-  if (tab !== 'patches' || !id) return null;
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return null; // malformed percent-escape in a hand-edited URL — no drawer
-  }
+  const { tab, selection } = parsePatchesHash(hash);
+  return tab === 'patches' ? selection : null;
 }
 
 function setTabInHash(tab: TabKey) {
   if (typeof window === 'undefined') return;
   // Already there: keep the hash, which holds the compliance list's filter, sort and page.
   if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
+  // Likewise the patches tab's held filter.
+  if (tab === 'patches' && getTabFromHash() === 'patches') return;
   const url = new URL(window.location.href);
   url.hash = tab === 'compliance' ? '' : tab;
   replaceUrl(url.toString());
@@ -247,10 +243,25 @@ export default function PatchesPage() {
   const [selectedPatch, setSelectedPatch] = useState<Patch | null>(null);
   // Read-only details drawer (#9544): the patch id lives in the hash.
   const [detailsPatchId, setDetailsPatchId] = useHashState<string | null>(null, parsePatchIdFromHash);
+  // `#patches&held=<ring id>` (#13079): that ring, narrowed to the patches it
+  // holds with no end date. Choosing another ring, or none, ends the filter.
+  const [heldRingId, setHeldRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).heldRingId);
+  useEffect(() => {
+    if (heldRingId && canManageRings) setSelectedRingId(heldRingId);
+  }, [heldRingId, canManageRings]);
+  const heldOnly = heldRingId !== null && heldRingId === selectedRingId;
+  const clearHeldFilter = useCallback(() => {
+    setHeldRingId(null);
+    if (parsePatchesHash(window.location.hash).heldRingId) replaceUrl(encodePatchListHash({}));
+  }, [setHeldRingId]);
+  const selectRing = (ringId: string | null) => {
+    if (ringId !== heldRingId) clearHeldFilter();
+    setSelectedRingId(ringId);
+  };
   const openPatchDetails = useCallback((patch: Patch) => {
     setDetailsPatchId(patch.id);
-    window.location.hash = `patches/${encodeURIComponent(patch.id)}`;
-  }, [setDetailsPatchId]);
+    window.location.hash = encodePatchListHash({ patchId: patch.id, heldRingId });
+  }, [heldRingId, setDetailsPatchId]);
   // The drawer is gated on the patches tab; drop the id when leaving it so a
   // return to the tab (tab switches replaceUrl without a hashchange) doesn't
   // resurrect a drawer the URL no longer names.
@@ -258,13 +269,16 @@ export default function PatchesPage() {
   // 'compliance' until the hash syncs, and must not wipe a deep-linked id.
   const prevTabRef = useRef(activeTab);
   useEffect(() => {
-    if (prevTabRef.current === 'patches' && activeTab !== 'patches') setDetailsPatchId(null);
+    if (prevTabRef.current === 'patches' && activeTab !== 'patches') {
+      setDetailsPatchId(null);
+      setHeldRingId(null);
+    }
     prevTabRef.current = activeTab;
-  }, [activeTab, setDetailsPatchId]);
+  }, [activeTab, setDetailsPatchId, setHeldRingId]);
   const closePatchDetails = useCallback(() => {
     setDetailsPatchId(null);
-    window.location.hash = 'patches';
-  }, [setDetailsPatchId]);
+    window.location.hash = encodePatchListHash({ heldRingId });
+  }, [heldRingId, setDetailsPatchId]);
   // #10083: a header org switch re-renders this page in place. Keep the tab and
   // the compliance status filter (same meaning in every org); never the patch id
   // the drawer selected, which belongs to the org being left. Read at switch
@@ -293,11 +307,14 @@ export default function PatchesPage() {
   const [ringsLoading, setRingsLoading] = useState(true);
   const [ringsFailure, setRingsFailure] = useState<LoadError | null>(null);
   const ringsReadSeq = useRef(0);
+  // Per ring id; null until read, or when the read failed.
+  const [heldByRing, setHeldByRing] = useState<Record<string, RingHeldCount> | null>(null);
   const [patches, setPatches] = useState<Patch[]>([]);
   const [patchesLoading, setPatchesLoading] = useState(true);
   const [patchesFailure, setPatchesFailure] = useState<LoadError | null>(null);
-  // The ring whose patches are in `patches`: rows of another ring never stay under a failure.
-  const patchesRing = useRef<string | null>(null);
+  // The list whose patches are in `patches`: rows of another ring, or of all its
+  // patches in place of the held ones, never stay under a failure.
+  const patchesList = useRef<string | null>(null);
   // Null while no count is known, so that a chip never shows a zero nobody sent.
   const [sourceCounts, setSourceCounts] = useState<Record<string, number> | null>(null);
   // Set when the walk brought back fewer patches than the API reported, i.e.
@@ -371,6 +388,52 @@ export default function PatchesPage() {
     }
   }, []);
 
+  // The held counts scan the rings' pending patches, so they are read only while
+  // the rings tab shows them, and again on each return: approving there releases
+  // a patch. A failed read leaves the counts unknown and the rings usable.
+  useEffect(() => {
+    if (activeTab !== 'rings' || rings.length === 0) return;
+    let stale = false;
+    const load = async () => {
+      setHeldByRing(null);
+      try {
+        const response = await fetchWithAuth('/update-rings/held-indefinitely');
+        if (!response.ok) throw new Error(`held-indefinitely ${response.status}`);
+        const rows = asList(await response.json()) as Array<RingHeldCount & { ringId: string }>;
+        if (stale) return;
+        setHeldByRing(Object.fromEntries(rows.map(({ ringId, patchCount, deviceCount }) => [ringId, { patchCount, deviceCount }])));
+      } catch (err) {
+        console.error('[patches] could not read the indefinitely held counts', err);
+      }
+    };
+    void load();
+    return () => { stale = true; };
+  }, [activeTab, rings]);
+  const ringRows = useMemo(
+    // A disabled ring is left out of the answer: it holds nothing.
+    () => heldByRing === null
+      ? rings
+      : rings.map((ring) => ({ ...ring, heldIndefinitely: heldByRing[ring.id] ?? { patchCount: 0, deviceCount: 0 } })),
+    [rings, heldByRing]
+  );
+
+  const previewHeld = useCallback(async (ringId: string, values: UpdateRingFormValues): Promise<RingHeldCount | null> => {
+    // runaction-exempt: read-only count for unsaved ring settings; changes nothing
+    const response = await fetchWithAuth(`/update-rings/${ringId}/held-indefinitely/preview`, {
+      method: 'POST',
+      body: JSON.stringify({
+        deferralDays: values.deferralDays,
+        autoApprove: values.autoApprove,
+        categoryRules: values.categoryRules,
+        appRules: values.appRules,
+        featureUpdates: values.featureUpdates,
+      }),
+    });
+    if (!response.ok) return null;
+    const body = await response.json() as { data?: RingHeldCount };
+    return body.data ?? null;
+  }, []);
+
   const fetchPatches = useCallback(async () => {
     // Only the newest walk may write state. A walk is now up to
     // PATCH_FETCH_MAX_PAGES sequential requests, so switching rings (or hitting
@@ -379,6 +442,11 @@ export default function PatchesPage() {
     const generation = patchFetchGeneration.current + 1;
     patchFetchGeneration.current = generation;
     const isStale = () => patchFetchGeneration.current !== generation;
+    // Ring-scoped patches use a dedicated endpoint with the same page shape
+    // and the same 200 cap, so the walk below is identical for both.
+    const baseUrl = selectedRingId
+      ? `/update-rings/${selectedRingId}/patches?limit=${PATCH_FETCH_PAGE_LIMIT}${heldOnly ? '&held=indefinitely' : ''}`
+      : `/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`;
 
     try {
       setPatchesLoading(true);
@@ -397,13 +465,6 @@ export default function PatchesPage() {
       // the API (list.ts / schemas.ts) is NOT yet consumed by the web; wiring it
       // up (along with server-side filtering and select-all) is the scalable
       // follow-up that would let us drop the page walk entirely.
-      //
-      // Ring-scoped patches use a dedicated endpoint with the same page shape
-      // and the same 200 cap, so the walk is identical for both.
-      const baseUrl = selectedRingId
-        ? `/update-rings/${selectedRingId}/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`
-        : `/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`;
-
       const collected: Patch[] = [];
       const seenIds = new Set<string>();
       let counts: Record<string, number> | null = null;
@@ -471,7 +532,7 @@ export default function PatchesPage() {
       // anomaly, and for rows dropped as duplicates.
       const shortOfTotal = reportedTotal !== null && collected.length < reportedTotal;
 
-      patchesRing.current = selectedRingId;
+      patchesList.current = baseUrl;
       setPatches(collected);
       setSourceCounts(counts ?? {});
       setPatchesIncomplete(
@@ -483,7 +544,7 @@ export default function PatchesPage() {
     } catch (err) {
       if (isStale()) return;
       const failure = loadErrorFromThrown(err);
-      if (failure?.kind === 'forbidden' || patchesRing.current !== selectedRingId) {
+      if (failure?.kind === 'forbidden' || patchesList.current !== baseUrl) {
         setPatches([]);
         setSourceCounts(null);
         setPatchesIncomplete(null);
@@ -491,7 +552,7 @@ export default function PatchesPage() {
       setPatchesFailure(failure);
       if (failure) setPatchesLoading(false); // null: the session ended, as above
     }
-  }, [selectedRingId]);
+  }, [selectedRingId, heldOnly]);
 
   useEffect(() => {
     fetchRings();
@@ -1009,7 +1070,7 @@ export default function PatchesPage() {
           <RingSelector
             rings={ringSelectorItems}
             selectedRingId={selectedRingId}
-            onChange={setSelectedRingId}
+            onChange={selectRing}
             loading={ringsLoading}
             failure={ringsFailure}
             onRetry={fetchRings}
@@ -1049,7 +1110,7 @@ export default function PatchesPage() {
               />
             )}
             <UpdateRingList
-              rings={rings}
+              rings={ringRows}
               onEdit={(ring) => {
                 setEditingRing(ring);
                 setRingModalOpen(true);
@@ -1115,6 +1176,22 @@ export default function PatchesPage() {
                   {t('patchList.actions.tryAgain')}
                 </button>
               )}
+            </div>
+          )}
+          {heldOnly && (
+            <div
+              data-testid="patches-held-notice"
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+            >
+              <span>{t('patchesPage.heldNotice.message')}</span>
+              <button
+                type="button"
+                onClick={clearHeldFilter}
+                data-testid="patches-held-clear"
+                className="ml-auto rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+              >
+                {t('patchesPage.heldNotice.showAll')}
+              </button>
             </div>
           )}
           {/* An empty ring has no device reports of its own, so device-derived
@@ -1300,6 +1377,7 @@ export default function PatchesPage() {
             existingRingOrders={rings.map((ring) => ring.ringOrder)}
             onCancel={requestCloseRingModal}
             onDirtyChange={setRingFormDirty}
+            previewHeld={editingRing ? (values) => previewHeld(editingRing.id, values) : undefined}
             submitLabel={
               ringSubmitting
                 ? (editingRing ? t('patchesPage.actions.saving') : t('patchesPage.actions.creating'))

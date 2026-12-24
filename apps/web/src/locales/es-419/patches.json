@@ -507,6 +507,10 @@
       "installsAllApproved": "Cada dispositivo recibe todos los parches aprobados que le corresponden, no solo esta selección.",
       "listNotNarrowed": "La lista no se puede filtrar por parche, por lo que también muestra dispositivos que no necesitan esta selección.",
       "dismiss": "Descartar los parches elegidos"
+    },
+    "heldNotice": {
+      "message": "Se muestran solo los parches pendientes que este anillo retiene indefinidamente: no tienen fecha de lanzamiento, por lo que el aplazamiento nunca termina. Apruébelos manualmente para liberarlos.",
+      "showAll": "Mostrar todos los parches"
     }
   },
   "patchJobsList": {
@@ -712,6 +716,10 @@
         "label": "Restaurar la versión anterior cuando una actualización elimina la aplicación",
         "description": "Si una actualización deja la aplicación ausente, el agente vuelve a instalar la versión que tenía el dispositivo."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Parches pendientes sin fecha de lanzamiento: {{patches}} (dispositivos en espera: {{devices}})",
+      "explanation": "La retención se cuenta desde la fecha de lanzamiento, así que con esta configuración nunca termina para ellos. Seguirán retenidos hasta que los apruebe manualmente."
     }
   },
   "updateRingList": {
@@ -734,7 +742,8 @@
       "compliance": "Cumplimiento",
       "updated": "Actualizado",
       "actions": "Acciones",
-      "autoApprove": "Aprobación automática"
+      "autoApprove": "Aprobación automática",
+      "heldIndefinitely": "Retenidos indefinidamente"
     },
     "badges": {
       "manual": "Manual",
@@ -744,7 +753,9 @@
       "appRules_other": "{{count}} reglas de aplicación",
       "featureUpdatesNewest": "Actualizaciones de funciones: más reciente",
       "featureUpdatesPinned": "Actualizaciones de funciones: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} retenidos indefinidamente en {{ring}} (dispositivos en espera: {{devices}}). Mostrar estos parches.",
+    "heldIndefinitelyHint": "Parches pendientes sin fecha de lanzamiento. El aplazamiento del anillo nunca termina para ellos, por lo que esperan aprobación manual."
   },
   "ringAppRules": {
     "applicationRules": "Reglas de aplicación",

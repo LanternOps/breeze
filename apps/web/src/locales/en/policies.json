@@ -211,7 +211,7 @@
         "unknownTriggerType": "This automation has a trigger type this version does not recognize (\"{{type}}\"). It is kept as stored; add a trigger to replace it.",
         "removeLastConfirm": "Remove trigger",
         "quietPeriod": "Quiet period (minutes)",
-        "quietPeriodHelp": "Minutes to wait after a run on a device before a trigger can start this automation there again. 0 turns it off.",
+        "quietPeriodHelp": "A device runs this automation at most once in this many minutes, counted from the scheduled time or the event. 0: every trigger runs.",
         "errTriggerLimit": "An automation can have up to {{max}} triggers.",
         "errScheduleLimit": "An automation can have up to {{max}} schedule triggers.",
         "errCron": "Enter a five field cron expression, for example 0 */6 * * *.",
