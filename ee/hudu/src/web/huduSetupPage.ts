@@ -45,21 +45,23 @@ export class HuduSetupPage extends HTMLElement {
     });
 
     // Load native lists.
-    const [docs, passwords] = await Promise.all([
-      fetch('/api/v1/ext/hudu/docs').then((r) => r.json()).catch(() => []),
-      fetch('/api/v1/ext/hudu/passwords').then((r) => r.json()).catch(() => []),
-    ]);
-    const docList = this.querySelector('[data-hudu-docs]');
-    for (const d of docs ?? []) {
-      const li = document.createElement('li');
-      li.textContent = d.name;
-      docList.appendChild(li);
-    }
-    const pwList = this.querySelector('[data-hudu-passwords]');
-    for (const p of passwords ?? []) {
-      const li = document.createElement('li');
-      li.textContent = `${p.name}${p.username ? ` (${p.username})` : ''}`;
-      pwList.appendChild(li);
-    }
+    void (async () => {
+      const [docs, passwords] = await Promise.all([
+        fetch('/api/v1/ext/hudu/docs').then((r) => r.json()).catch(() => []),
+        fetch('/api/v1/ext/hudu/passwords').then((r) => r.json()).catch(() => []),
+      ]);
+      const docList = this.querySelector('[data-hudu-docs]');
+      for (const d of docs ?? []) {
+        const li = document.createElement('li');
+        li.textContent = d.name;
+        docList.appendChild(li);
+      }
+      const pwList = this.querySelector('[data-hudu-passwords]');
+      for (const p of passwords ?? []) {
+        const li = document.createElement('li');
+        li.textContent = `${p.name}${p.username ? ` (${p.username})` : ''}`;
+        pwList.appendChild(li);
+      }
+    })();
   }
 }
