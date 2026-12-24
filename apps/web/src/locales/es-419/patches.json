@@ -854,7 +854,6 @@
       "dismiss_other": "Descartadas en {{count}} dispositivos.",
       "failed": "No se realizó en: {{names}}",
       "unknown": "No llegó respuesta para estos. Es posible que la acción ya se haya realizado, por lo que no se volvió a enviar nada. Compruebe primero los dispositivos:",
-      "item": "{{device}} ({{app}})",
       "busy": "La última acción todavía se está enviando. Espere a que termine.",
       "left_one": "{{count}} acción sobre apps faltantes falló o no obtuvo respuesta. Abra “{{tab}}” para ver qué apps siguen faltando.",
       "left_other": "{{count}} acciones sobre apps faltantes fallaron o no obtuvieron respuesta. Abra “{{tab}}” para ver qué apps siguen faltando."

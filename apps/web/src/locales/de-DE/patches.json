@@ -854,7 +854,6 @@
       "dismiss_other": "Auf {{count}} Geräten verworfen.",
       "failed": "Nicht ausgeführt auf: {{names}}",
       "unknown": "Für diese kam keine Antwort. Die Aktion wurde möglicherweise bereits ausgeführt, daher wurde nichts erneut gesendet. Prüfen Sie zuerst die Geräte:",
-      "item": "{{device}} ({{app}})",
       "busy": "Die letzte Aktion wird noch gesendet. Warten Sie, bis sie abgeschlossen ist.",
       "left_one": "{{count}} Aktion zu fehlenden Apps ist fehlgeschlagen oder blieb ohne Antwort. Öffnen Sie „{{tab}}“, um zu sehen, welche Apps noch fehlen.",
       "left_other": "{{count}} Aktionen zu fehlenden Apps sind fehlgeschlagen oder blieben ohne Antwort. Öffnen Sie „{{tab}}“, um zu sehen, welche Apps noch fehlen."

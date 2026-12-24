@@ -27,6 +27,8 @@ type Props = {
   patchTitle: string;
   count: number;
   loadDevices: LoadPatchDevices;
+  /** For a second number of the same row. */
+  testId?: string;
 };
 
 /**
@@ -39,7 +41,7 @@ type Props = {
  * `ActionMenu`: the row lives inside `ResponsiveTable`'s `overflow-x-auto`
  * wrapper, which clips an `absolute` popup.
  */
-export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }: Props) {
+export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, testId }: Props) {
   const { t } = useTranslation(['patches', 'devices']);
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<PatchDevice[]>([]);
@@ -153,7 +155,7 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t('patchList.outstandingDevices.open', { title: patchTitle })}
-        data-testid={`patch-row-${patchId}-devices`}
+        data-testid={testId ?? `patch-row-${patchId}-devices`}
         className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium hover:bg-muted"
       >
         {t('patchList.outstandingDevices.badge', { count })}

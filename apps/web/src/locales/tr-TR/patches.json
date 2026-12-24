@@ -854,7 +854,6 @@
       "dismiss_other": "{{count}} cihazda yoksayıldı.",
       "failed": "Şunlarda yapılmadı: {{names}}",
       "unknown": "Bunlar için yanıt gelmedi. İşlem zaten yapılmış olabilir, bu nedenle hiçbir şey yeniden gönderilmedi. Önce cihazları denetleyin:",
-      "item": "{{device}} ({{app}})",
       "busy": "Son işlem hâlâ gönderiliyor. Bitmesini bekleyin.",
       "left_one": "Eksik uygulamalarla ilgili {{count}} işlem başarısız oldu veya yanıt alamadı. Hangi uygulamaların hâlâ eksik olduğunu görmek için “{{tab}}” sekmesini açın.",
       "left_other": "Eksik uygulamalarla ilgili {{count}} işlem başarısız oldu veya yanıt alamadı. Hangi uygulamaların hâlâ eksik olduğunu görmek için “{{tab}}” sekmesini açın."

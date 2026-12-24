@@ -16,8 +16,9 @@ vi.mock('../../stores/auth', () => {
   const state = { user: null };
   return { fetchWithAuth: vi.fn(), useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }) };
 });
+const org = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [{ id: 'org-1', name: 'Alpha' }] }));
 vi.mock('../../stores/orgStore', () => {
-  const state = { currentOrgId: null, organizations: [{ id: 'org-1', name: 'Alpha' }] };
+  const state = org;
   const useOrgStore = (sel?: (s: unknown) => unknown) => (sel ? sel(state) : state);
   return { useOrgStore: Object.assign(useOrgStore, { getState: () => state }) };
 });
@@ -35,6 +36,7 @@ const json = (payload: unknown) => ({ ok: true, status: 200, statusText: 'OK', j
 let router: ClientRouterStandIn;
 
 beforeEach(() => {
+  org.currentOrgId = null;
   router = installAstroClientRouterStandIn();
   vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
     const url = String(input);
@@ -61,6 +63,17 @@ describe('PatchesPage: the devices behind a patch', () => {
     await waitFor(() => expect(heading).toHaveFocus());
     expect(window.location.hash).toContain(`#compliance&patch=${PATCH}`);
     expect(router.intercepted).toEqual([]);
+  });
+
+  it('reads the numbers again once the header has its organization, so they match the list they open', async () => {
+    window.history.replaceState({}, '', '/patches#patches');
+    const view = render(<PatchesPage />);
+    await screen.findAllByTestId(`patch-row-${PATCH}-devices`);
+    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url).startsWith('/patches?')).length;
+    expect(reads()).toBe(1);
+    org.currentOrgId = 'org-1';
+    view.rerender(<PatchesPage />);
+    await waitFor(() => expect(reads()).toBe(2));
   });
 
   it('opening the address itself leaves the focus where the page puts it', async () => {

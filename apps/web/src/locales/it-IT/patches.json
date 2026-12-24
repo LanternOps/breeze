@@ -854,7 +854,6 @@
       "dismiss_other": "Ignorati su {{count}} dispositivi.",
       "failed": "Non eseguito su: {{names}}",
       "unknown": "Per questi non è arrivata alcuna risposta. L’azione potrebbe essere già stata eseguita, quindi non è stato inviato di nuovo nulla. Controlla prima i dispositivi:",
-      "item": "{{device}} ({{app}})",
       "busy": "L’ultima azione è ancora in fase di invio. Attendi che termini.",
       "left_one": "{{count}} azione sulle app mancanti non è riuscita o è rimasta senza risposta. Apri «{{tab}}» per vedere quali app mancano ancora.",
       "left_other": "{{count}} azioni sulle app mancanti non sono riuscite o sono rimaste senza risposta. Apri «{{tab}}» per vedere quali app mancano ancora."

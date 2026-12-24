@@ -215,7 +215,7 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
     ];
   }, [t, ask]);
 
-  const itemText = (item: Item) => t('missingApps.result.item', { device: item.device.name, app: brokenInstallName(item.record) });
+  const itemText = (item: Item) => `${item.device.name} (${brokenInstallName(item.record)})`;
   const namesOf = (items: readonly Item[]) => items.map(itemText).join(', ');
 
   const found = question?.found ?? null;
@@ -291,11 +291,12 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
     if (!question || !found) return t('missingApps.confirm.reading');
     if (found.items.length === 0) return t('missingApps.confirm.nothing');
     if (chosenItems.length === 0) return t('missingApps.confirm.chooseFirst');
-    const args = { apps: appsOf(chosenItems).map((app) => app.name).join(', '), count: deviceCount(chosenItems) };
+    const names = appsOf(chosenItems).map((app) => app.name).join(', ');
+    const count = deviceCount(chosenItems);
     switch (question.action) {
-      case 'reinstall': return t('missingApps.confirm.reinstall', args);
-      case 'recheck': return t('missingApps.confirm.recheck', args);
-      case 'dismiss': return t('missingApps.confirm.dismiss', args);
+      case 'reinstall': return t('missingApps.confirm.reinstall', { apps: names, count });
+      case 'recheck': return t('missingApps.confirm.recheck', { apps: names, count });
+      case 'dismiss': return t('missingApps.confirm.dismiss', { apps: names, count });
     }
   };
   const label = question ? pageActions.find((action) => action.id === `broken-install-${question.action}`)!.label : '';

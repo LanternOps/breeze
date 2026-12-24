@@ -668,6 +668,18 @@ describe('PatchList outstanding devices column (#8728)', () => {
     expect(desktop.getByTestId(`patch-row-${zeroId}-devices-none`).textContent).toBe('—');
   });
 
+  it('under the title, where the column is hidden, the number opens the devices too', async () => {
+    render(
+      <PatchList
+        patches={[makePatch({ id: PATCH_ID, outstandingDeviceCount: 3 })]}
+        loadPatchDevices={async () => ({ devices: [device(1)], total: 1 })}
+      />
+    );
+    const meta = within(screen.getByTestId(`patch-row-${PATCH_ID}-meta`));
+    fireEvent.click(meta.getByRole('button', { name: /Show devices that still need/ }));
+    expect((await screen.findByTestId('patch-devices-open-list')).getAttribute('href')).toContain(`patch=${PATCH_ID}`);
+  });
+
   it('loads hostnames on demand when the count is clicked, and pages with Load more', async () => {
     const loadPatchDevices = vi.fn()
       .mockResolvedValueOnce({ devices: [device(1), device(2)], total: 3 })
