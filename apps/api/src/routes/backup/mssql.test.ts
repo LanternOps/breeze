@@ -858,8 +858,11 @@ describe('mssql routes', () => {
     resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
     queueDestinationConfigSelect();
     executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'helper crashed', stdout: 'not json' });
-    let markedIn: number | null = null;
-    markBackupJobFailedIfInFlightMock.mockImplementationOnce(async () => { markedIn = openAuthContext(); });
+    let appliedIn: number | null = null;
+    applyBackupCommandResultToJobMock.mockImplementationOnce(async () => {
+      appliedIn = openAuthContext();
+      return { applied: true, snapshotDbId: null, providerSnapshotId: null };
+    });
 
     const res = await app.request('/backup/mssql/backup', {
       method: 'POST',
@@ -868,8 +871,11 @@ describe('mssql routes', () => {
     });
 
     expect(res.status).toBe(500);
-    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('job-1', expect.any(String));
-    expect(markedIn).not.toBeNull();
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledWith(expect.objectContaining({
+      jobId: 'job-1', resultStatus: 'failed', result: { error: 'helper crashed' },
+    }));
+    expect(markBackupJobFailedIfInFlightMock).not.toHaveBeenCalled();
+    expect(appliedIn).not.toBeNull();
   });
 
   it.each([
@@ -881,6 +887,7 @@ describe('mssql routes', () => {
     queueDestinationConfigSelect();
     const error = 'Msg 3201, Level 16, State 1: Cannot open backup device.';
     executeCommandMock.mockResolvedValueOnce({ status: 'failed', error, stdout });
+    applyBackupCommandResultToJobMock.mockResolvedValueOnce({ applied: true, snapshotDbId: null, providerSnapshotId: null });
 
     const res = await app.request('/backup/mssql/backup', {
       method: 'POST',
@@ -890,6 +897,7 @@ describe('mssql routes', () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error, code: 'command_failed' });
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledWith(expect.objectContaining({ result: { error } }));
   });
 
   it('records the destination storage identity on the on-demand job it creates', async () => {

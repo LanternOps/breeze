@@ -502,17 +502,25 @@ export async function applyBackupProgress(params: {
  * Tolerantly parse an agent command_result's structured payload. The agent
  * always sends this as a JSON *string* in `result.result` (or `result.stdout`
  * as a fallback), never a pre-parsed object. Returns `undefined` on missing
- * input or a parse failure rather than throwing.
+ * input or a parse failure rather than throwing. Text that an older agent
+ * encoded twice is unwrapped once more, as parseAgentJsonStdout does.
  */
 export function tryParseBackupResultPayload(resultResult: unknown, resultStdout: unknown): unknown {
   const raw = resultResult ?? resultStdout;
   if (typeof raw !== 'string') {
     return raw;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch {
     return undefined;
+  }
+  if (typeof parsed !== 'string') return parsed;
+  try {
+    return JSON.parse(parsed);
+  } catch {
+    return parsed;
   }
 }
 

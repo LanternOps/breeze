@@ -473,6 +473,8 @@ suite script sources apps/api/src/services/script*
 suite script sources apps/api/src/routes/script*
 suite script sources apps/api/src/jobs/script*
 # import evidence: owned by another suite and imported by a test here
+suite script sources apps/api/src/routes/agentWs.ts
+suite script sources apps/api/src/routes/agents/commands.ts
 suite script sources apps/api/src/routes/ai/scriptProposals.ts
 suite script sources apps/api/src/routes/devices/events.ts
 suite script sources apps/api/src/services/aiModels/connectionFactory.ts
