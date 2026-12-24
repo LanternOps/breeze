@@ -492,6 +492,8 @@ describe('org merge engine SQL against real Postgres', () => {
         asserted++;
 
         // --- backup_configs ---------------------------------------------------
+        // The default flag is cleared in the resolve pass, before anything moves.
+        expect((await CUSTOM_RESOLVE_EXECUTORS.backup_configs!(L, S)).notes).toHaveLength(1);
         const backups = await CUSTOM_EXECUTORS.backup_configs!(L, S);
         expect(backups.moved).toBe(1);
         expect(backups.dropped).toBe(0);
