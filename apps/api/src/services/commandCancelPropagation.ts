@@ -69,6 +69,16 @@ export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string 
 }
 
 /**
+ * One order for everyone who closes installs of several patch jobs: each close
+ * locks its job's row until the transaction ends, so two devices with the same
+ * jobs queued in different order would wait for each other.
+ */
+function byPatchJob(a: DeviceCommandCancelSubject, b: DeviceCommandCancelSubject): number {
+  const job = ({ payload }: DeviceCommandCancelSubject) => (typeof payload?.patchJobId === 'string' ? payload.patchJobId : '');
+  return job(a) < job(b) ? -1 : job(a) > job(b) ? 1 : 0;
+}
+
+/**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
  * paths (org move, decommission), which cancel every pending row for a device
  * in one UPDATE. Takes the caller's transaction so the owning records are
@@ -79,7 +89,7 @@ export async function propagateCancelledDeviceCommands(
   completedAt: Date,
   executor: DbExecutor = db,
 ): Promise<void> {
-  for (const row of rows) {
+  for (const row of [...rows].sort(byPatchJob)) {
     await propagateCancelledDeviceCommand({
       commandId: row.id,
       type: row.type,

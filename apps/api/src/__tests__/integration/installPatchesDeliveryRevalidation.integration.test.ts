@@ -2,7 +2,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Count every step outside the ambient DB context taken WHILE a context is
@@ -717,6 +717,45 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
       expect(new Set((await resultRows(job.id)).map((r) => r.status))).toEqual(new Set(['queued']));
     });
 
+    it.each(LEGS)('%s: another partner\'s decisions about the same patches count for nothing', async (leg) => {
+      const { ring, cmd, p1, p2, p3 } = await queuedRingInstall();
+      const other = await createPartner();
+      const otherRing = await makeRing({ partnerId: other.id });
+      // The catalog is shared, so another partner decides about the same patch ids. The push leg can see these rows.
+      await getTestDb().insert(patchApprovals).values([
+        { partnerId: other.id, patchId: p1, ringId: null, status: 'rejected', updatedAt: new Date() },
+        { partnerId: other.id, patchId: p2, ringId: otherRing.id, status: 'deferred', updatedAt: new Date() },
+        // Newer than the device partner's own decline, which stands all the same.
+        { partnerId: other.id, patchId: p3, ringId: null, status: 'approved', updatedAt: inDays(1) },
+      ]);
+      await decideIn(ring.id, p3, 'rejected');
+
+      expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p1, p2].sort());
+    });
+
+    it('two devices with installs of the same two jobs, queued in opposite order, cancel both at the same time', async () => {
+      const { ring } = await queuedRingInstall();
+      for (let round = 0; round < 4; round += 1) {
+        const [d1, d2] = [await makeDevice(), await makeDevice()];
+        const patchId = (await makeOutstandingPatch(d1.id)).id;
+        await decideIn(null, patchId, 'rejected');
+        const jobs = [await makeJob({ ringId: ring.id }, [d1.id, d2.id]), await makeJob({ ringId: ring.id }, [d1.id, d2.id])];
+        const jobIds = jobs.map((job) => job.id);
+        await getTestDb().update(patchJobs).set({ devicesPending: 0, devicesQueued: 2 }).where(inArray(patchJobs.id, jobIds));
+        for (const [deviceId, order] of [[d1.id, jobIds], [d2.id, [...jobIds].reverse()]] as const) {
+          for (const [i, jobId] of order.entries()) {
+            await getTestDb().insert(patchJobResults).values({ jobId, deviceId, patchId, status: 'queued', rebootRequired: false });
+            await getTestDb().insert(deviceCommands).values({
+              deviceId, type: 'install_patches', payload: { patchJobId: jobId, patchIds: [patchId] }, status: 'pending', targetRole: 'agent',
+              submittedOrgId: env.organization.id, createdAt: new Date(Date.now() - 5_000 + i * 1_000), deliverBy: new Date(Date.now() + 3_600_000),
+            });
+          }
+        }
+        expect(await Promise.all([claimAsAgent(d1.id), claimAsAgent(d2.id)])).toEqual([[], []]);
+        for (const jobId of jobIds) expect(await jobRow(jobId)).toMatchObject({ status: 'completed', devicesQueued: 0, devicesCompleted: 2, devicesFailed: 0 });
+      }
+    });
+
     it.each(LEGS)('%s: the ring that decides is the one the device is in now', async (leg) => {
       const { ring, device, cmd, p1, p2, p3 } = await queuedRingInstall();
       const now = await makeRing({ autoApprove: AUTO_APPROVE_CRITICAL });
@@ -800,6 +839,8 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
       await decideIn(null, p2, 'deferred');
 
       expect(idsOf((await legs.heartbeat(cmd)).payload)).toEqual([p3]);
+      // The command names both: a task that is still polling has no rows yet and reads them here.
+      expect((await commandRow(cmd.id)).payload).toMatchObject({ leftOutByDecision: { [p1]: 'declined', [p2]: 'deferred_by_decision' } });
       expect(await outcomes(job.id)).toEqual({
         [p1]: ['skipped', 'declined'], [p2]: ['skipped', 'deferred_by_decision'], [p3]: ['queued', null],
       });

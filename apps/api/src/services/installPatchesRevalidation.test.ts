@@ -531,6 +531,18 @@ describe('install_patches delivery: held versions changed since queueing (#14133
     });
   });
 
+  it('a hold that cancels the rest keeps the reason of the patch left out', async () => {
+    loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.5.0']]));
+    const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' } }], undefined, [
+      { ...NO_DECISION, patchId: P2, status: 'rejected', updatedAt: new Date() },
+    ]);
+    const declined = { id: P2, source: 'microsoft', externalId: 'KB1', title: 'KB' };
+    expect(await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1, P2], patches: [ZOOM, declined] }))).toMatchObject({
+      cancel: 'held_versions_changed',
+      narrowedPayload: { patchIds: [P1], leftOutByDecision: { [P2]: 'declined' } },
+    });
+  });
+
   it('a command with no winget package reads nothing', async () => {
     const { reader: r, select } = deviceReader();
     expect(await revalidateInstallPatchesForDelivery(r, row({
