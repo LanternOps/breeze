@@ -48,6 +48,8 @@ type recoveryLinks struct {
 	// linkToCome is set if look stopped at a link that is still to come, which
 	// it does only for mustWait (mayWait).
 	linkToCome, mayWait bool
+	// passed is the last recorded link that look went through.
+	passed *recordedLink
 	// late holds the links that come last, by their key, and aside what
 	// stood in their places (late_links.go).
 	late  map[string]*lateLink

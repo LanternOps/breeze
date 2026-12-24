@@ -70,6 +70,7 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 				waiting = append(waiting, i)
 				return true
 			}
+			r.openWay(f)
 			r.uses(f)
 			if f.Kind == "symlink" {
 				certain, possible := r.lookup(f)

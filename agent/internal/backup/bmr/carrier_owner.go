@@ -241,7 +241,7 @@ func (r *recoveryLinks) look(parent string) {
 	if parent == r.seenParent && r.seenFolder != "" && (!r.linkToCome || r.mayWait) {
 		return
 	}
-	r.seenParent, r.barrier, r.linkToCome = parent, "", false
+	r.seenParent, r.barrier, r.linkToCome, r.passed = parent, "", false, nil
 	r.seenFolder, _ = follow(parent, func(place string) error {
 		if r.mayWait && r.toCome(place) {
 			r.linkToCome = true
@@ -262,6 +262,11 @@ func (r *recoveryLinks) look(parent string) {
 				return errUsersLink
 			}
 		}
+		for _, l := range r.recordedAt(place) {
+			if l.standsAt(place) {
+				r.passed = l
+			}
+		}
 		return nil
 	})
 }
@@ -278,6 +283,33 @@ func (r *recoveryLinks) toCome(place string) bool {
 	}
 	l := r.missingAt(place)
 	return l != nil && r.late[r.key(l.dest)] == nil
+}
+
+// openWay creates the folder that a recorded link on the way to the entry f
+// leads to if it is missing, as leadsToFolder does for a carrier. No folder can
+// be created through the link itself. An error shows when f is written.
+func (r *recoveryLinks) openWay(f manifestFile) {
+	_, rt, ok := r.place(f)
+	if !ok || r.blocked(rt.path, rt.mapped) != "" || rt.mapped || r.passed == nil || r.refused(rt.path) {
+		return
+	}
+	l := r.passed
+	if _, err := statFn(l.dest); err == nil {
+		return
+	}
+	place, err := follow(l.dest, nil)
+	if err != nil || r.carriers[r.key(l.dest)] != nil || recoverHostGOOS == "windows" && windowsRestorePathError(place) != nil {
+		return
+	}
+	if _, err := os.Lstat(place); os.IsNotExist(err) {
+		if mkdirAllFn(place, 0o750) != nil {
+			return
+		}
+		r.createdFolders.Add(place)
+	}
+	if l.file != nil && !linkOpensFolder(l.dest) {
+		_ = l.remake()
+	}
 }
 
 // mustWait reports whether the way to the entry f passes a link that is still

@@ -535,7 +535,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("home/u/a"), link: at("moved"), uid: 0},
 				{path: at("data/u/a/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"home/u/a": "moved"}, "mkdir failed for @data/u/a", ""}, // Nothing is where the recorded link leads.
+		}, map[string]string{"home/u/a": "moved"}, "", "data/u/a/x"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
@@ -929,8 +929,9 @@ func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
 	for _, stands := range []string{"nothing", "another link"} {
 		for _, below := range []string{"no content below it", "content below it"} {
-			for _, further := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s, %s, one more link %v", stands, below, further), func(t *testing.T) {
+			for i := range 4 {
+				further, missing := i&1 != 0, i&2 != 0
+				t.Run(fmt.Sprintf("%s, %s, one more link %v, folder missing %v", stands, below, further, missing), func(t *testing.T) {
 					inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
 						root := t.TempDir()
 						at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
@@ -940,6 +941,9 @@ func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
 						m.folder(t, at("srv/app/releases/43"), systemOwner)
 						check(t, os.WriteFile(at("srv/app/releases/43/conf"), []byte("43"), 0o600))
 						m.link(t, at("srv/app/current"), at("www"), systemOwner)
+						if missing {
+							check(t, os.Remove(at("srv/app/releases/42")))
+						}
 						if stands == "another link" {
 							m.link(t, "releases/43", at("srv/app/current"), systemOwner)
 						}
@@ -961,6 +965,9 @@ func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
 							res := recoverOwned(t, attested, order(slices.Clone(entries))...)
 							if res.Status != "completed" || res.FilesRestored != len(entries) {
 								t.Fatalf("run %d: %+v", run, res)
+							}
+							if created := strings.Contains(strings.Join(res.Warnings, "\n"), "1 folder(s) that links lead to did not exist"); created != (missing && run == 1) {
+								t.Fatalf("run %d, folder missing %v: %+v", run, missing, res)
 							}
 							wantLinkTo(t, at("srv/app/current"), "releases/42")
 							wantFile(t, at("srv/app/current/conf"), "42")
