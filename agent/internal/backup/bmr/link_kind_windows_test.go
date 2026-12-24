@@ -107,7 +107,7 @@ func TestRecoveryLinks_ARestoredFileStaysUnderItsShortName(t *testing.T) {
 			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
 			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
 			check(t, os.MkdirAll(at("srv/42"), 0o755))
-			check(t, os.Symlink(at("srv/42"), at("cur")))
+			folderLinkOrSkip(t, at("srv/42"), at("cur"))
 			long := "a file with a long name.txt"
 			check(t, os.WriteFile(at("srv/42/"+long), []byte("of the machine"), 0o600))
 			from, err := windows.UTF16PtrFromString(at("srv/42/" + long))

@@ -49,7 +49,7 @@ func TestRecoveryLinks_ARestoredFileStaysInEverySpelling(t *testing.T) {
 					root := t.TempDir()
 					at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
 					check(t, os.MkdirAll(at("srv/42"), 0o755))
-					check(t, os.Symlink(at("srv/42"), at("cur")))
+					folderLinkOrSkip(t, at("srv/42"), at("cur"))
 					entries := []linkFile{
 						{path: at("cur/" + paths[0]), content: "restored"},
 						{path: at("srv/42/" + paths[1]), link: at("elsewhere")},
@@ -88,8 +88,8 @@ func TestRecoveryLinks_ARestoredFileStaysWhenItsPathMoves(t *testing.T) {
 	for _, dir := range []string{"d1", "d2"} {
 		check(t, os.Mkdir(at(dir), 0o755))
 	}
-	check(t, os.Symlink(at("mid"), at("alias")))
-	check(t, os.Symlink(at("d1"), at("mid")))
+	folderLinkOrSkip(t, at("mid"), at("alias"))
+	folderLinkOrSkip(t, at("d1"), at("mid"))
 	res := recoverLinks(t, false, nil, nil,
 		linkFile{path: at("alias/a"), content: "restored"},
 		linkFile{path: at("mid"), link: at("d2")},
