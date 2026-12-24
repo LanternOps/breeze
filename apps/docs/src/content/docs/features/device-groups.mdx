@@ -900,6 +900,18 @@ The feature uses three tables:
 - Groups with **child groups** cannot be deleted. The API returns: *"Cannot delete group with child groups"*. Delete or reassign children first.
 - Deleting a group removes all its membership records automatically.
 
+### Deleting a group that reports use
+
+From the release after v0.133.0, the delete confirmation in the web app says which reports are limited to the group, with a link to each. It names up to 20 and counts the rest. For a partner-wide group it also names the [multi-org report series](/features/reports/#multi-org-reports-one-per-organization) that use it, if you can manage them.
+
+You can still delete the group. Each of those reports then fails its next run with the reason `scope_group_unavailable`, and produces no report, until you choose another group for it or remove the group from it.
+
+The confirmation covers only what you can see:
+
+- It counts the reports you can read, so it shows nothing without `reports:read`, and other people's reports may use the group too.
+- Archived reports are left out.
+- **Could not check which reports use this group.** means the check itself failed. Look at the reports before you delete.
+
 ### Pinned devices removed unexpectedly
 
 Pinned devices should never be removed by filter re-evaluation. If a pinned device was removed, check the membership log for a `reason` of `unpinned` -- someone may have unpinned the device before the filter re-evaluation ran. When a device is unpinned, the system immediately checks whether it still matches the filter and removes it if it does not. On a dynamic group with no rule, an unpinned device is removed.

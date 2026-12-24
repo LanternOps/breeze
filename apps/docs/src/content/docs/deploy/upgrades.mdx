@@ -358,7 +358,7 @@ A managed database (`DATABASE_URL` pointing outside the stack) is upgraded with 
 From agent 0.125.0, agents pace their own traffic after an API restart or overload:
 
 - **Spread reconnect.** After a stable connection drops, an agent waits a random 1–30 seconds before it redials, instead of 1–5 seconds. The first connection after the agent process starts waits a random 0–10 seconds, also after a self-update.
-- **Drain hint.** An API instance that is shutting down can tell its agents `{"type":"drain","reconnectWithinMs":N}` before it closes their sockets. Agents then spread their reconnect over that window, at least 5 seconds. No Breeze API sends this yet; it is ready for rolling deploys.
+- **Drain hint.** An API instance that is shutting down can tell its agents `{"type":"drain","reconnectWithinMs":N}` before it closes their sockets. Agents then spread their reconnect over that window, at least 5 seconds. An install with one API process does not send it.
 - **Server delays honoured across cycles.** When the API answers a periodic upload (inventory, monitoring results, process samples, logs, UniFi telemetry) with `503` or `429` and a `Retry-After`, the agent skips that upload until the delay has passed, up to 300 seconds, instead of retrying on its next cycle. Heartbeats and command results are never delayed.
 - **Spread startup uploads.** The full inventory, hardware and patch uploads after an agent starts each wait a random 0–120 seconds, and the first service-monitoring pass waits up to one check interval (at most 60 seconds).
 
@@ -427,7 +427,7 @@ Use the same `-f` options and profiles you normally deploy for validation, pull,
 
 | Change | Required action |
 |---|---|
-| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy also no longer waits for the Loki healthcheck, which never passed on Loki 3.x images, so logs are shipped again. | **Bring the overlay up with `--remove-orphans`**, or `breeze-promtail` keeps running next to Alloy and every line is shipped twice (`scripts/prod/deploy.sh` does this). Take the new monitoring file and `monitoring/alloy-config.alloy`. Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions. |
+| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy starts once the Loki container has started, as Promtail did in the v0.132.0 to v0.133.0 files. If your monitoring file is from v0.128.0 to v0.131.0, Promtail waited there for a Loki healthcheck that never passes on Loki 3.x images, so it may not have shipped any logs; Alloy does. | **Bring the overlay up with `--remove-orphans`**, or `breeze-promtail` keeps running next to Alloy and every line is shipped twice (`scripts/prod/deploy.sh` does this). Take the new monitoring file and `monitoring/alloy-config.alloy`. Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions, so lines that Alloy shipped in the meantime can appear twice. |
 
 ### Unreleased: optional patch advisory export token
 
@@ -793,15 +793,37 @@ For this feature, the server upgrade also adds a nullable column to `device_comm
 
 ### Unreleased: old Microsoft sign-in columns removed from portal logins
 
-**Take a database backup before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
+**Take a fresh database backup right before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
 
 | Change | Required action |
 |---|---|
 | v0.130.0 and older instances still read and write the two columns, so they fail once the columns are gone. | Stop every API and `worker` instance on v0.130.0 or older before you upgrade. |
-| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | To go back that far, restore the backup you took before the upgrade. |
+| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | For this change, **v0.131.0 is the oldest version you can go back to** without a restore. To go back further, restore the backup you took before the upgrade. |
 | A portal sign-in link that exists only in the old columns is lost. The migration does not copy it, because it can be a link that an administrator removed on purpose. If it finds any, the API start log shows `portal_users: dropping N legacy Entra pair(s) with no identity row` with up to 20 portal user ids. | Take the backup first: it is the only copy of those values. |
 | The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |
 | With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |
+
+### Unreleased: old copy of the UniFi API key no longer used
+
+UniFi API keys have had their own table, `unifi_integration_keys`, since v0.131.0. This release stops using the older copy in the `api_key_encrypted` column of `unifi_integrations`. One migration, `2027-02-28-155000-unifi-integrations-copy-legacy-only-keys.sql`, copies a key that exists only in the old column into the new table, and clears an old copy that holds the same value as the connection's key. If it copies any, the API start log shows `unifi_integrations: copied N key(s)`. The column stays for now, and a later release removes it.
+
+| Change | Required action |
+|---|---|
+| Upgrading from v0.131.0 or later. | None. |
+| v0.130.x and older read the key only from the old column, so UniFi cloud sync fails on an instance of those versions that still runs after the upgrade. | Stop every API and `worker` instance on v0.130.x or older before you upgrade. |
+| Going back to v0.133.0. | None. |
+| Going back to v0.131.x or v0.132.x. These versions replace a connection's only key with the old copy when the two differ. | Stop the API and `worker`, run the statement below, then start the older version. |
+| Going back to v0.130.x or older. | Restore the backup you took before the upgrade. The removed Microsoft sign-in columns above need that too, and the backup holds the old key copies. |
+
+Run this as the database owner. It clears the old copy wherever the connection has a key in the new table:
+
+```sql
+BEGIN;
+SELECT set_config('breeze.scope', 'system', true);
+UPDATE unifi_integrations i SET api_key_encrypted = NULL
+ WHERE EXISTS (SELECT 1 FROM unifi_integration_keys k WHERE k.integration_id = i.id);
+COMMIT;
+```
 
 ### Unreleased: the viewer's display picker is available to everyone
 
@@ -1999,7 +2021,7 @@ No default was flipped for existing installs, but four changes can surface on an
 2. Update agents and rebuild recovery media to v0.120.0 or later, if you have not already: restores from older backup helpers are refused once the server is on v0.122.1.
 3. Review partner service principals: remove `tickets:*` scopes that should not be live, and have each principal's owner rotate any key another admin issued (details below).
 4. Upgrade the server: `bash guided-setup.sh --upgrade 0.122.1` on a digest-pinned install (fetch the current `guided-setup.sh` from `main` first), or set `BREEZE_VERSION=0.122.1` and run `docker compose pull api web portal && docker compose up -d`.
-5. Merge the [Compose file changes](#v01221--installer-token-default-65-newly-passed-api-settings-partner-api-ticket-settings) if you maintain your own Compose file.
+5. Merge the [Compose file changes](#v01221--installer-token-default-63-newly-passed-api-settings-partner-api-ticket-settings) if you maintain your own Compose file.
 6. Let agents, Breeze Assist and Breeze Viewer update to 0.122.1. Clipboard v2, diagnostic file access and identity sync after a device move need this release's agent.
 </Steps>
 
@@ -2053,7 +2075,7 @@ No default was flipped for existing installs, but four changes can surface on an
 
 #### Environment variables
 
-**No new required variables.** New optional: `PATCH_REPORT_RETENTION_DAYS`, `PATCH_REPORT_ORPHAN_MIN_AGE_MS`, `DB_POOL_ACQUIRE_TIMEOUT_MS`, `DB_TIMER_LAG_GRACE_MS`, `PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR`, `PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR`, `PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED` and `PARTNER_API_IDEMPOTENCY_RETENTION_DAYS`. Changed default: `INSTALLER_BOOTSTRAP_TOKEN_TTL_MINUTES` (`10080`, capped at `43200`) and `METRIC_ANOMALY_EPISODE_MIN_BUCKETS` (`3`). Changed meaning: `MCP_UNATTENDED_TIER3_PRINCIPALS` also accepts `partner_sp:<principal id>`. No longer read: `BREEZE_AI_SCRIPT_REVIEWER_MODEL`, `WORKSPACE_CONTENT_LLM_MODEL`. See [Environment Variables](/deploy/environment/) and the [Compose file changes](#v01221--installer-token-default-65-newly-passed-api-settings-partner-api-ticket-settings).
+**No new required variables.** New optional: `PATCH_REPORT_RETENTION_DAYS`, `PATCH_REPORT_ORPHAN_MIN_AGE_MS`, `DB_POOL_ACQUIRE_TIMEOUT_MS`, `DB_TIMER_LAG_GRACE_MS`, `PARTNER_API_TICKET_WRITE_RATE_LIMIT_PER_HOUR`, `PARTNER_API_TICKET_WRITE_PARTNER_RATE_LIMIT_PER_HOUR`, `PARTNER_API_IDEMPOTENCY_RETENTION_ENABLED` and `PARTNER_API_IDEMPOTENCY_RETENTION_DAYS`. Changed default: `INSTALLER_BOOTSTRAP_TOKEN_TTL_MINUTES` (`10080`, capped at `43200`) and `METRIC_ANOMALY_EPISODE_MIN_BUCKETS` (`3`). Changed meaning: `MCP_UNATTENDED_TIER3_PRINCIPALS` also accepts `partner_sp:<principal id>`. No longer read: `BREEZE_AI_SCRIPT_REVIEWER_MODEL`, `WORKSPACE_CONTENT_LLM_MODEL`. See [Environment Variables](/deploy/environment/) and the [Compose file changes](#v01221--installer-token-default-63-newly-passed-api-settings-partner-api-ticket-settings).
 
 #### Migrations
 
@@ -2961,7 +2983,7 @@ you have opted into the [worker split](/deploy/worker-split/).
 
 <Aside type="danger" title="Do these two things before you pull">
   1. **If you have QuickBooks connected and are not ready for Breeze to write payments into a customer's books**, turn **Payment push** off first (Integrations → QuickBooks). It ships **on**. See [Payment push](/features/accounting-integrations/#payment-push).
-  2. **If you run network monitors with alert rules**, review those rules, your notification channels and your escalation policies. Monitor alerts now notify and fire automations where before they only sat in the inbox. See [Network Monitors](/features/network-monitors/#what-a-monitor-alert-now-does).
+  2. **If you run network monitors with alert rules**, review those rules, your notification channels and your escalation policies. Monitor alerts now notify and fire automations where before they only sat in the inbox. See [Network Monitors](/features/network-monitors/#alerting).
 </Aside>
 
 #### Database migrations in v0.111.0
@@ -3041,7 +3063,7 @@ it at `/ready`.** See [Health Monitoring](/monitoring/health/).
 #### Behaviour changes in v0.111.0
 
 - **⚠️ QuickBooks starts pushing payments into every connected realm.** The Payment push switch ships **on**, so a connected realm in automatic push mode begins creating QuickBooks Payments as soon as the API restarts — no operator action. Only payments recorded *after* the switch became active are pushed, and a payment **deletion** always propagates regardless of the switches. Turn it off first if you are not ready. See [Payment push](/features/accounting-integrations/#payment-push).
-- **⚠️ Network-monitor alerts now notify, escalate and automate.** ICMP/TCP/HTTP/DNS monitor alerts previously landed in the Alerts inbox only. Expect a step change in notification and automation volume if you run monitors with alert rules. The five-minute cooldown, the deduplication and the auto-resolve on recovery all still apply. See [Network Monitors](/features/network-monitors/#what-a-monitor-alert-now-does).
+- **⚠️ Network-monitor alerts now notify, escalate and automate.** ICMP/TCP/HTTP/DNS monitor alerts previously landed in the Alerts inbox only. Expect a step change in notification and automation volume if you run monitors with alert rules. The five-minute cooldown, the deduplication and the auto-resolve on recovery all still apply. See [Network Monitors](/features/network-monitors/#alerting).
 - **Work aimed at an offline device queues instead of failing.** Patch jobs, automation **Run script** / **Run command** actions and scan/rollback commands are persisted with a delivery deadline and claimed on the device's next heartbeat. A waiting step reads *"Queued — device offline"* instead of Failed. The other side of that coin: **work you previously saw fail fast now sits pending for up to a week.** Existing automations have no stored offline preference and therefore queue — set a step to **Skip** if it is only meaningful against a live device. See [Devices → Queued actions](/features/devices/#queued-actions).
 - **⚠️ On Linux and macOS, `breeze-agent service stop` is now temporary while the watchdog is installed.** The watchdog restarts the agent after its standby grace period. For a durable stop, stop or uninstall the watchdog too. See [Agent Watchdog](/features/watchdog/).
 - **`service install` now restarts the service on an already-enrolled host** instead of leaving it stopped — the old behaviour stranded a host Offline until someone started it by hand. See [Agent Installation](/agents/installation/). The Windows equivalent is fixed too, including installing over an existing service, which previously failed while reporting the service as running when it was not.
