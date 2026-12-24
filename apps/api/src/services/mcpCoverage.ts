@@ -836,6 +836,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'search.ts': { exempt: 'internal_plumbing' },
   'security/compliance.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): trends, firewall, encryption, password policy, admin audit
   'security/dashboard.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): dashboard and score breakdown
+  'security/fleetScans.ts': { exempt: 'tool_in_later_wave', note: 'The scans of all devices for the IOC Scans page; security_scan answers for one device, and no tool lists them for all yet (#14905).' },
   'security/helpers.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'security/policies.ts': { tools: ['manage_security_policies'] }, // W11 (#6781)
   'security/posture.ts': { tools: ['get_security_posture'] },

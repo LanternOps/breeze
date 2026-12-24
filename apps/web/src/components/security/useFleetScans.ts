@@ -96,10 +96,17 @@ export function useFleetScans(view: ScansView, onViewChange: (view: ScansView) =
   const { device, page = 1, asOf, active: activePage = 1 } = view;
   const list = (state: 'active' | 'ended') =>
     `/security/scans?state=${state}&limit=${SCANS_PAGE_SIZE}${device ? `&deviceId=${encodeURIComponent(device)}` : ''}`;
+  // Both lists may turn their page at the same time; the second must not undo the first.
+  const latestView = useRef(view);
+  latestView.current = view;
+  const change = (pages: Pick<ScansView, 'page' | 'asOf' | 'active'>) => {
+    latestView.current = { ...latestView.current, ...pages };
+    onViewChange(latestView.current);
+  };
   const active = useScansPage(list('active'), activePage, undefined, (next) =>
-    onViewChange({ ...view, active: next > 1 ? next : undefined }));
+    change({ active: next > 1 ? next : undefined }));
   const history = useScansPage(list('ended'), page, page > 1 ? asOf : undefined, (next, moment) =>
-    onViewChange({ ...view, page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }));
+    change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }));
 
   // A running scan that leaves the list has ended: then the history has a new row.
   const running = active.answer.data;

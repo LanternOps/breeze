@@ -10,6 +10,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import SecurityScansPage from './SecurityScansPage';
+import { parseScansHash } from './scansHash';
 import { answer, FAULTS, reads, refuse, serve, type Handler } from './readStatesTestKit';
 
 const ACTIVE = '/security/scans?state=active';
@@ -104,6 +105,25 @@ describe('Scans of all devices', () => {
     fireEvent.click(screen.getByTestId('scan-filter-device'));
     fireEvent.click(await screen.findByRole('radio', { name: /pc-far/ }));
     await waitFor(() => expect(window.location.hash).toBe(`#scans&state=active&device=${DEVICE}`));
+  });
+
+  it('leads from pages that are gone to the last ones, for both lists at once', async () => {
+    window.location.hash = '#scans&page=9&active=9';
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    const [active, ended] = [pages(() => many(30).map((row, i) => scan(i + 100, 'running'))), pages(() => many(60))];
+    serve(fetchWithAuth, {
+      [ACTIVE]: async (url, init) => { await gate; return active(url, init); },
+      [ENDED]: async (url, init) => { await gate; return ended(url, init); },
+      '/devices/options': options,
+    });
+    render(<SecurityScansPage />);
+    await waitFor(() => expect(lastRead(ENDED)).toContain('page=9'));
+    await act(async () => { open(); await gate; });
+    await inHistory('pc-60');
+    expect(await screen.findByTestId('scan-active-status-s129')).toBeInTheDocument();
+    const { page, active: activePage } = parseScansHash(window.location.hash).view!;
+    expect([page, activePage]).toEqual([3, 2]);
   });
 
   it('says that nothing fits the device, not that nothing was ever scanned', async () => {
