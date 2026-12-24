@@ -53,7 +53,7 @@ describe('POST /devices/query/export', () => {
     expect(res.headers.get('content-type')).toMatch(/^text\/csv/);
     const [header, ...rows] = parseCsv(await res.text());
     expect(header).toEqual(['Device', 'Hostname', 'Class', 'Last Seen']);
-    expect(rows.map((row) => `${row[0]}:${row[1]}`)).toEqual(['a-net:Network', 'b-agent:Agent', 'c-manual:Manual', 'd-agent:Agent']);
+    expect(rows.map((row) => `${row[0]}:${row[2]}`)).toEqual(['a-net:Network', 'b-agent:Agent', 'c-manual:Manual', 'd-agent:Agent']);
   });
 
   runDb("writes today's Devices export values from stored rows: labels, Yes/No, VPN names, blanks for an offline device", async () => {
