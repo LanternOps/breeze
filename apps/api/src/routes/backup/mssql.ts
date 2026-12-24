@@ -550,7 +550,7 @@ mssqlRoutes.post(
         }, 202);
       }
 
-      const read = readBackupResultPayload(result.status, parsedData);
+      const read = readBackupResultPayload(result.status, parsedData, result.error);
       if (!read.ok) throw new Error(read.error);
 
       const persisted = await withAuthDbAccessContext(auth, () => applyBackupCommandResultToJob({
@@ -563,7 +563,7 @@ mssqlRoutes.post(
         agentStatus: read.data.status,
         result: {
           ...read.data,
-          error: result.error,
+          error: read.error,
         },
         // The reply to the command this route dispatched to this device.
         dispatchExpectationVerified: true,

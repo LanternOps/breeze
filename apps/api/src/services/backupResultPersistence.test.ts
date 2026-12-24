@@ -1370,20 +1370,29 @@ describe('backup result persistence', () => {
     expect(setArg.seedResult.warning).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
+  it('still completes a run the device skipped, which has no snapshot to name', async () => {
+    const updateChain = chainMock([{ id: 'job-1', orgId: 'org-1', configId: null, backupType: 'file' }]);
+    vi.mocked(db.update).mockReturnValue(updateChain as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus: 'skipped', result: { filesBackedUp: 0 },
+    });
+    expect(updateChain.set).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'completed', errorLog: null }));
+  });
+
   it.each(['completed', 'partial', undefined])('fails a run called completed (agent status %s) that names no snapshot', async (agentStatus) => {
     const updateChain = chainMock([{ id: 'job-1' }]);
     vi.mocked(db.update).mockReturnValue(updateChain as any);
 
     const outcome = await applyBackupCommandResultToJob({
       jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus,
-      result: { filesBackedUp: 4, warning: 'VSS shadow copy could not be created' },
+      result: { filesBackedUp: 4, uploadedBytes: 500, warning: 'VSS shadow copy could not be created' },
       dispatchExpectationVerified: true,
     });
 
     expect(outcome).toEqual({ applied: true, snapshotDbId: null, providerSnapshotId: null });
     const setArg = updateChain.set.mock.calls[0][0] as Record<string, unknown>;
     expect(setArg).toMatchObject({
-      status: 'failed',
+      status: 'failed', transferredSize: 500,
       errorLog: 'The device reported success but sent no backup details, so there is no restore point; VSS shadow copy could not be created',
     });
     // Something may have been uploaded: the lease keeps it from cleanup.

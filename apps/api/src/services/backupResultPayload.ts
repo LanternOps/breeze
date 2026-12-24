@@ -17,25 +17,36 @@ export function completedWithoutRestorePoint(
   return resultStatus === 'completed' && agentStatus !== 'skipped' && !(result.snapshot?.id ?? result.snapshotId);
 }
 
-/** The text for backup details that arrived in a shape the server cannot read. */
-export function unreadableBackupResultError(error: Parameters<typeof describeZodIssues>[0]): string {
-  return `${NO_RESTORE_POINT_ERROR} (Malformed backup result payload: ${describeZodIssues(error)})`;
+/**
+ * The error of a result whose details are in a shape the server cannot read.
+ * Only a claimed success is refused for that; a failure keeps the device's own
+ * error, and the shape is named only when there is none.
+ */
+export function unreadableBackupResultError(
+  resultStatus: string,
+  issue: Parameters<typeof describeZodIssues>[0],
+  ownError?: string,
+): string {
+  const detail = `Malformed backup result payload: ${describeZodIssues(issue)}`;
+  return resultStatus === 'completed' ? `${NO_RESTORE_POINT_ERROR} (${detail})` : ownError || detail;
 }
 
 export type BackupResultPayload =
-  | { ok: true; data: ParsedBackupCommandResult }
+  | { ok: true; data: ParsedBackupCommandResult; error?: string }
   | { ok: false; error: string };
 
 /**
  * Reads what the device sent with a backup result. `ok: false` only for a
  * completed result without readable details or a snapshot, which must end the
- * job failed with `error`. A failed result is always `ok`: its own error says
- * what happened, whatever else came with it.
+ * job failed with `error`. A failed result is always `ok`: `ownError` says what
+ * happened, whatever else came with it.
  */
-export function readBackupResultPayload(resultStatus: string, payload: unknown): BackupResultPayload {
+export function readBackupResultPayload(resultStatus: string, payload: unknown, ownError?: string): BackupResultPayload {
   const parsed = backupCommandResultSchema.safeParse(payload ?? {});
-  if (resultStatus !== 'completed') return { ok: true, data: parsed.success ? parsed.data : {} };
-  if (!parsed.success) return { ok: false, error: unreadableBackupResultError(parsed.error) };
+  if (!parsed.success) {
+    const error = unreadableBackupResultError(resultStatus, parsed.error, ownError);
+    return resultStatus === 'completed' ? { ok: false, error } : { ok: true, data: {}, error };
+  }
   if (completedWithoutRestorePoint(resultStatus, parsed.data.status, parsed.data)) return { ok: false, error: NO_RESTORE_POINT_ERROR };
-  return { ok: true, data: parsed.data };
+  return { ok: true, data: parsed.data, error: ownError };
 }

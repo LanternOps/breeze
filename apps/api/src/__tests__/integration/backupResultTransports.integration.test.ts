@@ -377,9 +377,13 @@ describe.each(KINDS)('a $name backup', (kind) => {
     const id = `snap-${randomUUID()}`;
     const details = kind.details(id);
     await mkdir(join(fx.path, 'snapshots', id), { recursive: true });
-    await writeFile(join(fx.path, 'snapshots', id, 'manifest.json'), JSON.stringify(details.snapshot));
+    await writeFile(join(fx.path, 'snapshots', id, 'manifest.json'), JSON.stringify({
+      ...details.snapshot, ...(kind.mode === 'hyperv' ? { vmName: 'Accounting VM', exportRoot: 'export' } : {}),
+    }));
     const jobId = await policyJob(fx, kind);
-    await getTestDb().update(backupJobs).set({ status: 'completed', completedAt: new Date(), snapshotId: recordedId ? id : null })
+    await getTestDb().update(backupJobs).set({
+      status: 'completed', completedAt: new Date(), snapshotId: recordedId ? id : null, backupType: null, fileCount: null, totalSize: null,
+    })
       .where(eq(backupJobs.id, jobId));
     const result = await runOutsideDbContext(() => reconcileOrphanedBackupSnapshots({
       orgId: fx.orgId, configId: fx.configId, runInDbContext: (fn) => withSystemDbAccessContext(fn),
@@ -392,7 +396,9 @@ describe.each(KINDS)('a $name backup', (kind) => {
     expect(result.adopted, JSON.stringify(result)).toBe(1);
     const snapshots = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.deviceId, fx.deviceId));
     expect(snapshots.map((s) => [s.jobId, s.snapshotId, s.resultProvenance])).toEqual([[jobId, id, 'reconcile']]);
-    // The manifest does not say which database it holds, so no chain comes back.
+    // A Hyper-V manifest names its machine. A SQL Server one does not say that it holds a database:
+    // the files are restorable, but no chain comes back.
+    expect(snapshots[0]!.backupType).toBe(kind.mode === 'hyperv' ? 'application' : 'file');
     expect((await rowsOf(fx)).chains).toHaveLength(0);
   }, TIMEOUT);
 

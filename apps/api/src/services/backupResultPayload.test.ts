@@ -24,9 +24,12 @@ describe('readBackupResultPayload', () => {
   });
 
   it('never replaces the error of a failed result', () => {
-    expect(readBackupResultPayload('failed', undefined)).toEqual({ ok: true, data: {} });
-    expect(readBackupResultPayload('failed', 'garbage')).toEqual({ ok: true, data: {} });
-    expect(readBackupResultPayload('timeout', { snapshotId: 42 })).toEqual({ ok: true, data: {} });
-    expect(readBackupResultPayload('failed', { filesBackedUp: 1 })).toEqual({ ok: true, data: { filesBackedUp: 1 } });
+    expect(readBackupResultPayload('failed', undefined, 'disk full')).toEqual({ ok: true, data: {}, error: 'disk full' });
+    expect(readBackupResultPayload('failed', 'garbage', 'disk full')).toEqual({ ok: true, data: {}, error: 'disk full' });
+    expect(readBackupResultPayload('failed', { filesBackedUp: 1 }, 'disk full')).toEqual({ ok: true, data: { filesBackedUp: 1 }, error: 'disk full' });
+  });
+
+  it('names the unreadable details of a failed result that gives no error', () => {
+    expect(readBackupResultPayload('timeout', { snapshotId: 42 }).error).toMatch(/^Malformed backup result payload: snapshotId: /);
   });
 });

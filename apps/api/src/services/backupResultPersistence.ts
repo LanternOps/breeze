@@ -1411,6 +1411,7 @@ async function applyBackupCommandResult(params: {
           errorLog: [NO_RESTORE_POINT_ERROR, ...(warning ? [warning] : [])].join('; '),
           seedResult: clearBackupWriterPhase(), completedAt: now, updatedAt: now,
           ...(vssMetadata !== undefined ? { vssMetadata } : {}),
+          ...(result.uploadedBytes !== undefined ? { transferredSize: result.uploadedBytes } : {}),
           // The publish lease stays: something may have been uploaded.
         }).where(and(
           eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, IN_FLIGHT_BACKUP_JOB_STATUSES),

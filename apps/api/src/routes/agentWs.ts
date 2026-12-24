@@ -2365,11 +2365,9 @@ export async function processOrphanedCommandResult(
       const parsedBackup = backupCommandResultSchema.safeParse(
         tryParseBackupResultPayload(result.result, result.stdout) ?? {});
       const backupData = parsedBackup.success ? parsedBackup.data : undefined;
-      // Only a claimed success is refused for its details; a failure keeps its
-      // own error. A success with none is refused where it is recorded.
-      const malformedPayloadError = parsedBackup.success || result.status !== 'completed'
-        ? null
-        : unreadableBackupResultError(parsedBackup.error);
+      // A success without details at all is refused where it is recorded.
+      const ownError = result.error || result.stderr;
+      const resultError = parsedBackup.success ? ownError : unreadableBackupResultError(result.status, parsedBackup.error, ownError);
 
       if (isRedisAvailable()) {
         // Exit the held org-scoped transaction context for the Redis
@@ -2432,7 +2430,7 @@ export async function processOrphanedCommandResult(
               seedLiveRoots: backupData.seedLiveRoots,
               seedDeclinedReason: backupData.seedDeclinedReason,
             } : {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           {
             actorType: 'agent',
@@ -2453,7 +2451,7 @@ export async function processOrphanedCommandResult(
           agentStatus: backupData?.status,
           result: {
             ...(backupData ?? {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           dispatchExpectationVerified: true,
         });

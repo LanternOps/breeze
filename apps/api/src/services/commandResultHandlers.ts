@@ -456,7 +456,8 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
       .limit(1);
 
     if (backupJob) {
-      const read = readBackupResultPayload(result.status, tryParseBackupResultPayload(result.result, stdout));
+      const read = readBackupResultPayload(
+        result.status, tryParseBackupResultPayload(result.result, stdout), result.error || result.stderr);
       if (!read.ok) {
         // The agent's status is not passed on: it did not fail, so the upload
         // stays protected and a search of the storage can still adopt it.
@@ -479,7 +480,7 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
           agentStatus: read.data.status,
           result: {
             ...read.data,
-            error: result.error || result.stderr,
+            error: read.error,
           },
           // Reached only after the terminal compare-and-set on this
           // device's own dispatched command row.
