@@ -340,8 +340,15 @@ export async function moveDeviceOrgInTransaction(
   // Values under PARTNER-WIDE definitions need no re-home while the move
   // stays inside one partner; a cross-partner move (system scope only)
   // loses that visibility too and drops them by the same rule.
-  const [customFieldMove] = await tx.execute<{ rehomed: number; dropped: number }>(
-    sql`SELECT rehomed, dropped
+  //
+  // The same read counts the static group memberships, which end with the move
+  // and which no rule brings back: the trigger on the devices UPDATE deletes them.
+  const [customFieldMove] = await tx.execute<{ rehomed: number; dropped: number; static_groups: number }>(
+    sql`SELECT rehomed, dropped,
+               (SELECT count(*)::int
+                  FROM device_group_memberships m
+                  JOIN device_groups g ON g.id = m.group_id
+                 WHERE m.device_id = ${deviceId}::uuid AND g.type = 'static') AS static_groups
           FROM public.breeze_rehome_device_custom_field_values(
             ${deviceId}::uuid, ${targetOrgId}::uuid)`,
   );
@@ -349,6 +356,7 @@ export async function moveDeviceOrgInTransaction(
     rehomed: Number(customFieldMove?.rehomed ?? 0),
     dropped: Number(customFieldMove?.dropped ?? 0),
   };
+  const staticGroupMembershipsRemoved = Number(customFieldMove?.static_groups ?? 0);
 
   // #4622 — a manual asset is org-scoped hand-entered inventory bound to
   // this device by the composite FK (linked_device_id, org_id) ->
@@ -1019,15 +1027,9 @@ export async function moveDeviceOrgInTransaction(
   // getDeviceOrgDenormalizedTables(): the loop's UPDATE below now matches
   // nothing, and is retained as the backstop for any devices.org_id
   // writer that somehow reaches the loop without this delete.
-  const [endedMemberships] = await tx.execute<{ static_groups: number }>(
-    sql`WITH ended AS (
-          DELETE FROM device_group_memberships WHERE device_id = ${deviceId}::uuid RETURNING group_id
-        )
-        SELECT count(*)::int AS static_groups
-          FROM ended JOIN device_groups g ON g.id = ended.group_id
-         WHERE g.type = 'static'`,
+  await tx.execute(
+    sql`DELETE FROM device_group_memberships WHERE device_id = ${deviceId}::uuid`,
   );
-  const staticGroupMembershipsRemoved = Number(endedMemberships?.static_groups ?? 0);
 
   // device_function_assessments.run_id anchors
   // device_function_assessments_run_org_fk ((run_id, org_id) ->

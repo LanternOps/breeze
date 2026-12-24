@@ -1590,8 +1590,7 @@ describe('POST /devices/:id/move-org', () => {
 
     it('answers how many custom field values and static group memberships the move dropped', async () => {
       executeResultFor = (text) => {
-        if (text.includes('breeze_rehome_device_custom_field_values')) return [{ rehomed: 1, dropped: 2 }];
-        if (text.includes('DELETE FROM device_group_memberships')) return [{ static_groups: 3 }];
+        if (text.includes('breeze_rehome_device_custom_field_values')) return [{ rehomed: 1, dropped: 2, static_groups: 3 }];
         return null;
       };
       const { body } = await moveDevice();
