@@ -26,7 +26,16 @@ export function arrangeUnplaced(cy: cytoscape.Core, placed: ReadonlySet<string>)
   const links = cy.edges().filter((e) => loose.contains(e.source()) && loose.contains(e.target()));
   moving
     .union(links)
-    .layout({ name: 'fcose', animate: false, randomize: false, fit: false } as cytoscape.LayoutOptions)
+    .layout({
+      name: 'fcose',
+      animate: false,
+      randomize: false,
+      fit: false,
+      // The name under a node needs room of its own, also between nodes without a link.
+      nodeDimensionsIncludeLabels: true,
+      tilingPaddingVertical: 24,
+      tilingPaddingHorizontal: 24,
+    } as cytoscape.LayoutOptions)
     .run();
 
   const fixed = devices.not(loose);
