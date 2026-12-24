@@ -83,6 +83,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('OrganizationsBoardPage: a role without the permission', () => {
+  const refused = () => jsonResponse({ error: 'Forbidden' }, false, 403);
+
+  it('says that access to the list is missing, without a retry', async () => {
+    mockBoardApi(fetchMock);
+    fetchMock.mockImplementation(async () => refused());
+    render(<OrganizationsBoardPage />);
+    await flush();
+    expect(screen.getByTestId('org-board-denied')).toHaveTextContent('Access denied');
+    expect(screen.queryByText('Try again')).not.toBeInTheDocument();
+  });
+
+  it('says that access to the check is missing, without a retry, in the band and in a filter that needs it', async () => {
+    mockBoardApi(fetchMock, { onReadiness: refused });
+    window.location.hash = '#lens=both&filter=setupIncomplete';
+    render(<OrganizationsBoardPage />);
+    await flush();
+    expect(screen.getByTestId('org-board-band-denied')).toHaveTextContent('You do not have access to the readiness of these organizations.');
+    expect(screen.queryByTestId('org-board-band-retry')).not.toBeInTheDocument();
+    expect(screen.getByTestId('org-board-unchecked')).toHaveTextContent('You do not have access');
+    expect(screen.queryByTestId('org-board-unchecked-retry')).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be checked/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the retry when only some of the checks were refused', async () => {
+    const orgs = Array.from({ length: 201 }, (_, i) => ({ ...ALPHA, id: `org-${i}`, name: `Org ${i}` }));
+    mockBoardApi(fetchMock, { orgs, onReadiness: (_ids, call) => (call === 1 ? refused() : jsonResponse({}, false, 500)) });
+    render(<OrganizationsBoardPage />);
+    await flush();
+    expect(screen.getByTestId('org-board-band-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-band-denied')).not.toBeInTheDocument();
+  });
+});
+
 describe('OrganizationsBoardPage: organizations that could not be checked', () => {
   it('marks every number that leaves them out, and only those', async () => {
     const api = partlyChecked();
@@ -93,7 +127,7 @@ describe('OrganizationsBoardPage: organizations that could not be checked', () =
     expect(count('org-board-band-openTickets-count')).toBe('1+');
     expect(count('org-board-filter-setupIncomplete-count')).toBe('1+');
     expect(count('org-board-filter-openTickets-count')).toBe('1+');
-    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('1+ SLA breached');
+    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('Tickets: 2+ open, 1+ SLA breached');
     expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2+ open tickets');
     // Known from the list itself.
     expect(count('org-board-band-all-count')).toBe('3');

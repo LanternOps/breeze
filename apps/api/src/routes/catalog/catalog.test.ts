@@ -13,6 +13,7 @@ vi.mock('../../services/catalogService', () => ({
   listCatalogItems: vi.fn(),
   listCatalogItemsPage: vi.fn(),
   getCatalogItem: vi.fn(),
+  getCatalogCurrency: vi.fn(async () => 'EUR'),
   setItemPrice: vi.fn(),
   removeItemPrice: vi.fn(),
   listItemPrices: vi.fn(),
@@ -164,11 +165,22 @@ describe('catalog routes', () => {
     const res = await app().request('/?page=2&limit=50&search=lap&sort=margin&dir=desc', { method: 'GET' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      data: [{ id: 'c1' }], nextCursor: null, pagination: { page: 2, limit: 50, total: 230 },
+      data: [{ id: 'c1' }], nextCursor: null, partnerCurrencyCode: 'EUR', pagination: { page: 2, limit: 50, total: 230 },
     });
     expect(svc.listCatalogItemsPage).toHaveBeenCalledWith(
       expect.objectContaining({ page: 2, limit: 50, search: 'lap', sort: 'margin', dir: 'desc' }), expect.anything());
     expect(svc.listCatalogItems).not.toHaveBeenCalled();
+  });
+
+  it('GET /catalog names the currency of the partner, with and without pages', async () => {
+    (svc.listCatalogItems as any).mockResolvedValue([]);
+    (svc.listCatalogItemsPage as any).mockResolvedValue({ rows: [], total: 0 });
+    for (const path of ['/?limit=1', '/?page=1']) {
+      const res = await app().request(path);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ partnerCurrencyCode: 'EUR' });
+    }
+    expect((svc as any).getCatalogCurrency).toHaveBeenCalledWith(expect.objectContaining({ partnerId: 'p1' }));
   });
 
   it('GET /catalog refuses an unknown order', async () => {

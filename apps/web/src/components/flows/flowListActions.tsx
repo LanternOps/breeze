@@ -20,6 +20,7 @@ import { formatNumber } from '../../lib/i18n/format';
 import { getFlow } from './api';
 import { FlowDisableDialog } from './FlowDisableDialog';
 import { FlowEnableDialog } from './FlowEnableDialog';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export type FlowBulkAction = 'enable' | 'disable' | 'delete_draft';
 
@@ -86,7 +87,7 @@ function WebhookLinks({ flows }: { flows: NamedFlow[] }) {
     <ul className="list-disc pl-5">
       {flows.map((flow) => (
         <li key={flow.id}>
-          <a className="font-medium underline" href={`/flows/${flow.id}#webhook`}>{flow.name}</a>
+          <a className="font-medium underline" href={`/flows/${flow.id}#webhook`} onClick={(event) => claimSamePageHashClick(event)}>{flow.name}</a>
         </li>
       ))}
     </ul>

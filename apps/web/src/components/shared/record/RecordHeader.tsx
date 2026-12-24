@@ -17,6 +17,7 @@ import { showToast } from '../Toast';
 import { useFocusAfterAction } from './useFocusAfterAction';
 import { useRecordHistory } from './useRecordHistory';
 import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec, RecordScopeLine } from './types';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface RecordHeaderProps<T> {
   kind: EntityKind;
@@ -208,7 +209,10 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                     className={BUTTON}
                     aria-describedby={primaryDescribedBy}
                     data-testid={testIdOf(primary)}
-                    onClick={primary.run ? () => start(primary) : undefined}
+                    onClick={(event) => {
+                      if (primary.run) void start(primary);
+                      claimSamePageHashClick(event);
+                    }}
                   >
                     {primary.label}
                   </a>
