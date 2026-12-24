@@ -575,12 +575,12 @@ describe('deviceActions service', () => {
   });
 
   describe('summarizeBulkWakeFailures', () => {
-    it('groups TARGET_ONLINE skips and preserves unknown server messages', () => {
+    it('groups TARGET_ONLINE skips and says an unknown code in one general phrase', () => {
       expect(summarizeBulkWakeFailures([
         { deviceId: 'a', code: 'TARGET_ONLINE', message: 'Online' },
         { deviceId: 'b', code: 'TARGET_ONLINE', message: 'Online' },
         { deviceId: 'c', code: 'FUTURE_CODE' as BulkWakeFailed['code'], message: 'Wake policy declined' },
-      ])).toBe('2 already online; 1 Wake policy declined');
+      ])).toBe('2 already online; 1 could not be woken');
     });
 
     it('returns empty string when nothing failed', () => {

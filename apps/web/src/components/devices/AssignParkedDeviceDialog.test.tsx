@@ -157,6 +157,18 @@ describe('AssignParkedDeviceDialog', () => {
     });
   });
 
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog([deviceA]);
+    await chooseDestination(user);
+    await user.click(screen.getByTestId('assign-parked-possession'));
+    await user.click(screen.getByTestId('assign-parked-submit'));
+    await user.type(await screen.findByTestId('assign-parked-stepup-code'), '123456{Enter}');
+    expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
+  });
+
   // #13250 review: system scope names the partner on the assign routes.
   it('names the partner of a system-scope caller on single and bulk assign', async () => {
     const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

@@ -3001,8 +3001,8 @@
       "bulkMaintenanceSuccess_other": "{{count}} devices {{verb}} maintenance mode",
       "bulkPurgeFailed": "Permanent delete failed: {{reason}}",
       "bulkPurgeNoneDeleted": "No device was deleted. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} skipped with reason {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} skipped with reason {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} skipped: {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} skipped: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} skipped because its agent never confirmed the uninstall. Delete it on its own from the device page.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} skipped because their agents never confirmed the uninstall. Delete them one at a time from the device page.",
       "commandSent": "{{action}} sent to {{hostname}}",
@@ -3141,7 +3141,8 @@
       "removed": "removed",
       "invalidRelay": "with invalid relay override",
       "policyNotReady": "blocked by their Wake-on-LAN policy (not ready)",
-      "policyLookupFailed": "whose Wake-on-LAN policy could not be checked — retry"
+      "policyLookupFailed": "whose Wake-on-LAN policy could not be checked — retry",
+      "other": "could not be woken"
     },
     "linkGroup": {
       "spansGroups": "These devices are already in different link groups: {{names}}. Select devices from one group at most, or unlink one first.",
@@ -3160,6 +3161,24 @@
     "listOptions": {
       "collapseLinked": "Collapse linked inactive profiles",
       "showRemoved": "Show removed devices"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "not found or access denied",
+      "siteAccessDenied": "in a site you cannot access",
+      "decommissioned": "removed",
+      "insertFailed": "could not be queued (server error)",
+      "cancelled": "cancelled before the command reached the device",
+      "agentUpgradeRequired": "need a newer agent version",
+      "other": "The command could not be sent to the device."
+    },
+    "purgeSkipReasons": {
+      "notFound": "no longer in the list.",
+      "notRemoved": "not removed first. Only a removed device can be deleted permanently.",
+      "uninstallPending": "the uninstall of the agent is still pending.",
+      "siteAccessDenied": "you have no access to the site.",
+      "changed": "the device changed in the meantime. Load the list again.",
+      "backupProtected": "its backups are protected.",
+      "other": "the device could not be deleted."
     }
   },
   "filterAddDropdown": {

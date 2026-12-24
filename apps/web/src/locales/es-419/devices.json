@@ -2995,8 +2995,8 @@
       "bulkMaintenanceSuccess_other": "dispositivos {{count}} {{verb}} modo de mantenimiento",
       "bulkPurgeFailed": "Error al eliminar definitivamente: {{reason}}",
       "bulkPurgeNoneDeleted": "No se eliminó ningún dispositivo. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} omitido, motivo: {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} omitidos, motivo: {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} omitido: {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} omitidos: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} omitido porque su agente nunca confirmó la desinstalación. Elimínelo por separado desde la página del dispositivo.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} omitidos porque sus agentes nunca confirmaron la desinstalación. Elimínelos uno por uno desde la página del dispositivo.",
       "commandSent": "{{action}} enviado a {{hostname}}",
@@ -3141,7 +3141,8 @@
       "removed": "eliminados",
       "invalidRelay": "con selección de agente de retransmisión no válida",
       "policyNotReady": "bloqueados por su política de Wake-on-LAN (no listos)",
-      "policyLookupFailed": "cuya política de Wake-on-LAN no se pudo verificar — reintentar"
+      "policyLookupFailed": "cuya política de Wake-on-LAN no se pudo verificar — reintentar",
+      "other": "no se pudieron activar"
     },
     "linkGroup": {
       "spansGroups": "Estos dispositivos ya están en grupos de vinculación distintos: {{names}}. Selecciona dispositivos de un solo grupo como máximo o desvincula uno primero.",
@@ -3160,6 +3161,24 @@
     "listOptions": {
       "collapseLinked": "Contraer perfiles inactivos vinculados",
       "showRemoved": "Mostrar dispositivos quitados"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "no encontrados o acceso denegado",
+      "siteAccessDenied": "en un sitio al que no tiene acceso",
+      "decommissioned": "eliminados",
+      "insertFailed": "no se pudieron poner en cola (error del servidor)",
+      "cancelled": "cancelados antes de que el comando llegara al dispositivo",
+      "agentUpgradeRequired": "necesitan una versión más reciente del agente",
+      "other": "No se pudo enviar el comando al dispositivo."
+    },
+    "purgeSkipReasons": {
+      "notFound": "ya no está en la lista.",
+      "notRemoved": "no se eliminó antes. Solo un dispositivo eliminado se puede borrar de forma permanente.",
+      "uninstallPending": "la desinstalación del agente sigue pendiente.",
+      "siteAccessDenied": "no tiene acceso al sitio.",
+      "changed": "el dispositivo cambió entretanto. Vuelva a cargar la lista.",
+      "backupProtected": "sus copias de seguridad están protegidas.",
+      "other": "no se pudo borrar el dispositivo."
     }
   },
   "filterAddDropdown": {

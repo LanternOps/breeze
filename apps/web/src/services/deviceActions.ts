@@ -33,7 +33,11 @@ export type BulkCommandFailureCode =
   // The device's organization or partner is not active.
   | 'TENANT_INACTIVE'
   // The command was created but cancelled before delivery; `message` carries the reason.
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'AGENT_UPGRADE_REQUIRED'
+  | 'BITLOCKER_SUSPEND_DELAY'
+  | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
+  | 'BITLOCKER_CHOICE_NOT_APPLICABLE';
 
 export interface BulkCommandFailed {
   deviceId: string;
@@ -76,34 +80,42 @@ export interface BulkCommandResponse {
  */
 export function summarizeBulkCommandFailures(failed: BulkCommandFailed[]): string {
   if (failed.length === 0) return '';
-  const buckets: Record<string, number> = {};
-  let tenantInactive = 0;
+  // Short reasons read "2 removed"; the others are full sentences with the count after them.
+  const short = new Map<string, number>();
+  const sentences = new Map<string, number>();
+  const add = (counts: Map<string, number>, text: string) => counts.set(text, (counts.get(text) ?? 0) + 1);
   for (const f of failed) {
-    if (f.code === 'TENANT_INACTIVE') {
-      tenantInactive += 1;
-      continue;
-    }
     const label = bulkCommandFailureLabel(f.code);
-    buckets[label] = (buckets[label] ?? 0) + 1;
+    if (label) add(short, label);
+    else add(sentences, errorCodeText(f.code) ?? i18n.t('devices:devicesPage.bulkFailureReasons.other'));
   }
-  const parts = Object.entries(buckets).map(([label, count]) => `${count} ${label}`);
-  // A full sentence, shown as runAction shows the same code, with its count after it.
-  if (tenantInactive > 0) parts.push(`${i18n.t('errors:TENANT_INACTIVE')} (${tenantInactive})`);
-  return parts.join('; ');
+  return [
+    ...[...short].map(([label, count]) => `${count} ${label}`),
+    ...[...sentences].map(([text, count]) => `${text} (${count})`),
+  ].join('; ');
 }
 
-function bulkCommandFailureLabel(code: BulkCommandFailureCode): string {
+/** The text of an error code in the language of the user, or null when it has none. */
+function errorCodeText(code: string): string | null {
+  return i18n.exists(`errors:${code}`) ? i18n.t(/* i18n-dynamic */ `errors:${code}`) : null;
+}
+
+function bulkCommandFailureLabel(code: BulkCommandFailureCode): string | null {
   switch (code) {
     case 'TARGET_NOT_FOUND':
-      return 'not found or access denied';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.targetNotFound');
     case 'SITE_ACCESS_DENIED':
-      return 'in a site you cannot access';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.siteAccessDenied');
     case 'DECOMMISSIONED':
-      return 'removed';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.decommissioned');
     case 'INSERT_FAILED':
-      return 'could not be queued (server error)';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.insertFailed');
+    case 'CANCELLED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.cancelled');
+    case 'AGENT_UPGRADE_REQUIRED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.agentUpgradeRequired');
     default:
-      return `with error ${code}`;
+      return null;
   }
 }
 
@@ -368,7 +380,7 @@ function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
     case 'WAKE_LOOKUP_FAILED':
       return i18n.t('devices:devicesPage.wakeSkipReasons.policyLookupFailed');
     default:
-      return failure.message;
+      return i18n.t('devices:devicesPage.wakeSkipReasons.other');
   }
 }
 

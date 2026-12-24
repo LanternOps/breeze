@@ -141,6 +141,17 @@ describe('ReattachDeviceForm', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({ restoreDecommissioned: true });
   });
 
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderForm();
+    await fillGates(user);
+    await user.click(submitButton());
+    await user.type(await screen.findByTestId('reattach-stepup-code'), '123456{Enter}');
+    expect(await screen.findByText(/^This code is wrong\./)).toBeTruthy();
+  });
+
   it('two-factor off: the first submit is accepted with no grant and the request shows as pending', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(json(202, { intent: requestedIntent }));

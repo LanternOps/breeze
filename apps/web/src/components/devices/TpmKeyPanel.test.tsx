@@ -204,6 +204,17 @@ describe('TpmKeyPanel (#8318 wave T2)', () => {
     expect(mintMock).toHaveBeenCalledTimes(2);
   });
 
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    const user = userEvent.setup();
+    fetchMock
+      .mockResolvedValueOnce(json(200, held))
+      .mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    await openStepUp(user);
+    await user.type(await screen.findByTestId('tpm-key-stepup-code'), '123456{Enter}');
+    await waitFor(() => expect(screen.getByTestId('tpm-key-error').textContent).toMatch(/^This code is wrong\./));
+  });
+
   it('a grant left unspent by a refusal before the step-up is reused for the retry', async () => {
     const user = userEvent.setup();
     fetchMock

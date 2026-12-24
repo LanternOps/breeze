@@ -2996,8 +2996,8 @@
       "bulkMaintenanceSuccess_other": "Wartungsmodus für {{count}} Geräte {{verb}}",
       "bulkPurgeFailed": "Endgültiges Löschen fehlgeschlagen: {{reason}}",
       "bulkPurgeNoneDeleted": "Kein Gerät wurde gelöscht. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} übersprungen, Grund: {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} übersprungen, Grund: {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} übersprungen: {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} übersprungen: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} übersprungen, weil der Agent die Deinstallation nie bestätigt hat. Löschen Sie es einzeln über die Geräteseite.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} übersprungen, weil die Agents die Deinstallation nie bestätigt haben. Löschen Sie sie einzeln über die Geräteseite.",
       "commandSent": "{{action}} an {{hostname}} gesendet",
@@ -3141,7 +3141,8 @@
       "removed": "entfernt",
       "invalidRelay": "mit ungültiger Relay-Auswahl",
       "policyNotReady": "durch ihre Wake-on-LAN-Richtlinie blockiert (nicht bereit)",
-      "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen"
+      "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen",
+      "other": "konnten nicht aufgeweckt werden"
     },
     "linkGroup": {
       "spansGroups": "Diese Geräte gehören bereits zu verschiedenen Verknüpfungsgruppen: {{names}}. Wählen Sie Geräte aus höchstens einer Gruppe oder heben Sie zuerst eine Verknüpfung auf.",
@@ -3160,6 +3161,24 @@
     "listOptions": {
       "collapseLinked": "Verknüpfte inaktive Profile ausblenden",
       "showRemoved": "Entfernte Geräte anzeigen"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "nicht gefunden oder Zugriff verweigert",
+      "siteAccessDenied": "an einem Standort, auf den Sie keinen Zugriff haben",
+      "decommissioned": "entfernt",
+      "insertFailed": "konnten nicht in die Warteschlange gestellt werden (Serverfehler)",
+      "cancelled": "abgebrochen, bevor der Befehl das Gerät erreicht hat",
+      "agentUpgradeRequired": "benötigen eine neuere Agent-Version",
+      "other": "Der Befehl konnte nicht an das Gerät gesendet werden."
+    },
+    "purgeSkipReasons": {
+      "notFound": "nicht mehr in der Liste.",
+      "notRemoved": "zuvor nicht entfernt. Nur ein entferntes Gerät kann endgültig gelöscht werden.",
+      "uninstallPending": "die Deinstallation des Agents steht noch aus.",
+      "siteAccessDenied": "Sie haben keinen Zugriff auf den Standort.",
+      "changed": "das Gerät hat sich inzwischen geändert. Laden Sie die Liste neu.",
+      "backupProtected": "die Backups des Geräts sind geschützt.",
+      "other": "das Gerät konnte nicht gelöscht werden."
     }
   },
   "filterAddDropdown": {

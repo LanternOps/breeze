@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import type { MigrationWindowOpenStepUpResource } from '@breeze/shared';
@@ -137,7 +138,7 @@ export default function WindowStep({ source, openWindow, otherOpenWindow, partne
         });
         minted = true;
       } catch (err) {
-        if (live.current) setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('window.stepUp.failed'));
+        if (live.current) setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('window.stepUp.failed')));
         return;
       }
     } else if (held.current?.key === resourceKey) {

@@ -5,7 +5,9 @@ import { forceRebootArgv, forceRebootChangesBehavior } from '@breeze/shared';
 import { Dialog } from '../shared/Dialog';
 import type { ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { forceRebootDevice } from '../../services/deviceActions';
 import type { OSType } from './deviceTypes';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
@@ -103,7 +105,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted, 
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('forceRebootDialog.genericError'));
+        setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('forceRebootDialog.genericError')));
         return;
       }
     }
@@ -270,6 +272,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted, 
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

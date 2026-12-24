@@ -3000,8 +3000,8 @@
       "bulkMaintenanceSuccess_other": "{{count}} dispositivos {{verb}} modo de manutenção",
       "bulkPurgeFailed": "Falha na exclusão permanente: {{reason}}",
       "bulkPurgeNoneDeleted": "Nenhum dispositivo foi excluído. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} ignorado, motivo: {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} ignorados, motivo: {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} ignorado: {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} ignorados: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} ignorado porque o agente dele nunca confirmou a desinstalação. Exclua-o separadamente pela página do dispositivo.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} ignorados porque os agentes deles nunca confirmaram a desinstalação. Exclua-os um por vez pela página do dispositivo.",
       "commandSent": "{{action}} enviado para {{hostname}}",
@@ -3141,7 +3141,8 @@
       "removed": "removidos",
       "invalidRelay": "com seleção de relay inválida",
       "policyNotReady": "bloqueados pela política de Wake-on-LAN (não prontos)",
-      "policyLookupFailed": "cuja política de Wake-on-LAN não pôde ser verificada — tente novamente"
+      "policyLookupFailed": "cuja política de Wake-on-LAN não pôde ser verificada — tente novamente",
+      "other": "não puderam ser ativados"
     },
     "linkGroup": {
       "spansGroups": "Estes dispositivos já estão em grupos de vínculo diferentes: {{names}}. Selecione dispositivos de no máximo um grupo ou desvincule um primeiro.",
@@ -3160,6 +3161,24 @@
     "listOptions": {
       "collapseLinked": "Recolher perfis inativos vinculados",
       "showRemoved": "Mostrar dispositivos removidos"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "não encontrados ou acesso negado",
+      "siteAccessDenied": "em um site ao qual você não tem acesso",
+      "decommissioned": "removidos",
+      "insertFailed": "não puderam ser colocados na fila (erro do servidor)",
+      "cancelled": "cancelados antes que o comando chegasse ao dispositivo",
+      "agentUpgradeRequired": "precisam de uma versão mais recente do agente",
+      "other": "Não foi possível enviar o comando ao dispositivo."
+    },
+    "purgeSkipReasons": {
+      "notFound": "não está mais na lista.",
+      "notRemoved": "não foi removido antes. Somente um dispositivo removido pode ser excluído permanentemente.",
+      "uninstallPending": "a desinstalação do agente ainda está pendente.",
+      "siteAccessDenied": "você não tem acesso ao site.",
+      "changed": "o dispositivo mudou nesse meio-tempo. Recarregue a lista.",
+      "backupProtected": "os backups dele estão protegidos.",
+      "other": "não foi possível excluir o dispositivo."
     }
   },
   "filterAddDropdown": {

@@ -3000,8 +3000,8 @@
       "bulkMaintenanceSuccess_other": "{{count}} cihazlar {{verb}} bakım modu",
       "bulkPurgeFailed": "Kalıcı silme başarısız: {{reason}}",
       "bulkPurgeNoneDeleted": "Hiçbir cihaz silinmedi. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} atlandı, neden: {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} atlandı, neden: {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} atlandı: {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} atlandı: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} atlandı, çünkü aracı kaldırıldığını hiç doğrulamadı. Cihaz sayfasından ayrı olarak silin.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} atlandı, çünkü araçları kaldırıldığını hiç doğrulamadı. Bunları cihaz sayfasından tek tek silin.",
       "commandSent": "{{action}}, {{hostname}} adlı kişiye gönderildi",
@@ -3141,7 +3141,8 @@
       "removed": "kaldırıldı",
       "invalidRelay": "aktarıcı seçimi geçersiz",
       "policyNotReady": "Wake-on-LAN ilkesi tarafından engellendi (hazır değil)",
-      "policyLookupFailed": "Wake-on-LAN ilkesi denetlenemedi — yeniden deneyin"
+      "policyLookupFailed": "Wake-on-LAN ilkesi denetlenemedi — yeniden deneyin",
+      "other": "uyandırılamadı"
     },
     "linkGroup": {
       "spansGroups": "Bu cihazlar zaten farklı bağlantı gruplarında: {{names}}. En fazla bir gruptan cihaz seçin veya önce birinin bağlantısını kaldırın.",
@@ -3160,6 +3161,24 @@
     "listOptions": {
       "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt",
       "showRemoved": "Çıkarılan cihazları göster"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "bulunamadı veya erişim reddedildi",
+      "siteAccessDenied": "erişiminiz olmayan bir sitede",
+      "decommissioned": "kaldırıldı",
+      "insertFailed": "kuyruğa alınamadı (sunucu hatası)",
+      "cancelled": "komut cihaza ulaşmadan iptal edildi",
+      "agentUpgradeRequired": "daha yeni bir aracı sürümü gerektiriyor",
+      "other": "Komut cihaza gönderilemedi."
+    },
+    "purgeSkipReasons": {
+      "notFound": "artık listede değil.",
+      "notRemoved": "önce kaldırılmadı. Yalnızca kaldırılmış bir cihaz kalıcı olarak silinebilir.",
+      "uninstallPending": "aracının kaldırılması hâlâ bekliyor.",
+      "siteAccessDenied": "siteye erişiminiz yok.",
+      "changed": "cihaz bu sırada değişti. Listeyi yeniden yükleyin.",
+      "backupProtected": "yedekleri korunuyor.",
+      "other": "cihaz silinemedi."
     }
   },
   "filterAddDropdown": {
