@@ -2080,6 +2080,7 @@
         },
         "title": "Scheda attività",
         "selectTechnician": "Seleziona tecnico",
+        "techniciansFailed": "Impossibile caricare i tecnici.",
         "myTimesheet": "La mia scheda attività",
         "previousWeek": "La settimana precedente",
         "weekOf": "Settimana del {{week}}",
@@ -3100,6 +3101,9 @@
     "onedrive": {
       "presetLabel": "Con stato OneDrive segnalato",
       "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "deviceLoading": "Caricamento dello stato di OneDrive…",
+      "deviceLoadFailed": "Impossibile caricare lo stato di OneDrive",
+      "deviceEmpty": "Nessuno stato di OneDrive segnalato finora: l’agente lo segnala al prossimo heartbeat dopo l’applicazione di un criterio.",
       "tiles": {
         "devicesReporting": "Dispositivi che segnalano",
         "devicesWithState": "dispositivi con stato di OneDrive",

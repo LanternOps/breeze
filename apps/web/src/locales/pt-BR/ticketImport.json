@@ -8,8 +8,7 @@
     "allSources": "Todas as origens",
     "currentSource": "Origem: {{label}}",
     "sourceMissing": "Esta origem não existe mais. Talvez tenha sido excluída.",
-    "sourceLoadFailed": "Não foi possível carregar esta origem.",
-    "retry": "Tentar de novo"
+    "sourceLoadFailed": "Não foi possível carregar esta origem."
   },
   "common": {
     "continue": "Continuar",
@@ -40,6 +39,7 @@
     "newTitle": "Conectar uma origem",
     "intro": "Informe o endereço do help desk e um token de API de um usuário dedicado, só de leitura. O token fica guardado criptografado e nunca mais é exibido.",
     "module": "Help desk",
+    "modulesFailed": "Não foi possível carregar os help desks compatíveis.",
     "label": "Nome",
     "labelPlaceholder": "ex.: Zammad",
     "baseUrl": "URL base",
@@ -158,6 +158,9 @@
     "groupsTitle": "Grupos para categorias",
     "groupsHelp": "Os chamados de um grupo sem categoria são importados sem categoria.",
     "noCategory": "Sem categoria",
+    "categoriesFailed": "Não foi possível carregar as categorias de chamados. Os mapeamentos poderão ser salvos quando elas forem carregadas.",
+    "categoriesDenied": "Os grupos não podem ser mapeados para categorias aqui. Ao salvar, as categorias já mapeadas são mantidas; os outros grupos importam seus chamados sem categoria.",
+    "saveNeedsCategories": "As categorias de chamados precisam ser carregadas primeiro.",
     "prioritiesTitle": "Prioridades",
     "priority": {
       "low": "Baixa",
@@ -234,6 +237,7 @@
     "frozen": "O help desk está congelado: os canais de e-mail foram desativados e os agentes não trabalham mais nele. A API continua acessível para a importação.",
     "missing": "Esta execução não existe mais.",
     "readFailed": "Não foi possível atualizar a execução; tentando de novo.",
+    "listFailed": "Não foi possível carregar as execuções desta origem. Uma execução anterior pode estar faltando aqui.",
     "progress": "{{seen}} chamados lidos · {{phase}}",
     "state": {
       "queued": "Na fila",

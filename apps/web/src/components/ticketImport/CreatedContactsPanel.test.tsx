@@ -109,4 +109,42 @@ describe('CreatedContactsPanel (#8313 W6)', () => {
     expect(await screen.findByTestId('ticket-import-contact-c-new')).toBeInTheDocument();
     expect(calls).toBe(2);
   });
+
+  it.each([
+    ['a 500', () => json(500, { error: 'boom' })],
+    ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+  ])('a failed read is said with Retry, not as "no contact" (%s)', async (_name, fail) => {
+    let down = true;
+    fetchMock.mockImplementation(async () => (down ? fail() : json(200, { data: [contact('c-1')], next: null })));
+    render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
+    expect(await screen.findByTestId('ticket-import-contacts-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-import-contacts-empty')).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-import-contact-c-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-import-contacts-failed')).toBeNull();
+  });
+
+  it('Retry of a later page reads that page again and keeps the rows', async () => {
+    let down = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.includes('after=c-1')) return json(200, { data: [contact('c-1')], next: 'c-1' });
+      return down ? json(500, { error: 'boom' }) : json(200, { data: [contact('c-2')], next: null });
+    });
+    render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
+    fireEvent.click(await screen.findByTestId('ticket-import-contacts-more'));
+    expect(await screen.findByTestId('ticket-import-contacts-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-import-contact-c-1')).toBeInTheDocument();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-import-contact-c-2')).toBeInTheDocument();
+    expect(screen.getAllByTestId('ticket-import-contact-c-1')).toHaveLength(1);
+  });
+
+  it('a refusal names the missing access and offers no Retry', async () => {
+    fetchMock.mockResolvedValue(json(403, { error: 'no' }));
+    render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
+    expect(await screen.findByTestId('ticket-import-contacts-failed')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
 });

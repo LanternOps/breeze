@@ -60,7 +60,7 @@ Tabs: **Settings** and **Activity**. Marks that come from Activity alone: rule 2
 - Rule: 15. Mark: Fail.
 - Evidence: `components/monitoring/MonitorActivityTab.tsx:92`, `components/monitoring/MonitorActivityTab.tsx:94`, `components/monitoring/MonitorActivityTab.tsx:152`; the episodes of a device do the same (`components/monitoring/MonitorActivityTab.tsx:114`, `components/monitoring/MonitorActivityTab.tsx:121`). Verified in code.
 - Cost: B. Size: S.
-- Fix: The error state with a retry. Filed: . Fixed: .
+- Fix: The error state with a retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a failed read of the devices or of one device's episodes says so with Retry, and is not kept as "none".
 
 ### F7. Device names and the source policy are not links.
 - Rule: 2. Mark: Partial.
@@ -90,7 +90,7 @@ Tabs: **Settings** and **Activity**. Marks that come from Activity alone: rule 2
 - Rule: 15. Mark: Fail.
 - Evidence: `components/monitoring/MonitorEditor.tsx:454`, `components/monitoring/MonitorEditor.tsx:466`, `components/monitoring/MonitorEditor.tsx:478`, `components/monitoring/DeployMonitorDialog.tsx:84`, `components/monitoring/DeployMonitorDialog.tsx:89`. Channels and escalation policies do have an error with a retry (`components/monitoring/MonitorEditor.tsx:1121`). The device picker of the test is the same (`components/monitoring/MonitorEditor.tsx:778`). Verified in code.
 - Cost: B. Size: S.
-- Fix: The same error line that the channels have. Filed: . Fixed: .
+- Fix: The same error line that the channels have. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the choices of sites and of test devices say that they could not be loaded, with Retry, as the other pickers do.
 
 ### F12. The owner badge says "Organization", not which one.
 - Rule: 10. Mark: Partial.

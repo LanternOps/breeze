@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '@/stores/auth';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import type { TicketAttachmentMeta } from './ticketConfig';
 
 /**
@@ -30,49 +33,66 @@ function contentUrl(ticketId: string, attachmentId: string): string {
   return `/tickets/${ticketId}/attachments/${attachmentId}/content`;
 }
 
-function AttachmentThumb({ ticketId, meta }: { ticketId: string; meta: TicketAttachmentMeta }) {
+/** The bytes, or the `LoadError` of the read thrown. */
+async function readContent(ticketId: string, attachmentId: string): Promise<Blob> {
+  const res = await fetchWithAuth(contentUrl(ticketId, attachmentId));
+  if (!res.ok) throw loadErrorFromStatus(res.status);
+  return res.blob();
+}
+
+/** In place of an attachment that did not load; Retry only where the same read can succeed. */
+function BrokenAttachment({ meta, error, onRetry, retrying }: { meta: TicketAttachmentMeta; error: LoadError; onRetry: () => unknown; retrying: boolean }) {
   const { t } = useTranslation('tickets');
+  const text = t('ticketFeed.attachments.broken', { name: meta.originalFilename });
+  return (
+    <div className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground" data-testid={`ticket-attachment-error-${meta.id}`}>
+      {error.retryable ? (
+        <ReadFailed message={text} onRetry={onRetry} retrying={retrying} retryTestId={`ticket-attachment-retry-${meta.id}`} />
+      ) : (
+        <p role="alert">{text}{error.kind === 'forbidden' && `. ${t('common:shared.accessDenied.message')}`}</p>
+      )}
+    </div>
+  );
+}
+
+function AttachmentThumb({ ticketId, meta }: { ticketId: string; meta: TicketAttachmentMeta }) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [reading, setReading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     let created: string | null = null;
+    setReading(true);
 
     (async () => {
       try {
-        const res = await fetchWithAuth(contentUrl(ticketId, meta.id));
-        if (!res.ok) throw new Error(`status ${res.status}`);
-        const blob = await res.blob();
+        const blob = await readContent(ticketId, meta.id);
         if (cancelled) return;
         created = URL.createObjectURL(blob);
         setObjectUrl(created);
-      } catch {
-        if (!cancelled) setFailed(true);
+        setError(null);
+      } catch (err) {
+        if (cancelled) return;
+        setError(loadErrorFromThrown(err));
       }
+      setReading(false);
     })();
 
     return () => {
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [ticketId, meta.id]);
+  }, [ticketId, meta.id, attempt]);
 
-  if (failed) {
-    return (
-      <span
-        className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground"
-        data-testid={`ticket-attachment-error-${meta.id}`}
-      >
-        {t('ticketFeed.attachments.broken', { name: meta.originalFilename })}
-      </span>
-    );
-  }
+  if (error) return <BrokenAttachment meta={meta} error={error} onRetry={() => setAttempt((n) => n + 1)} retrying={reading} />;
 
   if (!objectUrl) {
     return (
       <span
         className="inline-block h-20 w-20 animate-pulse rounded-md bg-muted"
+        data-state-loading=""
         data-testid={`ticket-attachment-loading-${meta.id}`}
       />
     );
@@ -94,38 +114,27 @@ function AttachmentThumb({ ticketId, meta }: { ticketId: string; meta: TicketAtt
 function AttachmentFileChip({ ticketId, meta }: { ticketId: string; meta: TicketAttachmentMeta }) {
   const { t } = useTranslation('tickets');
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
 
   // Fetched on demand: the chip already shows everything the feed needs, so a
   // ticket with twenty PDFs downloads none of them until one is clicked.
   const open = async () => {
     setBusy(true);
-    setFailed(false);
     try {
-      const res = await fetchWithAuth(contentUrl(ticketId, meta.id));
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      const blob = await res.blob();
+      const blob = await readContent(ticketId, meta.id);
+      setError(null);
       const url = URL.createObjectURL(blob);
       window.open(url, '_blank', 'noopener');
       // The new tab holds its own reference; release ours on the next tick.
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      setError(loadErrorFromThrown(err));
     } finally {
       setBusy(false);
     }
   };
 
-  if (failed) {
-    return (
-      <span
-        className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground"
-        data-testid={`ticket-attachment-error-${meta.id}`}
-      >
-        {t('ticketFeed.attachments.broken', { name: meta.originalFilename })}
-      </span>
-    );
-  }
+  if (error) return <BrokenAttachment meta={meta} error={error} onRetry={open} retrying={busy} />;
 
   return (
     <button
@@ -168,9 +177,11 @@ export function TicketAttachmentList({
     <div className="mt-2 flex flex-wrap items-center gap-2" data-testid={`ticket-attachments-${commentId ?? ticketId}`}>
       {attachments.map((meta) => (
         <span key={meta.id} className="inline-flex items-center gap-1">
-          {meta.contentType.startsWith('image/')
-            ? <AttachmentThumb ticketId={ticketId} meta={meta} />
-            : <AttachmentFileChip ticketId={ticketId} meta={meta} />}
+          <StateRegion label={meta.originalFilename}>
+            {meta.contentType.startsWith('image/')
+              ? <AttachmentThumb ticketId={ticketId} meta={meta} />
+              : <AttachmentFileChip ticketId={ticketId} meta={meta} />}
+          </StateRegion>
           {canDelete && onDelete && (
             <button
               type="button"

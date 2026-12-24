@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Active Policies",
     "emptyEvents": "No peripheral events recorded for this device.",
+    "eventsLoadFailed": "The peripheral events could not be loaded",
     "emptyPolicies": "No active peripheral policies.",
+    "policiesLoadFailed": "The peripheral policies could not be loaded",
     "eventTypes": {
       "blocked": "Blocked",
       "connected": "Connected",
@@ -2348,7 +2350,7 @@
     "duration": "Duration: {{duration}}",
     "empty": "No playbook executions found for this device.",
     "emptyHelp": "Playbooks can be triggered via Breeze AI to automate remediation tasks.",
-    "loading": "Loading playbook history...",
+    "loadFailed": "The playbook history could not be loaded",
     "noStepResults": "No step results recorded.",
     "rollbackExecuted": "Rollback was executed",
     "status": {
@@ -2665,7 +2667,7 @@
     "emptyStatus": "No {{status}} vulnerabilities on this device.",
     "errors": {
       "acceptRisk": "Accept Risk",
-      "load": "Load",
+      "load": "The vulnerabilities could not be loaded",
       "mitigate": "Mitigate",
       "reopen": "Reopen",
       "scheduleRemediation": "Failed to schedule remediation"
@@ -2797,6 +2799,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Number of devices: {{total}}. The list did not show all of them, so they can belong to several organizations.",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
+    "filterChoices": {
+      "failed": "These filter choices could not be loaded: {{names}}.",
+      "denied": "You don't have permission to view these filter choices: {{names}}.",
+      "orgs": "organizations",
+      "sites": "sites",
+      "groups": "device groups"
+    },
     "gridView": "Grid view",
     "listView": "List view",
     "maintenanceVerb": {
@@ -3768,7 +3777,6 @@
     "empty": "No scripts available",
     "emptySearch": "No scripts match your search",
     "errors": {
-      "fetch": "Failed to fetch scripts",
       "load": "Failed to load scripts"
     },
     "generalCategory": "General",
@@ -4348,6 +4356,7 @@
     "targetSitePlaceholder": "Choose a site",
     "loadingSites": "Loading sites…",
     "noSites": "This organization has no sites.",
+    "sitesFailed": "The sites of this organization could not be loaded.",
     "noOrgs": "No organization can receive devices.",
     "possession": "I confirmed out of band that this machine belongs to this customer",
     "collisionHeading": "A device with this hostname already exists at that site.",

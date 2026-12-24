@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Contatti dell'organizzazione",
+    "contactsFailed": "Impossibile caricare i contatti dell’organizzazione.",
+    "portalUsersFailed": "Impossibile caricare gli utenti del portale.",
     "saveContact": "Salva il richiedente come contatto dell'organizzazione",
     "saveContactHint": "Richiede un indirizzo email. Non viene creato un account del portale né inviato un invito. Se collegato a un account del portale esistente, quell'account può vedere questo ticket.",
     "limitHint": "Sono elencati fino a 100 contatti dell'organizzazione. Per un altro contatto, inserisci manualmente nome ed email.",
@@ -381,6 +383,7 @@
     "unknownSender": "(mittente sconosciuto)",
     "noSubject": "(nessun oggetto)",
     "selectOrganization": "Seleziona organizzazione...",
+    "orgsFailed": "Impossibile caricare le organizzazioni.",
     "createTicket": "Crea ticket",
     "convertToTicket": "Converti in ticket",
     "dismiss": "Scarta",
@@ -421,12 +424,14 @@
     "requesterEmail": "Email richiedente",
     "deviceOptional": "Dispositivo (facoltativo)",
     "category": "Categoria",
+    "categoriesFailed": "Impossibile caricare le categorie.",
     "priority": "Priorità",
     "creating": "Creazione",
     "createTicket": "Crea ticket",
     "creationFailed": "Creazione del ticket non riuscita. Riprova.",
     "createdToast": "Ticket {{number}} creato",
     "startFromForm": "Inizia da un modulo (facoltativo)",
+    "formsFailed": "Impossibile caricare i moduli di raccolta.",
     "blankTicketOption": "Ticket vuoto",
     "priorityOptions": {
       "low": "Bassa",
@@ -517,8 +522,9 @@
       "closed": "Chiuso"
     },
     "empty": {
-      "title": "Ancora nessun ticket",
-      "description": "I ticket arrivano dal portale clienti, dalle regole di avviso e dai tecnici. Crea il primo ticket oppure collega una regola di avviso per aprire ticket automaticamente."
+      "title": "Nessun ticket aperto",
+      "description": "I ticket risolti e chiusi si trovano in Chiusi. I nuovi arrivano dal portale clienti, dalle regole di avviso e dai tecnici.",
+      "viewClosed": "Visualizza i ticket chiusi"
     },
     "bulk": {
       "assignToAria": "Assegna in blocco a",
@@ -668,11 +674,11 @@
       "reopened": "{{number}} è stato riaperto.",
       "reopenFailed": "Impossibile riaprire il ticket.",
       "loading": "Caricamento dei ticket…",
-      "candidatesFailed": "Impossibile caricare i ticket. Chiudi la finestra e riprova.",
+      "candidatesFailed": "Impossibile caricare i ticket.",
       "noCandidates": "Nessun altro ticket aperto in questa organizzazione.",
       "noCandidatesAll": "Nessun altro ticket in questa organizzazione.",
       "previewLoading": "Verifica dell’unione…",
-      "previewFailed": "Impossibile verificare questa unione. Seleziona di nuovo il ticket per riprovare.",
+      "previewFailed": "Impossibile verificare questa unione.",
       "side": {
         "source": "Questo ticket",
         "survivor": "La destinazione",
@@ -1174,11 +1180,13 @@
       "os": "Sistema operativo",
       "signedIn": "Connesso",
       "nobodySignedIn": "Nessuno connesso",
+      "sessionFailed": "Impossibile caricare chi è connesso.",
       "lastUser": "Ultimo utente {{user}}",
       "activeAlerts": "Avvisi attivi",
       "noAlerts": "Nessun avviso attivo",
       "alertsFailed": "Impossibile caricare gli avvisi.",
       "untitledAlert": "Avviso senza titolo",
+      "alertMenu": "Altre azioni: {{title}}",
       "userSignedIn": "{{user}} connesso",
       "alertCount": "{{count}} avvisi",
       "alertCount_one": "{{count}} avviso",

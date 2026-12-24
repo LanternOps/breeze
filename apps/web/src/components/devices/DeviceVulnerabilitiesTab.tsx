@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -15,6 +15,10 @@ import {
   type SoftwareGroup,
 } from '../../lib/api/vulnerabilities';
 import { formatNumber } from '@/lib/i18n/format';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 const SEVERITY_BADGES: Record<string, { label: string; className: string }> = {
   critical: { label: 'critical', className: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
@@ -108,6 +112,12 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
   return map;
 }
 
+/** The API client throws a plain Error that ends in the status: "… (403)" is a refusal, which Retry cannot clear. */
+function toLoadError(err: unknown): LoadError | null {
+  if (err instanceof Error && err.message.endsWith('(403)')) return { kind: 'forbidden', retryable: false };
+  return loadErrorFromThrown(err);
+}
+
 export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabProps) {
   const { t } = useTranslation('devices');
   const [groups, setGroups] = useState<SoftwareGroup[]>([]);
@@ -115,7 +125,10 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
   const [stats, setStats] = useState<DeviceVulnStats>(EMPTY_STATS);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
+  // What the rows and numbers on screen were read for; those of another device or filter are never shown.
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  const latestLoad = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
   const [statusFilter, setStatusFilter] = useState<string>('open');
@@ -124,23 +137,37 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
   const { can } = usePermissions();
   const canAcceptRisk = can('vulnerabilities', 'accept_risk');
 
+  const question = `${deviceId}|${statusFilter}`;
   const load = useCallback(async () => {
+    const id = ++latestLoad.current;
     setLoading(true);
     setError(null);
     try {
       const res = await fetchDeviceSoftwareGroups(deviceId, { status: statusFilter });
+      if (id !== latestLoad.current) return;
       setGroups(res.groups);
       setFindings(res.findings);
       setStats(res.stats);
+      setShownFor(question);
+      setLoading(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('deviceVulnerabilitiesTab.errors.load'));
-    } finally {
+      if (id !== latestLoad.current) return;
+      const failure = toLoadError(err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!failure) return;
+      setShownFor(null);
+      setError(failure);
       setLoading(false);
     }
-  }, [deviceId, statusFilter]);
+  }, [deviceId, statusFilter, question]);
+  // An action can end after the filter changed: what it reads again is the question on screen by then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
 
   useEffect(() => {
     void load();
+    // An answer that comes after the question changed is dropped.
+    return () => { latestLoad.current += 1; };
   }, [load]);
 
   const findingsByGroup = useMemo(() => groupBy(findings, (f) => f.groupKey), [findings]);
@@ -162,13 +189,13 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     setBusyId(id);
     try {
       await remediateVuln([id]);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, load]);
+  }, [busyId, t]);
 
   const groupPatchReadyIds = useCallback(
     (groupKey: string) =>
@@ -184,26 +211,26 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     setBulkBusy(true);
     try {
       await remediateVuln(ids);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBulkBusy(false);
     }
-  }, [groupPatchReadyIds, bulkBusy, load]);
+  }, [groupPatchReadyIds, bulkBusy, t]);
 
   const onReopen = useCallback(async (id: string) => {
     if (busyId) return;
     setBusyId(id);
     try {
       await reopenVuln(id);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.reopen'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, load]);
+  }, [busyId, t]);
 
   const onSubmitModal = useCallback(async (payload: { reason?: string; acceptedUntil?: string; note?: string }) => {
     if (!modal) return;
@@ -215,7 +242,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
         await mitigateVuln(modal.id, { note: payload.note ?? '' });
       }
       setModal(null);
-      await load();
+      await loadRef.current();
     } catch (err) {
       handleActionError(err, modal.kind === 'accept'
         ? t('deviceVulnerabilitiesTab.errors.acceptRisk')
@@ -223,7 +250,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     } finally {
       setBusyId(null);
     }
-  }, [modal, load]);
+  }, [modal, t]);
 
   const rowActions = useCallback(
     (v: DeviceVulnFinding) => {
@@ -368,13 +395,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     [isOpenFilter, rowActions, t],
   );
 
-  if (error) {
-    return (
-      <div data-testid="device-vulnerabilities-error" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300">
-        {error}
-      </div>
-    );
-  }
+  const current = shownFor === question;
 
   const statTiles: Array<{ key: keyof DeviceVulnStats; label: string }> = [
     { key: 'openTotal', label: t(/* i18n-dynamic */ `deviceVulnerabilitiesTab.stats.${STATUS_TOTAL_LABELS[statusFilter] ?? 'total'}`) },
@@ -389,14 +410,14 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
 
   return (
     <div className="space-y-4">
-      <div data-testid="device-vuln-stats" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+      {!error && <div data-testid="device-vuln-stats" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         {statTiles.map((tile) => (
           <div key={tile.key} className="rounded-md border bg-card px-3 py-2 text-center">
-            <div className="text-lg font-semibold tabular-nums">{stats[tile.key]}</div>
+            <div className="text-lg font-semibold tabular-nums">{current ? stats[tile.key] : '—'}</div>
             <div className="text-xs text-muted-foreground">{tile.label}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="flex items-center gap-2">
         <label htmlFor="vulnerability-device-status-filter" className="text-sm text-muted-foreground">
@@ -417,7 +438,17 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
         </select>
       </div>
 
-      {!loading && groups.length === 0 ? (
+      <StateRegion label={t('deviceDetails.vulnerabilities')}>
+      {error ? (
+        <LoadErrorState
+          error={error}
+          title={t('deviceVulnerabilitiesTab.errors.load')}
+          onRetry={() => void load()}
+          testId="device-vulnerabilities-error"
+        />
+      ) : !current ? (
+        <LoadingState layout="block" testId="device-vulnerabilities-loading" />
+      ) : !loading && groups.length === 0 ? (
         <div data-testid="device-vulnerabilities-empty" className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground">
           {statusFilter === 'open'
             ? t('deviceVulnerabilitiesTab.emptyOpen')
@@ -487,6 +518,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
           })}
         </div>
       )}
+      </StateRegion>
 
       {modal && (
         <VulnActionModal

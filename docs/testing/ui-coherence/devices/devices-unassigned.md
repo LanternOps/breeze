@@ -58,7 +58,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/AssignParkedDeviceDialog.tsx:183-186`, verified in code.
 - Cost: C. Size: S.
-- Fix: the shared error state with Retry. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the failure stands in the site field with Retry, in place of "no sites".
 
 ### F7. The dialog that assigns several devices is not in the address, while the one for a single device is.
 - Rule: 12. Mark: Partial.

@@ -8,8 +8,7 @@
     "allSources": "Toutes les sources",
     "currentSource": "Source : {{label}}",
     "sourceMissing": "Cette source n'existe plus. Elle a peut-être été supprimée.",
-    "sourceLoadFailed": "Impossible de charger cette source.",
-    "retry": "Réessayer"
+    "sourceLoadFailed": "Impossible de charger cette source."
   },
   "common": {
     "continue": "Continuer",
@@ -40,6 +39,7 @@
     "newTitle": "Connecter une source",
     "intro": "Saisissez l'adresse de l'outil de support et un jeton d'API d'un utilisateur dédié en lecture seule. Le jeton est stocké chiffré et n'est plus jamais affiché.",
     "module": "Outil de support",
+    "modulesFailed": "Impossible de charger les outils de support pris en charge.",
     "label": "Libellé",
     "labelPlaceholder": "p. ex. Zammad",
     "baseUrl": "URL de base",
@@ -158,6 +158,9 @@
     "groupsTitle": "Groupes vers catégories",
     "groupsHelp": "Les tickets d'un groupe sans catégorie sont importés sans catégorie.",
     "noCategory": "Aucune catégorie",
+    "categoriesFailed": "Impossible de charger les catégories de tickets. Les correspondances pourront être enregistrées une fois les catégories chargées.",
+    "categoriesDenied": "Les groupes ne peuvent pas être associés à des catégories ici. L'enregistrement conserve les catégories déjà associées ; les autres groupes importent leurs tickets sans catégorie.",
+    "saveNeedsCategories": "Les catégories de tickets doivent d'abord être chargées.",
     "prioritiesTitle": "Priorités",
     "priority": {
       "low": "Basse",
@@ -234,6 +237,7 @@
     "frozen": "L'outil de support est gelé : ses canaux e-mail sont arrêtés et les agents n'y travaillent plus. Son API reste accessible pour l'import.",
     "missing": "Cette exécution n'existe plus.",
     "readFailed": "Impossible d'actualiser l'exécution ; nouvel essai.",
+    "listFailed": "Impossible de charger les exécutions de cette source. Une exécution antérieure peut manquer ici.",
     "progress": "{{seen}} tickets lus · {{phase}}",
     "state": {
       "queued": "En file d'attente",

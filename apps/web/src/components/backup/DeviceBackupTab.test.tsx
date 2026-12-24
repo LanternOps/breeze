@@ -1339,9 +1339,9 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
       expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
-      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Failed to load some data (500)').parentElement, { block: 'center', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('device-backup-status-failed').parentElement, { block: 'center', behavior: 'smooth' });
 
       // The next poll is in flight: the banner must not blink off.
       await act(async () => {
@@ -1349,7 +1349,7 @@ describe('DeviceBackupTab', () => {
         await flush();
       });
       expect(statusCalls).toBe(3);
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         releasePoll(failed());
@@ -1383,13 +1383,13 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.queryByText('Failed to load some data (500)')).toBeNull();
+      expect(screen.queryByTestId('device-backup-status-failed')).toBeNull();
     });
 
     it('does not let an older poll response bring back a job that Stop already removed', async () => {
