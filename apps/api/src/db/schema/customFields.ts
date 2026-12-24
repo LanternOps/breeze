@@ -9,6 +9,9 @@ export const customFieldTypeEnum = pgEnum('custom_field_type', [
   'date'
 ]);
 
+/** Which entity a custom field belongs to: devices (default) or contacts. */
+export const customFieldScopeEnum = pgEnum('custom_field_scope', ['device', 'contact']);
+
 /**
  * Three database-level rules on this table are invisible to Drizzle — it models
  * columns, not constraints, indexes or triggers — so they are recorded here for
@@ -44,6 +47,11 @@ export const customFieldDefinitions = pgTable('custom_field_definitions', {
   // #2698: per-field opt-in for script write-back. Default false so no
   // existing field silently becomes writable by any script that runs.
   scriptWrite: boolean('script_write').notNull().default(false),
+  // Which entity this definition targets: 'device' (default, values in
+  // device_custom_field_values) or 'contact' (values in
+  // contact_custom_field_values). Provider-specific import leftovers
+  // (m365_usage_location, google_org_unit_path, ...) use scope='contact'.
+  scope: customFieldScopeEnum('scope').notNull().default('device'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });

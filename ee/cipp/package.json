@@ -1,0 +1,30 @@
+{
+  "name": "@breeze/ext-cipp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build:web": "tsup --config tsup.web.config.ts",
+    "lint": "eslint src",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@breeze/extension-sdk": "workspace:*",
+    "@breeze/extension-web-sdk": "workspace:*",
+    "@breeze/shared": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "hono": "4.13.23",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@breeze/extension-testkit": "workspace:*",
+    "@types/node": "^26.6.11",
+    "tsup": "9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}
