@@ -706,6 +706,111 @@ func TestRecoveryLinks_AnotherLinkThatLooksLikeTheRecordedOne(t *testing.T) {
 	}
 }
 
+// A link that this recovery puts in place can move the place of another
+// recorded one. Each such place is judged, before and after that.
+func TestRecoveryLinks_ARestoredLinkMovesThePlaceOfAnother(t *testing.T) {
+	m := ownersOnMachine(t)
+	restoredLinkMovesAPlace(t, func(_ *testing.T, name string, uid int) {
+		m[name] = recordedOwner(&manifestFileOwner{UID: uid})
+	})
+}
+
+func restoredLinkMovesAPlace(t *testing.T, own func(t *testing.T, name string, uid int)) {
+	for _, c := range []struct{ name, stands, content, want string }{
+		// The link belongs at disk2/u/a when the content comes.
+		{"at the place where the link belonged", "disk1/u/a", "disk1/u/a/x", ""},
+		{"at the place where the link belongs now", "disk2/u/a", "disk2/u/a/x", "his/x"},
+	} {
+		for _, attested := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s attested=%v", c.name, attested), func(t *testing.T) {
+				root := t.TempDir()
+				at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+				for name, uid := range map[string]int{"disk1": 0, "disk1/u": testUser, "disk2": 0, "disk2/u": testUser, "his": testUser, "system": 0} {
+					check(t, os.MkdirAll(at(name), 0o755))
+					own(t, at(name), uid)
+				}
+				folderLinkOrSkip(t, at("mid"), at("alias")) // Only the machine has it.
+				folderLinkOrSkip(t, at("disk1"), at("mid"))
+				folderLinkOrSkip(t, at("system"), at(c.stands))
+				own(t, at(c.stands), testUser)
+				entries := []ownedEntry{
+					{path: at("alias/u/f"), content: "f", uid: -1}, // The places are found now.
+					{path: at("mid"), link: at("disk2"), uid: 0},
+					{path: at(c.content), content: "x", uid: -1},
+					{path: at("alias/u/a"), link: at("his"), uid: testUser},
+					{path: at("alias/u"), uid: testUser, mode: 0o755},
+					{path: root, mode: 0o755},
+				}
+				res := recoverOwned(t, attested, entries...)
+				wantNothingIn(t, at("system"))
+				if c.want == "" {
+					if said := strings.Join(res.Warnings, "\n"); res.Status != "partial" || res.FailedFiles != 1 || !strings.Contains(said, "leads to "+at("system")) {
+						t.Fatalf("%+v", res)
+					}
+					wantLinkTo(t, at(c.stands), at("system"))
+				} else {
+					if res.Status != "completed" {
+						t.Fatalf("%+v", res)
+					}
+					wantFile(t, at(c.want), "x")
+				}
+				wantLinkTo(t, at("disk2/u/a"), at("his"))
+			})
+		}
+	}
+}
+
+// A link is put only at the place it was asked for.
+func TestRecoveryLinks_PutAtTheRightPlace(t *testing.T) {
+	root := t.TempDir()
+	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+	for _, name := range []string{"disk1", "disk2", "his"} {
+		check(t, os.Mkdir(at(name), 0o755))
+	}
+	folderLinkOrSkip(t, at("disk2"), at("mid"))
+	r, l := &recoveryLinks{}, &recordedLink{dest: at("mid/a"), target: at("his")}
+	if err := r.putAt(l, at("disk1/a")); err == nil {
+		t.Fatal("put at another place")
+	}
+	wantNothingIn(t, at("disk1"), at("disk2"))
+	real, err := filepath.EvalSymlinks(at("disk2"))
+	check(t, err)
+	check(t, r.putAt(l, filepath.Join(real, "a")))
+	wantLinkTo(t, at("disk2/a"), at("his"))
+}
+
+// The place of a recorded link can lie behind a late one, which is not there
+// yet when the content comes.
+func TestRecoveryLinks_ALinkBehindALateLink(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		m.folder(t, at("data/f"), fmt.Sprint(testUser))
+		m.folder(t, at("data/g"), "4712")
+		m.folder(t, at("gone"), systemOwner)
+		m.link(t, at("data"), at("alias"), systemOwner)
+		m.link(t, at("data/f/b"), at("data/f/a"), fmt.Sprint(testUser))
+		m.link(t, at("gone"), at("data/g/a"), "4712")
+		for run := 1; run <= 2; run++ {
+			res := recoverOwned(t, attested, order([]ownedEntry{
+				{path: at("alias/g/a/s/y"), content: "y", uid: -1},
+				{path: at("data/f/a/a"), link: at("data/f/b"), uid: 4712},
+				{path: at("alias/f"), uid: testUser, mode: 0o755},
+				{path: at("alias/f/a"), link: at("data/f/b"), uid: testUser},
+				{path: at("alias/f/b"), link: at("data/g"), uid: testUser},
+				{path: at("alias/f/a/s/y"), content: "y", uid: -1},
+				{path: root, mode: 0o755},
+			})...)
+			wantNothingIn(t, at("gone"))
+			if said := strings.Join(res.Warnings, "\n"); res.Status != "partial" || !strings.Contains(said, at("alias/g/a/s/y")) {
+				t.Fatalf("run %d: %+v", run, res)
+			}
+		}
+	})
+}
+
 // An empty folder where a link comes late makes room for a file that is
 // recorded under another name of that place.
 func TestRecoveryLinks_AFileWhereALinkComesLate(t *testing.T) {

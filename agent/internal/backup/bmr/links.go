@@ -34,9 +34,7 @@ type recoveryLinks struct {
 	// one that stands at a real place may (carrier_owner.go).
 	makers             map[string][]maker
 	verdicts, followed map[string]bool
-	// placeOf holds the recorded links by where they really belong, soonAt
-	// those behind undecided carriers. nil means unknown (findPlaces).
-	placeOf, soonAt map[string][]*recordedLink
+	places             linkPlaces
 	// seenParent is the folder look was asked for last, seenFolder where it
 	// is, and barrier why nothing may be written there.
 	seenParent, seenFolder, barrier string
@@ -188,8 +186,7 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 		if !linkOpensFolder(dest) {
 			r.fileLinks = append(r.fileLinks, recordedLink{dest: dest, target: f.LinkTarget})
 		}
-		r.seenFolder, r.lastFolder = "", "" // Paths can lead elsewhere now.
-		clear(r.followed)
+		r.linkPut(dest, false)
 		return
 	}
 	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; !ok {

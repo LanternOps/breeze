@@ -230,7 +230,7 @@ func (r *recoveryLinks) replaceAt(place string) bool {
 		return false
 	}
 	info, err := statFn(linkDestination(place, l.target))
-	return err == nil && info.IsDir() && r.create(l) == nil
+	return err == nil && info.IsDir() && r.putAt(l, place) == nil
 }
 
 // look goes through the folder parent of an entry, link by link, and notes
@@ -250,7 +250,7 @@ func (r *recoveryLinks) look(parent string) {
 			r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it belongs to the system or leads to a folder of its owner. To get this content, recover it to another folder", links[0].orig, leads)
 			return errUsersLink
 		}
-		for _, l := range r.soonAt[r.key(longNames(place))] {
+		for _, l := range r.soonAt(place) {
 			if !l.standsAt(place) {
 				r.barrier = fmt.Sprintf("%s is a link that leads to another place than the backed-up one", l.orig)
 				return errUsersLink

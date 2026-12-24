@@ -100,6 +100,53 @@ func TestRecoveryLinks_WhichJunctionsCarryOnWindows(t *testing.T) {
 	}
 }
 
+// Another junction stands where a recorded one belongs. Content that comes
+// under another name of the place goes through it only if it may.
+func TestRecoveryLinks_AnotherJunctionAtARecordedPlaceOnWindows(t *testing.T) {
+	withRecoverHost(t, "windows")
+	const admins = "S-1-5-32-544"
+	for _, c := range []struct {
+		name                  string
+		folder, stands, other string // owners
+		follows               bool
+	}{
+		{name: "the administrators'", folder: admins, stands: admins, other: admins, follows: true},
+		{name: "a user's to his folder", folder: usersSID, stands: usersSID, other: usersSID, follows: true},
+		{name: "a user's to the system's folder", folder: usersSID, stands: usersSID, other: admins},
+		{name: "a user's in the system's folder", folder: admins, stands: usersSID, other: admins},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			at := func(name string) string { return filepath.Join(root, name) }
+			for name, sid := range map[string]string{"home": c.folder, "other": c.other, "place": admins} {
+				if err := os.Mkdir(at(name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				setOwner(t, at(name), sid)
+			}
+			cur := filepath.Join(at("home"), "cur")
+			plantJunction(t, at("home"), "cur", at("other"))
+			setOwner(t, cur, c.stands)
+			plantJunction(t, root, "alias", at("home")) // Only the machine has it.
+			res := recoverLinks(t, false, nil, []backup.SnapshotJunction{{SourcePath: cur, Target: at("place")}},
+				linkFile{path: filepath.Join(at("alias"), "cur", "sub", "a.txt"), content: "a"})
+			if left, err := os.ReadDir(at("place")); err != nil || len(left) != 0 {
+				t.Fatalf("written to the recorded place: %v %v, %+v", left, err, res)
+			}
+			if c.follows {
+				wantFile(t, filepath.Join(at("other"), "sub", "a.txt"), "a")
+				return
+			}
+			if left, err := os.ReadDir(at("other")); err != nil || len(left) != 0 {
+				t.Fatalf("written through the junction: %v %v, %+v", left, err, res)
+			}
+			if said := strings.Join(res.Warnings, "\n"); res.Status != "partial" || !strings.Contains(said, "the link "+cur+" leads to "+at("other")) {
+				t.Fatalf("%+v", res)
+			}
+		})
+	}
+}
+
 // A junction has an owner of its own, whatever it leads to.
 func TestOwnerOf_OnWindows(t *testing.T) {
 	root := t.TempDir()

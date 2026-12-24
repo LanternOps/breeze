@@ -106,24 +106,6 @@ func (l *recordedLink) standsAt(place string) bool {
 	return err == nil && (&recordedLink{dest: place, target: l.target}).stands(info)
 }
 
-// behindCarriers returns where path leads when the carriers above it that are
-// not decided yet carry.
-func (r *recoveryLinks) behindCarriers(path string) string {
-	for range maxLinkHops {
-		var above *carrier
-		for dir := path; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-			if c := r.carriers[r.key(dir)]; c != nil && c.state == notReached && len(dir) == len(c.dest) {
-				above = c
-			}
-		}
-		if above == nil {
-			break
-		}
-		path = filepath.Join(linkDestination(above.dest, above.target), path[len(above.dest):])
-	}
-	return path
-}
-
 // uses takes note that the recovery comes to the entry f.
 func (r *recoveryLinks) uses(f manifestFile) {
 	if len(r.late) == 0 {
@@ -134,7 +116,7 @@ func (r *recoveryLinks) uses(f manifestFile) {
 		return
 	}
 	mark := func(place string) (known bool) {
-		for _, l := range r.belongAt(place) {
+		for _, l := range slices.Concat(r.recordedAt(place), r.soonAt(place)) {
 			if late := r.late[r.key(l.dest)]; late != nil {
 				late.used, known = true, true
 			}

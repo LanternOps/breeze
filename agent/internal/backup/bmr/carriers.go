@@ -270,8 +270,23 @@ func (r *recoveryLinks) create(l *recordedLink) error {
 	if _, restored := r.restoredAt(l.dest); restored {
 		return errors.New("something this recovery restored stands there")
 	}
-	defer r.linksChanged()
+	defer r.linkPut(l.dest, false)
 	return recreateSymlink(l.target, l.dest)
+}
+
+// putAt creates the link l at place, if the path it is recorded at still leads
+// there.
+func (r *recoveryLinks) putAt(l *recordedLink, place string) error {
+	if r.key(longNames(r.realPath(l.dest))) != r.key(longNames(place)) {
+		return fmt.Errorf("the link %s belongs at another place", l.dest)
+	}
+	if err := r.create(l); err != nil {
+		return err
+	}
+	if !l.standsAt(longNames(place)) {
+		return fmt.Errorf("the link %s does not stand at its place", l.dest)
+	}
+	return nil
 }
 
 // stands reports whether the recorded link is already there.
@@ -303,7 +318,7 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 		// If it cannot be removed, the content is refused or fails there.
 		_ = os.Remove(c.dest)
 	}
-	r.linksChanged()
+	r.linkPut(c.dest, true)
 }
 
 // leadsToFolder reports whether the link leads to a folder, and creates the
@@ -405,7 +420,7 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	}
 	err = mkdirAllFn(filepath.Dir(place), 0o750)
 	if err == nil {
-		err = r.create(l)
+		err = r.putAt(l, place)
 	}
 	if err != nil {
 		if info, statErr := os.Lstat(place); statErr == nil && !isLink(place, info) {
@@ -414,20 +429,6 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 		return err
 	}
 	return nil
-}
-
-// recordedAt returns the recorded links that belong at place, a real place.
-func (r *recoveryLinks) recordedAt(place string) []*recordedLink {
-	if r.placeOf == nil {
-		r.findPlaces()
-	}
-	return r.placeOf[r.key(longNames(place))]
-}
-
-// belongAt is recordedAt with the links behind undecided carriers.
-func (r *recoveryLinks) belongAt(place string) []*recordedLink {
-	links := r.recordedAt(place) // It brings soonAt up to date.
-	return slices.Concat(links, r.soonAt[r.key(longNames(place))])
 }
 
 // missingAt returns the link that is to come to place and does not stand
@@ -449,39 +450,6 @@ func (r *recoveryLinks) missingAt(place string) *recordedLink {
 	return nil
 }
 
-// findPlaces finds where each recorded link really belongs. soonAt has the
-// places behind carriers that are not decided yet.
-func (r *recoveryLinks) findPlaces() {
-	r.placeOf, r.soonAt = map[string][]*recordedLink{}, map[string][]*recordedLink{}
-	folders := map[string]string{}
-	add := func(to map[string][]*recordedLink, parent string, l *recordedLink) {
-		folder, known := folders[parent]
-		if !known {
-			folder, _ = follow(parent, nil) // As far as it goes.
-			folders[parent] = folder
-		}
-		k := r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))
-		to[k] = append(to[k], l)
-	}
-	_ = r.each(func(l recordedLink) error {
-		if l.mapped {
-			return nil
-		}
-		parent := filepath.Dir(filepath.Clean(l.dest))
-		add(r.placeOf, parent, &l)
-		if behind := r.behindCarriers(parent); behind != parent {
-			add(r.soonAt, behind, &l)
-		}
-		return nil
-	})
-}
-
-// linksChanged forgets what was found out about places and links.
-func (r *recoveryLinks) linksChanged() {
-	r.placeOf, r.lastFolder, r.seenFolder = nil, "", ""
-	clear(r.followed)
-}
-
 // maxLinkHops bounds a chain of links, as the system does.
 const maxLinkHops = 40
 
@@ -492,6 +460,11 @@ var errLinkLoop = errors.New("the links lead in a circle")
 // folder. at, if not nil, is called for every place on the way before it is
 // looked at.
 func follow(path string, at func(place string) error) (string, error) {
+	return followOver(path, at, func(string) (string, bool) { return "", false })
+}
+
+// followOver is follow as if the links that over returns stood already.
+func followOver(path string, at func(place string) error, over func(place string) (target string, is bool)) (string, error) {
 	separator := string(filepath.Separator)
 	split := func(p string) (string, []string) {
 		volume := filepath.VolumeName(p)
@@ -514,18 +487,20 @@ func follow(path string, at func(place string) error) (string, error) {
 				return next, err
 			}
 		}
+		target, isOver := over(next)
 		info, err := os.Lstat(next)
 		switch {
-		case os.IsNotExist(err):
-		case err != nil:
+		case !isOver && os.IsNotExist(err):
+		case !isOver && err != nil:
 			return next, err
-		case isLink(next, info):
+		case isOver || isLink(next, info):
 			if hops++; hops > maxLinkHops {
 				return next, errLinkLoop
 			}
-			target, err := os.Readlink(next)
-			if err != nil {
-				return next, err
+			if !isOver {
+				if target, err = os.Readlink(next); err != nil {
+					return next, err
+				}
 			}
 			target = withVolume(filepath.FromSlash(target), next)
 			if filepath.IsAbs(target) {

@@ -94,7 +94,9 @@ func TestRecoveryLinks_AnotherLinkWithRealOwners(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("only root can give a folder to another account")
 	}
-	anotherLinkAtARecordedPlace(t, func(t *testing.T, name string, uid int) { check(t, os.Lchown(name, uid, uid)) })
+	own := func(t *testing.T, name string, uid int) { check(t, os.Lchown(name, uid, uid)) }
+	anotherLinkAtARecordedPlace(t, own)
+	restoredLinkMovesAPlace(t, own)
 }
 
 // A folder that the account cannot open for reading gets its mode as well.
