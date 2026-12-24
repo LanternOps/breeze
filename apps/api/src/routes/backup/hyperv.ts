@@ -36,8 +36,6 @@ import {
   effectiveBackupModes,
   hypervStagingDirFromSettings,
 } from '../../services/featureConfigResolver';
-import { backupCommandResultSchema } from './resultSchemas';
-import { describeZodIssues } from '../../lib/zodIssues';
 import {
   applyBackupCommandResultToJob,
   markBackupJobFailedIfInFlight,
@@ -63,11 +61,12 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { auditUnsuccessful, BackupRefusedError, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, refusedBackupReason, storeAfterDeviceWait } from './deviceWait';
 import { captureException } from '../../services/sentry';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
-import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { readBackupResultPayload } from '../../services/backupResultPayload';
+import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck, tryParseBackupResultPayload } from '../../services/backupProgress';
 import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
@@ -606,8 +605,8 @@ hypervRoutes.post(
     let parsedData: unknown = null;
     try {
       // D20-A: tolerates a double-encoded stdout from an agent still on a
-      // pre-D20-B build.
-      parsedData = parseAgentJsonStdout(result.stdout);
+      // pre-D20-B build. Unreadable output is undefined, refused below.
+      parsedData = tryParseBackupResultPayload(undefined, result.stdout);
 
       // D20-C: a queued/starting agent acks admission with
       // {"queued":true}/{"started":true} instead of the real outcome — that
@@ -623,10 +622,8 @@ hypervRoutes.post(
         }, 202);
       }
 
-      const parsedBackup = backupCommandResultSchema.safeParse(parsedData);
-      if (!parsedBackup.success) {
-        throw new Error(describeZodIssues(parsedBackup.error));
-      }
+      const read = readBackupResultPayload(result.status, parsedData, result.error);
+      if (!read.ok) throw new BackupRefusedError(read.error);
       const persisted = await withAuthDbAccessContext(auth, () => applyBackupCommandResultToJob({
         jobId: backupJob.id,
         orgId,
@@ -635,16 +632,20 @@ hypervRoutes.post(
         // Forwarded even though hyperv never reports `partial` today: this
         // schema now carries the agent's own status, and a path that parses it
         // but drops it is a trap the moment the provider learns to report one.
-        agentStatus: parsedBackup.data.status,
+        agentStatus: read.data.status,
         result: {
-          ...parsedBackup.data,
-          error: result.error,
+          ...read.data,
+          error: read.error,
         },
         // The reply to the command this route dispatched to this device.
         dispatchExpectationVerified: true,
       }));
       snapshotDbId = persisted.snapshotDbId;
       providerSnapshotId = persisted.providerSnapshotId;
+      const refused = result.status === 'completed'
+        ? await withAuthDbAccessContext(auth, () => refusedBackupReason(backupJob.id))
+        : null;
+      if (refused) throw new BackupRefusedError(refused);
     } catch (error) {
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(
         backupJob.id,
@@ -652,7 +653,10 @@ hypervRoutes.post(
       ));
       if (result.status === 'completed') {
         return c.json(
-          { error: error instanceof Error ? error.message : 'Failed to persist Hyper-V backup result' },
+          {
+            error: error instanceof Error ? error.message : 'Failed to persist Hyper-V backup result',
+            ...(error instanceof BackupRefusedError ? { code: COMMAND_FAILED_CODE } : {}),
+          },
           500
         );
       }

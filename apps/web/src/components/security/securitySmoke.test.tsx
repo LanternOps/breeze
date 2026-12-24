@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatList from './ThreatList';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -27,6 +27,7 @@ describe('security UI smoke', () => {
   });
 
   it('queues a scan from SecurityScanManager', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
     const byUrl = async (input: unknown) => {
       const url = String(input);
       if (url.startsWith('/devices/options')) {

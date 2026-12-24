@@ -40,9 +40,9 @@ import {
 import {
   listOpenRecommendations,
   overallSecurityScore,
-  passwordPolicyAverage,
   scoreBreakdown,
 } from '../routes/security/scoreAnswers';
+import { listUnlistedDeviceIds, passwordPolicyShare } from '../routes/security/passwordPolicyShare';
 import { SECURITY_COMPLIANCE_FILTERS, SECURITY_COMPLIANCE_VIEWS } from './aiToolSchemasSecurityPolicy';
 import { bounded, deviceBoundDenied, jsonError, notFound, str, thrown } from './aiToolsSecurityPolicyShared';
 
@@ -90,11 +90,13 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
   }
 
   // dashboard: the counts of GET /security/dashboard, without the per-provider catalog names and the chart series.
-  const [statusRows, threats, recs] = await Promise.all([
+  const [statusRows, threats, recs, unlisted] = await Promise.all([
     listStatusRows(auth, orgId),
     listThreatRows(auth, undefined, orgId),
     listOpenRecommendations(auth, orgId),
+    listUnlistedDeviceIds(auth, orgId),
   ]);
+  const passwordPolicy = passwordPolicyShare(statusRows, unlisted);
   const statuses = statusRows.map(toStatusResponse);
   const triState = (pick: (s: (typeof statuses)[number]) => boolean | null) => {
     let on = 0; let off = 0; let unknown = 0;
@@ -128,7 +130,8 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
       filevaultEnabled: encrypted('macos', 'encrypted'), filevaultPartial: encrypted('macos', 'partial'),
       total: statuses.length,
     },
-    passwordPolicyCompliance: passwordPolicyAverage(posture),
+    passwordPolicyCompliance: passwordPolicy.compliancePercent,
+    passwordPolicy,
     adminAudit: {
       defaultAccounts: admins.reduce((n, a) => n + a.issueCounts.defaultAccounts, 0),
       weakAccounts: admins.reduce((n, a) => n + a.issueCounts.weakPasswords, 0),

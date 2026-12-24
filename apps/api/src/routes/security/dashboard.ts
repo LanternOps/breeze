@@ -19,9 +19,9 @@ import {
 import {
   listOpenRecommendations,
   overallSecurityScore,
-  passwordPolicyAverage,
   scoreBreakdown
 } from './scoreAnswers';
+import { listUnlistedDeviceIds, passwordPolicyShare } from './passwordPolicyShare';
 
 export const dashboardRoutes = new Hono();
 
@@ -39,7 +39,7 @@ dashboardRoutes.get(
     }
     const siteIds = siteAllowlistOf(auth);
 
-    const [statusRows, threats, posture, recommendations, trendPoints] = await Promise.all([
+    const [statusRows, threats, posture, recommendations, trendPoints, unlisted] = await Promise.all([
       listStatusRows(auth, query.orgId),
       listThreatRows(auth, undefined, query.orgId),
       listLatestSecurityPosture({
@@ -52,7 +52,8 @@ dashboardRoutes.get(
         orgIds: scope.orgIds,
         siteIds,
         days: 30
-      })
+      }),
+      listUnlistedDeviceIds(auth, query.orgId)
     ]);
     const statuses = statusRows.map(toStatusResponse);
 
@@ -89,7 +90,7 @@ dashboardRoutes.get(
       : statuses.filter((status) => status.status === 'offline').length;
     // Null: no device was measured, which is not a score of 0.
     const securityScore = overallSecurityScore(posture, statuses, threats);
-    const passwordPolicyCompliance = passwordPolicyAverage(posture);
+    const passwordPolicy = passwordPolicyShare(statusRows, unlisted);
 
     const parsedAdmins = statusRows.map((row) => parseLocalAdminSummary(row.localAdminSummary));
     const defaultAccounts = parsedAdmins.reduce((sum, admin) => sum + admin.issueCounts.defaultAccounts, 0);
@@ -167,7 +168,9 @@ dashboardRoutes.get(
           filevaultPartial,
           total: statuses.length
         },
-        passwordPolicyCompliance,
+        // The share of compliant devices among the measured ones, null when none was.
+        passwordPolicyCompliance: passwordPolicy.compliancePercent,
+        passwordPolicy,
         adminAudit: {
           defaultAccounts,
           weakAccounts,

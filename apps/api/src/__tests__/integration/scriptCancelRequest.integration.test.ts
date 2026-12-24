@@ -31,9 +31,12 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { Hono } from 'hono';
 
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { deviceCommands, devices, scriptExecutions, scripts } from '../../db/schema';
+import { createAgentWsHandlers } from '../../routes/agentWs';
+import { commandsRoutes } from '../../routes/agents/commands';
 import { cancelScriptExecution } from '../../services/scriptCancellation';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
@@ -415,5 +418,66 @@ describe('cancelScriptExecution against real Postgres (#3525 W02b)', () => {
         .limit(1),
     );
     expect((cancelCommand!.payload as Record<string, unknown>).executionId).toBe(commandId);
+  });
+});
+
+/**
+ * The device's answer. The agent writes it to its output (handlers_script.go
+ * cancelOutcome); only the websocket copy also carries it parsed as `result`.
+ */
+describe('the answer of the device to a cancel', () => {
+  async function answered(transport: 'websocket' | 'http', outcome: 'terminated' | 'not_found' | 'kill_failed') {
+    const fx = await seed();
+    const { executionId } = await seedRun(fx, 'sent');
+    const requested = await withDbAccessContext(requestContext(fx), () =>
+      cancelScriptExecution({ executionId, actorId: fx.userId, actorLabel: 'tech' }));
+    expect(requested.kind).toBe('cancelling');
+    const [execution, device] = await readFromAnotherTransaction(async () => [
+      (await db.select().from(scriptExecutions).where(eq(scriptExecutions.id, executionId)))[0]!,
+      (await db.select().from(devices).where(eq(devices.id, fx.deviceId)))[0]!,
+    ] as const);
+    const commandId = execution.cancelCommandId!;
+    await withSystemDbAccessContext(() => db.update(deviceCommands).set({ status: 'sent' }).where(eq(deviceCommands.id, commandId)));
+
+    const details = { executionId, outcome, cancelled: outcome === 'terminated' };
+    const output = { status: 'completed', exitCode: 0, durationMs: 5, stdout: JSON.stringify(details) };
+    const identity = {
+      installIncarnation: 1, deviceId: device.id, agentId: device.agentId, orgId: fx.orgId, partnerId: fx.partnerId, siteId: device.siteId,
+    };
+    if (transport === 'websocket') {
+      const socket = { send: () => {} } as never;
+      const handlers = createAgentWsHandlers(device.agentId, identity);
+      await handlers.onOpen({}, socket);
+      await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId, ...output, result: details }) } as MessageEvent, socket);
+      await handlers.onClose({}, socket);
+    } else {
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        c.set('agent', { ...identity, role: 'agent' });
+        await withDbAccessContext(
+          { scope: 'organization', orgId: fx.orgId, accessibleOrgIds: [fx.orgId], accessiblePartnerIds: [], currentPartnerId: null },
+          async () => { await next(); },
+        );
+      });
+      app.route('/agents', commandsRoutes);
+      const res = await app.request(`/agents/${device.agentId}/commands/${commandId}/result`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commandId, ...output }),
+      });
+      expect(res.status, await res.text()).toBe(200);
+    }
+    const [row] = await readFromAnotherTransaction(() => db
+      .select({ status: scriptExecutions.status, cancelState: scriptExecutions.cancelState, errorMessage: scriptExecutions.errorMessage })
+      .from(scriptExecutions).where(eq(scriptExecutions.id, executionId)));
+    return row;
+  }
+
+  it.each([
+    ['terminated', { status: 'cancelled', cancelState: 'confirmed' }],
+    ['not_found', { status: 'running', cancelState: 'unconfirmed' }],
+    ['kill_failed', { status: 'running', cancelState: 'failed' }],
+  ] as const)('%s is recorded the same over HTTP as over the websocket', async (outcome, expected) => {
+    const overHttp = await answered('http', outcome);
+    expect(overHttp).toMatchObject(expected);
+    expect(overHttp).toEqual(await answered('websocket', outcome));
   });
 });

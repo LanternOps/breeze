@@ -698,6 +698,18 @@ describe('PatchList outstanding devices column (#8728)', () => {
     expect(desktop.getByTestId(`patch-row-${zeroId}-devices-none`).textContent).toBe('—');
   });
 
+  it('under the title, where the column is hidden, the number opens the devices too', async () => {
+    render(
+      <PatchList
+        patches={[makePatch({ id: PATCH_ID, outstandingDeviceCount: 3 })]}
+        loadPatchDevices={async () => ({ devices: [device(1)], total: 1 })}
+      />
+    );
+    const meta = within(screen.getByTestId(`patch-row-${PATCH_ID}-meta`));
+    fireEvent.click(meta.getByRole('button', { name: /Show devices that still need/ }));
+    expect((await screen.findByTestId('patch-devices-open-list')).getAttribute('href')).toContain(`patch=${PATCH_ID}`);
+  });
+
   it('loads hostnames on demand when the count is clicked, and pages with Load more', async () => {
     const loadPatchDevices = vi.fn()
       .mockResolvedValueOnce({ devices: [device(1), device(2)], total: 3 })
@@ -724,6 +736,48 @@ describe('PatchList outstanding devices column (#8728)', () => {
     await waitFor(() => expect(within(popover).getByText('host-3')).toBeTruthy());
     expect(loadPatchDevices).toHaveBeenLastCalledWith(PATCH_ID, 2);
     expect(within(popover).queryByTestId('patch-devices-load-more')).toBeNull();
+  });
+
+  it('leads to the devices as a list, in the ring the page is narrowed to', async () => {
+    const id = '22222222-2222-4222-8222-222222222222';
+    const ring = '11111111-1111-4111-8111-111111111111';
+    window.history.replaceState(null, '', `/patches#patches&ring=${ring}`);
+    render(
+      <PatchList
+        patches={[makePatch({ id, outstandingDeviceCount: 1 })]}
+        loadPatchDevices={vi.fn().mockRejectedValue(new Error('boom'))}
+      />
+    );
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`patch-row-${id}-devices`));
+    const popover = await screen.findByTestId('patch-devices-popover');
+    // Also when the names could not be loaded: the list reads them itself.
+    await within(popover).findByTestId('patch-devices-retry');
+    const link = within(popover).getByRole('link', { name: 'Open as a list' });
+    expect(link.getAttribute('href')).toBe(`/patches#compliance&ring=${ring}&patch=${id}`);
+    fireEvent.click(link);
+    await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
+    window.history.replaceState(null, '', '/patches');
+  });
+
+  it('takes the keyboard focus when it opens, and Escape gives it back to the number', async () => {
+    render(
+      <PatchList
+        patches={[makePatch({ id: PATCH_ID, outstandingDeviceCount: 1 }), makePatch({ id: 'p-other', outstandingDeviceCount: 1 })]}
+        loadPatchDevices={vi.fn().mockResolvedValue({ devices: [device(1)], total: 1 })}
+      />
+    );
+    const trigger = within(screen.getByTestId('responsive-table-desktop')).getByTestId(`patch-row-${PATCH_ID}-devices`);
+    trigger.focus();
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId('patch-devices-popover');
+    // It is the last element of the page: left on the number, the next Tab would go to the next row.
+    expect(document.activeElement).toBe(popover);
+    await within(popover).findByText('host-1');
+    expect(document.activeElement).toBe(popover);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('shows an error with a retry when loading fails', async () => {

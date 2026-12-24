@@ -33,6 +33,7 @@ export const GROUP_HIDDEN_FIELD = 'group:hidden';
 /** Fields only a projection adds, which the filter catalog has no label for. */
 const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
   'software.app.installed': 'deviceListV2.matching.projectionFields.softwareInstalled',
+  'patch.missing': 'deviceListV2.matching.projectionFields.patchMissing',
   'software.app.version': 'deviceListV2.matching.projectionFields.softwareVersion',
 };
 

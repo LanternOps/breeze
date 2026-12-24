@@ -23,6 +23,11 @@ vi.mock('../../services/securityPosture', () => ({
   getSecurityPostureTrend: vi.fn(async () => []),
 }));
 
+vi.mock('./passwordPolicyShare', async () => ({
+  ...(await vi.importActual<any>('./passwordPolicyShare')),
+  listUnlistedDeviceIds: vi.fn(async () => new Set()),
+}));
+
 vi.mock('./helpers', async () => ({
   ...(await vi.importActual<any>('./helpers')),
   listStatusRows: statusRowsMock,
@@ -80,7 +85,7 @@ beforeEach(() => {
 });
 
 describe('GET /dashboard: nothing measured is null, not 0', () => {
-  it('has no score and no password average when no device sent anything', async () => {
+  it('has no score and no password share when no device sent anything', async () => {
     statusRowsMock.mockResolvedValue([unreported('a'), unreported('b')]);
     const data = await read('dashboard');
     expect(data).toMatchObject({ totalDevices: 2, securityScore: null, passwordPolicyCompliance: null, atRiskDevices: 0 });
@@ -105,13 +110,24 @@ describe('GET /dashboard: nothing measured is null, not 0', () => {
     expect((await read('dashboard')).securityScore).toBe(alone);
   });
 
-  it('averages the password policy over the devices that sent one', async () => {
-    postureMock.mockResolvedValue([posture('a', ok(90)), posture('b', ok(90), { password_policy: gap(50) })]);
-    expect((await read('dashboard')).passwordPolicyCompliance).toBe(90);
-    postureMock.mockResolvedValue([posture('b', ok(90), { password_policy: gap(50) })]);
+  it('shows the share of compliant devices among the measured ones, whatever the posture scores say', async () => {
+    const policy = (pass: boolean) => ({ checks: [{ rule: 'Minimum length', key: 'min_length', pass }] });
+    statusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: 'a', passwordPolicySummary: policy(true) }),
+      statusRow({ deviceId: 'b', passwordPolicySummary: policy(false) }),
+      statusRow({ deviceId: 'c', passwordPolicySummary: policy(false) }),
+      statusRow({ deviceId: 'd' }),
+      unreported('e'),
+    ]);
+    postureMock.mockResolvedValue([posture('a', ok(90)), posture('b', ok(90), { password_policy: ok(80) })]);
     const data = await read('dashboard');
-    expect(data.passwordPolicyCompliance).toBeNull();
+    expect(data.passwordPolicyCompliance).toBe(33);
+    expect(data.passwordPolicy).toEqual({ total: 5, compliant: 1, nonCompliant: 2, unknown: 1, notReported: 1, compliancePercent: 33 });
     expect(data.securityScore).toBe(60);
+
+    // Scores without a device that sent its policy are no share.
+    statusRowsMock.mockResolvedValue([statusRow({ deviceId: 'd' }), unreported('e')]);
+    expect((await read('dashboard')).passwordPolicyCompliance).toBeNull();
   });
 });
 

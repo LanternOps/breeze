@@ -367,7 +367,8 @@
       "error": "Não foi possível carregar a lista de dispositivos.",
       "showing": "Mostrando {{shown}} de {{total}}",
       "loadMore": "Carregar mais",
-      "lastChecked": "Última verificação: {{when}}"
+      "lastChecked": "Última verificação: {{when}}",
+      "openAsList": "Abrir como lista"
     },
     "disambiguator": {
       "version": "Versão do pacote {{version}}",
@@ -488,7 +489,7 @@
       "neededBy": "Ainda necessário em",
       "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
       "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
-      "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
+      "listShowsAll": "A lista abaixo mostra todos os dispositivos. Para ver apenas os que precisam de um patch, abra o número de dispositivos dele e escolha “{{action}}”.",
       "dismiss": "Descartar os patches escolhidos"
     },
     "heldNotice": {
@@ -826,7 +827,44 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} app",
-    "appCount_other": "{{count}} apps"
+    "appCount_other": "{{count}} apps",
+    "actions": {
+      "reinstall": "Reinstalar"
+    },
+    "confirm": {
+      "reinstall_one": "Reinstalar {{apps}} em {{count}} dispositivo?",
+      "reinstall_other": "Reinstalar {{apps}} em {{count}} dispositivos?",
+      "recheck_one": "Verificar novamente {{apps}} em {{count}} dispositivo?",
+      "recheck_other": "Verificar novamente {{apps}} em {{count}} dispositivos?",
+      "dismiss_one": "Dispensar o alerta sobre {{apps}} em {{count}} dispositivo?",
+      "dismiss_other": "Dispensar os alertas sobre {{apps}} em {{count}} dispositivos?",
+      "reinstallNote": "Cada dispositivo recebe de volta a versão que tinha antes da atualização. O app é instalado em segundo plano; em um dispositivo offline, assim que ele voltar a ficar online.",
+      "choose": "Falta mais de um app em um dispositivo selecionado. Escolha os apps:",
+      "chooseFirst": "Escolha pelo menos um app.",
+      "reading": "Verificando quais apps estão ausentes…",
+      "nothing": "Não há nada a fazer nos dispositivos selecionados."
+    },
+    "leftOut": {
+      "unread_one": "Não foi possível ler {{count}} dispositivo, que fica de fora: {{names}}.",
+      "unread_other": "Não foi possível ler {{count}} dispositivos, que ficam de fora: {{names}}.",
+      "closed_one": "Em {{count}} dispositivo não falta mais nenhum app.",
+      "closed_other": "Em {{count}} dispositivos não falta mais nenhum app.",
+      "noPrevious": "Fora porque a versão anterior à atualização não é conhecida: {{names}}. Abra o dispositivo para instalar a mais recente.",
+      "sent": "Fora porque já foi enviado desta página: {{names}}. O dispositivo informará o resultado. Para enviar novamente, recarregue esta página."
+    },
+    "result": {
+      "reinstall_one": "Reinstalação na fila em {{count}} dispositivo. O dispositivo informará o resultado.",
+      "reinstall_other": "Reinstalação na fila em {{count}} dispositivos. Os dispositivos informarão os resultados.",
+      "recheck_one": "Nova verificação na fila em {{count}} dispositivo. O dispositivo informará o resultado.",
+      "recheck_other": "Nova verificação na fila em {{count}} dispositivos. Os dispositivos informarão os resultados.",
+      "dismiss_one": "Dispensado em {{count}} dispositivo.",
+      "dismiss_other": "Dispensados em {{count}} dispositivos.",
+      "failed": "Não realizado em: {{names}}",
+      "unknown": "Nenhuma resposta chegou para estes. A ação pode já ter sido feita, por isso nada foi enviado de novo. Verifique primeiro os dispositivos:",
+      "busy": "A última ação ainda está sendo enviada. Aguarde a conclusão.",
+      "left_one": "{{count}} ação sobre apps ausentes falhou ou ficou sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes.",
+      "left_other": "{{count}} ações sobre apps ausentes falharam ou ficaram sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes."
+    }
   },
   "brokenInstall": {
     "title": "{{name}} está ausente após uma atualização para {{failedVersion}} (era {{fromVersion}}).",
@@ -854,7 +892,10 @@
       "mfaRequired": "Reinstalar ou verificar novamente exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
       "notOpen": "Este alerta já está fechado.",
       "previousVersionUnknown": "A versão que o dispositivo tinha antes da atualização não é conhecida. Instale a mais recente.",
-      "failed": "A ação falhou. Tente novamente."
+      "failed": "A ação falhou. Tente novamente.",
+      "unknown": "Nenhuma resposta chegou, então a ação pode já ter sido feita. Verifique o dispositivo antes de tentar novamente.",
+      "alreadyQueued": "Uma reinstalação ou verificação anterior deste app ainda não terminou no dispositivo. Aguarde o resultado.",
+      "notSent": "Não enviado, porque sua sessão não pôde ser renovada agora. Você continua conectado: tente novamente em instantes."
     },
     "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
   },
@@ -919,5 +960,20 @@
       "submit": "Reter versão"
     },
     "releaseRow": "Liberar {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Dispositivos sem {{patch}}",
+    "headingUnnamed": "Dispositivos sem um patch",
+    "chip": "Falta: {{patch}}",
+    "chipUnnamed": "Falta um patch",
+    "scopeAll": "A lista mostra apenas os dispositivos sem este patch, de todas as organizações.",
+    "scopeOrg": "A lista mostra apenas dispositivos de {{org}}. Para ver outros, mude a organização no cabeçalho.",
+    "installNote": "“{{action}}” instala todos os patches aprovados previstos para um dispositivo, não apenas este. Este patch só é instalado se estiver aprovado.",
+    "showAll": "Mostrar todos os dispositivos",
+    "empty": "Este patch não falta mais em nenhum dispositivo.",
+    "emptyOrg": "Este patch não falta em nenhum dispositivo de {{org}}.",
+    "notFound": "Este patch não existe mais ou nenhum dos seus dispositivos o informou.",
+    "unreadable": "O link não indica um patch, por isso nenhum dispositivo é listado.",
+    "nameFailed": "Não foi possível carregar o nome do patch. A lista continua mostrando apenas os dispositivos sem ele."
   }
 }

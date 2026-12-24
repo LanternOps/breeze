@@ -367,7 +367,8 @@
       "error": "Die Geräteliste konnte nicht geladen werden.",
       "showing": "{{shown}} von {{total}} angezeigt",
       "loadMore": "Mehr laden",
-      "lastChecked": "Zuletzt geprüft: {{when}}"
+      "lastChecked": "Zuletzt geprüft: {{when}}",
+      "openAsList": "Als Liste öffnen"
     },
     "disambiguator": {
       "version": "Paketversion {{version}}",
@@ -488,7 +489,7 @@
       "neededBy": "Noch benötigt von",
       "howTo": "Wählen Sie unten in der Liste die Geräte und dann „{{action}}“ aus.",
       "installsAllApproved": "Jedes Gerät erhält alle freigegebenen Patches, die für es anstehen, nicht nur diese Auswahl.",
-      "listNotNarrowed": "Die Liste lässt sich nicht nach Patch filtern und zeigt daher auch Geräte, die diese Auswahl nicht benötigen.",
+      "listShowsAll": "Die Liste unten zeigt alle Geräte. Um nur die Geräte zu sehen, die einen Patch benötigen, öffnen Sie dessen Geräteanzahl und wählen Sie „{{action}}“.",
       "dismiss": "Ausgewählte Patches verwerfen"
     },
     "heldNotice": {
@@ -826,7 +827,44 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} App",
-    "appCount_other": "{{count}} Apps"
+    "appCount_other": "{{count}} Apps",
+    "actions": {
+      "reinstall": "Neu installieren"
+    },
+    "confirm": {
+      "reinstall_one": "{{apps}} auf {{count}} Gerät neu installieren?",
+      "reinstall_other": "{{apps}} auf {{count}} Geräten neu installieren?",
+      "recheck_one": "{{apps}} auf {{count}} Gerät erneut prüfen?",
+      "recheck_other": "{{apps}} auf {{count}} Geräten erneut prüfen?",
+      "dismiss_one": "Warnung zu {{apps}} auf {{count}} Gerät verwerfen?",
+      "dismiss_other": "Warnungen zu {{apps}} auf {{count}} Geräten verwerfen?",
+      "reinstallNote": "Jedes Gerät erhält die Version zurück, die es vor dem Update hatte. Die App wird im Hintergrund installiert, auf einem Offline-Gerät, sobald es wieder online ist.",
+      "choose": "Auf einem ausgewählten Gerät fehlt mehr als eine App. Wählen Sie die Apps aus:",
+      "chooseFirst": "Wählen Sie mindestens eine App aus.",
+      "reading": "Fehlende Apps werden ermittelt …",
+      "nothing": "Auf den ausgewählten Geräten gibt es nichts zu tun."
+    },
+    "leftOut": {
+      "unread_one": "{{count}} Gerät konnte nicht gelesen werden und wird ausgelassen: {{names}}.",
+      "unread_other": "{{count}} Geräte konnten nicht gelesen werden und werden ausgelassen: {{names}}.",
+      "closed_one": "Auf {{count}} Gerät fehlt keine App mehr.",
+      "closed_other": "Auf {{count}} Geräten fehlt keine App mehr.",
+      "noPrevious": "Ausgelassen, weil die Version vor dem Update nicht bekannt ist: {{names}}. Öffnen Sie das Gerät, um die neueste Version zu installieren.",
+      "sent": "Ausgelassen, weil bereits von dieser Seite gesendet: {{names}}. Das Gerät meldet das Ergebnis. Um es erneut zu senden, laden Sie diese Seite neu."
+    },
+    "result": {
+      "reinstall_one": "Neuinstallation auf {{count}} Gerät in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "reinstall_other": "Neuinstallation auf {{count}} Geräten in die Warteschlange gestellt. Die Geräte melden die Ergebnisse.",
+      "recheck_one": "Erneute Prüfung auf {{count}} Gerät in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "recheck_other": "Erneute Prüfung auf {{count}} Geräten in die Warteschlange gestellt. Die Geräte melden die Ergebnisse.",
+      "dismiss_one": "Auf {{count}} Gerät verworfen.",
+      "dismiss_other": "Auf {{count}} Geräten verworfen.",
+      "failed": "Nicht ausgeführt auf: {{names}}",
+      "unknown": "Für diese kam keine Antwort. Die Aktion wurde möglicherweise bereits ausgeführt, daher wurde nichts erneut gesendet. Prüfen Sie zuerst die Geräte:",
+      "busy": "Die letzte Aktion wird noch gesendet. Warten Sie, bis sie abgeschlossen ist.",
+      "left_one": "{{count}} Aktion zu fehlenden Apps ist fehlgeschlagen oder blieb ohne Antwort. Öffnen Sie „{{tab}}“, um zu sehen, welche Apps noch fehlen.",
+      "left_other": "{{count}} Aktionen zu fehlenden Apps sind fehlgeschlagen oder blieben ohne Antwort. Öffnen Sie „{{tab}}“, um zu sehen, welche Apps noch fehlen."
+    }
   },
   "brokenInstall": {
     "title": "{{name}} fehlt nach einem Update auf {{failedVersion}} (vorher {{fromVersion}}).",
@@ -854,7 +892,10 @@
       "mfaRequired": "Neuinstallation und erneute Prüfung erfordern eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
       "notOpen": "Diese Warnung ist bereits geschlossen.",
       "previousVersionUnknown": "Die Version vor dem Update ist nicht bekannt. Installieren Sie stattdessen die neueste Version.",
-      "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut."
+      "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "unknown": "Es kam keine Antwort, die Aktion wurde möglicherweise bereits ausgeführt. Prüfen Sie das Gerät, bevor Sie es erneut versuchen.",
+      "alreadyQueued": "Eine frühere Neuinstallation oder erneute Prüfung dieser App ist auf dem Gerät noch nicht abgeschlossen. Warten Sie auf das Ergebnis.",
+      "notSent": "Nicht gesendet, weil Ihre Sitzung gerade nicht erneuert werden konnte. Sie sind weiterhin angemeldet: Versuchen Sie es gleich noch einmal."
     },
     "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   },
@@ -919,5 +960,20 @@
       "submit": "Version sperren"
     },
     "releaseRow": "{{packageId}} {{version}} freigeben"
+  },
+  "missingPatch": {
+    "heading": "Geräte, denen {{patch}} fehlt",
+    "headingUnnamed": "Geräte, denen ein Patch fehlt",
+    "chip": "Fehlt: {{patch}}",
+    "chipUnnamed": "Ein Patch fehlt",
+    "scopeAll": "Es werden nur Geräte aufgelistet, denen dieser Patch fehlt, aus allen Organisationen.",
+    "scopeOrg": "Es werden nur Geräte von {{org}} aufgelistet. Um andere zu sehen, wechseln Sie die Organisation in der Kopfzeile.",
+    "installNote": "„{{action}}“ installiert alle freigegebenen Patches, die für ein Gerät anstehen, nicht nur diesen. Dieser Patch wird nur installiert, wenn er freigegeben ist.",
+    "showAll": "Alle Geräte anzeigen",
+    "empty": "Dieser Patch fehlt auf keinem Gerät mehr.",
+    "emptyOrg": "Dieser Patch fehlt auf keinem Gerät von {{org}}.",
+    "notFound": "Dieser Patch ist nicht mehr vorhanden, oder keines Ihrer Geräte hat ihn gemeldet.",
+    "unreadable": "Der Link nennt keinen Patch, daher werden keine Geräte aufgelistet.",
+    "nameFailed": "Der Name des Patches konnte nicht geladen werden. Die Liste zeigt weiterhin nur die Geräte, denen er fehlt."
   }
 }

@@ -3,7 +3,9 @@ import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { navigateTo } from "@/lib/navigation";
+import { replaceUrl } from "@/lib/replaceUrl";
 import { useHashState } from "@/lib/useHashState";
+import { usePageHistory } from "@/lib/usePageHistory";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityScanManager from "./SecurityScanManager";
 import ThreatList, { ALL_THREATS, type ThreatFilters } from "./ThreatList";
@@ -15,11 +17,13 @@ import {
   parseScansHash,
   type ScansHashState,
   type ScansTab,
+  type ScansView,
 } from "./scansHash";
 
 export default function SecurityScansPage() {
+  usePageHistory();
   const { t } = useTranslation("security");
-  const [{ tab, group, threat, from, page }, setHashState] = useHashState<ScansHashState>(
+  const [{ tab, group, threat, from, page, view }, setHashState] = useHashState<ScansHashState>(
     DEFAULT_SCANS_HASH_STATE,
     parseScansHash,
   );
@@ -37,6 +41,16 @@ export default function SecurityScansPage() {
   const switchTab = useCallback(
     (next: ScansTab) => writeState({ tab: next, group: null }),
     [writeState],
+  );
+
+  const changeView = useCallback(
+    (view: ScansView, options?: { replace?: boolean }) => {
+      const next: ScansHashState = { tab: "scans", group: null, view };
+      if (!options?.replace) return writeState(next);
+      replaceUrl(window.location.pathname + window.location.search + encodeScansHash(next));
+      setHashState(next);
+    },
+    [writeState, setHashState],
   );
 
   const selectGroup = useCallback(
@@ -95,7 +109,7 @@ export default function SecurityScansPage() {
 
       {tab === "scans" ? (
         <div data-testid="security-scan-manager">
-          <SecurityScanManager />
+          <SecurityScanManager view={view} onViewChange={changeView} />
         </div>
       ) : tab === "sweeps" ? (
         <SweepsPanel group={group} onSelectGroup={selectGroup} />
