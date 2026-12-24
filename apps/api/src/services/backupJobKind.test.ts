@@ -15,6 +15,6 @@ describe('backupJobKind', () => {
     [{ backupMode: 'system_image', modeTargets: null }, 'system_image'],
     [{ backupMode: null, backupType: 'system_image' }, 'system_image'],
   ])('%o is %s', (job, kind) => {
-    expect(backupJobKind({ backupMode: null, backupType: null, modeTargets: null, ...job })).toBe(kind);
+    expect(backupJobKind({ backupType: null, modeTargets: null, ...job })).toBe(kind);
   });
 });
