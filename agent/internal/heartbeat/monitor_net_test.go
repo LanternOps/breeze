@@ -110,10 +110,26 @@ func TestSystemNetOpensWhatTheChecksAlwaysOpened(t *testing.T) {
 		t.Fatalf("client %+v", client)
 	}
 
-	system, _, cancel, err := systemNet{}.resolver("", time.Second)
+	// Without a name server: the servers of the system, over what the resolver chose.
+	system, ctx, cancel, err := systemNet{}.resolver("", time.Second)
 	defer cancel()
-	if err != nil || !system.PreferGo || system.Dial != nil {
+	if err != nil || !system.PreferGo {
 		t.Fatalf("%+v %v", system, err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	for _, network := range []string{"udp", "tcp"} {
+		conn, err := system.Dial(ctx, network, ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := conn.RemoteAddr(); got.Network() != network || got.String() != ln.Addr().String() {
+			t.Fatalf("%s %s", got.Network(), got)
+		}
+		_ = conn.Close()
 	}
 	for given, want := range map[string]string{"127.0.0.1": "127.0.0.1:53", "127.0.0.1:5353": "127.0.0.1:5353"} {
 		named, ctx, cancel, err := systemNet{}.resolver(given, time.Second)
