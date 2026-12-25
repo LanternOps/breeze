@@ -40,7 +40,7 @@ func (f *fakeYum) key(args []string) string {
 	case slices.Contains(args, "updateinfo"):
 		return "security"
 	case slices.Contains(args, "repoquery"):
-		return "release"
+		return "system"
 	case slices.Contains(args, "repolist"):
 		return "addresses"
 	case slices.Contains(args, "--releasever=latest"):
@@ -68,7 +68,7 @@ func newTestYum(mgr string, f *fakeYum) *YumProvider {
 const (
 	yumTwoUpdates = "\nbash.aarch64    4.4.20-6.el8_10    baseos\nopenssl-libs.aarch64    1:3.0.7-27.el9    baseos\n"
 	yumRepoDown   = "Error: Failed to download metadata for repo 'baseos': Cannot download repomd.xml: Cannot download repodata/repomd.xml: All mirrors were tried\n"
-	yumOSRelease  = "rocky-release-0:9.9-1.3.el9.noarch\n"
+	yumOSPackages = "bash-0:5.1.8-9.el9.x86_64\nglibc-0:2.34-290.el9_9.2.x86_64\n"
 )
 
 func patchIDs(patches []AvailablePatch) []string {
@@ -81,8 +81,8 @@ func patchIDs(patches []AvailablePatch) []string {
 
 func TestYumScanListsUpdatesWithOneCheck(t *testing.T) {
 	f := &fakeYum{responses: map[string]fakeYumResponse{
-		"strict":  {out: yumTwoUpdates, err: fakeYumExit(100)},
-		"release": {out: yumOSRelease},
+		"strict": {out: yumTwoUpdates, err: fakeYumExit(100)},
+		"system": {out: yumOSPackages},
 	}}
 	patches, err := newTestYum("dnf", f).Scan()
 	if err != nil {
@@ -91,12 +91,16 @@ func TestYumScanListsUpdatesWithOneCheck(t *testing.T) {
 	if got := patchIDs(patches); !slices.Equal(got, []string{"bash", "openssl-libs"}) {
 		t.Fatalf("patches = %v", got)
 	}
-	if want := []string{"strict", "security", "release"}; !slices.Equal(f.calls, want) {
+	if want := []string{"strict", "security", "system"}; !slices.Equal(f.calls, want) {
 		t.Fatalf("commands = %v, want %v", f.calls, want)
 	}
-	// dnf 4 knows "all" and dnf 5 "*". Without it a machine that excludes the
-	// release package, to stay on its minor release, would seem to have no
-	// source for the system.
+	// Not the release package: a mirror can leave it out, and extras-common of
+	// CentOS Stream has some of its own.
+	if want := []string{"repoquery", "bash", "coreutils", "glibc"}; !slices.Equal(f.argv[2][len(f.argv[2])-len(want):], want) {
+		t.Fatalf("argv = %v, want it to end with %v", f.argv[2], want)
+	}
+	// dnf 4 knows "all" and dnf 5 "*". Without it a machine that excludes these
+	// packages would seem to have no source for the system.
 	if !slices.Contains(f.argv[2], "--setopt=disable_excludes=all,*") {
 		t.Fatalf("argv = %v, want the excluded packages too", f.argv[2])
 	}
@@ -117,11 +121,11 @@ func TestYumScanNothingToUpdate(t *testing.T) {
 		responses map[string]fakeYumResponse
 		calls     []string
 	}{
-		{name: "dnf", mgr: "dnf", calls: []string{"strict", "release"},
-			responses: map[string]fakeYumResponse{"release": {out: yumOSRelease}}},
+		{name: "dnf", mgr: "dnf", calls: []string{"strict", "system"},
+			responses: map[string]fakeYumResponse{"system": {out: yumOSPackages}}},
 		{name: "yum 3 has no repoquery", mgr: "yum", calls: []string{"addresses", "strict"}},
-		{name: "Amazon Linux 2023 on its newest release", mgr: "dnf", calls: []string{"strict", "release", "latest"},
-			responses: map[string]fakeYumResponse{"release": {out: "system-release-0:2023.12.20261217-0.amzn2023.noarch\n"}}},
+		{name: "Amazon Linux 2023 on its newest release", mgr: "dnf", calls: []string{"strict", "system", "latest"},
+			responses: map[string]fakeYumResponse{"system": {out: "bash-0:5.2.15-1.amzn2023.0.2.x86_64\n"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeYum{responses: tc.responses}
@@ -147,22 +151,22 @@ func TestYumScanUnprovenEmptyListIsNotClean(t *testing.T) {
 	}{
 		{name: "every repository unreachable, all marked as optional", reason: "baseos",
 			responses: map[string]fakeYumResponse{
-				"strict":  {stderr: yumRepoDown, err: fakeYumExit(1)},
-				"release": {out: yumOSRelease},
+				"strict": {stderr: yumRepoDown, err: fakeYumExit(1)},
+				"system": {out: yumOSPackages},
 			}},
 		{name: "only third-party repositories enabled", reason: "operating system",
 			responses: map[string]fakeYumResponse{}},
-		{name: "the release lookup failed", reason: "exit status 1",
-			responses: map[string]fakeYumResponse{"release": {err: fakeYumExit(1)}}},
+		{name: "the lookup of the system failed", reason: "exit status 1",
+			responses: map[string]fakeYumResponse{"system": {err: fakeYumExit(1)}}},
 		{name: "Amazon Linux 2023 pinned to an older release", reason: "newer Amazon Linux release",
 			responses: map[string]fakeYumResponse{
-				"release": {out: "system-release-0:2023.5.20240722-0.amzn2023.noarch\n"},
-				"latest":  {out: yumTwoUpdates, err: fakeYumExit(100)},
+				"system": {out: "bash-0:5.2.15-1.amzn2023.0.2.x86_64\n"},
+				"latest": {out: yumTwoUpdates, err: fakeYumExit(100)},
 			}},
 		{name: "Amazon Linux 2023, newest release not readable", reason: "exit status 1",
 			responses: map[string]fakeYumResponse{
-				"release": {out: "system-release-0:2023.5.20240722-0.amzn2023.noarch\n"},
-				"latest":  {err: fakeYumExit(1)},
+				"system": {out: "bash-0:5.2.15-1.amzn2023.0.2.x86_64\n"},
+				"latest": {err: fakeYumExit(1)},
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,7 +192,7 @@ func TestYumScanUpdatesOfOtherRepositoriesOnlyAreNotComplete(t *testing.T) {
 		"operating system, so": {},
 		"no cache for":         {stderr: "Error: Cache-only enabled but no cache for 'baseos'\n", err: fakeYumExit(1)},
 	} {
-		f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}, "release": release}}
+		f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}, "system": release}}
 		patches, covered, err := NewPatchManager(newTestYum("dnf", f)).ScanWithCoverage()
 		if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 2 {
 			t.Fatalf("patches = %v, covered = %v, error = %v, want both updates and a degraded scan", patches, covered, err)
@@ -202,11 +206,11 @@ func TestYumScanUpdatesOfOtherRepositoriesOnlyAreNotComplete(t *testing.T) {
 // With updates listed, the newest Amazon Linux release is not asked.
 func TestYumScanAmazonLinux2023WithUpdates(t *testing.T) {
 	f := &fakeYum{responses: map[string]fakeYumResponse{
-		"strict":  {out: yumTwoUpdates, err: fakeYumExit(100)},
-		"release": {out: "system-release-0:2023.5.20240722-0.amzn2023.noarch\n"},
+		"strict": {out: yumTwoUpdates, err: fakeYumExit(100)},
+		"system": {out: "bash-0:5.2.15-1.amzn2023.0.2.x86_64\n"},
 	}}
 	patches, err := newTestYum("dnf", f).Scan()
-	if want := []string{"strict", "security", "release"}; err != nil || len(patches) != 2 || !slices.Equal(f.calls, want) {
+	if want := []string{"strict", "security", "system"}; err != nil || len(patches) != 2 || !slices.Equal(f.calls, want) {
 		t.Fatalf("patches = %v, error = %v, commands = %v, want %v", patches, err, f.calls, want)
 	}
 }
@@ -247,7 +251,7 @@ func TestYumScanFailures(t *testing.T) {
 		{name: "stopped by a signal", calls: []string{"strict"}, responses: map[string]fakeYumResponse{"strict": {err: fakeYumExit(-1)}}},
 		{name: "not started", calls: []string{"strict"}, responses: map[string]fakeYumResponse{"strict": {err: errors.New("fork failed")}}},
 		{name: "exit 100 with a list we cannot read", calls: []string{"strict"},
-			responses: map[string]fakeYumResponse{"strict": {out: "Upgrades\n", err: fakeYumExit(100)}, "release": {out: yumOSRelease}}},
+			responses: map[string]fakeYumResponse{"strict": {out: "Upgrades\n", err: fakeYumExit(100)}, "system": {out: yumOSPackages}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeYum{responses: tc.responses}
@@ -443,7 +447,7 @@ func TestYum3RepositoryWithoutAnAddressIsNotClean(t *testing.T) {
 
 // dnf fails by itself in this case.
 func TestDnfScanDoesNotAskForAddresses(t *testing.T) {
-	f := &fakeYum{responses: map[string]fakeYumResponse{"release": {out: yumOSRelease}}}
+	f := &fakeYum{responses: map[string]fakeYumResponse{"system": {out: yumOSPackages}}}
 	if _, err := newTestYum("dnf", f).Scan(); err != nil || slices.Contains(f.calls, "addresses") {
 		t.Fatalf("commands = %v, error = %v", f.calls, err)
 	}

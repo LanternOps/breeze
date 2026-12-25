@@ -34,9 +34,9 @@ const (
 	// yumEveryRepository, for a repository whose certificate file is missing.
 	yumNoForcedSkip = "--setopt=*.ssl_check_cert_permissions=0"
 
-	// dnfExcludedToo also finds a package that the configuration excludes, such as
-	// the release package of a machine that is to stay on its minor release. dnf 4
-	// knows "all", dnf 5 "*"; each ignores the other one.
+	// dnfExcludedToo also finds a package that the configuration excludes, or that
+	// the versionlock plugin holds. dnf 4 knows "all", dnf 5 "*"; each ignores the
+	// other one.
 	dnfExcludedToo = "--setopt=disable_excludes=all,*"
 
 	// yumKeepMessages overrules an errorlevel of 0 in yum.conf, with which yum 3
@@ -48,9 +48,9 @@ const (
 	// takes "0" as a text, which counts as on.
 	yumNoOldIndex = "--setopt=*.timestamp_check="
 
-	// yumReleaseLookupTimeout bounds the lookup that follows the check. It reads
+	// yumSystemLookupTimeout bounds the lookup that follows the check. It reads
 	// only the metadata the check has just cached (-C).
-	yumReleaseLookupTimeout = 45 * time.Second
+	yumSystemLookupTimeout = 45 * time.Second
 
 	// yumUpdatesAvailable is the exit code of check-update when there are updates.
 	yumUpdatesAvailable = 100
@@ -173,13 +173,18 @@ func yumCheckResult(err error) (updates bool, _ error) {
 	return false, err
 }
 
+// dnfSystemPackages are packages of which a repository of the system has at least
+// one. The base repository of every distribution of the family has them all, and a
+// mirror that leaves some out has the others. Not the release package: a mirror is
+// likely to leave that one out, and extras-common of CentOS Stream has some.
+var dnfSystemPackages = []string{"bash", "coreutils", "glibc"}
+
 // sourceProblem returns why a check that read every repository does not show that
 // the updates it leaves out are gone, or "" when it does:
 //
 //   - no enabled repository carries the operating system itself. An unregistered
 //     RHEL with only EPEL enabled finds nothing for the system, and dnf 5 exits 0
-//     even with no repository at all. Every distribution of the family has the
-//     package that provides "system-release" in its base repository; or
+//     even with no repository at all; or
 //   - the list is empty and Amazon Linux 2023 is pinned to the release it was
 //     installed from. Its repositories never offer anything newer, so the newest
 //     release is asked.
@@ -191,14 +196,14 @@ func (y *YumProvider) sourceProblem(mgr string, empty bool) string {
 	if mgr != "dnf" {
 		return ""
 	}
-	release, stderr, err := y.run(yumReleaseLookupTimeout, mgr, "-q", "-C", dnfExcludedToo, "repoquery", "--whatprovides", "system-release")
+	system, stderr, err := y.run(yumSystemLookupTimeout, mgr, append([]string{"-q", "-C", dnfExcludedToo, "repoquery"}, dnfSystemPackages...)...)
 	if err != nil {
 		return "could not tell whether an enabled repository carries the operating system: " + yumRepositoryProblem(stderr, err)
 	}
-	if strings.TrimSpace(string(release)) == "" {
+	if strings.TrimSpace(string(system)) == "" {
 		return "no enabled repository carries the operating system, so its updates are not known"
 	}
-	if !empty || !strings.Contains(string(release), ".amzn2023.") {
+	if !empty || !strings.Contains(string(system), ".amzn2023.") {
 		return ""
 	}
 	_, stderr, err = y.run(patchScanTimeout, mgr, "check-update", "-q", "--releasever=latest")

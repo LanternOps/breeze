@@ -379,13 +379,13 @@ func TestAptScanClassifiesSecurityPocket(t *testing.T) {
 // (22.04), 2.6 (Debian 12), 2.8 (Ubuntu 24.04) and 3.0 (Debian 13).
 const aptNothingToUpgrade = "Listing...\n"
 
-// aptPolicyWith is the answer of apt-cache policy base-files with these indexes.
+// aptPolicyWith is the answer of apt-cache policy for a package with these indexes.
 func aptPolicyWith(indexes ...string) string {
 	version, own := " *** 14 500\n", ""
 	for _, index := range indexes {
 		own += "        " + index + "\n"
 	}
-	return "base-files:\n  Installed: 14\n  Candidate: 14\n  Version table:\n" + version + own + "        100 /var/lib/dpkg/status\n"
+	return "bash:\n  Installed: 14\n  Candidate: 14\n  Version table:\n" + version + own + "        100 /var/lib/dpkg/status\n"
 }
 
 // A machine with nothing to upgrade stays a clean scan with every kind of
@@ -431,8 +431,9 @@ func TestAptScanNothingToUpgrade(t *testing.T) {
 			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
 				t.Fatalf("calls = %v", got)
 			}
-			// The security source does not have base-files.
-			if policy := f.calls[2]; !slices.Equal(policy.Args, []string{"policy", "base-files", "libc6"}) {
+			// Not base-files or libc6: Linux Mint and KDE neon have their own of the
+			// first, Raspberry Pi of the second, in a source beside the system's.
+			if policy := f.calls[2]; !slices.Equal(policy.Args, []string{"policy", "bash", "coreutils", "perl-base", "util-linux"}) {
 				t.Fatalf("policy arguments = %v", policy.Args)
 			}
 			if policy := f.calls[2]; !envHas(policy.Env, "LC_ALL=C") || policy.Combined || policy.Timeout <= 0 {

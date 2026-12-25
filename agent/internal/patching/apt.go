@@ -193,10 +193,12 @@ func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	return patches, nil
 }
 
-// aptSystemPackages are the packages of which a source of the system has at least
-// one. base-files is in the main source of every Debian, Ubuntu and system made
-// from them. A machine with only the security source gets libc6 from it.
-var aptSystemPackages = []string{"base-files", "libc6"}
+// aptSystemPackages are packages of which a source of the system has at least one:
+// the main source has them all, the security sources of Debian and Ubuntu one or
+// more, and a mirror that leaves some out has the others. The source that a derived
+// system adds to those of Debian or Ubuntu must have none: Linux Mint and KDE neon
+// have their own base-files there, Raspberry Pi OS its own libc6 and dpkg.
+var aptSystemPackages = []string{"bash", "coreutils", "perl-base", "util-linux"}
 
 // sourceProblem returns why a scan does not show that the machine is up to date,
 // or "" when it does: no source carries the operating system itself.
