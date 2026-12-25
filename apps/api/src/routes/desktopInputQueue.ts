@@ -32,8 +32,7 @@ export const DESKTOP_INPUT_MAX_WAITING = 2_000;
 export const DESKTOP_INPUT_MAX_EXTRA_RELEASES = 256;
 /**
  * How old input may get. A click that lands late hits whatever is under the
- * pointer by then, which is worse than a click that is lost. An ordinary lease
- * renewal stays far below this.
+ * pointer by then, which is worse than a click that is lost.
  */
 export const DESKTOP_INPUT_MAX_AGE_MS = 2_000;
 /** How often a paused link is looked at again. */
@@ -42,7 +41,8 @@ const PAUSED_RECHECK_MS = 20;
 /**
  * - `ready`: events may be forwarded now.
  * - `paused`: not at this moment, but the session goes on (its ownership lease
- *   is being renewed, or the agent is reconnecting). Events wait.
+ *   ran out and the renewal has not answered yet, or the agent is
+ *   reconnecting). Events wait.
  * - `gone`: the session is over. Events are dropped.
  */
 export type DesktopInputLink = 'ready' | 'paused' | 'gone';
