@@ -196,7 +196,8 @@ func TestDnsCheckStillSaysOffline(t *testing.T) {
 		if took := time.Since(start); got["status"] != "offline" || took < 2500*time.Millisecond || took > 3500*time.Millisecond {
 			t.Fatalf("result = %v after %v", got, took)
 		}
-		if n := len(f.questions()); n < 2 || n > 3 {
+		// One at the start and one a second, the last perhaps just as the check ends.
+		if n := len(f.questions()); n < 2 || n > 4 {
 			t.Fatalf("%d questions", n)
 		}
 	})
