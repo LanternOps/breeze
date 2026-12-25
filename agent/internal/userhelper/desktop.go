@@ -46,7 +46,7 @@ var (
 // its preload only logged a misleading error (#10540). On macOS and Linux the
 // user-role helper is the one that captures.
 func helperPreloadsOpenH264(goos string, role ipc.HelperRole) bool {
-	return !(goos == "windows" && role == ipc.HelperRoleUser)
+	return goos != "windows" || role != ipc.HelperRoleUser
 }
 
 func newHelperDesktopManager(role ipc.HelperRole, desktopContext string) *helperDesktopManager {

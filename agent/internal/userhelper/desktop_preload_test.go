@@ -3,6 +3,7 @@ package userhelper
 import (
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -51,7 +52,7 @@ func TestOpenH264PreloadDefaults(t *testing.T) {
 // The client must hand its own role to the decision. An empty role means the
 // system role, so it keeps the preload.
 func TestNewWithOptionsChoosesOpenH264PreloadByRole(t *testing.T) {
-	cases := append(openH264PreloadCases[:len(openH264PreloadCases):len(openH264PreloadCases)], struct {
+	cases := append(slices.Clip(openH264PreloadCases), struct {
 		goos string
 		role ipc.HelperRole
 		want bool
