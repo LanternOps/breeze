@@ -1,6 +1,6 @@
 ---
 title: Patch compliance measured against the ring's rules and deadline
-status: Draft for review
+status: Approved
 date: 2026-12-24
 issues: "#15191 (this spec)"
 related: "#13079, #12116, #14489"
@@ -22,12 +22,13 @@ Already agreed in the issue: the new fields sit next to the current number first
 
 Each device is judged in two groups: **OS** (`microsoft`, `apple`, `linux`) and **third-party** (`third_party`, `custom`).
 
-Each pending patch goes through `judgeOutstandingPatches` (`services/patchEligibility.ts`), with superseded patches left out, and lands in one of three places:
+Each pending patch goes through `judgeOutstandingPatches` (`services/patchEligibility.ts`), with superseded patches left out, and is counted as follows:
 
 | Evaluator result | Counts as |
 |---|---|
 | eligible | **expected** |
-| `awaiting_manual_approval`, `no_ring_resolved`, `ring_reference_invalid` | **awaiting a decision** |
+| `awaiting_manual_approval` | **awaiting a decision** |
+| `no_ring_resolved`, `ring_reference_invalid` | nothing: the device is **not measured** (below) |
 | any other reason: declined, deferred by a person, held by the ring's deferral, blocked, held version, vendor lane, per-user install, waiting for the device's report | **exception**, counted by reason |
 
 Only expected patches affect the state:
@@ -41,12 +42,13 @@ Only expected patches affect the state:
 
 The device's own state is the worst of its measured groups, in the order: no recent data, overdue, within deadline, up to date.
 
-**Not measured.** Two cases would otherwise score a perfect 100%:
+**Not measured.** Three cases would otherwise score a perfect 100%:
 
+- the device has no usable ring, so there are no rules to measure it against. This covers both groups. A device whose ring only waits for manual approval does have rules and is measured;
 - the patch policy does not cover the group. The default policy source is OS only, so every third-party patch is `blocked_by_source`;
 - the device has never scanned the group, as on Linux, which has no third-party provider.
 
-Such a device is left out of that group's percentage and shown as "N devices not measured". A device with neither group measured is left out of the device percentage too, as devices that never sent a scan are today (#15244).
+Such a device is left out of that group's percentage and shown as "N devices not measured", with the reason. A device with neither group measured is left out of the device percentage too, as devices that never sent a scan are today (#15244).
 
 **Awaiting a decision** is always shown beside the percentage, as a number of patches and of devices. Without it, leaving patches unapproved would look like progress.
 
@@ -56,7 +58,9 @@ Such a device is left out of that group's percentage and shown as "N devices not
 
 - **Start:** the patch's release date on this device, or `pending_since` when it has none. A row that went from installed back to pending uses `pending_since` in both cases. Otherwise an old update that was removed would be overdue the moment it returns.
 - **Deferral:** the one the evaluator applies to that patch: the category rule's own value, else the ring's auto-approve value (the third-party one where it is set), else the ring's `deferral_days`. This also holds for a patch approved by hand, so an early or late approval moves nothing.
-- **Deferred by a person:** the patch is an exception until the chosen date (#15246), or until somebody decides when there is none. After that it is expected again with its original due date, so it can be overdue at once.
+- **Deferred by a person:** the patch is an exception until the deferral ends (#15246). From then on it is due at the end of that deferral plus the deadline, or on its normal due date if that is later. Otherwise it would be overdue the moment it may be installed.
+
+The end of a deferral is read from `patch_approvals.defer_until`, which stays on the row after the date has passed. An approval of the same scope writes over that row and clears the date today. It has to keep the end of the deferral it replaces: the chosen date, or the time of the approval when that comes first or no date was set. The evaluator reads `defer_until` only on `deferred` rows, so its decisions do not change.
 - **Deadline:** the ring's `deadline_days`. With none set, an expected patch is due when its deferral ends.
 
 The deferral choice is inside `decidePatchApproval` today. It moves to a small function that both callers use, so the due date cannot drift from the hold.
@@ -82,7 +86,7 @@ The migration fills it with `created_at` for the rows pending at that time.
 | Column | Meaning |
 |---|---|
 | `device_id` (primary key), `org_id` | composite foreign key to `devices(id, org_id)` |
-| `ring_id` | the ring it was judged against, or null |
+| `ring_id` | the ring it was judged against; null when it has no usable one, which means not measured |
 | `os_scanned_at`, `third_party_scanned_at` | last successful scan of each group |
 | `os_covered`, `third_party_covered` | whether the patch policy covers the group |
 | `os_expected`, `third_party_expected` | number of expected patches |
@@ -100,7 +104,7 @@ The migration fills it with `created_at` for the rows pending at that time.
 
 ## 5. "No recent data"
 
-**Proposed limit: 10 days, as a constant.** Agents scan every 24 hours by default, and the interval can be set up to 7 days. Ten days is the longest interval plus some slack, so a healthy device never crosses it.
+**Limit: 10 days, as a constant.** Agents scan every 24 hours by default, and the interval can be set up to 7 days. Ten days is the longest interval plus some slack, so a healthy device never crosses it.
 
 The date is kept per group and follows the coverage the agent already sends: a scan in which winget could not run updates the OS date only. An agent too old to send coverage updates both on a full scan.
 
@@ -126,6 +130,12 @@ The daily pass covers everything not listed, such as a change of site, group or 
 
 **First run.** The worker creates missing rows a few at a time and takes the scan dates from `devices.last_patch_scan_at` and the newest `last_checked_at` of each group, whichever is later. Until a device has been judged it is reported as "being calculated", not as non-compliant.
 
+**Lock order.** One approval can mark thousands of rows while scans write the same ones.
+
+- **Order:** a transaction takes its other locks first and the rows of this table last. When it marks more than one device, it locks them in the order of `device_id` (`SELECT … ORDER BY device_id FOR NO KEY UPDATE`, then the `UPDATE`). Every writer of several rows uses that one function.
+- **Short:** marking is the last statement before the commit, for an approval as well as for a scan. It only sets `dirty_at` and `dirty_seq`. Which devices are affected is worked out before it, without locks.
+- **Worker:** it claims due rows with `SKIP LOCKED` in a transaction of its own, judges without holding any lock, and writes the results in small batches in the same order.
+
 ## 7. API
 
 `GET /patches/compliance` keeps every field it has and gains one object:
@@ -133,6 +143,7 @@ The daily pass covers everything not listed, such as a change of site, group or 
 ```json
 "ringCompliance": {
   "devices": { "total": 67, "upToDate": 20, "withinDeadline": 31, "overdue": 12, "noRecentData": 4, "notMeasured": 0, "calculating": 0 },
+  "notMeasuredReasons": { "noUsableRing": 0, "notCovered": 0, "neverScanned": 0 },
   "percent": 76,
   "os": { "percent": 80, "measured": 67, "notMeasured": 0 },
   "thirdParty": { "percent": 65, "measured": 43, "notMeasured": 24 },
@@ -143,6 +154,7 @@ The daily pass covers everything not listed, such as a change of site, group or 
 ```
 
 - `percent` is (up to date + within deadline) / all measured devices, rounded down, so 100 always means every measured device.
+- `notMeasuredReasons` counts each device of `notMeasured` once, under the first reason that applies in that order.
 - It uses the same devices as the rest of the response, including the caller's organization and site limits. A `ringId` filter uses the stored `ring_id`.
 - With a `severity` or `source` filter the object is left out, because the state is about the whole device.
 - Each device in the list gains its state, its earliest due date and its "awaiting" count. A new `ringState` filter narrows the list.
@@ -165,7 +177,7 @@ There are already several definitions. This table says what happens to each:
 
 New CSV lines: `ring_devices_total`, `ring_up_to_date`, `ring_within_deadline`, `ring_overdue`, `ring_no_recent_data`, `ring_not_measured`, `ring_compliance_percent`, `ring_os_percent`, `ring_third_party_percent` and `ring_awaiting_decision`. As in the API, they are left out of a report filtered by severity or source.
 
-The Export button also sends the selected ring, but the report route does not accept one and drops it, so the file covers the whole organization. The new lines would make that easier to misread. I suggest fixing it in the same PR as the export change.
+The Export button also sends the selected ring, but the report route does not accept one and drops it, so the file covers the whole organization. The new lines would make that easier to misread. It is fixed in the same PR as the export change.
 
 ## 9. Wording
 
@@ -175,12 +187,15 @@ The Export button also sends the selected ring, but the report route does not ac
 
 ## 10. Tests
 
-- Every evaluator reason lands in one of the three places. A new reason does not compile until it is placed.
+- Every evaluator reason is placed in the table of section 2. A new reason does not compile until it is placed.
 - Due dates: with and without a release date, each kind of deferral, no deadline, a late manual approval, a patch that returns after being installed.
 - `pending_since` over real scans: repeated scans keep it, an install clears it, a failed provider keeps it, a new third-party version behaves as in section 3.
 - Each event in section 6 marks the right devices and no others, for partner, organization and site-limited callers.
 - A change that arrives while a device is being judged is not lost.
 - Batch and single-device evaluation agree for the same device.
+- An approval for many devices and scans of the same devices at the same time do not deadlock.
+- A device without a usable ring is not measured; one whose ring waits for manual approval is.
+- A patch is not overdue when its deferral ends, also when an approval ended or followed the deferral.
 - Row-level security, device move, organization merge, export and erasure.
 
 ## 11. Rollout
@@ -194,11 +209,13 @@ The Export button also sends the selected ring, but the report route does not ac
 
 Steps 1 and 2 change nothing that users see, so the stored state can be checked on real fleets before it is shown.
 
-## 12. Open questions
+## 12. Decisions on the open questions
 
-1. Is 10 days right for "no recent data", and is a constant enough for now?
-2. Should a group the policy does not cover be left out of that group's percentage, as in section 2? The issue proposed to count those patches as exceptions, which would show 100% for apps that nobody manages.
-3. For third-party apps, should the clock restart when the device reports a newer installed version, as in section 3?
-4. A device with no usable ring has no expected patches, so it counts as up to date with patches awaiting a decision. Is showing that count enough, or should it be a state of its own?
-5. Is up to a day of delay acceptable for the changes that only the daily pass picks up?
-6. When a person's deferral ends, should the patch keep its original due date, as in section 3, or get the deadline counted from the end of the deferral?
+Answered in the review of this spec (#15273).
+
+1. **"No recent data"** starts after 10 days, and a constant is enough for now.
+2. **A group the policy does not cover** is left out of that group's percentage, and the count is shown.
+3. **A newer installed version** of a third-party app restarts the clock.
+4. **A device with no usable ring** is not measured, with that reason. A device whose ring only waits for manual approval stays as in section 2, with the count beside it.
+5. **Up to a day of delay** is acceptable for the changes that only the daily pass picks up.
+6. **When a person's deferral ends,** the deadline counts from the end of the deferral.
