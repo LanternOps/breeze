@@ -5,7 +5,7 @@
  * and the row limit holds with its one closing `session_audio_disabled`.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import './setup';
 import { getTestDb } from './setup';
@@ -61,6 +61,19 @@ describe.runIf(hasDb)('recordDesktopAudioReport (live DB)', () => {
     // The same n in a later segment is another report.
     await expect(report(1, true, 'cd'.repeat(16))).resolves.toBe('recorded');
     expect(await auditRows()).toHaveLength(2);
+  });
+
+  it('waits for the write in progress for the same session before it decides', async () => {
+    let settled = false;
+    let waiting: Promise<string> | undefined;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'session-audio:' + sessionId}, 0))`);
+      waiting = report(1, true).finally(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(settled).toBe(false);
+    });
+    await expect(waiting).resolves.toBe('recorded');
+    expect(await auditRows()).toHaveLength(1);
   });
 
   it('refuses a session of another device', async () => {
