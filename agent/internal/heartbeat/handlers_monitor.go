@@ -381,6 +381,9 @@ func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 
 	resolver := &net.Resolver{
 		PreferGo: true,
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialDNS(ctx, &net.Dialer{}, network, address, timeout)
+		},
 	}
 
 	if nameserver != "" {
@@ -388,8 +391,7 @@ func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 			nameserver = nameserver + ":53"
 		}
 		resolver.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := net.Dialer{Timeout: timeout}
-			return d.DialContext(ctx, "udp", nameserver)
+			return dialDNS(ctx, &net.Dialer{Timeout: timeout}, "udp", nameserver, timeout)
 		}
 	}
 
@@ -400,17 +402,9 @@ func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	var records []string
 	var lookupErr error
 
-	switch strings.ToUpper(recordType) {
+	switch kind := strings.ToUpper(recordType); kind {
 	case "A", "AAAA":
-		ips, err := resolver.LookupIPAddr(ctx, hostname)
-		lookupErr = err
-		for _, ip := range ips {
-			if recordType == "A" && ip.IP.To4() != nil {
-				records = append(records, ip.IP.String())
-			} else if recordType == "AAAA" && ip.IP.To4() == nil {
-				records = append(records, ip.IP.String())
-			}
-		}
+		records, lookupErr = lookupAddresses(ctx, resolver, hostname, kind)
 	case "MX":
 		mxs, err := resolver.LookupMX(ctx, hostname)
 		lookupErr = err
