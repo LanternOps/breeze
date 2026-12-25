@@ -75,8 +75,8 @@ Why "every install path", not just upgrades:
   `FileVersion` on those leftover EXEs, MSI 5 applies the "preserve
   user-modified unversioned files" rule and refuses to overwrite a locked
   copy.
-- The companion fix in `agent/Makefile build-winres` and
-  `.github/workflows/release.yml` embeds `VERSIONINFO` (via `go-winres
+- The companion fix in `agent/scripts/build-winres.sh` (called by
+  `make build-winres` and `.github/workflows/release.yml`) embeds `VERSIONINFO` (via `go-winres
   simply`) into every Windows binary so MSI's "newer-wins" rule applies and
   this fallback shouldn't routinely trigger — but the kill-CA is the
   belt-and-braces guarantee for the upgrade-from-pre-VERSIONINFO case.

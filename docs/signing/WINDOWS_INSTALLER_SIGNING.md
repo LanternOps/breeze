@@ -41,7 +41,7 @@ Embeds metadata (version, publisher, icon) into the `.exe` so Windows shows prop
 
 **Tool:** [go-winres](https://github.com/tc-hib/go-winres) (pinned to `v0.3.3` in `release.yml`).
 
-**Invocation:** `go-winres simply` with CLI args, one call per binary. Source of truth is the `build-winres` Makefile target (`agent/Makefile`) and the equivalent block in `.github/workflows/release.yml`. There is no `winres.json` config file — flags are passed directly so dev builds and release builds run the same command. See issue #944 for why this replaced the previous `winres.json` setup.
+**Invocation:** `go-winres simply` with CLI args, one call per binary. Source of truth is `agent/scripts/build-winres.sh`; the `build-winres` Makefile target and `.github/workflows/release.yml` both call it, and `agent/scripts/check-windows-manifests.sh` asserts the result on the built exes. There is no `winres.json` config file — flags are passed directly so dev builds and release builds run the same command. See issue #944 for why this replaced the previous `winres.json` setup.
 
 ### 3. MSI Installer (WiX Toolset v4)
 
