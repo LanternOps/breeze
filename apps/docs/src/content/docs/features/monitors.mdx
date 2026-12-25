@@ -86,7 +86,15 @@ A few kinds have units or evidence rules worth knowing:
   cancelled, never reached the device, could not start or was killed counts as no
   data, even if it printed a marker. So does a run still in progress, or no run
   within three intervals. No data neither opens an episode nor resolves an open
-  alert. **Test** reads the same newest run; it does not run the script.
+  alert. **Test** reads the same runs; it does not run the script.
+  To ignore a short failure, set **For at least (minutes)** (1 to 1440; empty means
+  the newest run alone decides). The monitor then breaches only when the time from the
+  first to the latest failing run of an unbroken streak reaches that duration. One
+  passing run ends the streak; a run that counts as no data is skipped; and two results
+  more than three intervals apart start a new streak. Until the duration is reached the
+  monitor reports no data, for example "Failing for 6 of 10 minutes". The script runs
+  only once per interval, so the breach can come up to about one interval after the
+  duration, and a duration shorter than the interval means two failures in a row.
 - **Disk projected to fill** (`disk_runway`) alerts when a drive's nightly forecast
   says it will fill within **Projected to fill within (days)**: 1 to 365, default 30,
   severity Medium. It fires only for a steady upward trend built from recorded days,

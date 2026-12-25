@@ -49,8 +49,23 @@
  *         counts as a breach. A malformed marker is a SCRIPT bug, not an
  *         outage, so it must never throw — it silently degrades to this
  *         exit-code fallback instead.
+ *
+ * DURATION (#13083). With `durationMinutes` set, a breach by rule 4 is only the
+ * end of a streak, and `failingStreakMs` reads further back:
+ *   - The streak runs from the newest run back to the oldest failing one before
+ *     a run that passed. One pass therefore clears it at once.
+ *   - It is measured from its oldest to its NEWEST failing run, never to now.
+ *     This handler is called about once a minute, so against the clock a single
+ *     failure would come to look like a long one with no second run behind it,
+ *     and so would a device that went offline right after failing once.
+ *   - A run with no verdict (rule 2) neither ends the streak nor extends it.
+ *   - Two verdicts more than 3 intervals apart (the limit of rule 1) are not
+ *     one streak: nothing says what happened in between.
+ * A streak still shorter than the duration is "no data", not OK: when a gap
+ * restarts the streak under an open alert, an OK would auto-resolve an alert
+ * for something that is still failing.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { scriptExecutions } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
@@ -69,6 +84,7 @@ export interface ScriptMonitorCondition {
   monitorId: string;
   intervalMinutes: number;
   breachOnNonZeroExit: boolean;
+  durationMinutes?: number;
 }
 
 const MS_PER_MINUTE = 60_000;
@@ -78,6 +94,10 @@ const MS_PER_MINUTE = 60_000;
 // deliberately generous window: it tolerates one skipped tick (e.g. a
 // temporarily offline device) without flapping the monitor to "unknown".
 const STALE_PROBE_INTERVAL_MULTIPLIER = 3;
+
+// Runs read at a time while walking a failing streak. Small, because each row
+// carries its stdout and most walks end within a few runs.
+const STREAK_PAGE_SIZE = 20;
 
 const MARKER_PREFIX = '::breeze:monitor::';
 
@@ -174,6 +194,80 @@ function ranToExitCode(row: ProbeRow): boolean {
   return typeof row.exitCode === 'number' && row.exitCode > 0 && !row.errorMessage;
 }
 
+const probeColumns = () => ({
+  id: scriptExecutions.id,
+  status: scriptExecutions.status,
+  exitCode: scriptExecutions.exitCode,
+  stdout: scriptExecutions.stdout,
+  errorMessage: scriptExecutions.errorMessage,
+  completedAt: scriptExecutions.completedAt,
+});
+
+/** The verdict of a run that ran to an exit code: its marker, else its exit code. Never throws. */
+function judgeRun(row: { exitCode: number | null; stdout: string | null }, breachOnNonZeroExit: boolean): ConditionResult {
+  const marker = parseLastMonitorMarker(row.stdout);
+  if (marker) {
+    const passed = marker.state === 'breach';
+    return {
+      passed,
+      description: marker.detail ?? (passed ? 'Script probe reported a breach' : 'Script probe reported OK'),
+    };
+  }
+
+  // No marker (absent or malformed) -> exit-code fallback.
+  if (breachOnNonZeroExit) {
+    return { passed: row.exitCode !== 0, description: `Script exited with code ${row.exitCode}` };
+  }
+
+  return { passed: false, description: `Script completed (exit code ${row.exitCode})` };
+}
+
+/**
+ * How long the script has been failing, from the oldest to the newest failing
+ * run of the streak that `newest` ends (see DURATION in the header). Stops
+ * reading once the streak is `enoughMs` long.
+ */
+async function failingStreakMs(
+  cond: ScriptMonitorCondition,
+  deviceId: string,
+  newest: { id: string; completedAt: Date },
+  enoughMs: number,
+): Promise<number> {
+  const maxGapMs = cond.intervalMinutes * MS_PER_MINUTE * STALE_PROBE_INTERVAL_MULTIPLIER;
+  const newestMs = newest.completedAt.getTime();
+  let oldestFailureMs = newestMs;
+  let cursor = newest;
+
+  for (;;) {
+    // `completed_at <= cursor` also leaves out runs still in flight (NULL), and
+    // is what the index on (monitor_id, device_id, completed_at DESC) can seek.
+    const rows = await db
+      .select(probeColumns())
+      .from(scriptExecutions)
+      .where(and(
+        eq(scriptExecutions.monitorId, cond.monitorId),
+        eq(scriptExecutions.deviceId, deviceId),
+        lte(scriptExecutions.completedAt, cursor.completedAt),
+        or(lt(scriptExecutions.completedAt, cursor.completedAt), lt(scriptExecutions.id, cursor.id)),
+      ))
+      .orderBy(desc(scriptExecutions.completedAt), desc(scriptExecutions.id))
+      .limit(STREAK_PAGE_SIZE);
+
+    for (const row of rows) {
+      if (!row.completedAt) continue;
+      const finishedMs = row.completedAt.getTime();
+      // Rows only get older, so once one is past the gap no later one can join.
+      if (oldestFailureMs - finishedMs > maxGapMs) return newestMs - oldestFailureMs;
+      cursor = { id: row.id, completedAt: row.completedAt };
+      if (!ranToExitCode(row)) continue;
+      if (!judgeRun(row, cond.breachOnNonZeroExit).passed) return newestMs - oldestFailureMs;
+      oldestFailureMs = finishedMs;
+      if (newestMs - oldestFailureMs >= enoughMs) return newestMs - oldestFailureMs;
+    }
+    if (rows.length < STREAK_PAGE_SIZE) return newestMs - oldestFailureMs;
+  }
+}
+
 export const scriptMonitorHandler: ConditionHandler = {
   type: 'script_monitor',
 
@@ -181,20 +275,14 @@ export const scriptMonitorHandler: ConditionHandler = {
     const cond = condition as ScriptMonitorCondition;
 
     const [latest] = await db
-      .select({
-        status: scriptExecutions.status,
-        exitCode: scriptExecutions.exitCode,
-        stdout: scriptExecutions.stdout,
-        errorMessage: scriptExecutions.errorMessage,
-        completedAt: scriptExecutions.completedAt,
-        createdAt: scriptExecutions.createdAt,
-      })
+      .select({ ...probeColumns(), createdAt: scriptExecutions.createdAt })
       .from(scriptExecutions)
       .where(and(eq(scriptExecutions.monitorId, cond.monitorId), eq(scriptExecutions.deviceId, deviceId)))
       // NULLS LAST: Postgres defaults DESC to NULLS FIRST, which would let an
       // in-flight run (completedAt IS NULL) masquerade as "the newest row"
-      // ahead of a real, timestamped terminal result.
-      .orderBy(sql`${scriptExecutions.completedAt} DESC NULLS LAST`)
+      // ahead of a real, timestamped terminal result. The id decides between
+      // two runs that finished in the same instant, as in `failingStreakMs`.
+      .orderBy(sql`${scriptExecutions.completedAt} DESC NULLS LAST`, desc(scriptExecutions.id))
       .limit(1);
 
     if (!latest) {
@@ -233,25 +321,18 @@ export const scriptMonitorHandler: ConditionHandler = {
       };
     }
 
-    const marker = parseLastMonitorMarker(latest.stdout);
-    if (marker) {
-      const passed = marker.state === 'breach';
-      return {
-        passed,
-        description: marker.detail ?? (passed ? 'Script probe reported a breach' : 'Script probe reported OK'),
-      };
-    }
+    const verdict = judgeRun(latest, cond.breachOnNonZeroExit);
+    if (!verdict.passed || !cond.durationMinutes) return verdict;
 
-    // No marker (absent or malformed) -> exit-code fallback. Never throws.
-    if (cond.breachOnNonZeroExit) {
-      const passed = latest.exitCode !== 0;
-      return {
-        passed,
-        description: `Script exited with code ${latest.exitCode}`,
-      };
-    }
-
-    return { passed: false, description: `Script completed (exit code ${latest.exitCode})` };
+    const failingMs = await failingStreakMs(
+      cond, deviceId, { id: latest.id, completedAt: referenceTime }, cond.durationMinutes * MS_PER_MINUTE,
+    );
+    if (failingMs >= cond.durationMinutes * MS_PER_MINUTE) return verdict;
+    return {
+      passed: false,
+      dataAvailable: false,
+      description: `Failing for ${Math.floor(failingMs / MS_PER_MINUTE)} of ${cond.durationMinutes} minutes: ${verdict.description}`,
+    };
   },
 
   validate(condition: unknown, path: string): string[] {
@@ -263,6 +344,9 @@ export const scriptMonitorHandler: ConditionHandler = {
     }
     if (typeof c.intervalMinutes !== 'number' || c.intervalMinutes <= 0) {
       errors.push(`${path}.intervalMinutes: Must be a positive number`);
+    }
+    if (c.durationMinutes !== undefined && (typeof c.durationMinutes !== 'number' || c.durationMinutes <= 0)) {
+      errors.push(`${path}.durationMinutes: Must be a positive number`);
     }
 
     return errors;

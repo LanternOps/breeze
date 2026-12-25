@@ -337,6 +337,7 @@
     "intervalMinutes": "Şu sıklıkta çalıştır (dakika)",
     "timeoutSeconds": "Zaman aşımı (saniye)",
     "breachOnNonZeroExit": "Çıkış kodu sıfır değilse ihlal say",
+    "scriptDurationHint": "İsteğe bağlı. Yalnızca betik, ilk başarısız çalıştırmadan sonuncusuna kadar bu süre boyunca başarısız olmaya devam ederse uyarır. Çalıştırma aralığından kısa bir süre, art arda iki başarısızlık anlamına gelir.",
     "checkType": "Denetim türü",
     "target": "Hedef",
     "port": "Bağlantı noktası",
