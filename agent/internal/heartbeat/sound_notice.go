@@ -9,6 +9,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/promptcatalog"
 	"github.com/breeze-rmm/agent/internal/prompthost"
+	"github.com/breeze-rmm/agent/internal/sessionbroker"
 )
 
 // The on-screen notice says when a viewer can hear this computer. It is about
@@ -118,7 +119,14 @@ func (h *Heartbeat) relabelBanners() bool {
 	slices.SortFunc(ids, func(x, y string) int { return b.shown[x].order - b.shown[y].order })
 	ok := true
 	for _, id := range ids {
-		ok = h.sendBannerLabelLocked(id, b.shown[id], hearing) && ok
+		rec := b.shown[id]
+		// The helper that draws the pill, as long as it is there: another one
+		// would draw a second pill.
+		session := rec.helper
+		if session == nil || session.IsClosed() {
+			session = h.bannerUISession(rec.target)
+		}
+		ok = h.sendBannerLabelLocked(id, rec, session, hearing) && ok
 	}
 	return ok
 }
@@ -154,10 +162,9 @@ func (h *Heartbeat) relabelIndicators() bool {
 	return ok
 }
 
-// sendBannerLabelLocked sends rec's banner_show with the text that is true now.
-// Callers hold h.banners.mu.
-func (h *Heartbeat) sendBannerLabelLocked(sessionID string, rec *shownBanner, hearing bool) bool {
-	session := h.bannerUISession(rec.target)
+// sendBannerLabelLocked sends rec's banner_show to session with the text that is
+// true now. Callers hold h.banners.mu.
+func (h *Heartbeat) sendBannerLabelLocked(sessionID string, rec *shownBanner, session *sessionbroker.Session, hearing bool) bool {
 	if session == nil {
 		log.Warn("no consent-ui-capable helper for session banner", "sessionId", sessionID)
 		return false
@@ -168,6 +175,6 @@ func (h *Heartbeat) sendBannerLabelLocked(sessionID string, rec *shownBanner, he
 		log.Warn("failed to send banner show", "sessionId", sessionID, "error", err.Error())
 		return false
 	}
-	rec.label = label
+	rec.label, rec.helper = label, session
 	return true
 }

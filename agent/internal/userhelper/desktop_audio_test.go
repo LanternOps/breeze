@@ -1,7 +1,11 @@
 package userhelper
 
 import (
+	"encoding/json"
+	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 )
@@ -28,10 +32,55 @@ func TestBannerSentence(t *testing.T) {
 		"Billy":  "Billy" + sentence,
 		"":       "A technician" + sentence,
 		"\u202e": "A technician" + sentence,
-		"Dana Reyes from Northwind Managed Services and Consulting": "Dana Reyes from Northwind Managed Services …" + sentence,
+		"Dana Reyes from Northwind Managed Services and Consulting": "Dana Reyes from Northwind Managed Ser…" + sentence,
 	} {
 		if got := BannerSentence(name, sentence); got != want {
 			t.Errorf("%q: got %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The service sends relabels and the hide in order; the pill must end in the
+// state of the last message.
+func TestBannerMessagesAreCarriedOutInOrder(t *testing.T) {
+	oldShow, oldHide := showBannerFn, hideBannerFn
+	t.Cleanup(func() {
+		bannerOpMu.Lock()
+		defer bannerOpMu.Unlock()
+		showBannerFn, hideBannerFn, bannerSessionID = oldShow, oldHide, ""
+	})
+	var got []string
+	showBannerFn = func(label string, _ int64) bool {
+		if len(got) == 0 {
+			time.Sleep(20 * time.Millisecond) // the window is created
+		}
+		got = append(got, label)
+		return true
+	}
+	done := make(chan struct{})
+	hideBannerFn = func() { got = append(got, "hidden"); close(done) }
+
+	c := &Client{}
+	want := []string{}
+	send := func(msgType string, payload any) {
+		raw, _ := json.Marshal(payload)
+		if _, err := c.dispatch(&ipc.Envelope{Type: msgType, Payload: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.banners.do("broken", func() { panic("must not stop the queue") })
+	for i := range 50 {
+		label := strconv.Itoa(i)
+		want = append(want, label)
+		send(ipc.TypeBannerShow, ipc.BannerShowRequest{SessionID: "s", Label: label})
+	}
+	send(ipc.TypeBannerHide, map[string]string{"sessionId": "s"})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pill was not hidden")
+	}
+	if want = append(want, "hidden"); !slices.Equal(got, want) {
+		t.Fatalf("order = %v", got)
 	}
 }

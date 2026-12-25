@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/breeze-rmm/agent/internal/heartbeat"
 	"github.com/breeze-rmm/agent/internal/noticetext"
 	"github.com/breeze-rmm/agent/internal/userhelper"
 )
@@ -378,5 +379,12 @@ func TestSupportIndicatorKeepsTheSoundSentenceWhole(t *testing.T) {
 	label := supportViewingLabel(strings.Repeat("Ä", 400), true)
 	if !strings.HasSuffix(label, " is viewing your screen and can hear this computer") || noticetext.Columns(label) != noticetext.MaxColumns || len(label) > userhelper.MaxBannerLabelBytes {
 		t.Fatalf("label = %q", label)
+	}
+}
+
+func TestSupportIndicatorReadsItsFactsFromTheHeartbeat(t *testing.T) {
+	ind := newSupportIndicator(&heartbeat.Heartbeat{})
+	if ind.active() || ind.hearing() || ind.viewer() != "" {
+		t.Fatal("nobody views or hears an idle device")
 	}
 }

@@ -122,9 +122,6 @@ func (s *sessionSound) endLocked(key soundKey, send soundReport) {
 // segment: nothing is held any more.
 func (s *sessionSound) reportLocked(key soundKey, seg *soundSegment, final bool, send soundReport) {
 	if !final {
-		if seg.n >= maxSoundReports-1 {
-			return // the last report is the off at the end
-		}
 		if wait := time.Until(seg.lastSent.Add(soundReportSpacing)); wait > 0 {
 			if seg.timer == nil {
 				seg.timer = time.AfterFunc(wait, func() {
@@ -149,6 +146,7 @@ func (s *sessionSound) reportLocked(key soundKey, seg *soundSegment, final bool,
 		seg.unreported = false
 		report(true)
 	}
+	// The last report is the off at the end, so the one before it stays on.
 	if seg.reported && !seg.on && (final || seg.n < maxSoundReports-1) {
 		report(false)
 	}
@@ -186,6 +184,13 @@ func (h *Heartbeat) handleDesktopSessionAudio(session *sessionbroker.Session, pa
 		// The close was handled before this message; nothing else would end it.
 		h.endHelperSound(session)
 	}
+}
+
+// helperConnectionClosed runs when the broker has dropped a helper.
+func (h *Heartbeat) helperConnectionClosed(session *sessionbroker.Session) {
+	h.endHelperSound(session)
+	h.handleHelperSessionClosed(session)
+	h.principalTokens.sessionClosed(session)
 }
 
 // endHelperSound: a helper that is gone sends no sound.

@@ -244,7 +244,7 @@ func (h *Heartbeat) showIndicator(sessionID string, prompt *ipc.DesktopPrompt, t
 		return
 	}
 	// The sound may have gone on or off while the host took the pill.
-	h.refreshSoundNotice()
+	go h.refreshSoundNotice()
 }
 
 // indicatorClosedWait bounds how long a re-show waits for the end_confirm

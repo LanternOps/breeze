@@ -73,8 +73,9 @@ type shownBanner struct {
 	// What a relabel needs (sound_notice.go).
 	prompt      *ipc.DesktopPrompt
 	startedAtMs int64
-	order       int    // rises with each show
-	label       string // the text a helper took last ("" = none yet)
+	order       int                    // rises with each show
+	label       string                 // the text a helper took last ("" = none yet)
+	helper      *sessionbroker.Session // the helper that took it
 }
 
 type pendingBannerHide struct {
@@ -101,7 +102,8 @@ func (h *Heartbeat) sendBannerShow(sessionID string, prompt *ipc.DesktopPrompt, 
 	b := &h.banners
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if h.bannerUISession(targetWinSession) == nil {
+	session := h.bannerUISession(targetWinSession)
+	if session == nil {
 		log.Warn("no consent-ui-capable helper for session banner", "sessionId", sessionID)
 		return
 	}
@@ -114,7 +116,7 @@ func (h *Heartbeat) sendBannerShow(sessionID string, prompt *ipc.DesktopPrompt, 
 	// Shown again: re-sends owed to an earlier end of this id would now
 	// take down the live banner.
 	delete(b.pending, sessionID)
-	h.sendBannerLabelLocked(sessionID, rec, h.sound.anyOn())
+	h.sendBannerLabelLocked(sessionID, rec, session, h.sound.anyOn())
 }
 
 // sendBannerHide tells the consent-UI helper to remove the session banner. A

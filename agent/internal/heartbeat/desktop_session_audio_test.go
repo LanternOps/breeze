@@ -212,6 +212,10 @@ func TestSoundReportsAreLimitedAndTheLastStateGetsOut(t *testing.T) {
 			if last {
 				l.set(true)
 			}
+			l.set(true)
+			l.set(false)
+			l.set(last)
+			time.Sleep(2 * time.Second)
 			if len(l.got) != 59 || l.got[58] != "59:on" {
 				t.Fatalf("%d reports before the end, the last one %s", len(l.got), l.got[len(l.got)-1])
 			}
@@ -331,6 +335,7 @@ func TestAClosedHelperSendsNoSound(t *testing.T) {
 		results := recordSoundResults(t)
 		helper := newConsentHelper(t, []string{"desktop"}).session
 		h := &Heartbeat{}
+		h.principalTokens = h.newHeartbeatPrincipalTokens()
 		h.rememberDesktopOwner("desk-live", helper.SessionID)
 		payload, _ := json.Marshal(ipc.DesktopSessionAudioNotice{SessionID: "desk-live", Audio: ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true}})
 		on := func() {
@@ -343,7 +348,7 @@ func TestAClosedHelperSendsNoSound(t *testing.T) {
 			}
 		}
 		_ = helper.Close()
-		h.endHelperSound(helper)
+		h.helperConnectionClosed(helper)
 		if closeFirst {
 			on()
 		}

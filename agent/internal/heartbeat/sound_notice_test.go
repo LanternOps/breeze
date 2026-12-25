@@ -107,7 +107,6 @@ func TestAFailedSoundNoticeIsTriedAgain(t *testing.T) {
 	for _, by := range []string{"retry", "sweep"} {
 		t.Run(by, func(t *testing.T) {
 			h, helper, cur := soundBannerTest(t)
-			h.rememberDesktopOwner(bannerTestSession, helper.session.SessionID)
 			h.sendBannerShow(bannerTestSession, bannerTestPrompt(), "")
 			helper.wantBanner(t, bannerTestSession, plainBanner)
 			h.bannerHideRetryDelays = []time.Duration{200 * time.Millisecond}
@@ -115,13 +114,15 @@ func TestAFailedSoundNoticeIsTriedAgain(t *testing.T) {
 				h.bannerHideRetryDelays = []time.Duration{}
 			}
 			cur.Store(nil)
+			_ = helper.session.Close() // it is gone; another one comes
+			second := newConsentHelper(t, []string{ipc.ScopeConsentUI})
 			setSound(h, bannerTestSession, true)
 			time.Sleep(50 * time.Millisecond)
-			cur.Store(helper.session)
+			cur.Store(second.session)
 			if by == "sweep" {
 				h.sweepSessionBanners()
 			}
-			helper.wantBanner(t, bannerTestSession, heardBanner)
+			second.wantBanner(t, bannerTestSession, heardBanner)
 		})
 	}
 }
@@ -134,7 +135,7 @@ func TestBannerSoundSentenceIsWholeWithALongName(t *testing.T) {
 		if hearing {
 			want += " and can hear this computer"
 		}
-		if got := bannerLabel(prompt, hearing); !strings.HasSuffix(got, want) || len([]rune(got)) != 84 {
+		if got := bannerLabel(prompt, hearing); !strings.HasSuffix(got, want) || len([]rune(got)) != 78 {
 			t.Errorf("label = %q", got)
 		}
 	}
@@ -179,4 +180,36 @@ func TestSessionIndicatorSaysThatTheComputerCanBeHeard(t *testing.T) {
 	if s := decodeShow(t, envelopesOf(native, ipc.TypePromptShow)[1]); s.Copy.Title != plain+" and can hear this computer" {
 		t.Fatalf("title = %q", s.Copy.Title)
 	}
+}
+
+// The pill is corrected where it is drawn, also when another helper would be
+// chosen by now.
+func TestSoundNoticeGoesToTheHelperThatDrawsThePill(t *testing.T) {
+	h, helper, cur := soundBannerTest(t)
+	h.sendBannerShow(bannerTestSession, bannerTestPrompt(), "")
+	helper.wantBanner(t, bannerTestSession, plainBanner)
+	other := newConsentHelper(t, []string{ipc.ScopeConsentUI})
+	cur.Store(other.session)
+	setSound(h, bannerTestSession, true)
+	helper.wantBanner(t, bannerTestSession, heardBanner)
+	if env := other.recvWithin(100 * time.Millisecond); env != nil {
+		t.Fatalf("a second pill: %+v", env)
+	}
+}
+
+// A start waits for no notice: its answer is due.
+func TestShowingAnIndicatorDoesNotWaitForAFailedNotice(t *testing.T) {
+	recordSoundResults(t)
+	native := remoteProbe(t, ipc.HelperRoleUser, 501, []string{"notify", ipc.ScopeConsentUIFallback}, []string{"remote.session@1"})
+	h := noticeHeartbeat(t, []string{"remote.session"}, native)
+	h.bannerHideRetryDelays = []time.Duration{3 * time.Second}
+	h.bannerUISessionFn = func(string) *sessionbroker.Session { return nil }
+	h.banners.shown = map[string]*shownBanner{bannerTestSession: {prompt: bannerTestPrompt(), label: heardBanner}}
+	prompt := consentPrompt("block", 30_000)
+	start := time.Now()
+	h.showSessionIndicator(remoteTestSession, prompt, "")
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("it took %v", took)
+	}
+	firstShow(t, native)
 }

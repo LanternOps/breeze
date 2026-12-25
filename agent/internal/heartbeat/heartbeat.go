@@ -1759,11 +1759,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 			linuxWaylandCaptureAuthorizer(runtime.GOOS, cfg, desktop.WaylandBackendCompiled))
 		h.sessionBroker.SetAssistAccountsPath(filepath.Join(config.GetDataDir(), sessionbroker.AssistAccountsFileName))
 		h.principalTokens = h.newHeartbeatPrincipalTokens()
-		h.sessionBroker.SetSessionClosedHandler(func(session *sessionbroker.Session) {
-			h.endHelperSound(session)
-			h.handleHelperSessionClosed(session)
-			h.principalTokens.sessionClosed(session)
-		})
+		h.sessionBroker.SetSessionClosedHandler(h.helperConnectionClosed)
 		h.sessionBroker.SetSessionAuthenticatedHandler(h.handleHelperSessionAuthenticated)
 		h.startPromptHost(config.GetDataDir())
 		// Retain the helper-scoped token so connect-time pushes have it even after

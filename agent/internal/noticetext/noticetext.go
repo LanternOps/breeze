@@ -4,10 +4,11 @@
 // at its start is shortened before.
 package noticetext
 
-// MaxColumns is the longest notice that every renderer shows whole: the Windows
-// pill, which is one line of at most 60% of the screen's width, and the two
-// lines of Breeze Assist's.
-const MaxColumns = 84
+// MaxColumns is the longest notice, chosen to fit the narrower of the two
+// renderers: the Windows pill is one line of at most 90% of the screen's width,
+// Breeze Assist's has two lines in a small window. The widths of the fonts are
+// estimates.
+const MaxColumns = 78
 
 // Columns estimates the width of s: a CJK character counts as two.
 func Columns(s string) int {

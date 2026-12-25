@@ -79,6 +79,7 @@ type Client struct {
 	stopChan            chan struct{}
 	desktopMgr          *helperDesktopManager
 	prompts             *nativePromptRenderer // prompt host renderer (#10190)
+	banners             handlerQueue          // banner_show and banner_hide, in order
 
 	// pamDialogs holds the open PAM elevation dialogs, for pam_close_dialog
 	// (#10370).
@@ -593,10 +594,10 @@ func (c *Client) dispatch(env *ipc.Envelope) (done bool, err error) {
 		c.handleConsentCancel(env)
 
 	case ipc.TypeBannerShow:
-		safeGo("banner_show", func() { c.handleBannerShowEnvelope(env) })
+		c.banners.do("banner_show", func() { c.handleBannerShowEnvelope(env) })
 
 	case ipc.TypeBannerHide:
-		safeGo("banner_hide", func() { c.handleBannerHideEnvelope(env) })
+		c.banners.do("banner_hide", func() { c.handleBannerHideEnvelope(env) })
 
 	case ipc.TypeTrayUpdate:
 		safeGo("tray_update", func() { c.handleTrayUpdate(env) })
@@ -808,20 +809,56 @@ func (c *Client) selfRestartBusy() string {
 // This prevents Windows API / COM / DXGI panics from killing the IPC pipe and
 // leaving GPU resources locked.
 func safeGo(name string, fn func()) {
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				buf := make([]byte, 4096)
-				n := runtime.Stack(buf, false)
-				log.Error("recovered panic in handler",
-					"handler", name,
-					"panic", fmt.Sprintf("%v", r),
-					"stack", string(buf[:n]),
-				)
-			}
-		}()
-		fn()
+	go runHandler(name, fn)
+}
+
+// runHandler runs fn and logs a panic instead of passing it on.
+func runHandler(name string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
+			log.Error("recovered panic in handler",
+				"handler", name,
+				"panic", fmt.Sprintf("%v", r),
+				"stack", string(buf[:n]),
+			)
+		}
 	}()
+	fn()
+}
+
+// handlerQueue runs handlers one after the other in the order they came, off
+// the command loop. The zero value is ready for use.
+type handlerQueue struct {
+	mu      sync.Mutex
+	waiting []func()
+	running bool
+}
+
+func (q *handlerQueue) do(name string, fn func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.waiting = append(q.waiting, func() { runHandler(name, fn) })
+	if !q.running {
+		q.running = true
+		go q.run()
+	}
+}
+
+func (q *handlerQueue) run() {
+	for {
+		q.mu.Lock()
+		if len(q.waiting) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		next := q.waiting[0]
+		q.waiting = q.waiting[1:]
+		q.mu.Unlock()
+		next()
+	}
 }
 
 // runCommandRecovered runs a command handler and converts a panic into a
