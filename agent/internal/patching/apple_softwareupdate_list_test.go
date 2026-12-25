@@ -192,13 +192,13 @@ func useSoftwareUpdate(t *testing.T, output string, code int) {
 
 func TestAppleSoftwareUpdateScanRunsTheTool(t *testing.T) {
 	useSoftwareUpdate(t, suHead+suOffline, 0)
-	patches, covered, err := NewPatchManager(NewAppleSoftwareUpdateProvider()).ScanWithCoverage()
+	patches, covered, err := NewPatchManager(new(AppleSoftwareUpdateProvider)).ScanWithCoverage()
 	if err == nil || len(patches) != 0 || len(covered) != 0 {
 		t.Fatalf("offline: patches = %v, covered = %v, error = %v, want only an error", patches, covered, err)
 	}
 
 	useSoftwareUpdate(t, suNothing, 0)
-	patches, covered, err = NewPatchManager(NewAppleSoftwareUpdateProvider()).ScanWithCoverage()
+	patches, covered, err = NewPatchManager(new(AppleSoftwareUpdateProvider)).ScanWithCoverage()
 	if err != nil || len(patches) != 0 || !slices.Equal(covered, []string{"apple-softwareupdate"}) {
 		t.Fatalf("up to date: patches = %v, covered = %v, error = %v, want a covered empty list", patches, covered, err)
 	}
@@ -208,7 +208,7 @@ func TestAppleSoftwareUpdateScanRunsTheTool(t *testing.T) {
 // still has the label.
 func TestResolveLabelUsesAnIncompleteScan(t *testing.T) {
 	useSoftwareUpdate(t, suList14+suNoData, 0)
-	if got := NewAppleSoftwareUpdateProvider().resolveLabel("Safari"); got != "Safari17.6VenturaAuto-17.6" {
+	if got := new(AppleSoftwareUpdateProvider).resolveLabel("Safari"); got != "Safari17.6VenturaAuto-17.6" {
 		t.Fatalf("label = %q, want the one in the list", got)
 	}
 }
