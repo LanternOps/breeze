@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -211,6 +212,78 @@ func TestYumScanFailures(t *testing.T) {
 				t.Fatalf("commands = %v, want %v", f.calls, tc.calls)
 			}
 		})
+	}
+}
+
+// yum 3 keeps its old lists when a repository cannot be read, exits as if
+// nothing had happened, and says so on stderr only.
+func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
+	const (
+		refused = "http://repo.example/os/repodata/repomd.xml: [Errno 14] curl#7 - \"Failed connect to repo.example:80; Connection refused\"\nTrying other mirror.\n"
+		page    = "Not using downloaded base/repomd.xml because it is older than what we have:\n  Current   : Thu Dec 24 10:00:00 2026\n  Downloaded: Thu Jan  1 00:00:00 1970\n"
+		noise   = "https://wiki.centos.org/yum-errors\nCould not retrieve mirrorlist http://mirrorlist.example/ error was\n14: curl#6 - \"Could not resolve host\"\n"
+	)
+	for _, tc := range []struct {
+		name   string
+		stderr string
+		out    string
+		want   []string
+		reason string // empty: a complete scan
+	}{
+		{name: "nothing found, repository refused", stderr: refused, reason: "Failed connect to repo.example"},
+		{name: "nothing found, a file of the index is missing", reason: "404",
+			stderr: "https://repo.example/repodata/primary.sqlite.bz2: [Errno 14] HTTPS Error 404 - Not Found\n"},
+		{name: "nothing found, a sign-in page came back", stderr: page, reason: "older than what we have"},
+		{name: "updates found, repository refused", stderr: noise + refused, out: yumTwoUpdates,
+			want: []string{"yum:bash", "yum:openssl-libs"}, reason: "Failed connect to repo.example"},
+		{name: "nothing found, every index read", stderr: noise},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := fakeYumResponse{out: tc.out, stderr: tc.stderr}
+			if tc.out != "" {
+				check.err = fakeYumExit(100)
+			}
+			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": check}}
+			patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
+			if got := patchIDs(patches); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
+				t.Fatalf("patches = %v, want %v", got, tc.want)
+			}
+			// Without this yum reads its lists of the last hours and says nothing.
+			if !slices.Contains(f.argv[0], "--setopt=*.metadata_expire=0") {
+				t.Fatalf("argv = %v, want every index to be read again", f.argv[0])
+			}
+			if tc.reason == "" {
+				if err != nil || len(covered) != 1 {
+					t.Fatalf("covered = %v, error = %v, want a complete scan", covered, err)
+				}
+				return
+			}
+			if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 {
+				t.Fatalf("covered = %v, error = %v, want a degraded scan", covered, err)
+			}
+			if !strings.Contains(err.Error(), tc.reason) || strings.Contains(err.Error(), "wiki.centos.org") {
+				t.Fatalf("error = %q, want only the reason %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+// The messages above come with exit code 0.
+func TestRunYumCommandKeepsTheMessagesOfASuccess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	for _, exit := range []string{"0", "100"} {
+		out, stderr, err := runYumCommand(time.Minute, "sh", "-c", "echo list; echo message >&2; exit "+exit)
+		if string(out) != "list\n" || string(stderr) != "message\n" {
+			t.Fatalf("exit %s: stdout = %q, stderr = %q", exit, out, stderr)
+		}
+		if code, _ := commandExitCode(err); (exit == "100") != (code == 100) {
+			t.Fatalf("exit %s: error = %v", exit, err)
+		}
+	}
+	if _, _, err := runYumCommand(50*time.Millisecond, "sh", "-c", "sleep 5"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want a timeout", err)
 	}
 }
 

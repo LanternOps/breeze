@@ -1,12 +1,17 @@
 package patching
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 const (
@@ -15,6 +20,11 @@ const (
 	// skip_if_unavailable, exit 0, and with -q say nothing about it: a machine
 	// that reached none of them looks exactly like one that is up to date.
 	yumEveryRepository = "--setopt=*.skip_if_unavailable=0"
+
+	// yumFreshIndex makes yum 3 (CentOS 7, Amazon Linux 2) ask every repository
+	// for its index. Otherwise it answers from lists that can be hours old, and
+	// says nothing about a repository that is away (yumOldListsProblem).
+	yumFreshIndex = "--setopt=*.metadata_expire=0"
 
 	// yumReleaseLookupTimeout bounds the lookup that follows an empty check.
 	// It reads the metadata the check has just cached.
@@ -41,12 +51,23 @@ func NewYumProvider() *YumProvider {
 	return &YumProvider{run: runYumCommand, detect: detectYumManager}
 }
 
+// runYumCommand returns stderr of a success too: yum 3 exits 0 when it could
+// not read a repository. The C locale keeps its messages untranslated.
 func runYumCommand(timeout time.Duration, name string, args ...string) ([]byte, []byte, error) {
-	output, err := commandOutputWithTimeout(timeout, name, args...)
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		return output, exitErr.Stderr, err
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := procspawn.CommandContext(ctx, name, args...)
+	if name == "yum" {
+		cmd.Env = append(os.Environ(), "LC_ALL=C", "LANGUAGE=C")
 	}
-	return output, nil, err
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, nil, fmt.Errorf("%s timed out: %w", name, ctx.Err())
+	}
+	return stdout.Bytes(), stderr.Bytes(), err
 }
 
 func (y *YumProvider) ID() string {
@@ -71,7 +92,11 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 	}
 
 	var problem string
-	output, stderr, runErr := y.run(patchScanTimeout, mgr, "check-update", "-q", yumEveryRepository)
+	check := []string{"check-update", "-q", yumEveryRepository}
+	if mgr == "yum" {
+		check = append(check, yumFreshIndex)
+	}
+	output, stderr, runErr := y.run(patchScanTimeout, mgr, check...)
 	updates, err := yumCheckResult(runErr)
 	if _, exited := commandExitCode(runErr); err != nil && exited {
 		problem = "a package repository could not be read, updates may be missing: " + yumRepositoryProblem(stderr, runErr)
@@ -80,6 +105,9 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s check-update failed: %w (%s)", mgr, err, yumRepositoryProblem(stderr, err))
+	}
+	if problem == "" && mgr == "yum" {
+		problem = yumOldListsProblem(stderr)
 	}
 
 	patches, err := parseYumUpdates(output)
@@ -119,8 +147,8 @@ func yumCheckResult(err error) (updates bool, _ error) {
 //   - Amazon Linux 2023 is pinned to the release it was installed from. Its
 //     repositories never offer anything newer, so the newest release is asked.
 //
-// yum 3 is not tested: it has no repoquery command, and it refuses to run
-// without a repository.
+// yum 3 is not tested here: it has no repoquery command, and it refuses to run
+// without a repository. Whether it read them is yumOldListsProblem's question.
 func (y *YumProvider) emptyListProblem(mgr string) string {
 	if mgr != "dnf" {
 		return ""
@@ -142,6 +170,30 @@ func (y *YumProvider) emptyListProblem(mgr string) string {
 		return "a newer Amazon Linux release has updates that the release this machine is pinned to does not offer"
 	}
 	return ""
+}
+
+// yumOldListsProblem returns why a check of yum 3 that ended well did not read
+// every repository, or "" when it did. yum 3 keeps the lists it has when a
+// repository cannot be reached (also with skip_if_unavailable=0) or answers with
+// something else, such as the page of a sign-in portal. It says so on stderr, one
+// line for each address, and exits 0 or 100 as always.
+//
+// It names every address that failed, also when another mirror of the same
+// repository answered. Such a scan counts as incomplete too: nothing in the
+// output tells the two apart.
+func yumOldListsProblem(stderr []byte) string {
+	var failed []string
+	for line := range strings.Lines(string(stderr)) {
+		unread := strings.Contains(line, "://") && strings.Contains(line, ": [Errno ")
+		if unread || strings.HasPrefix(line, "Not using downloaded ") {
+			failed = append(failed, line)
+		}
+	}
+	if len(failed) == 0 {
+		return ""
+	}
+	return "a package repository could not be read, updates may be missing: " +
+		yumRepositoryProblem([]byte(strings.Join(failed, "")), nil)
 }
 
 // yumRepositoryProblem is what the command said about its failure, or else err,
