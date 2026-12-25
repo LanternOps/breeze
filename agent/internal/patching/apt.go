@@ -194,32 +194,35 @@ func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	return patches, nil
 }
 
+// aptSystemPackage is in the main source of every Debian, Ubuntu and system made
+// from them, and installed on all of them.
+const aptSystemPackage = "base-files"
+
 // sourceProblem returns why an empty list does not show that the machine is up
-// to date, or "" when it does. With no source configured, or every source
-// disabled, `apt-get update` succeeds with nothing to read and nothing can be
-// upgraded. Any source with a package index is enough, also a local mirror.
-//
-// `apt-cache policy` lists the indexes apt works with. `apt-get indextargets`
-// says the same, but old releases do not have it.
+// to date, or "" when it does: no source carries the operating system itself.
+// With no source at all, or only one like Docker's, `apt-get update` succeeds and
+// nothing of the system can be upgraded. The same question as for dnf
+// (YumProvider.emptyListProblem); a mirror of the system answers it too.
 func (a *AptProvider) sourceProblem() string {
-	policy, err := a.run(aptExec{Timeout: aptSourceLookupTimeout, Env: aptParseEnv, Name: "apt-cache", Args: []string{"policy"}})
+	policy, err := a.run(aptExec{Timeout: aptSourceLookupTimeout, Env: aptParseEnv, Name: "apt-cache", Args: []string{"policy", aptSystemPackage}})
 	if err != nil {
-		return fmt.Sprintf("could not tell whether a package source is configured, updates may be missing: %v", err)
+		return fmt.Sprintf("could not tell whether a package source carries the operating system, updates may be missing: %v", err)
 	}
 	if !aptHasPackageIndex(policy) {
-		return "no package source is configured, so the available updates are not known: check /etc/apt/sources.list and /etc/apt/sources.list.d"
+		return "no package source carries the operating system, so its updates are not known: check /etc/apt/sources.list and /etc/apt/sources.list.d"
 	}
 	return ""
 }
 
-// aptHasPackageIndex reports whether the output of `apt-cache policy` lists an
-// index of a source. Each is a line with its priority and address, such as
-// " 500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages". The list of
-// the installed packages is always there too, as a path.
+// aptHasPackageIndex reports whether the output of `apt-cache policy` for a
+// package names an index of a source that has it, whatever the version. Each is a
+// line with its priority and address, such as
+// "500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages". The list of
+// the installed packages has a path only, and a line with a version two fields.
 func aptHasPackageIndex(policy []byte) bool {
 	for line := range strings.Lines(string(policy)) {
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if len(fields) < 3 {
 			continue
 		}
 		if _, err := strconv.Atoi(fields[0]); err == nil && !strings.HasPrefix(fields[1], "/") {
