@@ -44,7 +44,10 @@ export interface RecordedAudioReport {
  * Audit rows cannot be changed later, so the limit must not leave a session
  * whose last row says that sound is on. Past the limit the first `disabled` is
  * therefore still written, as the session's final row (`write_last`), and
- * nothing after it: the record always ends with sound off.
+ * nothing after it.
+ *
+ * Reports are not processed one at a time, so two that arrive together can be
+ * written in either order. `n` in the row's details is the order they happened.
  */
 export function decideAudioReport(
   existing: RecordedAudioReport[],

@@ -1047,6 +1047,7 @@
         "soundFromDevice": "Som do dispositivo para o técnico",
         "soundFromDeviceHelp": "O técnico ainda precisa ativar o som em cada sessão. Somente dispositivos Windows, não por VNC.",
         "soundFromDeviceNotSet": "Não definido nesta política, portanto o padrão do Breeze se aplica.",
+        "soundFromDeviceNotSetUnreadable": "Não definido nesta política, portanto o padrão do Breeze se aplica. Não foi possível carregar o padrão.",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
         "minute": "minuto",

@@ -1047,6 +1047,7 @@
         "soundFromDevice": "Cihazdan teknisyene ses",
         "soundFromDeviceHelp": "Teknisyenin yine de her oturumda sesi açması gerekir. Yalnızca Windows cihazlarında çalışır, VNC üzerinden çalışmaz.",
         "soundFromDeviceNotSet": "Bu politikada ayarlanmamış; Breeze varsayılanı geçerlidir.",
+        "soundFromDeviceNotSetUnreadable": "Bu politikada ayarlanmamış; Breeze varsayılanı geçerlidir. Varsayılan değer yüklenemedi.",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "boştaZaman AşımıDakika",
         "minute": "dakika",

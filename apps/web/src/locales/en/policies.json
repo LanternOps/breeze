@@ -1047,6 +1047,7 @@
         "soundFromDevice": "Sound from the device to the technician",
         "soundFromDeviceHelp": "The technician still has to switch sound on in each session. Windows devices only, not over VNC.",
         "soundFromDeviceNotSet": "Not set in this policy, so the Breeze default applies.",
+        "soundFromDeviceNotSetUnreadable": "Not set in this policy, so the Breeze default applies. The default could not be loaded.",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "idleTimeoutMinutes",
         "minute": "minute",

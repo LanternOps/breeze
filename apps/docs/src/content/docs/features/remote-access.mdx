@@ -664,7 +664,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 
 **Clipboard activity is summarised, never recorded.** Each desktop session writes one `session_clipboard_summary` audit entry describing its clipboard activity. Clipboard content is never logged.
 
-**Sound is logged as on or off.** Switching sound on in a desktop session writes a `session_audio_enabled` audit entry and switching it off writes `session_audio_disabled`, both on the remote session. One session writes at most 60 of these entries. After that, one last `session_audio_disabled` is still written, marked `rowLimitReached`, and later switches are not logged. The entries never contain sound.
+**Sound is logged as on or off.** Switching sound on in a desktop session writes a `session_audio_enabled` audit entry and switching it off writes `session_audio_disabled`, both on the remote session. One session writes at most 60 of these entries. After that, one last `session_audio_disabled` is still written, marked `rowLimitReached`, and later switches are not logged. The number `n` in an entry's details gives the order of the switches within one connection. The entries never contain sound.
 
 **Consent is audit logged.** When session consent or notification is enabled by policy, each session records whether the end user granted, denied, or had consent bypassed (with the reason — for example, no user logged in), alongside the technician identity disclosed.
 

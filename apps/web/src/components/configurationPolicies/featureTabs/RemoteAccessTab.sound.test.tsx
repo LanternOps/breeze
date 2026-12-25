@@ -62,7 +62,7 @@ describe('RemoteAccessTab: sound from the device', () => {
     render(<RemoteAccessTab {...baseProps} existingLink={link({ vncRelay: true })} />);
     await waitFor(() => expect(isOn()).toBe(value));
     expect(fetchMock).toHaveBeenCalledWith('/configuration-policies/baseline');
-    expect(defaultNote()).toHaveTextContent('Not set in this policy, so the Breeze default applies.');
+    expect(defaultNote()?.textContent).toBe('Not set in this policy, so the Breeze default applies.');
     const settings = saved();
     expect(settings).toMatchObject({ vncRelay: true });
     expect(settings).not.toHaveProperty('audioHostToViewer');
@@ -81,13 +81,13 @@ describe('RemoteAccessTab: sound from the device', () => {
     ['fails', () => fetchMock.mockRejectedValue(new Error('offline'))],
     ['is refused', () => fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) })],
     ['is malformed', () => baseline('yes')],
-  ])('shows off and saves nothing about sound when the baseline read %s', async (_name, arrange) => {
+  ])('says the default could not be loaded, and saves nothing about sound, when the baseline read %s', async (_name, arrange) => {
     arrange();
     render(<RemoteAccessTab {...baseProps} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await Promise.resolve();
+    await waitFor(() => expect(defaultNote()).toHaveTextContent(
+      'Not set in this policy, so the Breeze default applies. The default could not be loaded.',
+    ));
     expect(isOn()).toBe(false);
-    expect(defaultNote()).toBeInTheDocument();
     expect(saved()).not.toHaveProperty('audioHostToViewer');
   });
 

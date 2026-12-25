@@ -1047,6 +1047,7 @@
         "soundFromDevice": "Ton vom Gerät zum Techniker",
         "soundFromDeviceHelp": "Der Techniker muss den Ton trotzdem in jeder Sitzung einschalten. Nur für Windows-Geräte, nicht über VNC.",
         "soundFromDeviceNotSet": "In dieser Richtlinie nicht festgelegt, daher gilt die Breeze-Standardeinstellung.",
+        "soundFromDeviceNotSetUnreadable": "In dieser Richtlinie nicht festgelegt, daher gilt die Breeze-Standardeinstellung. Die Standardeinstellung konnte nicht geladen werden.",
         "maxConcurrentTunnels": "maxConcurrentTunnels",
         "idleTimeoutMinutes2": "IdleTimeoutMinuten",
         "minute": "Minute",

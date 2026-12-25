@@ -132,19 +132,19 @@ function storedSound(settings: unknown): boolean | undefined {
   const value = (settings as { audioHostToViewer?: unknown } | null | undefined)?.audioHostToViewer;
   return value === undefined ? undefined : value === true;
 }
-/** What a policy that does not set sound gets, or undefined when that could not be read. */
-async function readSoundBaseline(): Promise<boolean | undefined> {
+/** What a policy that does not set sound gets. */
+async function readSoundBaseline(): Promise<boolean | "unreadable"> {
   try {
     const res = await fetchWithAuth("/configuration-policies/baseline");
-    if (!res.ok) return undefined;
+    if (!res.ok) return "unreadable";
     const { features } = (await res.json()) as {
       features?: { featureType: string; inlineSettings: { audioHostToViewer?: unknown } | null }[];
     };
     const value = features?.find((f) => f.featureType === "remote_access")?.inlineSettings?.audioHostToViewer;
-    return typeof value === "boolean" ? value : undefined;
+    return typeof value === "boolean" ? value : "unreadable";
   } catch {
-    // Only the shown default depends on this; the note says one applies.
-    return undefined;
+    // Only the shown default depends on this; the note under the switch says so.
+    return "unreadable";
   }
 }
 export default function RemoteAccessTab({
@@ -175,7 +175,7 @@ export default function RemoteAccessTab({
     merged.audioHostToViewer = storedSound(stored);
     return merged;
   });
-  const [soundBaseline, setSoundBaseline] = useState<boolean>();
+  const [soundBaseline, setSoundBaseline] = useState<boolean | "unreadable">();
   const soundUnset = settings.audioHostToViewer === undefined;
   useEffect(() => {
     if (!soundUnset) return;
@@ -350,13 +350,17 @@ export default function RemoteAccessTab({
                   data-testid="remote-access-sound-default-note"
                   className="mt-1 text-xs text-muted-foreground"
                 >
-                  {i18n.t(
-                    "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDeviceNotSet",
-                  )}
+                  {soundBaseline === "unreadable"
+                    ? i18n.t(
+                        "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDeviceNotSetUnreadable",
+                      )
+                    : i18n.t(
+                        "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDeviceNotSet",
+                      )}
                 </p>
               )
             }
-            checked={settings.audioHostToViewer ?? soundBaseline ?? false}
+            checked={settings.audioHostToViewer ?? soundBaseline === true}
             onChange={(v) => update("audioHostToViewer", v)}
           />
         </div>
