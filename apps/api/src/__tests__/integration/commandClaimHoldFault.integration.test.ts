@@ -18,7 +18,9 @@ vi.mock('../../services/sentry', async (importOriginal) => {
   return { ...actual, captureException: vi.fn() };
 });
 
-import { deviceCommands } from '../../db/schema';
+import {
+  configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies, deviceCommands, softwareInventory, softwarePolicies,
+} from '../../db/schema';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
 // Registers the software_uninstall hold, as the API's boot path does.
 import '../../services/softwareUninstallClaimHold';
@@ -53,15 +55,25 @@ async function queue(t: Tenant, type: string, payload: Record<string, unknown>) 
   return row;
 }
 
-/** An automatic policy uninstall: the row the software_uninstall hold judges. */
-const automaticUninstall = (t: Tenant) =>
-  queue(t, 'software_uninstall', {
+/** An automatic uninstall of a policy that still removes the title: the row the software_uninstall hold judges. */
+async function automaticUninstall(t: Tenant) {
+  const pg = getTestDb();
+  await pg.insert(softwareInventory).values({ orgId: t.orgId, deviceId: t.deviceId, name: 'Example App', version: '1.0' });
+  const [policy] = await pg.insert(softwarePolicies).values({
+    orgId: t.orgId, name: 'Example list', mode: 'blocklist', enforceMode: true, rules: { software: [{ name: 'Example App', autoRemove: true }] },
+  }).returning({ id: softwarePolicies.id });
+  const [config] = await pg.insert(configurationPolicies).values({ orgId: t.orgId, name: 'Example config', status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  await pg.insert(configPolicyFeatureLinks).values({ configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: policy!.id });
+  await pg.insert(configPolicyAssignments).values({ configPolicyId: config!.id, level: 'organization', targetId: t.orgId, priority: 0 });
+  return queue(t, 'software_uninstall', {
     name: 'Example App',
     version: '1.0',
-    policyId: randomUUID(),
+    policyId: policy!.id,
     complianceStatusId: randomUUID(),
     source: 'software_policy',
   });
+}
 
 async function statusOf(id: string) {
   const [row] = await getTestDb()

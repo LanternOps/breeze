@@ -12,6 +12,7 @@ vi.mock('./pamActuationLifecycle', async (importOriginal) => ({
 }));
 
 import {
+  titleHasVersionRule,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
   cleanupSoftwarePolicyElevations,
   compareSoftwareVersions,
@@ -588,5 +589,16 @@ describe('cleanupSoftwarePolicyElevations', () => {
     vi.mocked(requestPamCleanup).mockRejectedValueOnce(new PamActuationNotFoundError('elevation-1'));
     await expect(cleanupSoftwarePolicyElevations(tx, 'policy-1')).resolves.toBe(2);
     expect(requestPamCleanup).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('titleHasVersionRule', () => {
+  const rules = { software: [{ name: 'Foo', maxVersion: '1.9' }, { name: 'Bar*', vendor: 'V', minVersion: '2.0' }, { name: 'Plain' }] };
+  it('is true only for a title a version-limited rule names, whatever version is installed', () => {
+    expect(titleHasVersionRule(rules, { name: 'foo' })).toBe(true);
+    expect(titleHasVersionRule(rules, { name: 'Bar Tools' })).toBe(true);
+    expect(titleHasVersionRule(rules, { name: 'Plain' })).toBe(false);
+    expect(titleHasVersionRule(rules, {})).toBe(false);
+    expect(titleHasVersionRule({ software: [] }, { name: 'Foo' })).toBe(false);
   });
 });
