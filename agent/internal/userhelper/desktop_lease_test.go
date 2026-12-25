@@ -65,7 +65,7 @@ func TestValidateDesktopStartRequestRejectsAnUnusableLease(t *testing.T) {
 // session dies at expiresAt+grace. This asserts the wiring exists and speaks
 // the right message type.
 func TestHelperDesktopManagerWiresTheLeaseBridge(t *testing.T) {
-	h := newHelperDesktopManager("")
+	h := newHelperDesktopManager(ipc.HelperRoleSystem, "")
 	if h.mgr.RequestRevocationLeaseRenew != nil {
 		t.Fatal("bridge must be wired by the client, not preset by the constructor")
 	}

@@ -12,7 +12,7 @@ import (
 // by the time dispatch returns: a logout and a login right after it must not
 // change places.
 func TestConsoleUserChangedTellsTheViewersInOrder(t *testing.T) {
-	c := &Client{desktopMgr: newHelperDesktopManager("")}
+	c := &Client{desktopMgr: newHelperDesktopManager(ipc.HelperRoleSystem, "")}
 	defer c.desktopMgr.stopAll()
 
 	for _, tc := range []struct{ username, state, viewerName string }{
