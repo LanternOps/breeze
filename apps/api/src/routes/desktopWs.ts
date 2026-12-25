@@ -2210,8 +2210,8 @@ export function createDesktopWsRoutes(
         return c.json({ error: 'Device has no agent connection identifier' }, 502);
       }
 
-      // Ship the agent-enforced desktop policy (clipboard direction gates +
-      // idle / max-duration limits) so the agent enforces it locally — the
+      // Ship the agent-enforced desktop policy (clipboard direction gates,
+      // sound, idle / max-duration limits) so the agent enforces it locally — the
       // viewer is untrusted. Findings #2 and #7.
       const desktopPolicy = await resolveDesktopSessionPolicy(access.device.id);
       // Consent/notification prompt + on-screen session banner config, same as
@@ -2358,6 +2358,7 @@ export function createDesktopWsRoutes(
             iceServers: icePlan.iceServers,
             ...(icePlan.relayOnly ? { relayOnly: true } : {}),
             clipboard: desktopPolicy.clipboard,
+            audio: desktopPolicy.audio,
             idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
             maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
             revocationLease: offerLease.lease,

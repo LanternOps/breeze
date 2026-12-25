@@ -90,6 +90,11 @@ vi.mock('../services/admission/admissionRuntime', () => ({
 const { recordDesktopClipboardSummaryMock } = vi.hoisted(() => ({
   recordDesktopClipboardSummaryMock: vi.fn(async () => 'recorded'),
 }));
+const { handleDesktopAudioReportMock } = vi.hoisted(() => ({ handleDesktopAudioReportMock: vi.fn(async () => {}) }));
+vi.mock('../services/desktopAudioAudit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/desktopAudioAudit')>()),
+  handleDesktopAudioReport: handleDesktopAudioReportMock,
+}));
 vi.mock('../services/desktopClipboardAudit', () => ({
   recordDesktopClipboardSummary: recordDesktopClipboardSummaryMock,
 }));
@@ -3319,6 +3324,29 @@ describe('agent websocket command results', () => {
       clipboard,
     });
     // A summary never touches the session row.
+    expect(db.update).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  it.each([
+    ['completed', 1],
+    ['failed', 0],
+  ])('hands a %s desk-audio report to the sound audit %i time(s), bound to the reporting device', async (status, times) => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+    const ws = wsMock();
+    await connectAgentSocket(handlers, ws);
+    handleDesktopAudioReportMock.mockClear();
+
+    const commandId = `desk-audio-session-123-${'ab'.repeat(16)}-1`;
+    const result = { sessionId: 'session-123', event: 'session_audio', audio: { segmentId: 'ab'.repeat(16), n: 1, enabled: true } };
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'command_result', commandId, status, result }),
+    } as any, ws as any);
+
+    expect(handleDesktopAudioReportMock).toHaveBeenCalledTimes(times);
+    if (times) expect(handleDesktopAudioReportMock).toHaveBeenCalledWith(commandId, 'device-123', result);
+    // A report never touches the session row.
     expect(db.update).not.toHaveBeenCalled();
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
   });

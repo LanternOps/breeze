@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stricterPromptConfig, stricterRemoteAccessSettings } from './remoteAccessRestriction';
+import { MOST_RESTRICTIVE_REMOTE_ACCESS_SETTINGS, stricterPromptConfig, stricterRemoteAccessSettings } from './remoteAccessRestriction';
 import type { RemoteAccessSettings } from './remoteAccessPolicy';
 import type { RemoteSessionPromptConfig } from '../routes/remote/helpers';
 
@@ -8,6 +8,7 @@ const OPEN: RemoteAccessSettings = {
   vncRelay: true,
   remoteTools: true,
   clipboardHostToViewer: true,
+  audioHostToViewer: true,
   clipboardViewerToHost: true,
   enableProxy: true,
   defaultAllowedPorts: [80, 443, 8080],
@@ -32,6 +33,14 @@ describe('stricterRemoteAccessSettings', () => {
     expect(merged.vncRelay).toBe(false);
     expect(merged.clipboardHostToViewer).toBe(false);
     expect(merged.webrtcDesktop).toBe(true);
+  });
+
+  it('allows sound only when both sides allow it, and never in the most restrictive settings', () => {
+    const closed = { ...OPEN, audioHostToViewer: false };
+    expect(stricterRemoteAccessSettings(OPEN, OPEN).audioHostToViewer).toBe(true);
+    expect(stricterRemoteAccessSettings(OPEN, closed).audioHostToViewer).toBe(false);
+    expect(stricterRemoteAccessSettings(closed, OPEN).audioHostToViewer).toBe(false);
+    expect(MOST_RESTRICTIVE_REMOTE_ACCESS_SETTINGS.audioHostToViewer).toBe(false);
   });
 
   it('is symmetric for every toggle', () => {

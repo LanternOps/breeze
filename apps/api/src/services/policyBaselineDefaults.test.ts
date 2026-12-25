@@ -94,6 +94,23 @@ describe('pam defaults single source of truth', () => {
   });
 });
 
+describe('getRemoteAccessBaseline IS_HOSTED sound branching', () => {
+  it.each([
+    ['true', false],
+    [undefined, true],
+  ])('audioHostToViewer with IS_HOSTED=%s is %s', async (hosted, expected) => {
+    vi.stubEnv('IS_HOSTED', hosted);
+    vi.resetModules();
+    try {
+      const { getRemoteAccessBaseline: fresh } = await import('./policyBaselineDefaults');
+      expect(fresh().audioHostToViewer).toBe(expected);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
+
 describe('getRemoteAccessBaseline IS_HOSTED clipboard branching', () => {
   it('clipboardHostToViewer is false when IS_HOSTED=true', async () => {
     const saved = process.env.IS_HOSTED;

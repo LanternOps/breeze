@@ -101,12 +101,58 @@ describe('resolveDesktopSessionPolicy idle timeout (#10422)', () => {
       const policy = await resolveDesktopSessionPolicy(deviceId);
       expect(policy).toEqual({
         clipboard: { hostToViewer: false, viewerToHost: false },
+        audio: { hostToViewer: false },
         idleTimeoutMinutes: 5,
         maxSessionDurationHours: 8,
       });
     } finally {
       errSpy.mockRestore();
     }
+  });
+});
+
+describe('sound from the device (audioHostToViewer)', () => {
+  let deviceId = '';
+  let seq = 0;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateRemoteAccessCache();
+    deviceId = `test-device-audio-${++seq}`;
+  });
+
+  const stored = (inlineSettings: unknown) => ({ inlineSettings, sourceLevel: 'organization', sourcePolicyName: 'P', sourcePolicyId: 'policy-audio' });
+  const resolveWith = (features: Record<string, unknown>, restrictOnlyFeatures?: Record<string, unknown>) =>
+    vi.mocked(resolveEffectiveConfig).mockResolvedValue({ deviceId, features, restrictOnlyFeatures, inheritanceChain: [] } as never);
+
+  it.each([true, false])('ships a stored %s to the desktop session', async (audioHostToViewer) => {
+    resolveWith({ remote_access: stored({ audioHostToViewer }) });
+    expect((await resolveDesktopSessionPolicy(deviceId)).audio).toEqual({ hostToViewer: audioHostToViewer });
+  });
+
+  it('gives a stored policy without the field the baseline and keeps its other settings', async () => {
+    resolveWith({ remote_access: stored({ vncRelay: false, clipboardHostToViewer: false, idleTimeoutMinutes: 10 }) });
+    const { settings } = await resolveRemoteAccessForDevice(deviceId);
+    expect(settings).toMatchObject({
+      audioHostToViewer: getRemoteAccessBaseline().audioHostToViewer,
+      vncRelay: false,
+      clipboardHostToViewer: false,
+      idleTimeoutMinutes: 10,
+    });
+  });
+
+  it.each(['yes', 1, null, {}])('reads a stored %j as not allowed and keeps the other settings', async (audioHostToViewer) => {
+    resolveWith({ remote_access: stored({ audioHostToViewer, vncRelay: false, idleTimeoutMinutes: 10 }) });
+    const { settings, policyId } = await resolveRemoteAccessForDevice(deviceId);
+    expect(policyId).toBe('policy-audio');
+    expect(settings).toMatchObject({ audioHostToViewer: false, vncRelay: false, idleTimeoutMinutes: 10, remoteTools: true });
+  });
+
+  it('a restricting policy can turn sound off, not on', async () => {
+    resolveWith({ remote_access: stored({ audioHostToViewer: true }) }, { remote_access: stored({ audioHostToViewer: false }) });
+    expect((await resolveDesktopSessionPolicy(deviceId)).audio.hostToViewer).toBe(false);
+    invalidateRemoteAccessCache();
+    resolveWith({ remote_access: stored({ audioHostToViewer: false }) }, { remote_access: stored({ audioHostToViewer: true }) });
+    expect((await resolveDesktopSessionPolicy(deviceId)).audio.hostToViewer).toBe(false);
   });
 });
 
@@ -354,6 +400,7 @@ describe('resolveRemoteAccessForDevice with a restrict-only remote_access row', 
       vncRelay: false,
       remoteTools: false,
       clipboardHostToViewer: false,
+      audioHostToViewer: false,
       clipboardViewerToHost: false,
       enableProxy: false,
       autoEnableProxy: false,

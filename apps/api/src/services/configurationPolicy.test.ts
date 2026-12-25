@@ -1321,6 +1321,30 @@ describe('remote_access updateFeatureLink — merge semantics (partial updates c
     vi.clearAllMocks();
   });
 
+  it('an unreadable stored sound flag becomes "off" and costs no other stored setting', async () => {
+    const { tx, captured } = buildUpdateTx({ ...STORED_MIXED, audioHostToViewer: 'yes' });
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await updateFeatureLink('link-ra', { inlineSettings: { webrtcDesktop: false } }, 'policy-1');
+
+    expect(captured.setValues.inlineSettings).toMatchObject({
+      webrtcDesktop: false,
+      audioHostToViewer: false,
+      clipboardHostToViewer: false,
+      defaultAllowedPorts: [443],
+      sessionPromptMode: 'consent',
+    });
+  });
+
+  it('an update that does not name the sound flag does not add one', async () => {
+    const { tx, captured } = buildUpdateTx({ ...STORED_MIXED });
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await updateFeatureLink('link-ra', { inlineSettings: { webrtcDesktop: false } }, 'policy-1');
+
+    expect(captured.setValues.inlineSettings).not.toHaveProperty('audioHostToViewer');
+  });
+
   it('a capability-only update preserves the stored consent settings (AI tool path)', async () => {
     const { tx, captured } = buildUpdateTx({ ...STORED_MIXED });
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));

@@ -1097,8 +1097,8 @@ sessionRoutes.post(
       }
     } catch { /* non-fatal — encoder auto-detects */ }
 
-    // Resolve the agent-enforced desktop policy (clipboard direction gates +
-    // idle / max-duration limits) and ship it in the start payload so the agent
+    // Resolve the agent-enforced desktop policy (clipboard direction gates,
+    // sound, idle / max-duration limits) and ship it in the start payload so the agent
     // can enforce it locally — the viewer is untrusted. Findings #2 and #7.
     const desktopPolicy = await resolveDesktopSessionPolicy(device.id);
 
@@ -1247,6 +1247,7 @@ sessionRoutes.post(
           iceServers: icePlan.iceServers,
           ...(icePlan.relayOnly ? { relayOnly: true } : {}),
           clipboard: desktopPolicy.clipboard,
+          audio: desktopPolicy.audio,
           idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
           maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
           revocationLease: leaseResult.lease,

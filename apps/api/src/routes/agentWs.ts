@@ -114,6 +114,7 @@ import {
   resolveConsentMarkerSessionId,
   parseDesktopStartCommandId,
 } from './remote/helpers';
+import { desktopAudioReportSchema, handleDesktopAudioReport } from '../services/desktopAudioAudit';
 import { recordDesktopClipboardSummary, type DesktopClipboardSummary } from '../services/desktopClipboardAudit';
 import { recordDesktopSessionEndedByUser } from '../services/desktopUserEnd';
 import { originalRemoteSessionStart } from '../services/remoteSessionStaleness';
@@ -4616,6 +4617,11 @@ function buildAgentWsHandlers(
             }
           }
 
+          // Sound switched on or off in a session (desktopAudioAudit.ts).
+          if (fastCommandId.startsWith('desk-audio-') && fastStatus === 'completed') {
+            await handleDesktopAudioReport(fastCommandId, authenticatedAgent.deviceId, fastResult);
+          }
+
           // #10190 W06: the person at the keyboard ended this session from the
           // on-screen indicator (policy allow_user_end_session). The agent
           // sends this just before its own stop; that stop's desk-disconnect
@@ -5600,7 +5606,7 @@ export const desktopCommandResultSchema = z.object({
   error: z.string().max(8192).optional(),
   result: z.object({
     // `ended_by_user` (#10190 W06) rides only on `desk-userend-<id>`.
-    event: z.enum(['answer', 'ice_candidate', 'peer_disconnected', 'session_started', 'consent_denied', 'clipboard_summary', 'ended_by_user']).optional(),
+    event: z.enum(['answer', 'ice_candidate', 'peer_disconnected', 'session_started', 'consent_denied', 'clipboard_summary', 'ended_by_user', 'session_audio']).optional(),
     sessionId: z.string().min(SESSION_ID_MIN).max(SESSION_ID_MAX).optional(),
     answer: z.string().max(65536).optional(),
     error: z.string().max(8192).optional(),
@@ -5666,6 +5672,8 @@ export const desktopCommandResultSchema = z.object({
       // several (reconnect, Retry, session switch), one audit row each.
       segmentId: z.string().regex(/^[0-9a-f]{16,64}$/).optional(),
     }).strict().optional(),
+    // `desk-audio-<id>-<segment>-<n>`: sound switched on or off.
+    audio: desktopAudioReportSchema.optional(),
   }).strict().optional(),
 }).passthrough();
 

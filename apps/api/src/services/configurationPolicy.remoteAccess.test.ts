@@ -11,6 +11,7 @@ const CAPABILITY_SETTINGS = {
   vncRelay: false,
   remoteTools: true,
   clipboardHostToViewer: true,
+  audioHostToViewer: true,
   clipboardViewerToHost: true,
   enableProxy: false,
   defaultAllowedPorts: [80, 443, 8080, 8443],

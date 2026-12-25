@@ -970,6 +970,12 @@ describe('remote routes', () => {
       expect(remoteAccessInlineSettingsSchema.safeParse({}).success).toBe(true);
     });
 
+    it('takes the sound flag as a boolean only', () => {
+      const parsed = remoteAccessInlineSettingsSchema.safeParse({ audioHostToViewer: true });
+      expect(parsed.success && parsed.data.audioHostToViewer).toBe(true);
+      expect(remoteAccessInlineSettingsSchema.safeParse({ audioHostToViewer: 'yes' }).success).toBe(false);
+    });
+
     it('rejects a non-boolean clipboard flag', () => {
       const result = remoteAccessInlineSettingsSchema.safeParse({
         clipboardHostToViewer: 'yes',

@@ -428,6 +428,9 @@ export interface RemoteAccessPolicy {
   // (operator paste → remote machine) is operator-initiated and defaults on.
   // Enforced agent-side. Mirrors the API's RemoteAccessSettings.
   clipboardHostToViewer: boolean;
+  // Sound of the remote machine streamed to the operator's viewer. Same
+  // hosted/self-hosted default as `clipboardHostToViewer`. Enforced agent-side.
+  audioHostToViewer: boolean;
   clipboardViewerToHost: boolean;
   enableProxy: boolean;
   policyName: string | null;

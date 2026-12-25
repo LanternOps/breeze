@@ -81,6 +81,7 @@ import {
   monitorsInheritanceSchema,
   onedriveHelperInlineSettingsSchema,
   remoteAccessInlineSettingsSchema as remoteAccessCapabilitySettingsSchema,
+  withReadableStoredAudioFlag,
   systemProtectionInlineSettingsSchema,
   containmentInlineSettingsSchema,
   wakeOnLanInlineSettingsSchema,
@@ -3191,7 +3192,7 @@ export async function updateFeatureLink(
       const incoming = remoteAccessInlineSettingsSchema.parse(updates.inlineSettings);
       // Tolerate malformed/legacy stored blobs on the read side: safeParse and
       // fall back to {} rather than making the whole update impossible.
-      const stored = remoteAccessInlineSettingsSchema.safeParse(existing.inlineSettings ?? {});
+      const stored = remoteAccessInlineSettingsSchema.safeParse(withReadableStoredAudioFlag(existing.inlineSettings ?? {}));
       // The normalized settings row is authoritative for the consent fields
       // (reads merge it over the mirror the same way). A link whose mirror
       // lacks them (written through a path that sent no consent keys) must

@@ -44,6 +44,11 @@ export function getRemoteAccessBaseline(): RemoteAccessSettings {
     remoteTools: true,
     clipboardHostToViewer: !isHosted,
     clipboardViewerToHost: true,
+    // Sound of the machine can carry a private call or meeting to somebody who
+    // is not part of it, so hosted tenants opt in per policy. Self-hosted
+    // allows it, as before the setting existed. Its own decision: do not
+    // derive it from the clipboard value above.
+    audioHostToViewer: !isHosted,
     enableProxy: true,
     defaultAllowedPorts: [],
     autoEnableProxy: false,

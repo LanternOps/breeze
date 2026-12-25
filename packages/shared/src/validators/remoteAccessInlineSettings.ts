@@ -36,6 +36,7 @@ export const remoteAccessInlineSettingsSchema = z
     vncRelay: z.boolean(),
     remoteTools: z.boolean(),
     clipboardHostToViewer: z.boolean(),
+    audioHostToViewer: z.boolean(),
     clipboardViewerToHost: z.boolean(),
     enableProxy: z.boolean(),
     defaultAllowedPorts: z.array(z.number().int().min(1).max(65535)).max(100),
@@ -45,5 +46,18 @@ export const remoteAccessInlineSettingsSchema = z
     maxSessionDurationHours: z.number().int().min(0).max(168),
   })
   .partial();
+
+/**
+ * A STORED blob, ready for the schema above. The schema is all-or-nothing, so
+ * an unreadable `audioHostToViewer` alone would cost the policy every other
+ * setting it holds. It is read as `false` (sound not allowed) instead. A
+ * missing field stays missing: the reader's baseline applies.
+ *
+ * For reads only. A write with a bad value must still be refused.
+ */
+export function withReadableStoredAudioFlag(stored: unknown): unknown {
+  if (!stored || typeof stored !== 'object' || !('audioHostToViewer' in stored)) return stored;
+  return typeof stored.audioHostToViewer === 'boolean' ? stored : { ...stored, audioHostToViewer: false };
+}
 
 export type RemoteAccessInlineSettings = z.infer<typeof remoteAccessInlineSettingsSchema>;

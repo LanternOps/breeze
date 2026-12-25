@@ -6,12 +6,13 @@
  * system tool, and WebSocket routes to block access when policy disables it.
  *
  * When no policy is assigned, all capabilities default to enabled (permissive) —
- * except the hosted clipboard host→viewer direction; see policyBaselineDefaults.ts.
+ * except, on hosted, the clipboard and the sound from the device to the viewer;
+ * see policyBaselineDefaults.ts.
  */
 
 import { resolveEffectiveConfig, type EffectiveConfiguration } from './configurationPolicy';
 import { reportInvalidStoredSettings, type InvalidStoredSettingsReport } from './invalidStoredSettingsReport';
-import { remoteAccessInlineSettingsSchema } from '@breeze/shared/validators';
+import { remoteAccessInlineSettingsSchema, withReadableStoredAudioFlag } from '@breeze/shared/validators';
 import type { AuthContext } from '../middleware/auth';
 import { getRemoteAccessBaseline } from './policyBaselineDefaults';
 import { db, withDbTransaction } from '../db';
@@ -40,6 +41,9 @@ export interface RemoteAccessSettings {
   //     (operator-initiated, lower risk).
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Whether the technician may switch on the sound of the remote machine in a
+  // WebRTC desktop session. Enforced agent-side, like the clipboard.
+  audioHostToViewer: boolean;
   enableProxy: boolean;
   defaultAllowedPorts: number[];
   autoEnableProxy: boolean;
@@ -63,7 +67,7 @@ export interface PolicyCheckResult {
 export type RemoteCapability = 'webrtcDesktop' | 'vncRelay' | 'remoteTools' | 'proxy';
 
 // Applied defaults for an unassigned device — including the isHosted-dependent
-// clipboard direction (Finding #7) — live in policyBaselineDefaults.ts
+// clipboard direction (Finding #7) and sound — live in policyBaselineDefaults.ts
 // (single source of truth, #1725).
 const DEFAULTS: RemoteAccessSettings = getRemoteAccessBaseline();
 
@@ -397,7 +401,7 @@ function settingsFromFeature(
   deviceId: string,
   onInvalid: RemoteAccessSettings = { ...DEFAULTS },
 ): { settings: RemoteAccessSettings; issues: string[] | null } {
-  const parsed = remoteAccessInlineSettingsSchema.safeParse(feature.inlineSettings ?? {});
+  const parsed = remoteAccessInlineSettingsSchema.safeParse(withReadableStoredAudioFlag(feature.inlineSettings ?? {}));
   if (parsed.success) {
     return {
       settings: clampSettings(
@@ -491,20 +495,24 @@ export async function checkRemoteAccess(
  */
 export interface DesktopSessionPolicy {
   clipboard: { hostToViewer: boolean; viewerToHost: boolean };
+  /** The agent treats a missing or malformed value as not allowed. */
+  audio: { hostToViewer: boolean };
   idleTimeoutMinutes: number;
   maxSessionDurationHours: number;
 }
 
 // Safe-but-restrictive policy shipped to the agent when policy resolution
-// fails. Clipboard is OFF in both directions (no silent exfil, no paste) and
+// fails. Clipboard is OFF in both directions (no silent exfil, no paste), sound
+// from the device is OFF, and
 // the session gets a 5-minute idle timeout (deliberately shorter than the
 // 30-minute baseline in policyBaselineDefaults.ts) + the default max duration so a
 // resolution outage can't leave a long-lived, fully-permissive session. The
 // capability gate itself is already enforced fail-closed by `checkRemoteAccess`
 // (which the offer handlers call first), so this only governs the in-session
-// clipboard/lifetime knobs.
+// clipboard/sound/lifetime knobs.
 const FAILSAFE_DESKTOP_POLICY: DesktopSessionPolicy = {
   clipboard: { hostToViewer: false, viewerToHost: false },
+  audio: { hostToViewer: false },
   idleTimeoutMinutes: 5,
   maxSessionDurationHours: 8,
 };
@@ -531,6 +539,7 @@ export async function resolveDesktopSessionPolicy(deviceId: string): Promise<Des
       hostToViewer: clamped.clipboardHostToViewer,
       viewerToHost: clamped.clipboardViewerToHost,
     },
+    audio: { hostToViewer: clamped.audioHostToViewer },
     idleTimeoutMinutes: clamped.idleTimeoutMinutes,
     maxSessionDurationHours: clamped.maxSessionDurationHours,
   };
