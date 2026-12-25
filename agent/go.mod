@@ -1,6 +1,6 @@
 module github.com/breeze-rmm/agent
 
-go 1.26.12
+go 1.27.5
 
 require (
 	github.com/0xrawsec/golang-etw v1.6.2

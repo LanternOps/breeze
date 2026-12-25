@@ -4,7 +4,7 @@
 # and apps/api/Dockerfile, so dev and wt-stacks can publish rule sets. Without
 # it every rule save answers `precheckUnavailable` (services/yaraPrecheck.ts).
 # Tag must equal agent/go.mod's `go` directive (check-go-version-pins.sh).
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS yarac
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS yarac
 ARG TARGETOS
 ARG TARGETARCH
 ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0

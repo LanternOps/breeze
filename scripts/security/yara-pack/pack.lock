@@ -1,4 +1,4 @@
 # Built-in YARA pack version lock (#6263 W03b) — see README.md.
 # Bump version on ANY input change; build-pack.sh --print-inputs-hash gives inputs_sha256.
-version=6
-inputs_sha256=4349515cf4ce9470e700f054561d35c7f4e23262537e59ff9c08bf1773ebed8a
+version=7
+inputs_sha256=6b1fcfdb3c5667260b12a9a837ded91d62935dab40d38b2673f6fc35c0f10517
