@@ -518,6 +518,26 @@ export function matchesSoftwareRule(
   return true;
 }
 
+/**
+ * True when a rule limits this title to some versions, so other versions of it
+ * may be allowed. The vendor is not compared: publishers rename themselves
+ * between versions, and a wrong "true" only cancels an uninstall that the next
+ * pass decides again.
+ */
+export function titleHasVersionRule(
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  title: { name?: string },
+): boolean {
+  const name = title.name?.trim();
+  if (!name) return false;
+  return (rules.software ?? []).some((rule) =>
+    Boolean(rule.minVersion || rule.maxVersion)
+    && matchesSoftwareRule(
+      { name, version: null, vendor: null, catalogId: null },
+      { ...rule, vendor: undefined, minVersion: undefined, maxVersion: undefined },
+    ));
+}
+
 export function evaluateSoftwareInventory(
   mode: typeof softwarePolicies.$inferSelect.mode,
   rules: SoftwarePolicyRulesDefinition,
