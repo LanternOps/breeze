@@ -503,6 +503,7 @@ suite software sources apps/api/src/routes/devices.ts
 # softwareRemovalAtomicity.integration.test.ts records the pushes there
 suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
+suite software sources apps/api/src/services/deviceActionCommandRevalidation.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
 suite software sources apps/api/src/services/deviceLifecycle.ts

@@ -50,7 +50,7 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
 import type { KeepRemovingResult, SoftwareRemovalRunResult } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
-  deviceCommands, deviceGroupMemberships, deviceGroups, devices, softwareComplianceStatus, softwareInventory, softwarePolicies,
+  configurationPolicies, deviceCommands, deviceGroupMemberships, deviceGroups, devices, softwareComplianceStatus, softwareInventory, softwarePolicies,
   softwareRemovalRuns, softwareRemovalRunTargets,
 } from '../../db/schema';
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
@@ -419,7 +419,8 @@ describe('Keep removing on a title whose automatic uninstall is held', () => {
     const f = await seed();
     const d = await f.device(f.siteA, 'keep');
     await getTestDb().update(devices).set({ status: 'offline' }).where(eq(devices.id, d.id));
-    // The seeded policy is not linked; the list Keep removing arms is.
+    // Only the list Keep removing arms decides on the device.
+    await getTestDb().delete(configurationPolicies).where(eq(configurationPolicies.id, f.configId));
     await getTestDb().delete(softwarePolicies).where(eq(softwarePolicies.id, f.policyId));
     const { policyId } = await ok<KeepRemovingResult>(await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] }));
     const row = async () => (await getTestDb().select().from(softwareComplianceStatus).where(eq(softwareComplianceStatus.deviceId, d.id)))[0]!;

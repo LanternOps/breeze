@@ -87,6 +87,13 @@ export type ClaimCancelReason =
    */
   | typeof ALL_PATCHES_LEFT_OUT_BY_DECISION
   /**
+   * An automatic software policy uninstall that the policy would not queue
+   * now: it no longer applies to the device or no longer removes the title, or
+   * the device no longer reports that version
+   * (services/softwareUninstallRevalidation.ts).
+   */
+  | 'removal_no_longer_applies'
+  /**
    * #12321: the row carries the server-only BitLocker-suspend key without the
    * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
    * device no longer Windows (services/restartSuspendFence.ts). Covers a row
@@ -378,7 +385,11 @@ export type CommandRevalidationRow = {
    * Never outlives the batch. Absent: the row reads for itself.
    */
   requestersOnDevice?: Map<string, Promise<RequesterOnDevice | null>>;
+  /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
+  policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
+/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
+export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
@@ -406,6 +417,8 @@ export type CommandRevalidationCancel = {
   readonly detail: Readonly<Record<string, unknown>>;
   readonly recordReasonOnOwner?: true;
   readonly narrowedPayload?: Readonly<Record<string, unknown>>;
+  /** What a person reads as the command's error; the reason code when absent. */
+  readonly error?: string;
 };
 /**
  * Deliver the command with this payload instead of the stored one: a part of it
@@ -898,6 +911,7 @@ export async function partitionClaimable(
     rows.flatMap((r) => (r.type === 'caller_verify' ? [r.id] : [])),
   ));
   const requestersOnDevice: NonNullable<CommandRevalidationRow['requestersOnDevice']> = new Map();
+  const policyRemovalsOnDevice: NonNullable<CommandRevalidationRow['policyRemovalsOnDevice']> = new Map();
   // One trust read per batch, on this transaction, and only if some row is
   // actually gated — never a nested connection per row.
   const assertTrusted = createDeviceExecuteBatchGate(device.id, () => readOrgTrustSnapshot(tx, device.orgId));
@@ -1091,6 +1105,7 @@ export async function partitionClaimable(
       payload: row.payload,
       createdBy: row.createdBy,
       requestersOnDevice,
+      policyRemovalsOnDevice,
     };
     let revalidation: CommandRevalidationResult;
     try {
@@ -1125,6 +1140,7 @@ export async function partitionClaimable(
           detail: revalidation.detail,
           ...(revalidation.recordReasonOnOwner ? { recordReasonOnOwner: true as const } : {}),
           ...(revalidation.narrowedPayload ? { narrowedPayload: revalidation.narrowedPayload } : {}),
+          ...(revalidation.error ? { error: revalidation.error } : {}),
         });
         continue;
       }
