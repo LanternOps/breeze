@@ -93,7 +93,7 @@ func TestPatchScanCommandOnAMacWithoutItsUpdateServer(t *testing.T) {
 	for _, source := range []string{"", "apple"} {
 		rec := &recordedRequests{}
 		h := newInventoryHeartbeat(t, rec)
-		h.patchMgr = patching.NewPatchManager(patching.NewAppleSoftwareUpdateProvider())
+		h.patchMgr = patching.NewPatchManager(new(patching.AppleSoftwareUpdateProvider))
 		useMacUpdateTools(t, "Software Update Tool\n\nFinding available software\n"+offline, 0, true)
 
 		res := handlePatchScan(h, scanCommand(source))

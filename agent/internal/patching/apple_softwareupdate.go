@@ -19,11 +19,15 @@ const swVersTimeout = 10 * time.Second
 //
 // Like apt.go, its files carry no build tag, so that their tests run on every CI
 // platform. Only defaults_darwin.go registers it.
-type AppleSoftwareUpdateProvider struct{}
+type AppleSoftwareUpdateProvider struct {
+	// answers reports whether a server of Apple answers this Mac
+	// (macOSServersBlocked). Without it nothing is claimed about them.
+	answers func(server string) bool
+}
 
 // NewAppleSoftwareUpdateProvider creates a new AppleSoftwareUpdateProvider.
 func NewAppleSoftwareUpdateProvider() *AppleSoftwareUpdateProvider {
-	return &AppleSoftwareUpdateProvider{}
+	return &AppleSoftwareUpdateProvider{answers: appleServerAnswers}
 }
 
 func (p *AppleSoftwareUpdateProvider) ID() string {
@@ -34,10 +38,18 @@ func (p *AppleSoftwareUpdateProvider) Name() string {
 	return "Apple Software Update"
 }
 
-// Scan lists the available updates (softwareUpdateListResult).
-func (p *AppleSoftwareUpdateProvider) Scan() ([]AvailablePatch, error) {
+// listSoftwareUpdates runs the tool once (softwareUpdateListResult).
+func listSoftwareUpdates() ([]AvailablePatch, error) {
 	output, runErr := procspawn.Command("softwareupdate", "-l").CombinedOutput()
-	patches, err := softwareUpdateListResult(output, runErr)
+	return softwareUpdateListResult(output, runErr)
+}
+
+// Scan lists the available updates.
+func (p *AppleSoftwareUpdateProvider) Scan() ([]AvailablePatch, error) {
+	patches, err := listSoftwareUpdates()
+	if err == nil && !offersMacOS(patches) {
+		patches, err = p.checkNoMacOSUpdate(patches)
+	}
 	if len(patches) > 0 {
 		markAppleMajorUpgrades(patches, installedMacOSVersion())
 	}
