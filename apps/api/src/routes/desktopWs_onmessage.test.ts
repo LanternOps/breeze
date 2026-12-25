@@ -726,11 +726,25 @@ describe('desktopWs', () => {
       expect(delivered()).toHaveLength(before);
     });
 
-    it('keeps input that arrives while the ownership lease is being renewed', async () => {
+    it('delivers input at once while the ownership lease is being renewed', async () => {
       let finish!: () => void;
       testSharedLeases.renew.mockImplementationOnce((claim: any) =>
         new Promise((resolve) => { finish = () => resolve(claim); }));
       await vi.advanceTimersByTimeAsync(5_000);
+      await input({ type: 'key_down', key: 'a' });
+      await input({ type: 'key_up', key: 'a' });
+      expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+      finish();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(delivered()).toHaveLength(2);
+    });
+
+    it('keeps input that arrives after the lease deadline until the renewal answers', async () => {
+      let finish!: () => void;
+      testSharedLeases.renew.mockImplementationOnce((claim: any) =>
+        new Promise((resolve) => { finish = () => resolve(claim); }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      __activeDesktopSessionsForTest().get(SESSION_ID)!.safeForwardingUntilMonotonicMs = 0;
       await input({ type: 'key_down', key: 'a' });
       await input({ type: 'key_up', key: 'a' });
       expect(delivered()).toHaveLength(0);
