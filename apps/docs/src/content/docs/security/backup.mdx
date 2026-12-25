@@ -193,6 +193,8 @@ crontab -e
 
 `restore.sh` covers the same three components as `backup.sh`. To restore the `api_data` volume, use the `tar` command in [The `api_data` Volume](#the-api_data-volume). Do not restore `redis_data`.
 
+If the restored server runs beside the live one, for example to test a restore, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` in its `.env` before you start it. It knows the same device backups and would otherwise let them expire in the storage that the live server uses.
+
 ### Restoring into a new Postgres cluster
 
 Roles and role memberships belong to the Postgres cluster, not to a database, so a `pg_dump` does not contain them. Breeze uses three: `breeze_app` (the API request role), `breeze_audit_admin` (deletes append-only audit and evidence rows) and `breeze_search`. A restore into a new cluster, such as a Postgres 16 to 18 move, starts without them.

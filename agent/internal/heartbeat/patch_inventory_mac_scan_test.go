@@ -72,7 +72,7 @@ func TestSendPatchInventoryMacScan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recordedRequests{}
 			h := newInventoryHeartbeat(t, rec)
-			h.patchMgr = patching.NewPatchManager(patching.NewAppleSoftwareUpdateProvider())
+			h.patchMgr = patching.NewPatchManager(new(patching.AppleSoftwareUpdateProvider))
 			useMacUpdateTools(t, tc.output, tc.code, tc.history)
 
 			h.sendPatchInventory()

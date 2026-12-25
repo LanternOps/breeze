@@ -1475,6 +1475,13 @@ func (b *Broker) preferredDesktopSessionLocked() *Session {
 // of session-internal state.
 // Uses the atomic snapshot to avoid lock contention on the heartbeat hot path.
 func (b *Broker) TCCStatus() *ipc.TCCStatus {
+	_, status := b.TCCStatusSession()
+	return status
+}
+
+// TCCStatusSession is TCCStatus together with the session that reported it
+// (nil, nil when none has).
+func (b *Broker) TCCStatusSession() (*Session, *ipc.TCCStatus) {
 	// Prefer the full atomic snapshot — it has all three fields populated
 	// (sessions, byIdentity, consoleUser), so passing it to snapshot-based
 	// helpers like preferredDesktopSessionFromSnap is safe even as those
@@ -1493,7 +1500,7 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 	if preferred := preferredDesktopSessionFromSnap(snap); preferred != nil {
 		if tcc := preferred.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return preferred, &cp
 		}
 	}
 
@@ -1503,17 +1510,17 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 		}
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
 
 	for _, s := range snap.sessions {
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // BroadcastNotification sends a desktop notification to one connected session per

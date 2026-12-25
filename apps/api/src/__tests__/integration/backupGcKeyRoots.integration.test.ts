@@ -101,6 +101,10 @@ runDb('per-root GC: each root reclaims only its own garbage, never across roots 
     await insertSnapshot(orgA, 'a1', identity, LEGACY);
     await insertSnapshot(orgB, 'b1', identity, P);
     await db.insert(backupSnapshotRetirements).values({
+      orgId: orgA.orgId, configId: orgA.configId, deviceId: orgA.deviceId, snapshotId: 'a2', storageIdentity: identity,
+      backupType: 'file', reason: 'expired', retiredAt: new Date(), ...LEGACY,
+    });
+    await db.insert(backupSnapshotRetirements).values({
       orgId: orgB.orgId, configId: orgB.configId, deviceId: orgB.deviceId, snapshotId: 'b2', storageIdentity: identity,
       backupType: 'file', reason: 'expired', retiredAt: new Date(), ...P,
     });
@@ -109,7 +113,7 @@ runDb('per-root GC: each root reclaims only its own garbage, never across roots 
   // Org A, legacy root.
   s3.put(bucket, 'snapshots/a1/manifest.json', manifest(['snapshots/a1/files/a.dat']), old);
   s3.put(bucket, 'snapshots/a1/files/a.dat', 'a', old);
-  s3.put(bucket, 'snapshots/a2/manifest.json', manifest(['snapshots/a2/files/x.dat']), old); // old orphan, no row
+  s3.put(bucket, 'snapshots/a2/manifest.json', manifest(['snapshots/a2/files/x.dat']), old); // retired
   s3.put(bucket, 'snapshots/a2/files/x.dat', 'x', old);
   // Org B, prefixed root.
   s3.put(bucket, 'orgB/snapshots/b1/manifest.json', manifest(['snapshots/b1/files/b.dat']), old);
@@ -286,8 +290,7 @@ runDb('per-root GC: an org whose destination writes a prefix and has no legacy r
 
   s3.put(bucket, 'orgC/snapshots/c1/manifest.json', manifest(['snapshots/c1/files/a.dat']), old);
   s3.put(bucket, 'orgC/snapshots/c1/files/a.dat', 'a', old);
-  // An old, row-less group under the prefix: org C's own garbage.
-  s3.put(bucket, 'orgC/snapshots/c9/manifest.json', manifest(['snapshots/c9/files/x.dat']), old);
+  // An old upload under the prefix that never finished: org C's own garbage.
   s3.put(bucket, 'orgC/snapshots/c9/files/x.dat', 'x', old);
   // An old, row-less group at the bucket root, which org C neither recorded nor writes.
   s3.put(bucket, 'snapshots/z9/manifest.json', manifest(['snapshots/z9/files/z.dat']), old);

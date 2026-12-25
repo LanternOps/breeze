@@ -39,7 +39,10 @@ func (f *fakeApt) key(e aptExec) string {
 
 func (f *fakeApt) run(e aptExec) ([]byte, error) {
 	f.calls = append(f.calls, e)
-	r := f.responses[f.key(e)]
+	r, ok := f.responses[f.key(e)]
+	if !ok && f.key(e) == "policy" {
+		r.out = []byte(aptPolicyWith("500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages"))
+	}
 	return r.out, r.err
 }
 
@@ -84,8 +87,8 @@ func TestAptScanRefreshesIndexBeforeListing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Scan() error = %v", err)
 	}
-	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
-		t.Fatalf("calls = %v, want [update list]", got)
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
+		t.Fatalf("calls = %v, want [update list policy]", got)
 	}
 	update := f.calls[0]
 	if !containsSeq(update.Args, "-o", fmt.Sprintf("DPkg::Lock::Timeout=%d", aptUpdateLockWaitSeconds)) {
@@ -197,7 +200,7 @@ func TestAptScanReusesOwnRecentRefresh(t *testing.T) {
 			t.Fatalf("Scan() #%d error = %v", i, err)
 		}
 	}
-	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "list"}) {
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy", "list", "policy"}) {
 		t.Fatalf("calls = %v, want one refresh across two scans", got)
 	}
 }
@@ -374,17 +377,15 @@ func TestAptScanClassifiesSecurityPocket(t *testing.T) {
 
 // The outputs below were taken from apt 1.0 (Ubuntu 14.04), 1.2 (16.04), 2.4
 // (22.04), 2.6 (Debian 12), 2.8 (Ubuntu 24.04) and 3.0 (Debian 13).
-const (
-	aptNothingToUpgrade = "Listing...\n"
+const aptNothingToUpgrade = "Listing...\n"
 
-	// Without a source apt-get update succeeds, and there is only the list of
-	// the installed packages.
-	aptPolicyNoSource = "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\nPinned packages:\n"
-)
-
-// aptPolicyWith is the answer of apt-cache policy with these indexes.
+// aptPolicyWith is the answer of apt-cache policy for a package with these indexes.
 func aptPolicyWith(indexes ...string) string {
-	return "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\n" + strings.Join(indexes, "") + "Pinned packages:\n"
+	version, own := " *** 14 500\n", ""
+	for _, index := range indexes {
+		own += "        " + index + "\n"
+	}
+	return "bash:\n  Installed: 14\n  Candidate: 14\n  Version table:\n" + version + own + "        100 /var/lib/dpkg/status\n"
 }
 
 // A machine with nothing to upgrade stays a clean scan with every kind of
@@ -395,28 +396,29 @@ func TestAptScanNothingToUpgrade(t *testing.T) {
 		name, update, policy string
 	}{
 		// The same with sources in sources.list and in deb822 files.
-		{name: "Ubuntu", update: ubuntuUpdate, policy: aptPolicyWith(
-			" 500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\n     release v=24.04,o=Ubuntu,a=noble-security,n=noble,l=Ubuntu,c=main,b=amd64\n     origin security.ubuntu.com\n",
-			" 500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n     release v=24.04,o=Ubuntu,a=noble,n=noble,l=Ubuntu,c=main,b=amd64\n     origin archive.ubuntu.com\n")},
-		{name: "Debian", update: "Hit:1 http://deb.debian.org/debian stable InRelease\nReading package lists...\n", policy: aptPolicyWith(
-			" 500 http://deb.debian.org/debian stable/main amd64 Packages\n     release v=13.8,o=Debian,a=stable,n=trixie,l=Debian,c=main,b=amd64\n     origin deb.debian.org\n")},
+		{name: "Ubuntu", update: ubuntuUpdate, policy: aptPolicyWith("500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages")},
+		{name: "Debian", update: "Hit:1 http://deb.debian.org/debian stable InRelease\nReading package lists...\n",
+			policy: aptPolicyWith("500 http://deb.debian.org/debian stable/main amd64 Packages")},
+		{name: "only an older version in the source", update: ubuntuUpdate,
+			policy: aptPolicyWith() + "     13 500\n        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n"},
 		{name: "mirror in a directory", update: "Get:1 file:/repo ./ InRelease\nIgn:1 file:/repo ./ InRelease\nGet:3 file:/repo ./ Packages [156 B]\nReading package lists...\n",
-			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+			policy: aptPolicyWith("500 file:/repo ./ Packages")},
 		{name: "mirror in a directory, apt 1.0", update: "Reading package lists...\n",
-			policy: aptPolicyWith(" 500 file:/repo/ ./ Packages\n")},
+			policy: aptPolicyWith("500 file:/repo/ ./ Packages")},
+		{name: "mirror in a directory without a component", update: "Reading package lists...\n",
+			policy: aptPolicyWith("500 file:/repo  Packages")},
 		{name: "copied mirror", update: "Reading package lists...\n",
-			policy: aptPolicyWith(" 500 copy:/repo local/main arm64 Packages\n     release c=main,b=arm64\n")},
-		// A preference changes the priorities and pins one package.
+			policy: aptPolicyWith("500 copy:/repo local/main arm64 Packages")},
 		{name: "pinned to a negative priority", update: ubuntuUpdate,
-			policy: "Package files:\n  -1 /var/lib/dpkg/status\n     release a=now\n  -1 copy:/repo local/main arm64 Packages\n     release c=main,b=arm64\nPinned packages:\n     demo -> 1.0 with priority 1001\n"},
+			policy: aptPolicyWith("-1 copy:/repo local/main arm64 Packages")},
 		// apt tries every compression of an index in a directory, gives an error
 		// for each it does not find, and then reads the one that is there.
 		{name: "mirror in a directory with one Packages.gz, apt 3.0",
 			update: "Ign:1 file:/repo ./ InRelease\nIgn:2 file:/repo ./ Release\nGet:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages [156 B]\nReading package lists...\nW: Symlinking file  to /var/lib/apt/lists/partial/_repo_._Packages.xz failed - pkgAcqIndex::StageDownloadDone (2: No such file or directory)\n",
-			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+			policy: aptPolicyWith("500 file:/repo ./ Packages")},
 		{name: "the same with an unchanged index",
 			update: "Get:3 file:/repo ./ Packages\nHit:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages [156 B]\nHit:3 file:/repo ./ Packages\nReading package lists...\n",
-			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+			policy: aptPolicyWith("500 file:/repo ./ Packages")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeApt{responses: map[string]fakeAptResponse{
@@ -428,6 +430,11 @@ func TestAptScanNothingToUpgrade(t *testing.T) {
 			}
 			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
 				t.Fatalf("calls = %v", got)
+			}
+			// Not base-files or libc6: Linux Mint and KDE neon have their own of the
+			// first, Raspberry Pi of the second, in a source beside the system's.
+			if policy := f.calls[2]; !slices.Equal(policy.Args, []string{"policy", "bash", "coreutils", "perl-base", "util-linux"}) {
+				t.Fatalf("policy arguments = %v", policy.Args)
 			}
 			if policy := f.calls[2]; !envHas(policy.Env, "LC_ALL=C") || policy.Combined || policy.Timeout <= 0 {
 				t.Fatalf("policy exec = %+v, want stdout only, in English, with a timeout", policy)
@@ -445,10 +452,13 @@ func TestAptScanWithoutASourceIsNotClean(t *testing.T) {
 		message string
 	}{
 		// The same for no sources at all, every line commented out, "Enabled: no"
-		// in a deb822 file, and only deb-src lines.
-		{name: "no source", policy: fakeAptResponse{out: []byte(aptPolicyNoSource)}, message: "no package source"},
-		{name: "no source, with a preference", message: "no package source",
-			policy: fakeAptResponse{out: []byte("Package files:\n  -1 /var/lib/dpkg/status\n     release a=now\nPinned packages:\n     demo -> 1.0 with priority 1001\n")}},
+		// in a deb822 file, only deb-src lines, and only sources of others, such as
+		// Docker's.
+		{name: "no source has it", policy: fakeAptResponse{out: []byte(aptPolicyWith())}, message: "no package source carries the operating system"},
+		// The version of a package can be a number too.
+		{name: "older version without a source", message: "no package source carries the operating system",
+			policy: fakeAptResponse{out: []byte(aptPolicyWith() + "     13 -1\n        100 /var/lib/dpkg/status\n")}},
+		{name: "not installed and in no source", policy: fakeAptResponse{}, message: "no package source carries the operating system"},
 		{name: "lookup failed", policy: fakeAptResponse{err: errors.New("exit status 100")}, message: "exit status 100"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -469,20 +479,27 @@ func TestAptScanWithoutASourceIsNotClean(t *testing.T) {
 	}
 }
 
-// A machine with updates costs no command it did not cost before, and neither
-// does one whose refresh failed: that scan is degraded already.
+// Docker's source can have an update when it is the only one left. A complete
+// scan with this one update would clear those of the system.
+func TestAptScanUpdatesOfOtherSourcesOnlyAreNotComplete(t *testing.T) {
+	f := &fakeApt{responses: map[string]fakeAptResponse{
+		"list":   {out: []byte("Listing...\ndocker-ce/noble 5:29.1.0 amd64 [upgradable from: 5:29.0.0]\n")},
+		"policy": {out: []byte(aptPolicyWith())},
+	}}
+	patches, covered, err := NewPatchManager(newTestApt(f, nil)).ScanWithCoverage()
+	if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 1 {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want one update and a degraded scan", patches, covered, err)
+	}
+}
+
+// A scan whose refresh failed is degraded already.
 func TestAptScanLooksForASourceOnlyWhenNeeded(t *testing.T) {
-	for name, responses := range map[string]map[string]fakeAptResponse{
-		"updates":        {"list": {out: []byte(aptUpgradableOutput)}},
-		"refresh failed": {"update": {err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeApt{responses: responses}
-			_, _ = newTestApt(f, nil).Scan()
-			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
-				t.Fatalf("calls = %v, want [update list]", got)
-			}
-		})
+	f := &fakeApt{responses: map[string]fakeAptResponse{
+		"update": {err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)},
+	}}
+	_, _ = newTestApt(f, nil).Scan()
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
+		t.Fatalf("calls = %v, want [update list]", got)
 	}
 }
 

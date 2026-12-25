@@ -77,6 +77,11 @@ func noticeHeartbeatAt(t *testing.T, clock prompthost.Clock, enabled []string, p
 	}
 	broker := newTestBrokerWithSessions(t, sessions...)
 	h := &Heartbeat{sessionBroker: broker}
+	// The helper's report alone, whatever this machine's own grants are; a
+	// test about the agent's Full Disk Access sets it (stubMacFDA).
+	origFDA := macFDA
+	macFDA.applies = false
+	t.Cleanup(func() { macFDA = origFDA })
 	h.promptHost = prompthost.New(prompthost.Deps{Broker: prompthost.NewBrokerDirectory(broker), Clock: clock})
 	promptkinds.Register(h.promptHost)
 	broker.SetPromptSink(h.promptHost)

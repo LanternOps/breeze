@@ -18,6 +18,11 @@ var chocoSourceFailedMessages = []string{"Unable to connect to source", "Error r
 // parseChocoOutdated reads the output of `choco outdated -r`: a line
 // "name|installed|available|pinned" for each package. When a source gave no
 // answer the packages that were read come with a *ScanDegradedError.
+//
+// A package that choco did not find in any source is listed with its own version
+// as the available one, and so is every package of a source that gave no answer.
+// Such a line is no update. Reported as one it takes the place of the open update
+// on the server, which then counts the installed version as the newest.
 func parseChocoOutdated(output []byte) ([]AvailablePatch, error) {
 	scanner := newPatchScanner(output)
 	patches := []AvailablePatch{}
@@ -34,7 +39,7 @@ func parseChocoOutdated(output []byte) ([]AvailablePatch, error) {
 		if len(parts) < 3 {
 			continue
 		}
-		if !validChocoPkgName.MatchString(parts[0]) {
+		if !validChocoPkgName.MatchString(parts[0]) || parts[1] == parts[2] {
 			continue
 		}
 

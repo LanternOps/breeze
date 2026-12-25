@@ -418,6 +418,10 @@ It is recommended to test the restore procedure at least once per month.
                            --config /path/to/latest/config_*.tar.gz.enc
    ```
 
+   The restored configuration points at the live backup storage. Before you start any
+   Breeze service here, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` in its `.env`. Otherwise
+   this copy lets device backups expire in the storage that production uses.
+
 4. **Verify the application works:**
    ```bash
    # Check device count matches production

@@ -182,6 +182,24 @@ describe('the version limit', () => {
     expect(result).toMatchObject({ prunedByMaxVersions: 2, skippedNewestComplete: 1 });
   });
 
+  it('leaves the files and the system image of a server whose databases alone fill it, night after night', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, {
+      selections: { ...FILES, ...SQL_SERVER, system_image: { enabled: true } }, retention: { maxVersions: 5 },
+    });
+    const databases = ['A', 'B', 'C', 'D', 'E'];
+    for (const night of [1, 2, 3]) {
+      if (night > 1) await daysLater(t.orgId, 1);
+      // The databases finish last, as on a real server.
+      await addSnapshot(t, `files${night}`, { ageDays: 0.5, expired: false, link });
+      await addSnapshot(t, `image${night}`, { ageDays: 0.4, expired: false, link, mode: 'system_image', snapshot: { backupType: 'system_image' } });
+      for (const [i, db] of databases.entries()) {
+        await addSnapshot(t, `${db}${night}`, { ageDays: 0.3 - i / 100, expired: false, link, mode: i ? null : 'mssql', metadata: sqlDatabase(db) });
+      }
+      expect((await cleanUp(t)).left).toEqual([...[...databases].reverse().map((db) => `${db}${night}`), `image${night}`, `files${night}`]);
+    }
+  });
+
   it('counts no slot for an expired one that is kept', async () => {
     const t = await seedRetentionTenant();
     const { linkId: link } = await addBackupPolicy(t, { retention: { maxVersions: 2 } });

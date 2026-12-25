@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { getKeyboardLockApi, shouldLockKeyboard, createKeyboardLockController, type KeyboardLockApi } from './keyboardLock';
 
 function fakeApi(lockImpl: () => Promise<void> = async () => {}) {
@@ -144,14 +144,54 @@ describe('keyboard lock controller', () => {
       expect(api.lock).not.toHaveBeenCalled();
     });
 
-    it('forgets the keys when the focus goes, as their release is not seen', async () => {
-      const api = fakeApi();
-      const c = createKeyboardLockController(api);
-      c.noteModifiers({ ...none, altKey: true });
-      c.noteModifiers(null);
-      c.sync(true);
-      await flush();
-      expect(api.lock).toHaveBeenCalledTimes(1);
+    describe('after the focus was away', () => {
+      beforeEach(() => { vi.useFakeTimers(); });
+      afterEach(() => { vi.useRealTimers(); });
+      const returned = () => {
+        const api = fakeApi();
+        const c = createKeyboardLockController(api);
+        c.noteModifiers({ ...none, altKey: true });
+        c.noteModifiers(null);
+        c.sync(true);
+        return { api, c };
+      };
+
+      it('waits for an event that says the keys are up', () => {
+        const { api, c } = returned();
+        expect(api.lock).not.toHaveBeenCalled();
+        c.noteModifiers({ ...none, metaKey: true });
+        vi.advanceTimersByTime(5000);
+        expect(api.lock).not.toHaveBeenCalled();
+        c.noteModifiers(none);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('locks after a short time when no event comes', () => {
+        const { api } = returned();
+        vi.advanceTimersByTime(499);
+        expect(api.lock).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('starts the wait again when the focus went once more', () => {
+        const { api, c } = returned();
+        vi.advanceTimersByTime(400);
+        c.sync(false);
+        c.noteModifiers(null);
+        c.sync(true);
+        vi.advanceTimersByTime(400);
+        expect(api.lock).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(100);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('takes no lock after the session ended in that time', () => {
+        const { api, c } = returned();
+        c.release();
+        vi.advanceTimersByTime(5000);
+        expect(api.lock).not.toHaveBeenCalled();
+      });
     });
 
     it('does not ask again on every key after a refused lock', async () => {

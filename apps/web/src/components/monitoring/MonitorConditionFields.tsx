@@ -65,7 +65,7 @@ export default function MonitorConditionFields(props: MonitorConditionFieldsProp
 function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFieldsProps) {
   const { t } = useTranslation('monitoring');
   const fieldTestId = testIdFor ?? ((key: string) => `condition-field-${key}`);
-  const { register, watch, setValue, formState: { errors } } = useFormContext<FieldValues>();
+  const { register, watch, setValue, formState: { errors, isSubmitted } } = useFormContext<FieldValues>();
   const fields = MONITOR_KIND_FIELDS[kind];
 
   // `name` is a dotted react-hook-form path (`condition`, or
@@ -345,25 +345,18 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               step={field.step ?? (field.kind === 'number' ? 1 : undefined)}
               aria-describedby={hintId}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register(
-                path,
-                field.kind === 'number'
-                  // `valueAsNumber` turns an emptied field into NaN, not
-                  // undefined — for an `optional()` condition field (most of
-                  // them), that serializes as `condition.<key>: null`, which
-                  // the wire schema rejects (optional accepts an ABSENT key,
-                  // not an explicit null), surfacing only as a generic
-                  // "Save failed" banner with no field pointed at. Map an
-                  // empty value to undefined so JSON.stringify drops the key
-                  // entirely, same as never having touched the field.
-                  // react-hook-form also runs `setValueAs` over the
-                  // registered default (not only live DOM events) — a kind
-                  // whose default condition omits this optional key mounts
-                  // it as `undefined`, which must stay undefined rather than
-                  // become `Number(undefined)` (NaN).
-                  ? { setValueAs: (v: string | number | undefined) => (v === '' || v == null ? undefined : Number(v)) }
-                  : {},
-              )}
+              // Controlled, not registered. react-hook-form shows the form's
+              // default for a registered field without a value, so after a change
+              // of kind an optional field showed the value of the kind the form
+              // opened with (CPU: 5 minutes) while the save left it out.
+              value={(conditionValues[field.key] as string | number | undefined) ?? ''}
+              onChange={(e) => {
+                const text = e.target.value;
+                // An emptied number is absent: the schema refuses an explicit null
+                // for an `optional()` field, and `Number('')` would be 0.
+                const next = field.kind !== 'number' ? text : text === '' ? undefined : Number(text);
+                setValue(path, next, { shouldDirty: true, shouldValidate: isSubmitted });
+              }}
             />
             {hint}
             {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}

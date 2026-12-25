@@ -15,12 +15,14 @@ macOS gates access to the screen, input events, and protected files behind per-a
 | Permission | Binary | Used For | How to Grant |
 |---|---|---|---|
 | **Full Disk Access** | `/usr/local/bin/breeze-agent` or `/Library/Breeze/bin/breeze-agent` (see [agent path](#agent-path-usrlocalbin-or-librarybreezebin)), `/usr/local/bin/breeze-desktop-helper` | System data collection, backup features | MDM PPPC profile (zero-touch) or manual System Settings grant |
-| **Accessibility** | `/usr/local/bin/breeze-agent` or `/Library/Breeze/bin/breeze-agent` (see [agent path](#agent-path-usrlocalbin-or-librarybreezebin)), `/usr/local/bin/breeze-desktop-helper` | Remote input (mouse and keyboard) during remote desktop sessions | MDM PPPC profile (zero-touch) or manual System Settings grant |
+| **Accessibility** | `/usr/local/bin/breeze-desktop-helper` | Remote input (mouse and keyboard) during remote desktop sessions | MDM PPPC profile (zero-touch) or manual System Settings grant |
 | **Screen Recording** | `/usr/local/bin/breeze-desktop-helper` | Remote desktop screen capture | **User approval only.** MDM cannot pre-grant it -- a PPPC profile can only allow standard (non-admin) users to approve it themselves, via the `ScreenCapture` service's `AllowStandardUserToSetSystemService` authorization (macOS 11+) |
 
 <Aside type="note">
   Apple does not permit MDM to silently grant Screen Recording. The best available automation is the `AllowStandardUserToSetSystemService` key, which lets a logged-in standard user click **Allow** without needing admin credentials. The end user still has to approve the prompt once.
 </Aside>
+
+The terminal installer ends with this list and the two program paths it used on that Mac. It cannot grant anything itself.
 
 ## Agent Path: /usr/local/bin or /Library/Breeze/bin
 
@@ -200,11 +202,31 @@ Without an MDM, grant the permissions on the device under **System Settings > Pr
 
 1. **Full Disk Access** -- open **Privacy & Security > Full Disk Access**, click **+**, press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> in the file picker, and add `/usr/local/bin/breeze-desktop-helper` plus the agent binary at whichever path it runs from -- `/usr/local/bin/breeze-agent` on most Macs, or `/Library/Breeze/bin/breeze-agent` if it has moved (see [Agent Path](#agent-path-usrlocalbin-or-librarybreezebin)). Run `ls /Library/Breeze/bin/breeze-agent` first if you are not sure which one applies.
 
-2. **Accessibility** -- open **Privacy & Security > Accessibility** and add the same two binaries.
+2. **Accessibility** -- open **Privacy & Security > Accessibility** and enable `breeze-desktop-helper` (add `/usr/local/bin/breeze-desktop-helper` with **+** if it is not listed). The agent itself does not need this permission.
 
 3. **Screen Recording** -- open **Privacy & Security > Screen & System Audio Recording** (labeled **Screen Recording** on macOS 12-14) and enable `breeze-desktop-helper`. The helper never captures the screen to check this permission, so it may not appear in the list until you add it with **+** (`/usr/local/bin/breeze-desktop-helper`). On macOS 12-15 the helper asks macOS for the grant once a day while it is missing, and a remote desktop connection is refused (with a `missing_permission` reason in the console) until it is granted; on macOS 26 the first connection is allowed and its own capture decides.
 
 </Steps>
+
+### What the user sees on the Mac
+
+After sign-in the Mac asks for what is missing:
+
+1. **Screen Recording** -- the macOS dialog, at most once a day while the permission is missing.
+2. **Accessibility** -- the macOS dialog, about two minutes later, because macOS shows only one of these dialogs at a time. While the permission is missing the helper asks up to three times in the first half hour, then at most once every 24 hours per user. It never asks once the permission is granted.
+3. **A Breeze message** that lists every missing permission and the programs that need it, with an **Open Settings** button. macOS has no dialog for Full Disk Access, so this message is the only one that names it. Screen Recording and Accessibility join the list about five minutes after macOS was first asked, so that the macOS dialogs come first. How it appears depends on whether the server has the agent's notices switched on. With them on, a notice about Full Disk Access can appear at once and is replaced by the full list. With them off, the helper waits and shows one dialog with the full list: once per user, closing after 60 seconds, followed by notifications for as long as anything is missing. The helper cannot see whether `breeze-agent` has Full Disk Access, so with the notices off check the console for that one.
+
+Right after a first install the first Breeze message can take about six minutes to appear. With the notices switched on, the full list can take about twelve minutes.
+
+After you switch a permission on, Breeze can need a few minutes to see it.
+
+A Screen Recording state that macOS 26 leaves unverified is not listed as missing.
+
+### Full Disk Access status in the console
+
+On macOS 13 and later the device shows Full Disk Access as granted only when **both** `breeze-desktop-helper` and `breeze-agent` have it. If it shows as missing although one of them is switched on, check the other one. On macOS 12 the helper cannot check its own grant, so the status is that of `breeze-agent`.
+
+### Restart after a change
 
 Changes to Full Disk Access take effect after the agent service restarts:
 

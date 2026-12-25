@@ -89,7 +89,7 @@ const sweepUnreferencedBackupObjectsMock = vi.fn(async () => {
   ctxState.events.push(`sweepUnreferencedBackupObjects@depth${ctxState.depth}`);
   return {
     deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-    retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+    retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
   };
 });
 vi.mock('./backupRetention', () => ({
