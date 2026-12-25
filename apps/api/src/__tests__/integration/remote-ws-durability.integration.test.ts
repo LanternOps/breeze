@@ -460,8 +460,8 @@ describe('a Redis partition disables forwarding before cleanup and before handov
 
       const renewal = await delta.send({ op: 'renewLocal', kind, sessionId });
 
-      // (a) Forwarding is off — and it went off inside `renew()` BEFORE the
-      //     Redis round trip, not as a consequence of any cleanup.
+      // (a) Forwarding is off — and it went off with the failed renewal, not
+      //     as a consequence of any cleanup.
       expect(renewal).toMatchObject({ ok: false, safeForwardingUntilMonotonicMs: 0 });
       expect(await delta.send({ op: 'probeForward', kind, sessionId }))
         .toMatchObject({ forwarded: false });
