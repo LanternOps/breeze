@@ -4,6 +4,7 @@ package hyperv
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"golang.org/x/sys/windows"
 )
 
 // InstantBootConfig configures an instant boot VM from a backup snapshot.
@@ -172,7 +174,7 @@ func InstantBoot(
 	}
 	slog.Info("instantboot: mounting and partitioning base VHDX")
 
-	driveLetter, err := mountAndPartitionVHDX(baseVHDX)
+	espVolume, driveLetter, err := mountAndPartitionVHDX(baseVHDX)
 	if err != nil {
 		result.Error = err.Error()
 		dismountVHDX(baseVHDX)
@@ -218,7 +220,7 @@ func InstantBoot(
 	}
 	slog.Info("instantboot: configuring boot loader")
 
-	if err := configureBootLoader(driveLetter); err != nil {
+	if err := configureBootLoader(espVolume, driveLetter); err != nil {
 		// A VM with no boot files is not an instant boot (#7494): fail before
 		// any VM exists, the same way as a missing boot-critical file — the
 		// deferred cleanup removes the restore directory.
@@ -329,21 +331,52 @@ func isBootCritical(sourcePath string) bool {
 	return false
 }
 
-// configureBootLoader runs the host's bcdboot (bcdbootCommand) to set up the
-// Windows boot loader on the mounted volume.
-func configureBootLoader(driveLetter string) error {
-	exe, args, err := bcdbootCommand(driveLetter)
+// configureBootLoader runs the host's bcdboot (bcdbootCommand) to copy the
+// restored Windows volume's boot files onto the EFI system partition. The
+// ESP has no drive letter for the rest of the restore (partitionVHDXScript);
+// it gets one only for this bcdboot run, the rebuild engine's pattern.
+func configureBootLoader(espVolume, driveLetter string) (err error) {
+	if _, err := os.Stat(driveLetter + `:\Windows`); err != nil {
+		return fmt.Errorf("restored Windows directory not found on %s: %w", driveLetter, err)
+	}
+	espLetter, release, err := assignTemporaryLetter(espVolume)
+	if err != nil {
+		return fmt.Errorf("assign a temporary drive letter to the ESP: %w", err)
+	}
+	defer func() {
+		if rerr := release(); rerr != nil && err == nil {
+			err = fmt.Errorf("release the ESP's temporary drive letter %s: %w", espLetter, rerr)
+		}
+	}()
+	exe, args, err := bcdbootCommand(espLetter, driveLetter)
 	if err != nil {
 		return fmt.Errorf("bcdboot: %w", err)
 	}
-	winDir := args[0]
-	if _, err := os.Stat(winDir); err != nil {
-		return fmt.Errorf("Windows directory not found on %s: %w", driveLetter, err)
-	}
-
-	// bcdboot populates the EFI System Partition boot files.
 	if out, err := procspawn.Command(exe, args...).CombinedOutput(); err != nil {
 		return bcdbootFailure(exe, out, err)
 	}
 	return nil
+}
+
+// assignTemporaryLetter mounts a volume (\\?\Volume{GUID}\) at the first free
+// letter from Z down to D and returns that letter and the function that
+// removes it again.
+func assignTemporaryLetter(volume string) (string, func() error, error) {
+	if !volumeGUIDPath.MatchString(volume) {
+		return "", nil, fmt.Errorf("invalid volume path %q", volume)
+	}
+	volP, err := windows.UTF16PtrFromString(volume)
+	if err != nil {
+		return "", nil, err
+	}
+	for c := 'Z'; c >= 'D'; c-- {
+		dirP, err := windows.UTF16PtrFromString(string(c) + `:\`)
+		if err != nil {
+			return "", nil, err
+		}
+		if windows.SetVolumeMountPoint(dirP, volP) == nil {
+			return string(c), func() error { return windows.DeleteVolumeMountPoint(dirP) }, nil
+		}
+	}
+	return "", nil, errors.New("no free drive letter Z..D")
 }
