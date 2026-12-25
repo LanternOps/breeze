@@ -17,11 +17,13 @@ const TRANSIENT_SQLSTATE_CLASSES = new Set(['08', '53', '57', '58']);
 /** True for failures of the database/driver rather than of the work itself:
  * the SQLSTATE classes above, idle-in-transaction timeout (25P03), and any
  * non-SQLSTATE code (driver/socket level: ECONNRESET, CONNECTION_CLOSED,
- * CONNECT_TIMEOUT, ...). Callers must not record such a failure against a
+ * CONNECT_TIMEOUT, ...) except TRANSACTION_ROLLED_BACK: postgres.js 4 raises
+ * that when the server answers COMMIT with ROLLBACK, so something in the
+ * transaction failed and it is a real failure, never transient. Callers must not record such a failure against a
  * tenant's site as if its data were at fault. */
 export function transientTopologyInfrastructureError(error: unknown): boolean {
   const code = pgErrorCode(error);
-  if (!code) return false;
+  if (!code || code === 'TRANSACTION_ROLLED_BACK') return false;
   if (!/^[0-9A-Z]{5}$/.test(code)) return true;
   return code === '25P03' || TRANSIENT_SQLSTATE_CLASSES.has(code.slice(0, 2));
 }

@@ -491,9 +491,8 @@ describe('start-up policy pass', () => {
       await probe`SELECT pg_terminate_backend(${pid})`;
       await marker.end({ timeout: 1 });
       const o = await handle.done;
-      // postgres.js rejects the statement when the socket closes after the
-      // FATAL, so the outcome carries the driver's code, not the server's 57P01.
-      expect(o).toMatchObject({ status: 'failed', stage: 'list', sqlstate: null, message: expect.stringMatching(/CONNECTION_CLOSED/) });
+      // postgres.js 4 rejects the statement with the server's FATAL.
+      expect(o).toMatchObject({ status: 'failed', stage: 'list', sqlstate: '57P01' });
       expect(logger.lines).toEqual([expect.stringMatching(/^\[policy-predicates\] failed \{"stage":"list"/)]);
       // The driver opened no second session (it reconnects silently for a
       // statement sent after a close). Exited backends flush their statistics

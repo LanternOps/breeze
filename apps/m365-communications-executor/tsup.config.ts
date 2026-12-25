@@ -8,5 +8,6 @@ export default defineConfig({
   },
   format: ['cjs'],
   dts: false,
-  noExternal: [/^@breeze\//],
+  // postgres 4 is ESM-only: bundle it so esbuild's __toESM interop keeps `.default` callable
+  noExternal: [/^@breeze\//, 'postgres'],
 });

@@ -8,20 +8,10 @@
  * follow-up queries) and (b) the outer begin() does NOT re-throw the handled
  * error when the callback resolves?
  *
- * SOURCE ANALYSIS (postgres@3.4.9, src/index.js):
- *   - begin() → scope(connection, fn) [~line 251]. EACH scope() call creates
- *     its own `Sql(handler)` instance with a CLOSURE-SCOPED `uncaughtError`,
- *     and its handler records errors only for queries issued through that
- *     scope's sql instance: `q.catch(e => uncaughtError || (uncaughtError = e))`
- *     [~292].
- *   - `sql.savepoint(fn)` → scope(c, fn, 's<N>') [~283-288]: emits
- *     `savepoint sN`, and on error runs `rollback to sN` [~266-271] — restoring
- *     the OUTER transaction to health — then rethrows to the caller. The outer
- *     scope's `uncaughtError` stays unset, so the outer commit path
- *     (`if (uncaughtError) throw uncaughtError`) stays clean.
- *   - drizzle-orm@0.45.2 postgres-js/session.js [~130-131]: a nested
- *     `transaction()` on a PostgresJsTransaction calls
- *     `this.session.client.savepoint(...)` — exactly the API above.
+ * postgres.js 4.x tracks the uncaught error per scope (each begin()/savepoint()
+ * scope has its own handler), so a failed savepoint rolls back to its marker and
+ * the outer scope stays clean. Drizzle's nested `transaction()` calls
+ * `client.savepoint(...)`. The behavior is the same as on 3.x.
  *
  * CRITICAL USAGE CAVEAT: the failing statement MUST be issued on the nested
  * callback's `tx` object. The ambient `db` proxy still resolves (via

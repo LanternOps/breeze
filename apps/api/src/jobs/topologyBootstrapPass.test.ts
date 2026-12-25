@@ -167,6 +167,15 @@ describe('topology first-snapshot bootstrap pass (#7557)', () => {
     },
   );
 
+  it('records a durable failure marker when the server rolls back the COMMIT: the work failed, not the database', async () => {
+    mocks.execute.mockResolvedValueOnce([candidate(1)]).mockResolvedValue([]);
+    mocks.importSite.mockRejectedValueOnce({ code: 'TRANSACTION_ROLLED_BACK' });
+    await runTopologyBootstrapPass();
+    expect(mocks.importSite).toHaveBeenCalledOnce();
+    expect(mocks.execute).toHaveBeenCalledTimes(2); // candidates + one marker upsert
+    expect(sqlText(mocks.execute.mock.calls[1]!)).toContain('legacyImportBootstrap');
+  });
+
   it('defers (does not re-alert every pass) when the failure marker itself cannot be written', async () => {
     mocks.execute.mockResolvedValueOnce([candidate(1)]).mockRejectedValueOnce(new Error('marker write failed')).mockResolvedValue([]);
     mocks.importSite.mockRejectedValueOnce(new Error('malformed legacy row'));
