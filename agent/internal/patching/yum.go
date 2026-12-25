@@ -200,7 +200,7 @@ func (y *YumProvider) sourceProblem(mgr string, empty bool) string {
 	if err != nil {
 		return "could not tell whether an enabled repository carries the operating system: " + yumRepositoryProblem(stderr, err)
 	}
-	if strings.TrimSpace(string(system)) == "" {
+	if !dnfHasInstallable(system) {
 		return "no enabled repository carries the operating system, so its updates are not known"
 	}
 	if !empty || !strings.Contains(string(system), ".amzn2023.") {
@@ -243,6 +243,19 @@ func yumOldListsProblem(stderr, stdout []byte) string {
 	}
 	return "a package repository could not be read, updates may be missing: " +
 		yumRepositoryProblem([]byte(strings.Join(failed, "")), nil)
+}
+
+// dnfHasInstallable reports whether the output of repoquery has a package to
+// install. Oracle Linux keeps source packages in the same repositories, so its
+// AppStream has a glibc of the architecture "src" and no other.
+func dnfHasInstallable(output []byte) bool {
+	for line := range strings.Lines(string(output)) {
+		name := strings.TrimSpace(line)
+		if name != "" && !strings.HasSuffix(name, ".src") && !strings.HasSuffix(name, ".nosrc") {
+			return true
+		}
+	}
+	return false
 }
 
 // noAddressProblem returns why yum 3 cannot ask a repository at all, or "" when it

@@ -188,11 +188,13 @@ func TestYumScanUnprovenEmptyListIsNotClean(t *testing.T) {
 // A third-party repository can have an update when it is the only one left. A
 // complete scan with this one update would clear those of the system.
 func TestYumScanUpdatesOfOtherRepositoriesOnlyAreNotComplete(t *testing.T) {
-	for reason, release := range map[string]fakeYumResponse{
+	for reason, system := range map[string]fakeYumResponse{
 		"operating system, so": {},
-		"no cache for":         {stderr: "Error: Cache-only enabled but no cache for 'baseos'\n", err: fakeYumExit(1)},
+		// AppStream of Oracle Linux without BaseOS: source packages only.
+		"carries the operating system, so": {out: "bash-0:5.1.8-9.el9.src\nglibc-0:2.34-290.0.1.el9_9.src\nglibc-0:2.34-290.0.1.el9_9.nosrc\n"},
+		"no cache for":                     {stderr: "Error: Cache-only enabled but no cache for 'baseos'\n", err: fakeYumExit(1)},
 	} {
-		f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}, "system": release}}
+		f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}, "system": system}}
 		patches, covered, err := NewPatchManager(newTestYum("dnf", f)).ScanWithCoverage()
 		if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 2 {
 			t.Fatalf("patches = %v, covered = %v, error = %v, want both updates and a degraded scan", patches, covered, err)
