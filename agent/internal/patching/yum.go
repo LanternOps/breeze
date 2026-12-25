@@ -126,6 +126,9 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 				}
 			}
 		}
+		if problem == "" {
+			problem = y.noAddressProblem()
+		}
 	}
 
 	patches, err := parseYumUpdates(output)
@@ -166,7 +169,8 @@ func yumCheckResult(err error) (updates bool, _ error) {
 //     repositories never offer anything newer, so the newest release is asked.
 //
 // yum 3 is not tested here: it has no repoquery command, and it refuses to run
-// without a repository. Whether it read them is yumOldListsProblem's question.
+// without a repository. Whether it read them is the question of
+// yumOldListsProblem and noAddressProblem.
 func (y *YumProvider) emptyListProblem(mgr string) string {
 	if mgr != "dnf" {
 		return ""
@@ -198,7 +202,7 @@ func (y *YumProvider) emptyListProblem(mgr string) string {
 //
 // Without the metalink of a repository (EPEL has one) it does not ask any mirror
 // and says only that. Amazon Linux 2 prints this message to stdout. A mirror list
-// that is away is no problem: yum asks the mirrors of the list it has.
+// that is away is no problem while yum has an older one (noAddressProblem).
 //
 // It names every address that failed, also when another mirror of the same
 // repository answered (yumOnlyIndexesFailed).
@@ -218,6 +222,36 @@ func yumOldListsProblem(stderr, stdout []byte) string {
 	}
 	return "a package repository could not be read, updates may be missing: " +
 		yumRepositoryProblem([]byte(strings.Join(failed, "")), nil)
+}
+
+// noAddressProblem returns why yum 3 did not ask a repository at all, or "" when
+// it asked every one. A repository without an address for its index is an error in
+// CentOS 7, but check-update of Amazon Linux 2 leaves it out and ends well. That
+// happens when the mirror list cannot be read and none is kept: yum deletes the
+// one it has whenever it ends with an error, such as the check with
+// yumNoOldIndex. With a sign-in page for a list it does not even print a message.
+//
+// repolist fails in both. It only needs the full output (-v) to look at the
+// repositories, and reads what the check has just stored.
+func (y *YumProvider) noAddressProblem() string {
+	stdout, stderr, err := y.run(patchScanTimeout, "yum", "repolist", "-v", yumEveryRepository, yumKeepMessages)
+	if err == nil {
+		return ""
+	}
+	var reason []string
+	list := false
+	for line := range strings.Lines(string(stdout) + "\n" + string(stderr)) {
+		cause := list // the line after a message about a mirror list
+		list = strings.HasPrefix(line, "Could not retrieve mirrorlist ")
+		if list || cause || strings.HasPrefix(line, "Cannot find a valid baseurl ") {
+			reason = append(reason, line)
+		}
+	}
+	// Without these lines it is another failure, and all of it counts.
+	if len(reason) > 0 {
+		stderr = []byte(strings.Join(reason, ""))
+	}
+	return "a package repository could not be read, updates may be missing: " + yumRepositoryProblem(stderr, err)
 }
 
 // yumOnlyIndexesFailed reports whether all that yum 3 could not read are index
