@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -41,6 +43,8 @@ func (f *fakeYum) key(args []string) string {
 		return "release"
 	case slices.Contains(args, "--releasever=latest"):
 		return "latest"
+	case slices.Contains(args, "--setopt=*.timestamp_check="):
+		return "no old index"
 	case slices.Contains(args, yumEveryRepository):
 		return "strict"
 	}
@@ -222,6 +226,8 @@ func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
 		refused = "http://repo.example/os/repodata/repomd.xml: [Errno 14] curl#7 - \"Failed connect to repo.example:80; Connection refused\"\nTrying other mirror.\n"
 		page    = "Not using downloaded base/repomd.xml because it is older than what we have:\n  Current   : Thu Dec 24 10:00:00 2026\n  Downloaded: Thu Jan  1 00:00:00 1970\n"
 		noise   = "https://wiki.centos.org/yum-errors\nCould not retrieve mirrorlist http://mirrorlist.example/ error was\n14: curl#6 - \"Could not resolve host\"\n"
+		// Without the metalink yum does not ask any mirror.
+		metalink = "Could not get metalink https://mirrors.example/metalink?repo=epel-7 error was\n14: curl#7 - \"Connection refused\"\n"
 	)
 	for _, tc := range []struct {
 		name   string
@@ -233,17 +239,26 @@ func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
 		{name: "nothing found, repository refused", stderr: refused, reason: "Failed connect to repo.example"},
 		{name: "nothing found, a file of the index is missing", reason: "404",
 			stderr: "https://repo.example/repodata/primary.sqlite.bz2: [Errno 14] HTTPS Error 404 - Not Found\n"},
+		{name: "nothing found, a file of the index is damaged", reason: "checksum",
+			stderr: "https://repo.example/repodata/primary.sqlite.bz2: [Errno -1] Metadata file does not match checksum\n"},
 		{name: "nothing found, a sign-in page came back", stderr: page, reason: "older than what we have"},
+		{name: "nothing found, metalink refused", stderr: metalink, reason: "curl#7"},
+		{name: "nothing found, a sign-in page came back as metalink", reason: "No repomd file",
+			stderr: "Could not parse metalink https://mirrors.example/metalink error was \nNo repomd file\n"},
+		// yum of Amazon Linux 2 prints what it says about these lists to stdout.
+		{name: "Amazon Linux 2, metalink refused", out: metalink, reason: "curl#7"},
+		{name: "Amazon Linux 2, updates found, mirror list refused", out: noise + yumTwoUpdates,
+			want: []string{"yum:bash", "yum:openssl-libs"}},
 		{name: "updates found, repository refused", stderr: noise + refused, out: yumTwoUpdates,
 			want: []string{"yum:bash", "yum:openssl-libs"}, reason: "Failed connect to repo.example"},
 		{name: "nothing found, every index read", stderr: noise},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := fakeYumResponse{out: tc.out, stderr: tc.stderr}
-			if tc.out != "" {
+			if len(tc.want) > 0 {
 				check.err = fakeYumExit(100)
 			}
-			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": check}}
+			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": check, "no old index": {stderr: tc.stderr, err: fakeYumExit(1)}}}
 			patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
 			if got := patchIDs(patches); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
 				t.Fatalf("patches = %v, want %v", got, tc.want)
@@ -251,6 +266,10 @@ func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
 			// Without this yum reads its lists of the last hours and says nothing.
 			if !slices.Contains(f.argv[0], "--setopt=*.metadata_expire=0") {
 				t.Fatalf("argv = %v, want every index to be read again", f.argv[0])
+			}
+			// errorlevel=0 in yum.conf would hide the messages.
+			if !slices.Contains(f.argv[0], "--errorlevel=2") {
+				t.Fatalf("argv = %v, want the messages of yum", f.argv[0])
 			}
 			if tc.reason == "" {
 				if err != nil || len(covered) != 1 {
@@ -265,6 +284,83 @@ func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
 				t.Fatalf("error = %q, want only the reason %q", err, tc.reason)
 			}
 		})
+	}
+}
+
+// A mirror that is away is named too when another one of the same repository
+// answered. A second check, which cannot use old lists, tells the two apart.
+func TestYum3DeadMirrorIsNotAnUnreadRepository(t *testing.T) {
+	const (
+		index   = "http://dead.example/os/repodata/repomd.xml: [Errno 14] HTTP Error 404 - Not Found\nTrying other mirror.\n"
+		primary = "http://dead.example/os/repodata/primary.xml: [Errno 14] HTTP Error 404 - Not Found\n"
+		page    = "Not using downloaded base/repomd.xml because it is older than what we have:\n"
+	)
+	updates := fakeYumResponse{out: yumTwoUpdates, stderr: index, err: fakeYumExit(100)}
+	for _, tc := range []struct {
+		name          string
+		first, second fakeYumResponse
+		complete      bool
+		patches       int
+		calls         []string
+	}{
+		{name: "another mirror answered", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index},
+			complete: true, calls: []string{"strict", "no old index"}},
+		// The list that counts is the one that was read for certain.
+		{name: "the repository came back", first: fakeYumResponse{stderr: index}, second: updates,
+			complete: true, patches: 2, calls: []string{"strict", "no old index", "security"}},
+		{name: "the repository is away", first: updates, second: fakeYumResponse{stderr: index, err: fakeYumExit(1)},
+			patches: 2, calls: []string{"strict", "no old index", "security"}},
+		{name: "a sign-in page the second time", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index + page},
+			calls: []string{"strict", "no old index"}},
+		// Here yum would throw its lists away.
+		{name: "a sign-in page", first: fakeYumResponse{stderr: index + page}, calls: []string{"strict"}},
+		{name: "a missing list", first: fakeYumResponse{stderr: index + primary}, calls: []string{"strict"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": tc.first, "no old index": tc.second}}
+			patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
+			if (err == nil) != tc.complete || (len(covered) == 1) != tc.complete || len(patches) != tc.patches {
+				t.Fatalf("patches = %v, covered = %v, error = %v", patches, covered, err)
+			}
+			if !slices.Equal(f.calls, tc.calls) {
+				t.Fatalf("commands = %v, want %v", f.calls, tc.calls)
+			}
+		})
+	}
+}
+
+// A check that failed stays incomplete when the second one, from the lists that
+// were kept, says nothing.
+func TestYum3ScanFailedCheckIsNotClean(t *testing.T) {
+	f := &fakeYum{responses: map[string]fakeYumResponse{
+		"strict":  {stderr: "Cannot find a valid baseurl for repo: optional\n", err: fakeYumExit(1)},
+		"lenient": {out: yumTwoUpdates, err: fakeYumExit(100)},
+	}}
+	patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
+	if len(patches) != 2 || len(covered) != 0 || err == nil || !strings.Contains(err.Error(), "optional") {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want a degraded scan with two updates", patches, covered, err)
+	}
+}
+
+// Only yum gets the C locale, and it keeps the environment of the agent, which
+// can hold a proxy.
+func TestRunYumCommandEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"yum", "dnf"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho $LC_ALL $https_proxy\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("https_proxy", "proxy.example")
+	for name, want := range map[string]string{"yum": "C proxy.example\n", "dnf": "de_DE.UTF-8 proxy.example\n"} {
+		if out, _, err := runYumCommand(time.Minute, name); err != nil || string(out) != want {
+			t.Fatalf("%s: environment = %q, error = %v, want %q", name, out, err, want)
+		}
 	}
 }
 
