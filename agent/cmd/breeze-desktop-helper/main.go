@@ -179,7 +179,9 @@ func runDesktopHelper() {
 	// for one when the TCC database holds a grant this live process still
 	// reads as denied. The helper then shuts down cleanly and exits 0, and
 	// the LaunchAgent's unconditional KeepAlive starts a fresh copy that
-	// reads the grant. The opt-in is per binary (this one is what the
+	// reads the grant. It also asks for one before it repeats a request or
+	// names a permission from readings that may be out of date (#15070,
+	// userhelper/tcc_fresh.go). The opt-in is per binary (this one is what the
 	// KeepAlive LaunchAgents run); the TCC loop itself limits the restart to
 	// the user-session context, so the login-window helper never takes it.
 	sigChan := make(chan os.Signal, 1)
@@ -190,7 +192,7 @@ func runDesktopHelper() {
 		select {
 		case <-sigChan:
 		case <-selfRestart:
-			log.Info("desktop helper exiting so launchd starts a fresh copy (stale TCC denial)")
+			log.Info("desktop helper exiting so launchd starts a fresh copy (its macOS permission readings may be out of date)")
 		}
 		close(done)
 	}()
