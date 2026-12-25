@@ -48,8 +48,8 @@ const (
 	// takes "0" as a text, which counts as on.
 	yumNoOldIndex = "--setopt=*.timestamp_check="
 
-	// yumReleaseLookupTimeout bounds the lookup that follows an empty check.
-	// It reads the metadata the check has just cached.
+	// yumReleaseLookupTimeout bounds the lookup that follows the check. It reads
+	// only the metadata the check has just cached (-C).
 	yumReleaseLookupTimeout = 45 * time.Second
 
 	// yumUpdatesAvailable is the exit code of check-update when there are updates.
@@ -191,7 +191,7 @@ func (y *YumProvider) sourceProblem(mgr string, empty bool) string {
 	if mgr != "dnf" {
 		return ""
 	}
-	release, stderr, err := y.run(yumReleaseLookupTimeout, mgr, "-q", dnfExcludedToo, "repoquery", "--whatprovides", "system-release")
+	release, stderr, err := y.run(yumReleaseLookupTimeout, mgr, "-q", "-C", dnfExcludedToo, "repoquery", "--whatprovides", "system-release")
 	if err != nil {
 		return "could not tell whether an enabled repository carries the operating system: " + yumRepositoryProblem(stderr, err)
 	}

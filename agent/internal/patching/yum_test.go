@@ -100,6 +100,11 @@ func TestYumScanListsUpdatesWithOneCheck(t *testing.T) {
 	if !slices.Contains(f.argv[2], "--setopt=disable_excludes=all,*") {
 		t.Fatalf("argv = %v, want the excluded packages too", f.argv[2])
 	}
+	// A repository with metadata_expire=1 would be asked again, within a limit
+	// that a slow one does not keep.
+	if !slices.Contains(f.argv[2], "-C") {
+		t.Fatalf("argv = %v, want what the check has read", f.argv[2])
+	}
 	if want := []string{"dnf", "check-update", "-q", "--setopt=*.skip_if_unavailable=0"}; !slices.Equal(f.argv[0], want) {
 		t.Fatalf("argv = %v, want %v", f.argv[0], want)
 	}
@@ -179,10 +184,18 @@ func TestYumScanUnprovenEmptyListIsNotClean(t *testing.T) {
 // A third-party repository can have an update when it is the only one left. A
 // complete scan with this one update would clear those of the system.
 func TestYumScanUpdatesOfOtherRepositoriesOnlyAreNotComplete(t *testing.T) {
-	f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}}}
-	patches, covered, err := NewPatchManager(newTestYum("dnf", f)).ScanWithCoverage()
-	if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 2 {
-		t.Fatalf("patches = %v, covered = %v, error = %v, want both updates and a degraded scan", patches, covered, err)
+	for reason, release := range map[string]fakeYumResponse{
+		"operating system, so": {},
+		"no cache for":         {stderr: "Error: Cache-only enabled but no cache for 'baseos'\n", err: fakeYumExit(1)},
+	} {
+		f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}, "release": release}}
+		patches, covered, err := NewPatchManager(newTestYum("dnf", f)).ScanWithCoverage()
+		if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 2 {
+			t.Fatalf("patches = %v, covered = %v, error = %v, want both updates and a degraded scan", patches, covered, err)
+		}
+		if !strings.Contains(err.Error(), reason) {
+			t.Fatalf("error = %q, want it to name %q", err, reason)
+		}
 	}
 }
 
