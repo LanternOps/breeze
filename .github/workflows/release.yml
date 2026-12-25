@@ -2863,6 +2863,13 @@ jobs:
             cp "artifacts/breeze-yara-builtin/$f" release-assets/
           done
 
+          # Check the final bytes, including the pure-Go watchdog. Spell out
+          # every name so a missing architecture cannot disappear in a glob.
+          if [ "$RELEASE_KIND" = "full" ]; then
+            node scripts/release/macho-min-os.mjs --check \
+              release-assets/breeze-{agent,backup,desktop-helper,watchdog}-darwin-{amd64,arm64}
+          fi
+
           SOURCE_COMMIT="$(git rev-parse 'HEAD^{commit}')"
           export SOURCE_COMMIT
 
