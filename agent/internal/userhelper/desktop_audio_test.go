@@ -11,7 +11,7 @@ import (
 )
 
 func TestHelperSendsTheSoundStateToTheService(t *testing.T) {
-	c := &Client{desktopMgr: newHelperDesktopManager("")}
+	c := &Client{desktopMgr: newHelperDesktopManager(ipc.HelperRoleUser, "")}
 	var gotType string
 	var got any
 	c.wireDesktopAudioReports(func(_, msgType string, payload any) error {
