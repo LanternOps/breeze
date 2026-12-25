@@ -267,6 +267,10 @@ type SessionHooks struct {
 	EndConfirmed func()
 	// ReportProblem runs when the person chose Report a problem.
 	ReportProblem func(from prompthost.Owner)
+	// Hearing reports whether a viewer can hear this computer now. It is read
+	// each time the title is rendered; the caller updates the open pill when it
+	// changes.
+	Hearing func() bool
 }
 
 // RemoteSession builds the indicator for one remote session (id
@@ -296,7 +300,7 @@ func RemoteSession(sessionID string, cfg ipc.DesktopPrompt, startedAt time.Time,
 		}
 	}
 	localize := func(loc promptcatalog.Locale) (prompthost.Localized, error) {
-		title, err := id.render(loc, "session.title", "session.titleFrom", "session.titleOrganization", "session.titleGeneric")
+		title, err := id.sessionTitle(loc, hooks.Hearing != nil && hooks.Hearing())
 		if err != nil {
 			return prompthost.Localized{}, err
 		}

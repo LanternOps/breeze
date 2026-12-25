@@ -3,6 +3,8 @@ package userhelper
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/breeze-rmm/agent/internal/noticetext"
 )
 
 // MaxBannerLabelBytes is the longest label the session banner shows; a longer
@@ -16,6 +18,17 @@ const MaxBannerLabelBytes = maxNotifyTitleBytes
 // itself always survives the banner's label limit.
 func DisplayNameWithin(name string, maxBytes int) string {
 	return truncateUTF8(strings.TrimSpace(stripControl(name)), maxBytes)
+}
+
+// BannerSentence is the text of a session banner: name, then sentence (" is
+// connected"). A long name is shortened, so the sentence is always whole on
+// the screen.
+func BannerSentence(name, sentence string) string {
+	name = DisplayNameWithin(name, MaxBannerLabelBytes-len(sentence)-len("…"))
+	if name == "" {
+		name = "A technician"
+	}
+	return noticetext.Shorten(name, noticetext.MaxColumns-noticetext.Columns(sentence)) + sentence
 }
 
 // truncateUTF8 cuts s to at most max bytes on a character boundary.

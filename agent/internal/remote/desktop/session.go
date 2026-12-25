@@ -216,6 +216,8 @@ type Session struct {
 
 	// onClipboardSummary is SessionManager.OnClipboardSummary at creation.
 	onClipboardSummary func(sessionID string, summary ipc.ClipboardSummary)
+	// onSessionAudio is SessionManager.OnSessionAudio at creation.
+	onSessionAudio func(sessionID string, audio ipc.SessionAudio)
 
 	// trickle carries local ICE candidates gathered after the answer to the
 	// viewer (#9182). nil for sessions not built by StartSession.
@@ -320,6 +322,11 @@ type SessionManager struct {
 	// once, at teardown, when there was any clipboard activity. Copied onto
 	// each session at creation, like OnSASRequest.
 	OnClipboardSummary func(sessionID string, summary ipc.ClipboardSummary)
+
+	// OnSessionAudio receives each change of "the viewer can hear this
+	// computer", in order, and once more when a session in which it was ever on
+	// has ended. Never called concurrently for one session.
+	OnSessionAudio func(sessionID string, audio ipc.SessionAudio)
 
 	// ClipboardProvider, if set, supplies each new session's clipboard; nil
 	// (or a nil result) means the local system clipboard. The Windows system
@@ -799,6 +806,7 @@ func (s *Session) doCleanup() {
 
 		// Last: in helper mode this is an IPC write that can block, and
 		// nothing above may wait on it.
+		s.reportAudioEnded()
 		s.reportClipboardSummary()
 	})
 }

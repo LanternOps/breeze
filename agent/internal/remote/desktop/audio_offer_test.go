@@ -16,6 +16,11 @@ import (
 // returns the viewer's connection, its control channel and the answer.
 func startWithSound(t *testing.T, canCapture bool, kinds []webrtc.RTPCodecType, edit func(offer string) string) (*webrtc.PeerConnection, *webrtc.DataChannel, string) {
 	t.Helper()
+	return startWithPolicy(t, true, canCapture, kinds, edit)
+}
+
+func startWithPolicy(t *testing.T, allowed, canCapture bool, kinds []webrtc.RTPCodecType, edit func(offer string) string) (*webrtc.PeerConnection, *webrtc.DataChannel, string) {
+	t.Helper()
 	withRegisteredBackend(t, &fakeSessionBackend{session: newFakeBackendSession()})
 	hardwareFactoriesMu.Lock()
 	factories := hardwareFactories
@@ -65,7 +70,7 @@ func startWithSound(t *testing.T, canCapture bool, kinds []webrtc.RTPCodecType, 
 	m := NewSessionManager()
 	t.Cleanup(func() { m.StopSession("sound") })
 	now := time.Now()
-	answer, err := m.StartSession("sound", edit(viewer.LocalDescription().SDP), nil, 0, SessionPolicy{RevocationLease: &RevocationLease{
+	answer, err := m.StartSession("sound", edit(viewer.LocalDescription().SDP), nil, 0, SessionPolicy{AudioHostToViewer: allowed, RevocationLease: &RevocationLease{
 		Token: "t", ExpiresAt: now.Add(time.Hour), HardDeadline: now.Add(time.Hour), RenewEvery: time.Minute,
 	}})
 	if err != nil {

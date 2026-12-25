@@ -265,6 +265,8 @@ func (c *Client) Run() error {
 		}
 	}
 
+	c.wireDesktopAudioReports(c.conn.SendTyped)
+
 	c.wireDesktopClipboard(runtime.GOOS)
 
 	// Start TCC permission check loop (macOS only; no-op on other platforms).

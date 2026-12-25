@@ -223,6 +223,7 @@ func (h *Heartbeat) showIndicator(sessionID string, prompt *ipc.DesktopPrompt, t
 		ReportProblem: func(prompthost.Owner) {
 			log.Info("the person at the keyboard chose Report a problem on the session indicator", "sessionId", sessionID)
 		},
+		Hearing: h.sound.anyOn,
 	})
 	if endFailed {
 		p = promptkinds.WithEndFailed(p)
@@ -234,11 +235,16 @@ func (h *Heartbeat) showIndicator(sessionID string, prompt *ipc.DesktopPrompt, t
 	// Not pinned to an MSP scope (no identityRef): a scope change closes the
 	// prompts of the old scope, and the person must keep seeing that a
 	// technician is connected for as long as the session runs.
+	h.indicators.add(p)
 	if err := indicatorPromptShow(h, p); err != nil {
+		h.indicators.remove(p.ID)
 		// The person must still see that someone is connected.
 		log.Info("session indicator not shown through the prompt host; sending today's banner", "promptId", p.ID, "error", err.Error())
 		legacy()
+		return
 	}
+	// The sound may have gone on or off while the host took the pill.
+	h.refreshSoundNotice()
 }
 
 // indicatorClosedWait bounds how long a re-show waits for the end_confirm
@@ -283,6 +289,7 @@ func (h *Heartbeat) closeSessionIndicator(sessionID string) {
 		return
 	}
 	id := promptkinds.RemoteSessionPromptID(sessionID)
+	h.indicators.remove(id)
 	if err := h.promptHost.Close(id, ipc.PromptCloseWithdrawn); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
 		log.Warn("session indicator not closed", "promptId", id, "error", err.Error())
 	}

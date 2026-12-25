@@ -18,6 +18,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/remote/desktop/x11"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
+	"github.com/breeze-rmm/agent/internal/userhelper"
 )
 
 // consentTimeoutGraceMs is the extra time the service waits on the helper's
@@ -823,8 +824,14 @@ func connectedNotifyBody(prompt *ipc.DesktopPrompt) string {
 	return technicianLine(prompt) + " connected to your computer"
 }
 
-func bannerLabel(prompt *ipc.DesktopPrompt) string {
-	return technicianLine(prompt) + " is connected"
+// bannerLabel is the text of the session banner. hearing: a viewer can hear
+// this computer now.
+func bannerLabel(prompt *ipc.DesktopPrompt, hearing bool) string {
+	sentence := " is connected"
+	if hearing {
+		sentence = " is connected and can hear this computer"
+	}
+	return userhelper.BannerSentence(technicianLine(prompt), sentence)
 }
 
 // technicianLine renders the who-is-this prefix: "Billy from Fabrikam MSP",

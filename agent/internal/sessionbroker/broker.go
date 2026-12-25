@@ -3741,7 +3741,7 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 			b.onMessage(s, env)
 		}
 	case ipc.TypeTrayAction, ipc.TypeNotifyResult, ipc.TypeClipboardData, ipc.TypeCommandResult, ipc.TypeSASRequest, ipc.TypeDesktopPeerDisconnected,
-		ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopLeaseRenew, ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopStart, ipc.TypeDesktopStop, ipc.TypeLaunchResult,
+		ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopSessionAudio, ipc.TypeDesktopLeaseRenew, ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopStart, ipc.TypeDesktopStop, ipc.TypeLaunchResult,
 		ipc.TypeDesktopClipboardRead:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unsolicited or unauthorized helper message",
@@ -4020,7 +4020,7 @@ func shouldForwardUnsolicitedHelperMessage(session *Session, env *ipc.Envelope) 
 		return session.HasScope("backup")
 	case ipc.TypeTrayAction:
 		return session.HasScope("tray")
-	case ipc.TypeSASRequest, ipc.TypeDesktopPeerDisconnected, ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopLeaseRenew,
+	case ipc.TypeSASRequest, ipc.TypeDesktopPeerDisconnected, ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopSessionAudio, ipc.TypeDesktopLeaseRenew,
 		ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopClipboardRead:
 		return session.HasScope("desktop")
 	case ipc.TypeWatchdogCommandResult:

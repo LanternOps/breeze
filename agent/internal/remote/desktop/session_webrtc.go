@@ -29,7 +29,11 @@ type SessionPolicy struct {
 	RelayOnly             bool
 	ClipboardHostToViewer bool
 	ClipboardViewerToHost bool
-	IdleTimeout           time.Duration // 0 = disabled
+	// AudioHostToViewer allows the viewer to hear this computer. False unless
+	// the server says true: a missing value never allows sound, unlike the
+	// clipboard fields.
+	AudioHostToViewer bool
+	IdleTimeout       time.Duration // 0 = disabled
 	// MaxDuration is clamped to MaxSessionDurationCap (12h) by both decoders
 	// and again by shouldStopForLifetime. 0 means the cap, NOT "unlimited".
 	MaxDuration time.Duration
@@ -166,6 +170,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		sasHandler:   m.OnSASRequest,
 
 		onClipboardSummary: m.OnClipboardSummary,
+		onSessionAudio:     m.OnSessionAudio,
 		trickle:            newICETrickle(),
 
 		// Keep the display on for the session's whole life and wake it
@@ -527,7 +532,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 
 	// The track for the device's sound. The viewer switches it on and off.
-	offer, audioTrack := negotiateAudio(peerConn, offer, canCaptureAudio())
+	// Without the policy's permission there is no track, so nothing captures
+	// and toggle_audio is refused, as on a device that cannot capture.
+	offer, audioTrack := negotiateAudio(peerConn, offer, policy.AudioHostToViewer && canCaptureAudio())
 	session.audioTrack = audioTrack
 
 	// pion runs every callback below on a goroutine of its own. rtcguard makes a
