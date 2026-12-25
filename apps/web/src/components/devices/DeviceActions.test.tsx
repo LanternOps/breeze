@@ -56,6 +56,7 @@ const remoteToolsDeniedPolicy = {
   vncRelay: true,
   remoteTools: false,
   clipboardHostToViewer: false,
+  audioHostToViewer: false,
   clipboardViewerToHost: true,
   enableProxy: false,
   policyName: 'Locked Down',
