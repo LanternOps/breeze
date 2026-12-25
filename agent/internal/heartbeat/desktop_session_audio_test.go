@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
@@ -355,6 +357,34 @@ func TestAClosedHelperSendsNoSound(t *testing.T) {
 		if got := results(); h.sound.anyOn() || len(got) != 2 {
 			t.Fatalf("close first %v: on %v, results %+v", closeFirst, h.sound.anyOn(), got)
 		}
+	}
+}
+
+// The broker of a real heartbeat ends the sound of a helper it dropped.
+func TestTheBrokerEndsTheSoundOfAHelperItDropped(t *testing.T) {
+	recordSoundResults(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	h := newFullHeartbeat(t, &config.Config{
+		AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t",
+		UserHelperEnabled: true, IPCSocketPath: filepath.Join(home, "ipc.sock"),
+	}, "test", nil, nil)
+	helper := newConsentHelper(t, []string{"desktop"}).session
+	h.rememberDesktopOwner("desk-live", helper.SessionID)
+	payload, _ := json.Marshal(ipc.DesktopSessionAudioNotice{SessionID: "desk-live", Audio: ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true}})
+	h.handleUserHelperMessage(helper, &ipc.Envelope{ID: "n", Type: ipc.TypeDesktopSessionAudio, Payload: payload})
+	if !h.sound.anyOn() {
+		t.Fatal("the sound is not on")
+	}
+	_ = helper.Close()
+	closed, _ := getUnexportedField(t, h.sessionBroker, "onSessionClosed").(sessionbroker.SessionClosedHandler)
+	if closed == nil {
+		t.Fatal("the broker tells nobody that a helper is gone")
+	}
+	closed(helper)
+	if h.sound.anyOn() {
+		t.Fatal("the sound of a helper that is gone is still on")
 	}
 }
 
