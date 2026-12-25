@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"regexp"
+	"runtime"
 
 	"github.com/pion/webrtc/v4"
 
@@ -31,8 +32,29 @@ type helperDesktopManager struct {
 	mgr *desktop.SessionManager
 }
 
-func newHelperDesktopManager(desktopContext string) *helperDesktopManager {
-	mgr := desktop.NewSessionManager()
+// Swappable in tests: the platform the preload decision is made for, and the
+// two constructors it chooses between.
+var (
+	openH264PreloadGOOS             = runtime.GOOS
+	newSessionManager               = desktop.NewSessionManager
+	newSessionManagerWithoutPreload = desktop.NewSessionManagerWithoutPreload
+)
+
+// helperPreloadsOpenH264 reports whether a helper with this role should load
+// OpenH264 at startup. A user-role helper on Windows never hosts a desktop
+// session (see currentCapabilities) and cannot read the library's folder, so
+// its preload only logged a misleading error (#10540). On macOS and Linux the
+// user-role helper is the one that captures.
+func helperPreloadsOpenH264(goos string, role ipc.HelperRole) bool {
+	return !(goos == "windows" && role == ipc.HelperRoleUser)
+}
+
+func newHelperDesktopManager(role ipc.HelperRole, desktopContext string) *helperDesktopManager {
+	newManager := newSessionManager
+	if !helperPreloadsOpenH264(openH264PreloadGOOS, role) {
+		newManager = newSessionManagerWithoutPreload
+	}
+	mgr := newManager()
 	cfg := mgr.CaptureConfig()
 	if desktopContext != "" {
 		cfg.DesktopContext = desktopContext
