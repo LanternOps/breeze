@@ -331,7 +331,9 @@ the recovery media uses).
 
 <Steps>
 1. Open the restore workflow for the device and choose **Restore as VM**.
-2. Select the backup snapshot to restore.
+2. Select the backup snapshot to restore. The list leaves out backups that
+   cannot become a virtual machine, such as SQL Server and Hyper-V backups
+   (restore those from their own tabs), and says how many it left out.
 3. On the **Restore mode** step, choose **Rebuild engine**.
 4. Pick a **rebuild host** running the same platform as the snapshot — an
    online device running the Breeze helper with enough free disk space for

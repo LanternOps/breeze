@@ -293,21 +293,21 @@ describe('ScriptPickerModal sourced parameters (#3409 PR3)', () => {
     render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Mixed Params')).toBeDefined());
 
-    // "param(s)" stays the number the operator will be ASKED for; the injected
+    // The badge stays the number the operator will be ASKED for; the injected
     // ones get their own badge so neither fact is over- or under-reported.
     const mixedRow = screen.getByText('Mixed Params').closest('button') as HTMLElement;
-    expect(mixedRow).toHaveTextContent('1 param(s)');
+    expect(mixedRow).toHaveTextContent('1 parameter');
     expect(mixedRow).toHaveTextContent('1 auto-supplied');
 
     // A fully-bound script asks for nothing, so it carries no prompt badge —
     // but it must not look parameterless either.
     const allBoundRow = screen.getByText('All Bound').closest('button') as HTMLElement;
-    expect(allBoundRow).not.toHaveTextContent('param(s)');
+    expect(allBoundRow).not.toHaveTextContent('parameter');
     expect(allBoundRow).toHaveTextContent('1 auto-supplied');
 
     // A script with no parameters at all carries neither badge.
     const noneRow = screen.getByText('No Params').closest('button') as HTMLElement;
-    expect(noneRow).not.toHaveTextContent('param(s)');
+    expect(noneRow).not.toHaveTextContent('parameter');
     expect(noneRow).not.toHaveTextContent('auto-supplied');
   });
 

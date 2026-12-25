@@ -1079,3 +1079,52 @@ describe('upload session routes (#14253)', () => {
     expect(isSelfManagedDbContextRoute('GET', `${base}/u1`)).toBe(false);
   });
 });
+
+describe('routes that wait for a device hold no request transaction', () => {
+  const D = '816d5ec0-1111-4222-8333-444455556666';
+  const V = '11111111-1111-4111-8111-111111111111';
+  const tools = `/api/v1/system-tools/devices/${D}`;
+
+  it.each([
+    ['POST', `/api/v1/backup/hyperv/discover/${D}`],
+    ['POST', `/api/v1/backup/hyperv/checkpoints/${D}/${V}`],
+    ['POST', `/api/v1/backup/hyperv/vm-state/${D}/${V}`],
+    ['POST', `/api/v1/backup/mssql/discover/${D}`],
+    ['POST', `/api/v1/backup/mssql/verify/${V}`],
+    ['GET', `${tools}/processes`],
+    // Hono answers HEAD with the GET handler, which waits all the same.
+    ['HEAD', `${tools}/processes`],
+    ['GET', `${tools}/processes/4`],
+    ['HEAD', `${tools}/processes/4`],
+    ['POST', `${tools}/processes/4/kill`],
+    ...['files', 'files/drives', 'files/download', 'files/trash'].flatMap((path) => [
+      ['GET', `${tools}/${path}`],
+      ['HEAD', `${tools}/${path}`],
+    ]),
+    ...['upload', 'copy', 'move', 'mkdir', 'delete', 'trash/restore', 'trash/purge']
+      .map((path) => ['POST', `${tools}/files/${path}`]),
+  ])('opts %s %s out, with and without a trailing slash', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method!, path!)).toBe(true);
+    expect(isSelfManagedDbContextRoute(method!, `${path}/`)).toBe(true);
+  });
+
+  it.each([
+    ['GET', `/api/v1/backup/hyperv/vms/${D}`],
+    ['GET', `/api/v1/backup/hyperv/discover/${D}`],
+    ['POST', `/api/v1/backup/hyperv/discover/${D}/extra`],
+    ['POST', `/api/v1/backup/hyperv/checkpoints/${D}`],
+    ['GET', `/api/v1/backup/mssql/instances/${D}`],
+    ['POST', '/api/v1/backup/mssql/verify'],
+    ['GET', `${tools}/services`],
+    ['POST', `${tools}/services/Spooler/restart`],
+    ['GET', `${tools}/tasks`],
+    ['GET', `${tools}/eventlogs`],
+    ['PUT', `${tools}/registry/value`],
+    ['POST', `${tools}/processes`],
+    ['POST', `${tools}/files`],
+    ['POST', `${tools}/files/upload/extra`],
+    ['GET', `${tools}/files/upload`],
+  ])('keeps the request transaction for %s %s', (method, path) => {
+    expect(isSelfManagedDbContextRoute(method, path)).toBe(false);
+  });
+});

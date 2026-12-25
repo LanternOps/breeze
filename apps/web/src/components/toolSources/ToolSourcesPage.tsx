@@ -6,10 +6,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { listToolSources, type ToolSourceDto } from './api';
 import { ToolSourceForm } from './ToolSourceForm';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 /**
  * Tool sources list (#5216 W01 PR C). Read-only apart from "Add source"; a
@@ -17,22 +20,20 @@ import { useStableT } from '@/lib/i18n/useStableT';
  */
 export default function ToolSourcesPage() {
   const { t } = useTranslation('toolSources');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [sources, setSources] = useState<ToolSourceDto[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       setSources(await listToolSources(fetchWithAuth));
-      setLoadError(null);
-    } catch {
+    } catch (err) {
       // A failed LIST is not a mutation, so it does not go through runAction —
       // but it must still be visible rather than an eternal empty state.
-      setLoadError(stableT('list.loadFailed'));
-      setSources([]);
+      setLoadError(loadErrorFromThrown(err));
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -58,9 +59,12 @@ export default function ToolSourcesPage() {
         </button>
       </header>
 
-      {loadError && <p data-testid="tool-sources-error" className="text-sm text-destructive">{loadError}</p>}
-
-      {sources !== null && rows.length === 0 && !loadError ? (
+      <StateRegion label={t('title')}>
+      {loadError ? (
+        <LoadErrorState error={loadError} onRetry={() => void load()} title={t('list.loadFailed')} testId="tool-sources-error" />
+      ) : sources === null ? (
+        <LoadingState layout="rows" columns={5} testId="tool-sources-loading" />
+      ) : rows.length === 0 ? (
         <div data-testid="tool-sources-empty" className="rounded-md border border-dashed p-8 text-center">
           <p className="font-medium">{t('empty.title')}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t('empty.body')}</p>
@@ -120,6 +124,7 @@ export default function ToolSourcesPage() {
           }
         />
       )}
+      </StateRegion>
 
       {creating && (
         <Dialog open onClose={() => setCreating(false)} title={t('form.create')}>

@@ -23,6 +23,7 @@ import BackupDestinationSection, {
   capabilitySummary,
   destinationPrefixError,
   supportsProviderImmutability,
+  testReasonText,
 } from "./BackupDestinationSection";
 import type {
   BackupConfig,
@@ -993,7 +994,7 @@ export default function BackupTab({
           ? data?.error || "This destination is not tested from the server."
           : capability?.supported === true
             ? "Connection succeeded and object lock support was verified."
-            : capability?.error || data?.error || "Connection test completed.",
+            : testReasonText(data?.reason) || capability?.error || data?.error || "Connection test completed.",
       );
       setTestStatus(
         notTested
@@ -1458,14 +1459,14 @@ export default function BackupTab({
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 

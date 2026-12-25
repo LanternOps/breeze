@@ -119,7 +119,7 @@ Tapping a ticket opens the detail view, which shows the full activity stream -- 
 - Attach files to a comment -- up to 5 per comment, 10 MB each, in JPEG, PNG, WebP or PDF. Files already on a ticket open in a full-screen viewer.
 - Start and stop a timer against the ticket, or log time manually.
 
-Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back.
+Time tracking keeps working without a signal: a timer started offline is held on the phone and submitted with its real start and end times once you reconnect, rather than being stamped with the time the phone came back. If the server refuses such an entry -- for example, a timer that was only on the phone and ran for more than [24 hours](/features/ticketing/#limits-on-time-entries) -- the phone does not send it again. The timesheet lists it under **Not saved** with its times and the reason, so you can log it in the web app and then remove it from the phone.
 
 The app can also suggest time entries from remote sessions you have just finished -- a partner setting that is off by default, and the one place that feature appears. See [Suggested time entries](/features/ticketing/#suggested-time-entries).
 

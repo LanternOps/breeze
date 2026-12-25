@@ -56,7 +56,7 @@
       "binding_drift": "Önceden onaylanmış bir betik veya hedef değiştiği için duraklatıldı.",
       "delegator_inactive": "Adına çalıştığı kişi artık etkin olmadığı için duraklatıldı.",
       "org_merged": "Kuruluş birleştirildiği için duraklatıldı.",
-      "event_dispatch_not_durable": "Bu sunucuda olay teslimi kalıcı olmadığı için duraklatıldı."
+      "event_dispatch_not_durable": "Bu sunucu her olayı güvenilir şekilde teslim edecek biçimde ayarlanmadığı için duraklatıldı."
     }
   },
   "trigger": {
@@ -116,7 +116,8 @@
       "create_alert": "Uyarı oluştur"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "openDelivery": "Teslimat ayarlarını aç"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -147,7 +148,8 @@
       },
       "offlineQueue": "Çevrimdışı cihazlar: kuyruğa alındı",
       "offlineSkip": "Çevrimdışı cihazlar: atlandı",
-      "alert": "Önem derecesi {{severity}}"
+      "alert": "Önem derecesi {{severity}}",
+      "scriptUnknown": "Silinmiş veya göremediğiniz bir betik"
     }
   },
   "issues": {
@@ -205,7 +207,7 @@
     },
     "eventScope": "Olay akışları, nedeni ne olursa olsun platform olaylarına tepki verir; buna kişilerin, diğer akışların veya otomasyonların eylemleri de dahildir. Etkinleştirmeden önce tetikleyici filtresini kontrol edin.",
     "missingPermissions": "Bu akışın adımlarının gerektirdiği bazı izinlere sahip değilsiniz:",
-    "eventNotDurable": "Bu sunucuda olay teslimi kalıcı değil, bu nedenle olay akışları şu anda etkinleştirilemez.",
+    "eventNotDurable": "Bu sunucu her olayı güvenilir şekilde teslim edecek biçimde ayarlanmamış; bu nedenle bir olayla başlayan akış şu anda etkinleştirilemez.",
     "confirm": "Akışı etkinleştir",
     "tier3Heading": "Onay gerektiren adımlar",
     "noTier3": "Bu akıştaki hiçbir adım onay gerektirmiyor.",
@@ -247,6 +249,9 @@
   "runs": {
     "empty": "Henüz çalıştırma yok.",
     "emptyFiltered": "Bu filtreyle eşleşen çalıştırma yok.",
+    "newer_one": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "newer_other": "{{count}} yeni çalıştırma gösterilmiyor.",
+    "showNewest": "En yeni çalıştırmaları göster",
     "status": {
       "queued": "Sırada",
       "running": "Çalışıyor",
@@ -283,12 +288,23 @@
     },
     "filter": {
       "label": "Durum",
-      "all": "Tüm durumlar"
+      "all": "Tüm durumlar",
+      "unknown": "Bilinmeyen durum"
     },
-    "loadFailed": "Çalıştırmalar yüklenemedi."
+    "scope": {
+      "limited": "Yalnızca {{org}} çalıştırmaları gösteriliyor.",
+      "limitedUnnamed": "Yalnızca seçili kuruluşun çalıştırmaları gösteriliyor.",
+      "all": "Tüm kuruluşlarınızın çalıştırmaları gösteriliyor.",
+      "showAll": "Tüm kuruluşları göster",
+      "showOne": "Yalnızca {{org}} göster",
+      "showOneUnnamed": "Yalnızca seçili kuruluşu göster"
+    },
+    "loadFailed": "Çalıştırmalar yüklenemedi.",
+    "refreshFailed": "Liste güncellenemedi. Son okunan çalıştırmaları gösteriyor."
   },
   "runDetail": {
     "title": "Akış çalıştırması",
+    "object": "akış çalıştırması",
     "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",
@@ -378,7 +394,8 @@
     "runStarted": "Çalıştırma başlatıldı",
     "runCancelled": "Çalıştırma iptal edildi",
     "draftSaved": "Taslak kaydedildi",
-    "draftDeleted": "Taslak silindi"
+    "draftDeleted": "Taslak silindi",
+    "saved": "Akış kaydedildi"
   },
   "disable": {
     "title_one": "Akışı devre dışı bırak",
@@ -447,7 +464,6 @@
     "title": "Son teslimatlar",
     "empty": "Henüz teslimat yok.",
     "loadFailed": "Teslimatlar yüklenemedi.",
-    "loadMore": "Daha fazla yükle",
     "hidden": "Teslimat kimlikleri ve kuruluş değerleri erişiminizle gizlenir.",
     "columns": {
       "received": "Alındı",
@@ -940,7 +956,8 @@
         "notify": "Bildir",
         "notifyHelp": "Betiğin gönderilemediği her cihaz için aşağıdaki kanallara bir bildirim gönderin. Çalıştırma başına en fazla 20 bildirim gönderilir.",
         "notifySummaryHelp": "Tüm cihazlara gönderilemeyen her betik için aşağıdaki kanallara, başarılı ve başarısız cihaz sayılarını içeren tek bir bildirim gönderin.",
-        "noChannels": "Bildir seçeneğini kullanmak için bir bildirim kanalı ekleyin."
+        "noChannels": "Bildir seçeneğini kullanmak için bir bildirim kanalı ekleyin.",
+        "channelsFailed": "Bildirim kanalları yüklenemedi."
       },
       "triggers": {
         "triggers": "Tetikleyiciler",
@@ -984,7 +1001,9 @@
         "every6Hours": "Her 6 saatte bir",
         "dailyAtMidnight": "Her gün gece yarısı",
         "weekdaysAt9am": "Hafta içi sabah 9'da",
-        "weeklySunday": "Haftalık (Pazar)"
+        "weeklySunday": "Haftalık (Pazar)",
+        "quietPeriodSkipsRuns": "Zamanlamanın iki çalıştırması arasında yalnızca {{distance}} olabilir. Cihaz, bekleme süresi bitmeden gelen her çalıştırmayı atlar.",
+        "quietPeriodSetZero": "Bekleme süresini 0 yap"
       }
     },
     "disableWebhookNote": "Bu akışın tetikleyicisi bir webhook. Düzenledikten sonra yeniden etkinleştirmek webhook gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",

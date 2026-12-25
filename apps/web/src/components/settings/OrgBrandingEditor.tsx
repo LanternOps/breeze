@@ -14,6 +14,7 @@ import { PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import InheritedField from '../shared/InheritedField';
+import { useReportDirty } from './useReportDirty';
 
 // Everything on this tab lives in portal_branding and is saved through
 // PATCH /orgs/organizations/:id/portal-settings (orgPortalSettings.ts): customCss
@@ -33,7 +34,7 @@ type OrgBrandingEditorProps = {
    *  to apply, because it is a real upload (the colours there are the editor's
    *  old hard-coded defaults, so they are not carried over). */
   legacyLogoUrl?: string;
-  onDirty?: () => void;
+  onDirty?: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   /** Called, with no data, after portal-settings saved. Return false if the
@@ -59,26 +60,28 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const isLocked = (field: string) => locked?.includes(`branding.${field}`) ?? false;
   const [customCss, setCustomCss] = useState('');
   const [savingCustomCss, setSavingCustomCss] = useState(false);
-  // Like the colours below: only edited CSS is written.
-  const [customCssTouched, setCustomCssTouched] = useState(false);
+  // The three text values as last loaded or saved. Only one that differs is
+  // written: a legacy value the strict schema would reject cannot block an
+  // unrelated Save.
+  const [stored, setStored] = useState({ customCss: '', primaryColor: '', secondaryColor: '' });
   // #9962: the org's own document accent (portal_branding.primary_color);
   // '' = inherit the partner's Branding colour (partnerPrimaryColor).
   const [primaryColor, setPrimaryColor] = useState('');
   const [partnerPrimaryColor, setPartnerPrimaryColor] = useState<string | null>(null);
-  // Only a colour the admin actually edited is written: an untouched stored
-  // value is never re-sent, so a legacy value the strict schema would reject
-  // cannot block an unrelated Save.
-  const [primaryColorTouched, setPrimaryColorTouched] = useState(false);
   // #9673: the same chain for portal_branding.secondary_color.
   const [secondaryColor, setSecondaryColor] = useState('');
   const [partnerSecondaryColor, setPartnerSecondaryColor] = useState<string | null>(null);
-  const [secondaryColorTouched, setSecondaryColorTouched] = useState(false);
   // #9673: portal_branding.logo_url as last loaded or saved. logoEdit is the
   // admin's unsaved change: null = untouched, '' = removed (inherit the partner).
   const [storedLogoUrl, setStoredLogoUrl] = useState('');
   const [partnerLogoUrl, setPartnerLogoUrl] = useState<string | null>(null);
   const [logoEdit, setLogoEdit] = useState<string | null>(null);
   const [logoName, setLogoName] = useState('');
+  // A saved logo choice settles the legacy logo: it is not offered again.
+  const [legacyLogoSettled, setLegacyLogoSettled] = useState(false);
+  // The values are written but the page's own step (onSave) is not: Save stays
+  // available, to run that step again.
+  const [pageStepPending, setPageStepPending] = useState(false);
   // The form, and with it Save, exists only over values that were read: before
   // that its empty fields would be written over the stored ones. Without an
   // orgId (isolated tests) there is nothing to load.
@@ -88,6 +91,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const trimmedPrimaryColor = primaryColor.trim();
   const primaryColorInvalid = trimmedPrimaryColor !== '' && !PORTAL_PRIMARY_COLOR_PATTERN.test(trimmedPrimaryColor);
   const trimmedSecondaryColor = secondaryColor.trim();
+  const customCssTouched = customCss !== stored.customCss;
+  const primaryColorTouched = trimmedPrimaryColor !== stored.primaryColor.trim();
+  const secondaryColorTouched = trimmedSecondaryColor !== stored.secondaryColor.trim();
   const secondaryColorInvalid = trimmedSecondaryColor !== '' && !PORTAL_PRIMARY_COLOR_PATTERN.test(trimmedSecondaryColor);
   // What the org's documents print: its own colour, else the partner's, else
   // the app default the renderers fall back to.
@@ -105,7 +111,17 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const legacyLogoOffered = loadState === 'ready'
     && !storedLogoUrl
     && logoEdit === null
+    && !legacyLogoSettled
     && Boolean(legacyLogoUrl && isPortalLogoUrl(legacyLogoUrl));
+  // An offered legacy logo counts as a change: Save is what applies it.
+  const hasChanges = customCssTouched || primaryColorTouched || secondaryColorTouched || logoEdit !== null || legacyLogoOffered || pageStepPending;
+  // The offered logo is not the admin's edit; settling it either way is.
+  const logoChanged = logoEdit !== null
+    && (logoEdit !== storedLogoUrl || (!legacyLogoSettled && Boolean(legacyLogoUrl && isPortalLogoUrl(legacyLogoUrl))));
+  useReportDirty(
+    loadState === 'ready' && (customCssTouched || primaryColorTouched || secondaryColorTouched || logoChanged || pageStepPending),
+    onDirty,
+  );
   const orgLogoUrl = logoEdit ?? (legacyLogoOffered ? legacyLogoUrl! : storedLogoUrl);
   const safeLogoPreview = sanitizeImageSrc(orgLogoUrl || partnerLogoUrl);
   // Only the org's own override is this tab's to fix; the inherited partner logo is warned about on the partner tab.
@@ -135,18 +151,23 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
       if (seq !== loadSeq.current) return;
       if (!data) throw new Error('portal-settings response held no values');
       const asString = (value: unknown) => (typeof value === 'string' ? value : null);
-      setCustomCss(asString(data.customCss) ?? '');
-      setCustomCssTouched(false);
-      setPrimaryColor(asString(data.primaryColor) ?? '');
-      setPrimaryColorTouched(false);
+      const values = {
+        customCss: asString(data.customCss) ?? '',
+        primaryColor: asString(data.primaryColor) ?? '',
+        secondaryColor: asString(data.secondaryColor) ?? '',
+      };
+      setStored(values);
+      setCustomCss(values.customCss);
+      setPrimaryColor(values.primaryColor);
       setPartnerPrimaryColor(asString(data.partnerPrimaryColor));
-      setSecondaryColor(asString(data.secondaryColor) ?? '');
-      setSecondaryColorTouched(false);
+      setSecondaryColor(values.secondaryColor);
       setPartnerSecondaryColor(asString(data.partnerSecondaryColor));
       setStoredLogoUrl(asString(data.logoUrl) ?? '');
       setPartnerLogoUrl(asString(data.partnerLogoUrl));
       setLogoEdit(null);
       setLogoName('');
+      setLegacyLogoSettled(false);
+      setPageStepPending(false);
       setLoadState('ready');
     } catch (err) {
       if (seq !== loadSeq.current) return;
@@ -159,10 +180,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
     void load();
     return () => { loadSeq.current++; };
   }, [load]);
-
-  const markDirty = () => {
-    onDirty?.();
-  };
 
   // The logo is persisted inline (portal_branding.logo_url, 400 KB cap) — there
   // is no upload endpoint. Encode the file to a data URI; a blob: URL only
@@ -185,7 +202,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
       setLogoName(file.name);
       // Without this, picking the same file again after Remove fires no change.
       input.value = '';
-      markDirty();
     } catch (err) {
       console.error('[OrgBrandingEditor] Logo file processing failed:', err);
       showToast({ message: t('partnerBranding.readError'), type: 'error' });
@@ -196,7 +212,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const handleLogoRemove = () => {
     setLogoEdit('');
     setLogoName('');
-    markDirty();
   };
 
   const handleSave = async () => {
@@ -244,15 +259,18 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
             onUnauthorized: () => void navigateTo('/login', { replace: true })
           });
         }
-        // Saved: the next Save must not re-send it, and an offered legacy logo
-        // is now the org's own (or, if removed, must not be offered again).
+        // Saved: the next Save must not re-send it. A value edited while the
+        // save ran stays an edit.
+        setStored({ customCss, primaryColor, secondaryColor });
         if (logoToSend !== null) {
           setStoredLogoUrl(logoToSend);
-          // A logo picked while the save ran stays an edit.
-          setLogoEdit(current => (current === logoEdit ? (logoToSend === '' ? '' : null) : current));
+          setLegacyLogoSettled(true);
+          setLogoEdit(edit => (edit === logoEdit ? null : edit));
         }
       }
+      setPageStepPending(true);
       if (await onSave?.() === false) return;
+      setPageStepPending(false);
       showToast({ message: t('orgBrandingEditor.saved'), type: 'success' });
       setStatusMessage(t('orgBrandingEditor.saved'));
     } catch (err) {
@@ -290,7 +308,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
           type="button"
           data-testid="branding-save"
           onClick={() => void handleSave()}
-          disabled={savingCustomCss}
+          disabled={savingCustomCss || !hasChanges}
           className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
@@ -393,8 +411,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   data-testid="branding-primary-color-picker"
                   onChange={event => {
                     setPrimaryColor(event.target.value);
-                    setPrimaryColorTouched(true);
-                    markDirty();
                   }}
                   className="mt-1 h-10 w-12 shrink-0 cursor-pointer rounded-md border bg-background disabled:opacity-60"
                 />
@@ -406,8 +422,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     value={primaryColor}
                     onChange={(value) => {
                       setPrimaryColor(value);
-                      setPrimaryColorTouched(true);
-                      markDirty();
                     }}
                     inheritedValue={partnerPrimaryColor}
                     inheritedSource={t('orgBrandingEditor.colors.primaryInheritedSource')}
@@ -439,8 +453,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   data-testid="branding-secondary-color-picker"
                   onChange={event => {
                     setSecondaryColor(event.target.value);
-                    setSecondaryColorTouched(true);
-                    markDirty();
                   }}
                   className="mt-1 h-10 w-12 shrink-0 cursor-pointer rounded-md border bg-background disabled:opacity-60"
                 />
@@ -452,8 +464,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     value={secondaryColor}
                     onChange={(value) => {
                       setSecondaryColor(value);
-                      setSecondaryColorTouched(true);
-                      markDirty();
                     }}
                     inheritedValue={partnerSecondaryColor}
                     inheritedSource={t('orgBrandingEditor.colors.secondaryInheritedSource')}
@@ -483,8 +493,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
               disabled={isLocked('customCss')}
               onChange={event => {
                 setCustomCss(event.target.value);
-                setCustomCssTouched(true);
-                markDirty();
               }}
               rows={7}
               className={`w-full rounded-md border bg-background px-3 py-2 text-xs ${isLocked('customCss') ? 'opacity-60' : ''}`}

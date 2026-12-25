@@ -28,7 +28,7 @@ import {
   formatMoney,
 } from './quoteTypes';
 import { type LineUpdate, SrSaved, fieldRing, pendingKey, seamless } from './quoteEditorShared';
-import { GhostRow, EditableLineRow, ReadonlyLineRow, type LineRevealRequest } from './QuoteLineRows';
+import { GhostRow, EditableLineRow, ReadonlyLineRow, moneyError, type LineRevealRequest } from './QuoteLineRows';
 import { ContractBlockEditor } from './QuoteContractBlockEditor';
 import { TableBlockEditor, CalloutBlockEditor } from './QuoteStructuredBlockEditor';
 import { BILLABLE_DEVICE_ROLES, getDeviceRoleLabel, type DeviceRole } from '@/lib/deviceRoles';
@@ -357,9 +357,11 @@ export function BlockCard({
     const errs: { qty?: string; price?: string; cost?: string } = {};
     const qtyNum = Number(qty);
     if (!deviceSetOn && (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum))) errs.qty = t('quotes.editor.errors.quantityWholeGreaterThanZero');
-    const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) errs.price = t('quotes.editor.errors.unitPriceZeroOrMore');
-    if (cost.trim() !== '' && (!Number.isFinite(Number(cost)) || Number(cost) < 0)) errs.cost = t('quotes.editor.errors.costZeroOrMore');
+    const tooManyDecimals = t('quotes.editor.errors.atMostTwoDecimals');
+    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), tooManyDecimals);
+    if (priceProblem) errs.price = priceProblem;
+    const costProblem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
+    if (costProblem) errs.cost = costProblem;
     setManualErrors(errs);
     if (Object.keys(errs).length > 0) return;
     if (descriptorIncomplete) return;

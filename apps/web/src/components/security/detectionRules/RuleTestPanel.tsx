@@ -194,7 +194,7 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
         <div
           data-testid="rule-test-error"
           role="alert"
-          className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800"
+          className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="space-y-1">
@@ -222,7 +222,7 @@ export default function RuleTestPanel({ setId }: { setId: string }) {
               {t("detectionRules.test.testedVersion", { version: result.testedVersion })}
             </p>
             {result.testedVersion !== result.publishedVersion && (
-              <p data-testid="rule-test-unpublished" className="text-xs text-amber-700">
+              <p data-testid="rule-test-unpublished" className="text-xs text-warning-ink">
                 {t("detectionRules.test.unpublishedChanges")}
               </p>
             )}

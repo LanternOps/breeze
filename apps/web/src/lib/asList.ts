@@ -50,3 +50,13 @@ export function asList<T = any>(payload: unknown, ...aliasKeys: string[]): T[] {
   }
   return [];
 }
+
+/**
+ * Whether `asList` would find a list. A page that can say "could not be read"
+ * asks first: an answer without its list is a failed read there, not "none".
+ */
+export function hasList(payload: unknown, ...aliasKeys: string[]): boolean {
+  if (Array.isArray(payload)) return true;
+  if (payload === null || typeof payload !== 'object') return false;
+  return ['data', ...aliasKeys].some((key) => Array.isArray((payload as Record<string, unknown>)[key]));
+}

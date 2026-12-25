@@ -44,6 +44,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '../../lib/navigation';
+import { confirmLeave, letLeaveExpire } from '../../lib/unsavedWork';
 import { useAvatarBlobUrl } from '../../lib/avatarBlobCache';
 import {
   readDensity,
@@ -269,7 +270,7 @@ export default function Header() {
     return () => mq.removeEventListener('change', handler);
   }, [theme]);
 
-  const handleSignOut = async () => {
+  const signOut = async () => {
     if (user) setLogoutUser(user);
     setIsLoggingOut(true);
     setLogoutFailure(null);
@@ -360,6 +361,16 @@ export default function Header() {
       });
     }
     setIsLoggingOut(false);
+  };
+
+  const handleSignOut = async () => {
+    // Before the session ends: whoever stays with unsaved work can still save it.
+    if (!confirmLeave({ hold: true })) return;
+    try {
+      await signOut();
+    } finally {
+      letLeaveExpire();
+    }
   };
 
   // Get user initials for avatar

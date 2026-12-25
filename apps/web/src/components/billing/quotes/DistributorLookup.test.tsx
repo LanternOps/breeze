@@ -112,6 +112,26 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
     await waitFor(() => screen.getByTestId('quote-distributor-error-b1'));
   });
 
+  it('says what is wrong with a price the server would refuse, and never rounds it', async () => {
+    ecExpressLookup.mockResolvedValue(ok([product]));
+    const onImportAdd = vi.fn();
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
+    const price = await screen.findByTestId('quote-distributor-price-ABC123');
+    for (const [typed, message] of [['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']] as const) {
+      fireEvent.change(price, { target: { value: typed } });
+      expect(price.getAttribute('aria-invalid')).toBe('true');
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
+      expect(onImportAdd).not.toHaveBeenCalled();
+    }
+    fireEvent.change(price, { target: { value: '10.05' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
+    expect(onImportAdd).toHaveBeenCalledWith(expect.anything(), 10.05);
+  });
+
   it('disables Import & add and ignores clicks for an invalid price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));
     const onImportAdd = vi.fn();

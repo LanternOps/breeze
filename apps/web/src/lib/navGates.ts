@@ -41,6 +41,12 @@ export interface NavGate {
    */
   requiresPartnerWideAdmin?: boolean;
   /**
+   * The page refuses a partner user who is limited to some organizations, so
+   * the entry is hidden from one (`canManagePartnerWide` false). A user of an
+   * organization opens it; unknown counts as shown, the server's answer decides.
+   */
+  refusesLimitedPartnerUser?: boolean;
+  /**
    * The holding area (#8318 §9): shown to a full partner admin with
    * `organizations:write` (the pre-assignment gates), or to a technician
    * while the partner's technician triage is on (`holdingAreaTriage`, from
@@ -76,7 +82,7 @@ export interface NavGateContext {
   /** Only consulted for `requiresWisp` entries; unknown ⇒ hidden. */
   wispEnabled?: boolean;
   serviceManagementMode: string | null | undefined;
-  /** From the auth store; only consulted for `requiresPartnerWideAdmin` entries. */
+  /** From the auth store; only consulted for `requiresPartnerWideAdmin` and `refusesLimitedPartnerUser` entries. */
   canManagePartnerWide?: boolean;
   /** Only consulted for `requiresHoldingArea` entries; unknown ⇒ hidden for a technician. */
   holdingAreaTriage?: boolean;
@@ -111,6 +117,7 @@ export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;
+  if (gate.refusesLimitedPartnerUser && ctx.canManagePartnerWide === false && ctx.getScope() === 'partner') return false;
   if (gate.requiresHoldingArea) {
     const fullAdmin = ctx.canManagePartnerWide === true && hasPermission(ctx.permissions, 'organizations', 'write');
     if (!fullAdmin && ctx.holdingAreaTriage !== true) return false;

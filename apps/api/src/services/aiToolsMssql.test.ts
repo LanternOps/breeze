@@ -317,6 +317,21 @@ describe('aiToolsMssql handlers', () => {
     expect(auth.orgCondition).toHaveBeenCalled();
   });
 
+  it.each([
+    ['its full backup is missing', { fullSnapshotId: null }, 'broken', 'missing_full_backup'],
+    ['a differential did not match', { chainMetadata: { health: 'broken', continuity: 'database_backup_lsn_mismatch' } }, 'broken', 'database_backup_lsn_mismatch'],
+    ['no break was recorded', {}, 'active', 'ok'],
+    ['nothing was stored', { chainMetadata: null }, null, null],
+  ])('get_mssql_backup_status tells the health that the page shows when %s', async (_name, overrides, chainHealth, continuity) => {
+    mockSelectSequence([[{
+      id: 'chain-1', deviceId: DEVICE_ID, targetName: 'AppDb', isActive: true, fullSnapshotId: SNAPSHOT_ID,
+      chainMetadata: { health: 'active', continuity: 'ok' }, ...overrides,
+    }]]);
+    const { chains } = JSON.parse(await toolMap.get('get_mssql_backup_status')!.handler({}, makeAuth()));
+    // The raw metadata must not say anything else.
+    expect(chains[0]).toMatchObject({ chainHealth, continuity, metadata: { health: chainHealth, continuity } });
+  });
+
   it('safeHandler returns error JSON when the handler throws', async () => {
     vi.mocked(db.select).mockImplementation(() => {
       throw new Error('boom');

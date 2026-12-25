@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `apps/api/src/routes/security/helpers.ts:1125-1128` answers an empty list, drawn as "no recommendations match your filters" at `components/security/RecommendationsPage.tsx:336-339`, verified in code.
 - Cost: A. Size: S.
-- Fix: an empty state that says no data has arrived yet. Filed: . Fixed: .
+- Fix: an empty state that says no data has arrived yet. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. Devices that sent no reading are counted as affected, so the page asks to fix what nobody measured.
@@ -93,7 +93,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/security/RecommendationsPage.tsx:336-339`, verified in code.
 - Cost: C. Size: S.
-- Fix: `NoMatchState` only when a filter is set. Filed: . Fixed: .
+- Fix: `NoMatchState` only when a filter is set. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F11. The three filters are drawn on the page and are not the shared filter bar.

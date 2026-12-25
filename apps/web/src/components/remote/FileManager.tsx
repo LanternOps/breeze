@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { cn, leftPxClass, topPxClass, widthPercentClass } from '@/lib/utils';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -297,7 +297,7 @@ export default function FileManager({
     clearSelection();
 
     try {
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${new URLSearchParams({ path })}`);
+      const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files?${new URLSearchParams({ path })}`);
       if (!response.ok) throw await listingError(response);
       const json = await response.json();
       if (requestId !== directoryRequestId.current) return;
@@ -452,7 +452,7 @@ export default function FileManager({
       ));
 
       const params = new URLSearchParams({ path: entry.path });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/download?${params}`, {
+      const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files/download?${params}`, {
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -704,10 +704,10 @@ export default function FileManager({
     setOperationLoading(true);
     try {
       const { results } = await runAction<{ results: FileOpResult[] }>({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/${action}`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/files/${action}`, {
           method: 'POST',
           body: JSON.stringify(body),
-        }),
+        }, systemToolsTimeoutMs(action === 'delete' ? 30 : 60, paths.length)),
         errorFallback: fallback,
         suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,
@@ -814,7 +814,7 @@ export default function FileManager({
     let present: FileEntry[];
     try {
       const params = new URLSearchParams({ path: chosenFolder, limit: String(FULL_LISTING_LIMIT) });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
+      const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files?${params}`);
       if (!response.ok) throw await listingError(response);
       const json = await response.json();
       if (!Array.isArray(json.data)) throw new Error(t('fileManager.errors.loadDirectory'));
@@ -920,7 +920,7 @@ export default function FileManager({
     setCreatingFolder(true);
     try {
       await runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/mkdir`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/files/mkdir`, {
           method: 'POST',
           body: JSON.stringify({ path }),
         }),
@@ -1013,7 +1013,7 @@ export default function FileManager({
   useEffect(() => {
     const fetchDrives = async () => {
       try {
-        const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/drives`);
+        const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files/drives`);
         if (response.ok) {
           const json = await response.json();
           setDrives(json.data || []);
@@ -1299,15 +1299,16 @@ export default function FileManager({
       ) : (
         <div
           className={cn(
-            'flex-1 overflow-auto',
+            'relative flex min-w-0 flex-1 flex-col',
             isDragging && canUpload && 'ring-2 ring-primary ring-inset'
           )}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
+          {/* Beside the scroll frame: inside it, the hint would scroll away with a long folder. */}
           {isDragging && canUpload && (
-            <div className="absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>
@@ -1315,6 +1316,7 @@ export default function FileManager({
             </div>
           )}
 
+          <div className="min-h-0 flex-1 overflow-auto">
           {truncated && !loading && !error && (
             <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
               {t('fileManager.truncated', { count: entries.length })}
@@ -1481,7 +1483,7 @@ export default function FileManager({
               )}
             </tbody>
           </table>
-
+          </div>
         </div>
       )}
 

@@ -17,7 +17,8 @@ import {
 import { deviceBrokenInstalls, patchInstallOutcomes } from './patchOutcomes';
 import { getOrgCascadeDeleteOrder } from '../../services/tenantCascade';
 import { CORE_TENANT_EXPORT_POLICY } from '../../services/tenantExportPolicyRegistry';
-import { __testOnly as orgMergeRegistryTestOnly } from '../../services/orgMergeRegistry';
+import { __testOnly as orgMergeRegistryTestOnly, getOrgMergePolicies } from '../../services/orgMergeRegistry';
+import { CUSTOM_EXECUTORS } from '../../services/orgMergeCustomExecutors';
 import { getDeviceCascadeDeleteTables } from '../../services/deviceCascadeTables';
 import { CORE_DEVICE_ORG_MOVE_DELETE_TABLES } from '../../routes/devices/core';
 
@@ -80,7 +81,9 @@ describe('patch outcome tables: registrations', () => {
 
   it('both tables are repointed by an org merge', () => {
     expect(orgMergeRegistryTestOnly.REPOINT_TABLES).toContain('device_broken_installs');
-    expect(orgMergeRegistryTestOnly.REPOINT_TABLES).toContain('patch_install_outcomes');
+    // Repointed by its own executor, which moves the version holds it evidenced too.
+    expect(getOrgMergePolicies().get('patch_install_outcomes')?.kind).toBe('custom');
+    expect(CUSTOM_EXECUTORS).toHaveProperty('patch_install_outcomes');
   });
 
   it('every column is classified `included` for tenant export (no jsonb, no free text)', () => {

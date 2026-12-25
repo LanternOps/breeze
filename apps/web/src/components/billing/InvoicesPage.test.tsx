@@ -65,6 +65,19 @@ describe('InvoicesPage', () => {
     window.location.hash = '';
   });
 
+  it('a void invoice shows no open balance, in the table and on the phone card', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/invoices/totals')) return json({ data: TOTALS });
+      if (input.startsWith('/invoices')) return json({ data: [{ ...INVOICES[0], status: 'void', total: '120.00', balance: '95.00' }] });
+      return json({ data: [] });
+    });
+    render(<InvoicesPage />);
+    expect((await screen.findAllByText('INV-0001')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('$95.00')).toBeNull();
+    expect(screen.getAllByText('$120.00').length).toBeGreaterThan(0);
+  });
+
   it('opens the new-invoice dialog when it arrives with a "c then i" create intent', async () => {
     sessionStorage.clear();
     requestCreate('invoice');

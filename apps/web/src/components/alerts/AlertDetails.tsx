@@ -461,7 +461,7 @@ export default function AlertDetails({
               type="button"
               onClick={() => onDismiss?.(alert)}
               disabled={submitting}
-              title={t('alertDetails.dismissPermanentlyHidesThisAlertForGood')}
+              title={t('alertDetails.dismissHint')}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               {t('alertDetails.dismiss')}

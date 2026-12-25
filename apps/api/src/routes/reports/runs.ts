@@ -34,6 +34,7 @@ import {
   isTicketSlaPerformanceSummary,
   REPORT_NOTE_HEADER,
   REPORT_NOTE_PDF_TOO_LARGE,
+  reportDeviceGroupNotes,
   reportRunRowsToCsv,
   reportTooLargeForPdf,
   rowsToXlsx,
@@ -618,6 +619,9 @@ runsRoutes.get(
       return c.json({ error: 'Report run has no tabular data to download' }, 409);
     }
 
+    // As the browser's exports do: the file names the device groups it is limited to.
+    const notes = reportDeviceGroupNotes(result?.deviceGroups);
+
     if (format === 'excel') {
       // #9956: a real .xlsx workbook (was TSV text saved as .xls, which Excel
       // opened only after a format-mismatch warning).
@@ -640,7 +644,7 @@ runsRoutes.get(
       }
       let body: Uint8Array<ArrayBuffer>;
       try {
-        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows);
+        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows, { headLines: notes });
       } catch (err) {
         // Only the worksheet row/column limits are expected; anything else is a bug.
         if (!(err instanceof XlsxLimitError)) throw err;
@@ -661,7 +665,7 @@ runsRoutes.get(
       return c.body(body);
     }
 
-    const body = reportRunRowsToCsv(row.reportType, rows);
+    const body = reportRunRowsToCsv(row.reportType, rows, notes);
     c.header('Content-Type', 'text/csv;charset=utf-8;');
     c.header('Content-Disposition', `attachment; filename="${baseName}.csv"`);
     auditSensitiveRead(c, {

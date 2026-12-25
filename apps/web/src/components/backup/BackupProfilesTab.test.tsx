@@ -7,9 +7,16 @@ import { fetchWithAuth } from '../../stores/auth';
 const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
+const session = vi.hoisted(() => ({
+  user: { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: true } as Record<string, unknown>,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(session),
 }));
+const scope = vi.hoisted(() => ({ value: 'org' }));
+vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => ({ ready: true, status: 'resolved', scope: scope.value, orgId: scope.value === 'org' ? 'org-1' : null }) }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -83,4 +90,66 @@ it('says that the profiles could not be loaded, with Retry, not that there are n
   broken = false;
   fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
+});
+
+describe('who may change profiles, and whose they are', () => {
+  const profile = (over: Record<string, unknown>) => ({ id: 'p1', orgId: 'org-1', partnerId: null, orgName: 'Acme', name: 'Server', selections: {}, isActive: true, inUseByPolicies: 0, ...over });
+  const serve = (body: unknown, ok = true, status = 200) => fetchMock.mockImplementation(async () => makeJsonResponse(body, ok, status));
+  const names = () => screen.queryAllByRole('button').map((button) => button.textContent?.trim());
+
+  beforeEach(() => {
+    scope.value = 'org';
+    session.user = { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: true };
+  });
+
+  it('offers New, Edit and Delete to a role with the permission', async () => {
+    serve({ data: [profile({})], canWrite: true });
+    render(<BackupProfilesTab />);
+    await screen.findByText('Server');
+    expect(names()).toEqual(['New profile', 'Edit', 'Delete']);
+    expect(screen.queryByText('Acme')).toBeNull();
+  });
+
+  it.each([
+    ['the role may only read', { permissions: [{ resource: 'backup', action: 'read' }] }, {}],
+    ['the server refuses a user limited to sites', { permissions: [{ resource: 'backup', action: '*' }] }, { canWrite: false }],
+  ])('offers none of them when %s', async (_name, user, body) => {
+    session.user = user;
+    serve({ data: [profile({})], ...body });
+    const { unmount } = render(<BackupProfilesTab />);
+    await screen.findByText('Server');
+    expect(names()).toEqual([]);
+    unmount();
+    serve({ data: [], ...body });
+    render(<BackupProfilesTab />);
+    await screen.findByText('No backup profiles yet');
+    expect(names()).toEqual([]);
+  });
+
+  it('offers no change of a profile for all organizations without the right to it', async () => {
+    session.user = { permissions: [{ resource: 'backup', action: '*' }], canManagePartnerWide: false };
+    serve({ data: [profile({ id: 'p2', orgId: null, partnerId: 'pa', orgName: null, name: 'Shared' })] });
+    render(<BackupProfilesTab />);
+    await screen.findByText('Shared');
+    expect(names()).toEqual(['New profile']);
+  });
+
+  it('says that access is missing, without Retry, when the list is refused', async () => {
+    serve({ error: 'Forbidden' }, false, 403);
+    render(<BackupProfilesTab />);
+    expect(await screen.findByText(/have permission/i)).toBeInTheDocument();
+    expect(names()).toEqual([]);
+  });
+
+  it('names the owner while all organizations are in view, and creates only for all of them', async () => {
+    scope.value = 'all';
+    serve({ data: [profile({})], canWrite: true });
+    render(<BackupProfilesTab />);
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('New profile'));
+    fireEvent.click(await screen.findByText('Blank'));
+    await screen.findByPlaceholderText('e.g. Server');
+    expect(document.querySelectorAll('input[name="profileOwnerScope"]')).toHaveLength(1);
+    expect(document.querySelector('input[name="profileOwnerScope"]')).toHaveAttribute('value', 'partner');
+  });
 });

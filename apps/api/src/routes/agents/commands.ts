@@ -48,6 +48,7 @@ import { updateRestoreJobByCommandId } from '../../services/restoreResultPersist
 import { detectResultValidationFamily, validateCriticalCommandResult, DR_COMMAND_TYPES } from '../../services/agentCommandResultValidation';
 import { redactAgentResultErrorFields } from '../../services/secretRedaction';
 import { buildStoredCommandResult } from '../../services/storedCommandResult';
+import { withStructuredAgentResult } from '../../services/agentStructuredResult';
 import {
   reconcileSoftwareInstallResult,
 } from '../../services/softwareDeploymentResult';
@@ -60,7 +61,7 @@ import {
 } from '../../services/commandResultAcceptance';
 import { commandIncarnationIsCurrentCondition, commandStampMatchesCaller } from '../../services/commandIncarnation';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../../services/commandTypes';
-import { tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { applyBackupCommandAck, tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import {
   pamAgentResultV2Schema,
   toV1PamResultClassification,
@@ -115,6 +116,9 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   'network_discovery_guarded',
   'hyperv_backup',
   'mssql_backup',
+  // #6974: closes the restore job. Not in the inline restore branch below.
+  'hyperv_restore',
+  'mssql_restore',
   'snmp_poll',
   'script',
   // #3525: the agent's script_cancel ack is the ONLY evidence that lets an
@@ -492,11 +496,15 @@ commandsRoutes.post(
     // exactly the case it exists for. Live since PR4c-2: scriptDispatch sets
     // `secretEnv` for `tenantSecret` parameters, so a script command can carry
     // a sealed envelope whose values this pass strips from both bindings.
-    const { result: normalizedData, stdout } = redactResultAgainstCommandSecrets(
+    const { result: redactedData, stdout } = redactResultAgainstCommandSecrets(
       { id: commandId, type: command.type, deviceId, payload: command.payload },
       heuristicallyRedacted,
       rawStdout,
     );
+    // The agent parses its output into `result` only for the websocket. Done
+    // here for the commands that need it, so both transports hand the per-type
+    // handlers the same result.
+    const normalizedData = withStructuredAgentResult(command.type, redactedData, stdout);
 
     // Cleanup evidence can arrive after cancellation or a terminal result.
     // Authorize using the stored command above and redact before persisting;
@@ -828,7 +836,20 @@ commandsRoutes.post(
       await recordSupplementalCleanup();
       return c.json({ success: true });
     }
-    if (finalized === 'queue_ack') return c.json({ success: true });
+    if (finalized === 'queue_ack') {
+      // REST twin of agentWs.ts: the job records that the device took the
+      // backup. A savepoint of its own, so a failure cannot undo the ack.
+      try {
+        await withDbTransaction(() => applyBackupCommandAck({
+          command: { deviceId: command.deviceId, payload: command.payload },
+          queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedData.result, stdout)),
+        }));
+      } catch (err) {
+        console.error(`[agents] Failed to record the backup acknowledgement of command ${commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return c.json({ success: true });
+    }
 
     // #12502: registered only now that the savepoint returned 'recorded' (a work item registered inside a
     // savepoint that rolls back would still run when the request commits). It starts after the request

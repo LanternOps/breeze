@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('./ApplicationDevicesDrawer', () => ({ default: () => null }));
 vi.mock('../devices/list/useDeviceListPreview', () => ({
   useDeviceListPreview: () => ({ available: false, settled: true }),

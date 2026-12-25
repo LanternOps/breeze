@@ -87,14 +87,14 @@ export default function DeviceLifecycleTab({
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "device_lifecycle");
   };
 
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "device_lifecycle");
   };
 

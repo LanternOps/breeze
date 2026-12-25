@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -77,8 +77,8 @@ function M365ConnectionCard({
   const { t } = useTranslation("integrations");
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
-  const claims = getJwtClaims();
-  const orgId = currentOrgId || (claims.scope === "organization" ? claims.orgId : null);
+  const jwt = useJwtClaims();
+  const orgId = currentOrgId || (jwt.status === "resolved" && jwt.claims.scope === "organization" ? jwt.claims.orgId : null);
   const orgName = useOrgStore((value) => {
     const organizations = (value as OrgNameSource).organizations;
     return orgId && Array.isArray(organizations)

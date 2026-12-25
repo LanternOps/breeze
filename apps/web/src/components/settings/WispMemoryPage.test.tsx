@@ -29,7 +29,7 @@ vi.mock('../../stores/aiStore', () => ({
   useAiStore: { getState: () => ({ loadSession: mocks.loadSession, open: mocks.open, sessionId: mocks.aiSessionId }) },
 }));
 vi.mock('../shared/Toast', () => ({ showToast: mocks.showToast }));
-vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope }) }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: mocks.scope } }) }));
 vi.mock('../../lib/runAction', () => {
   class ActionError extends Error {
     constructor(message: string, public status: number) { super(message); }

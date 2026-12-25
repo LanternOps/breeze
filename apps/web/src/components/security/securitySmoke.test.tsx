@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceSecurityStatus from './DeviceSecurityStatus';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatList from './ThreatList';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -27,20 +27,19 @@ describe('security UI smoke', () => {
   });
 
   it('queues a scan from SecurityScanManager', async () => {
-    fetchWithAuthMock
-      .mockResolvedValueOnce(makeJsonResponse({
-        data: [
-          { deviceId: 'dev-1', deviceName: 'FIN-WS-014', os: 'windows', status: 'protected' }
-        ]
-      }))
-      .mockResolvedValueOnce(makeJsonResponse({ data: [] }))
-      .mockResolvedValueOnce(makeJsonResponse({ data: { id: 'scan-1' } }, true, 202))
-      .mockResolvedValueOnce(makeJsonResponse({
-        data: [
-          { deviceId: 'dev-1', deviceName: 'FIN-WS-014', os: 'windows', status: 'protected' }
-        ]
-      }))
-      .mockResolvedValueOnce(makeJsonResponse({ data: [] }));
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+    const byUrl = async (input: unknown) => {
+      const url = String(input);
+      if (url.startsWith('/devices/options')) {
+        return makeJsonResponse({
+          data: [{ id: 'dev-1', hostname: 'FIN-WS-014', displayName: null, osType: 'windows', status: 'online', siteId: 's', orgId: 'o' }],
+          page: { hasMore: false, nextCursor: null, total: 1, limit: 50 }
+        });
+      }
+      if (url.startsWith('/security/scan/')) return makeJsonResponse({ data: { id: 'scan-1' } }, true, 202);
+      return makeJsonResponse({ data: [] });
+    };
+    fetchWithAuthMock.mockImplementation(byUrl);
 
     render(<SecurityScanManager />);
 

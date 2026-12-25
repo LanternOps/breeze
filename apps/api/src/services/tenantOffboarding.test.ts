@@ -42,6 +42,8 @@ const {
   releaseEmptyEvidenceHoldsMock: vi.fn(),
 }));
 
+const { followRecentFoldedAlertRulesMock } = vi.hoisted(() => ({ followRecentFoldedAlertRulesMock: vi.fn(async () => 0) }));
+vi.mock('./foldedAlertRules', () => ({ followRecentFoldedAlertRules: followRecentFoldedAlertRulesMock }));
 vi.mock('../db', () => {
   const surface = { select: selectMock, update: updateMock, insert: insertMock, execute: executeMock };
   return {
@@ -2214,6 +2216,13 @@ describe('sweepOffboardingTenants', () => {
       );
       expect(result.mergeUnfenced).toBe(0);
       expect(result.failures).toBe(0);
+    });
+
+    it('counts a failed look for settings that name a combined alert rule, and finishes the sweep', async () => {
+      queueCandidates([], [], [], []);
+      followRecentFoldedAlertRulesMock.mockRejectedValueOnce(new Error('boom'));
+      expect((await sweepOffboardingTenants(NOW)).failures).toBe(1);
+      expect(followRecentFoldedAlertRulesMock).toHaveBeenCalled();
     });
 
     it('SKIPS unfencing (fail safe) when the BullMQ queue cannot be reached', async () => {

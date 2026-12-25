@@ -34,7 +34,7 @@ vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'automations' && (a === 'read' || (a === 'write' && perms.write)) }),
 }));
 const authState = vi.hoisted(() => ({ user: { canManagePartnerWide: false } as { canManagePartnerWide?: boolean } }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => (sel ? sel(authState) : authState),
   getJwtClaims: () => ({ scope: authState.user.canManagePartnerWide ? 'partner' : 'organization', partnerId: 'p1', orgId: null }),
   fetchWithAuth: vi.fn(),
@@ -117,6 +117,36 @@ beforeEach(() => {
   orgs.value = { organizations: [], currentOrgId: 'org-1', organizationsLoaded: true, error: null, fetchOrganizations: vi.fn() };
   api.validateFlowDraftDocument.mockResolvedValue(validation);
   api.getFlow.mockResolvedValue({ flow: flow(), validation });
+});
+
+describe('FlowEditorPage: a flow that could not be read', () => {
+  it.each([
+    ['a server fault', new ActionError('boom', 500)],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('%s offers a Retry that reads the flow again', async (_name, failure) => {
+    api.getFlow.mockRejectedValueOnce(failure);
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-error')).toHaveTextContent('Could not load flows.');
+    fireEvent.click(screen.getByTestId('flow-error-action'));
+    expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Nightly cleanup');
+    expect(screen.queryByTestId('flow-error')).toBeNull();
+    expect(api.getFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    api.getFlow.mockRejectedValue(new ActionError('no', 403));
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-forbidden-retry')).toBeNull();
+    expect(screen.queryByTestId('flow-error')).toBeNull();
+  });
+
+  it('a missing flow is not found, with a way back', async () => {
+    api.getFlow.mockRejectedValue(new ActionError('gone', 404));
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-not-found')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-not-found-home')).toHaveAttribute('href', '/flows');
+  });
 });
 
 describe('FlowEditorPage', () => {
@@ -526,6 +556,7 @@ describe('FlowEditorPage', () => {
     fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
     expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Grouped');
     fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
     const unsetDoc = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
     expect(unsetDoc.steps[0].input).not.toHaveProperty('target');
@@ -555,12 +586,32 @@ describe('FlowEditorPage', () => {
       fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
       await screen.findByTestId('mock-form');
       fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+      expect(screen.queryByTestId('target-owner-change') !== null).toBe(expected === undefined);
+      if (expected === undefined) fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
       fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
       const after = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
       expect(after.steps[0].input.target).toEqual(expected);
       unmount();
       window.location.hash = '';
     }
+  });
+
+  it('switching the owner back to one organization asks too, and drops the groups of the partner', async () => {
+    authState.user = { canManagePartnerWide: true };
+    render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('flow-editor-owner-partner'));
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const read = () => JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+    const doc = read();
+    doc.name = 'Grouped';
+    doc.steps[0].input.scriptId = SCRIPT;
+    doc.steps[0].input.target = { type: 'groups', groupIds: ['44444444-4444-4444-8444-444444444444'] };
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    fireEvent.click(screen.getByTestId('flow-editor-owner-org'));
+    expect(read().steps[0].input.target).toBeDefined();
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
+    expect(screen.getByTestId('flow-editor-owner-org')).toBeChecked();
+    expect(read().steps[0].input).not.toHaveProperty('target');
   });
 
   it('the tab follows the hash', async () => {
@@ -919,6 +970,7 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     choose('org-1');
     fireEvent.click(screen.getByTestId('mock-form-pick-device'));
     choose('org-2');
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(screen.getByTestId('mock-form')).toHaveAttribute('data-target', JSON.stringify({ kind: 'unset' }));
   });
 
@@ -937,6 +989,7 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     const document = () => JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
     fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify({ ...document(), name: 'Typed here' }) } });
     change();
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(document().name).toBe('Typed here');
     expect(document().steps[0].input).not.toHaveProperty('target');
   });

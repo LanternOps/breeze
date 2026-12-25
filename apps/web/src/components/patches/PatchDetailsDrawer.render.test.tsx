@@ -16,7 +16,7 @@ const ring = {
 describe('PatchDetailsDrawer', () => {
   it('renders a bare YYYY-MM-DD release date on the same calendar day (west of UTC)', () => {
     // Meaningful only under TZ=America/Denver (set by the test run command).
-    render(<PatchDetailsDrawer patch={patch()} rings={[ring]} onClose={() => {}} />);
+    render(<PatchDetailsDrawer patchId="p" patch={patch()} rings={[ring]} onClose={() => {}} />);
     expect(screen.getByTestId('patch-details-release').textContent)
       .toContain(new Date(2026, 9, 14).toLocaleDateString());
     // 10/14 + 7d deferral = 10/21
@@ -24,7 +24,7 @@ describe('PatchDetailsDrawer', () => {
   });
 
   it('falls back to externalId when packageId is null', () => {
-    render(<PatchDetailsDrawer patch={patch({ packageId: null, externalId: 'KB5044284' })} rings={[]} onClose={() => {}} />);
+    render(<PatchDetailsDrawer patchId="p" patch={patch({ packageId: null, externalId: 'KB5044284' })} rings={[]} onClose={() => {}} />);
     expect(screen.getByTestId('patch-details-package-id').textContent).toContain('KB5044284');
   });
 });

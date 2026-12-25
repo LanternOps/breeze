@@ -26,7 +26,7 @@ vi.mock('./softwarePolicyService', async (orig) => ({
   recordSoftwarePolicyAudit: mocks.audit,
 }));
 
-import { keepRemovingTitleRefusal, keepRemovingTitles, planRuleFlags } from './softwareKeepRemoving';
+import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, newlyArmedTitles, planRuleFlags } from './softwareKeepRemoving';
 import type { AuthContext } from '../middleware/auth';
 
 describe('keepRemovingTitleRefusal', () => {
@@ -40,6 +40,26 @@ describe('keepRemovingTitleRefusal', () => {
   });
   it('accepts ordinary titles', () => {
     expect(keepRemovingTitleRefusal([{ name: 'Example Toolbar', vendor: 'Example' }])).toBeNull();
+  });
+});
+
+describe('newlyArmedTitles', () => {
+  const zoom = { name: 'Zoom', vendor: 'Zoom Inc' };
+  const tool = { name: 'Tool', vendor: null };
+  const list = (software: unknown[], over: Record<string, unknown> = {}) =>
+    ({ rules: { software }, enforceMode: true, remediationOptions: null, ...over });
+
+  it('every title is new without a list, and one whose rule was only denied', () => {
+    expect(newlyArmedTitles(null, [zoom, tool])).toEqual([zoom, tool]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom', vendor: 'Zoom Inc' }]), [zoom])).toEqual([zoom]);
+  });
+  it('a title that was removed already is not new, whichever rule or option removed it', () => {
+    expect(newlyArmedTitles(list([{ name: 'zoom', vendor: 'zoom inc', autoRemove: true }]), [zoom, tool])).toEqual([tool]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom*', autoRemove: true }]), [zoom])).toEqual([]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom' }], { remediationOptions: { autoUninstall: true } }), [zoom])).toEqual([]);
+  });
+  it('a flagged title is new while enforcement was off: nothing removed it', () => {
+    expect(newlyArmedTitles(list([{ name: 'Zoom', autoRemove: true }], { enforceMode: false }), [zoom])).toEqual([zoom]);
   });
 });
 
@@ -72,6 +92,15 @@ describe('planRuleFlags', () => {
     const plan = planRuleFlags(rules, [{ name: 'Other', vendor: null }], false);
     expect(plan.changed).toHaveLength(1);
     expect(plan.rules.software[2]).toEqual({ name: 'Other' });
+  });
+
+  it('names the other titles the list would start removing: any flagged rule that is not one of the requested titles', () => {
+    const list = { software: [
+      { name: 'Asked', vendor: 'V', autoRemove: true }, { name: 'Other', vendor: 'V', autoRemove: true },
+      { name: 'Any*', autoRemove: true }, { name: 'Breeze Agent', autoRemove: true }, { name: 'Only denied', vendor: 'V' },
+    ] };
+    expect(otherFlaggedTitles(list, [{ name: 'Asked', vendor: 'V' }])).toEqual([{ name: 'Other', vendor: 'V' }, { name: 'Any*', vendor: null }]);
+    expect(otherFlaggedTitles(null, [])).toEqual([]);
   });
 
   it('does not mutate its input', () => {
@@ -112,5 +141,24 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
     expect(mocks.schedule).not.toHaveBeenCalled();
+  });
+
+  it('a list saved under that name after the check, with other titles set to be removed: 409, nothing written', async () => {
+    const update = vi.fn(() => chain([{ approvalGeneration: 6 }]));
+    const lockedRows = [
+      [], // no Default Blocklist to judge or lock
+      [{ id: 'p1', name: 'Default Blocklist', rules: { software: [{ name: 'Example Toolbar' }, { name: 'Other', autoRemove: true }] }, enforceMode: false, isActive: true, remediationOptions: null, approvalGeneration: 5 }],
+    ];
+    const tx = { execute: vi.fn(async () => []), select: vi.fn(() => chain(lockedRows.shift() ?? [])), update };
+    mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    mocks.db.select.mockImplementation(() => chain([]));
+    mocks.writeInventoryDefaultLists.mockResolvedValue({
+      action: 'deny', target: { id: 'p1', name: 'Default Blocklist' }, created: false, overrides: [], results: [], link: null, uninstallsCancelled: 0,
+    });
+    const outcome = await keepRemovingTitles({
+      auth: {} as AuthContext, orgId: 'org-1', titles: [{ name: 'Example Toolbar', vendor: null }], actorUserId: 'user-1', audit: vi.fn(),
+    });
+    expect(outcome).toMatchObject({ ok: false, status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
+    expect(update).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,7 @@ import {
   applyOrgSwitch,
   keepHashAcrossOrgSwitch,
 } from './orgSwitch';
+import { guardUnsavedWork } from './unsavedWork';
 
 describe('orgSwitch toast round-trip', () => {
   beforeEach(() => sessionStorage.clear());
@@ -167,6 +168,27 @@ describe('applyOrgSwitch — soft navigation instead of a full reload', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
     expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Switched to B' });
     expect(consumeSwitchToast()).toBeNull();
+  });
+
+  it('asks about unsaved work before the switch: whoever stays keeps the organization', async () => {
+    stubLocation('/devices');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const release = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+    try {
+      await applyOrgSwitch('org-b', 'Switched to B');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(selectOrganizationMock).not.toHaveBeenCalled();
+      expect(navigateToMock).not.toHaveBeenCalled();
+      expect(consumeSwitchToast()).toBeNull();
+
+      // Nothing leaves the page here, so nothing is asked.
+      stubLocation('/organizations/org-b', '', '#sites');
+      await applyOrgSwitch('org-b', 'Switched to B', '/organizations/org-b#sites');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(selectOrganizationMock).toHaveBeenCalledWith('org-b');
+    } finally {
+      release();
+    }
   });
 
   it('still navigates when only the path matches (another tab hash, or another query)', async () => {

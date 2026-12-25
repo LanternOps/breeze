@@ -302,7 +302,7 @@ export default function DeployKeysPanel({ partnerId = null }: { partnerId?: stri
               testId="deploy-keys-empty"
             />
           ) : (
-            <div className="overflow-x-auto rounded-md border">
+            <div className="relative overflow-x-auto rounded-md border">
               <table className="w-full text-sm" data-testid="deploy-keys-table">
                 <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                   <tr>

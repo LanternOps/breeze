@@ -33,9 +33,7 @@
   "alertDetailPage": {
     "externalTickets": "External tickets",
     "externalTicketsFailedToLoad": "External tickets could not be loaded.",
-    "loadingAlert": "Loading alert...",
     "backToAlerts": "Back to alerts",
-    "goBack": "Go back",
     "createTicket": "Create ticket",
     "acknowledge": "Acknowledge",
     "resolve": "Resolve",
@@ -50,7 +48,6 @@
     "openDeviceAnomalies": "Open device anomalies",
     "linkedTickets": "Linked Tickets",
     "linkedTicketsFailedToLoad": "Linked tickets failed to load.",
-    "retry": "Retry",
     "deviceInformation": "Device Information",
     "device": "Device",
     "alertRule": "Alert Rule",
@@ -61,8 +58,8 @@
     "unknownUser": "Unknown user",
     "resolved": "Resolved",
     "contextData": "Context Data",
-    "alertNotFound": "Alert not found",
     "failedToFetchAlert": "Couldn't load this alert",
+    "object": "alert",
     "unknownDevice": "Unknown Device",
     "alertsBreadcrumb": "Alerts",
     "alertFallback": "Alert",
@@ -128,7 +125,6 @@
     "viewTicket": "View ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silence this alert — stops notifications without resolving",
     "suppress": "Suppress",
-    "dismissPermanentlyHidesThisAlertForGood": "Dismiss permanently — hides this alert for good (warranty expiry won't re-alert for the same end date; other conditions can still open a new alert if they recur)",
     "dismiss": "Dismiss",
     "markAsSeenStopsEscalationButKeeps": "Mark as seen — stops escalation but keeps alert active",
     "acknowledge": "Acknowledge",
@@ -153,7 +149,8 @@
       "sent": "Sent",
       "failed": "Failed",
       "pending": "Pending"
-    }
+    },
+    "dismissHint": "Dismiss: takes this alert off the list. It cannot be made active again; filter by Status to see it."
   },
   "alertFilters": {
     "category": "Alert",
@@ -213,7 +210,6 @@
     "ack": "Ack",
     "closeThisAlertMarksTheIssueAs": "Close this alert — marks the issue as fixed",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silence this alert — stops notifications without resolving",
-    "dismissPermanentlyHidesThisAlertForGood": "Dismiss permanently — hides this alert for good (warranty expiry won't re-alert for the same end date; other conditions can still open a new alert if they recur)",
     "dismiss": "Dismiss",
     "selectAlert": "Select {{title}}",
     "openIncidentGroup": "Open incident group {{groupId}}",
@@ -237,7 +233,8 @@
       "resolved": "Resolved",
       "suppressed": "Suppressed",
       "dismissed": "Dismissed"
-    }
+    },
+    "dismissHint": "Dismiss: takes this alert off the list. It cannot be made active again; filter by Status to see it."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Loading alert rule...",
@@ -470,7 +467,6 @@
     "tryAgain": "Try again",
     "alerts": "Alerts",
     "alert": "alert",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Dismissed alerts are hidden for good. Warranty expiry won't re-alert for the same end date; other alerts can still fire fresh if their condition recurs.",
     "allClear": "All clear",
     "noActiveAlertsYourFleetIsHealthy": "No active alerts. Your fleet is healthy.",
     "noDevicesTitle": "No devices reporting yet",
@@ -481,7 +477,6 @@
     "setUpMonitors": "Set up monitors",
     "failedToFetchAlerts": "Couldn't load alerts",
     "unknownDevice": "Unknown",
-    "genericError": "An error occurred",
     "failedToAcknowledgeAlert": "Couldn't acknowledge the alert",
     "alertAcknowledged": "Alert marked as acknowledged",
     "failedToResolveAlert": "Couldn't resolve the alert",
@@ -517,10 +512,11 @@
     "bulkNoneLeft": "None of these alerts is as it was when you were asked. There is nothing to confirm.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alert?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alerts?",
-    "subtitle": "Monitor alerts across your devices. Thresholds live in <monitors>Monitors</monitors>; deploy them to clients with <policies>Configuration Policies</policies>."
+    "subtitle": "Monitor alerts across your devices. Thresholds live in <monitors>Monitors</monitors>; deploy them to clients with <policies>Configuration Policies</policies>.",
+    "failedToFetchSummary": "The number of alerts could not be read.",
+    "dismissedAlertsAreHiddenWarranty": "Dismissed alerts leave the list and cannot be made active again. To see them, filter by Status. Warranty expiry won't alert again for the same end date; other alerts can still come back as new ones if their condition recurs."
   },
   "alertsSummary": {
-    "activeAlerts": "Active Alerts",
     "vsYesterday": "vs. yesterday:",
     "total": "total",
     "alerts": "Alerts",
@@ -535,7 +531,8 @@
       "info": "Info"
     },
     "severityAlertCount_one": "{{count}} {{severity}} alert",
-    "severityAlertCount_other": "{{count}} {{severity}} alerts"
+    "severityAlertCount_other": "{{count}} {{severity}} alerts",
+    "activeAndAcknowledged": "Active and acknowledged alerts"
   },
   "alertsTabStrip": {
     "alertsSections": "Alerts sections",
@@ -596,7 +593,8 @@
       "occurrenceLimit": "A policy can send at most 50 notifications.",
       "new": "New escalation policy",
       "edit": "Edit escalation policy",
-      "empty": "No escalation policies yet. A policy sends follow-up notifications while an alert stays unacknowledged.",
+      "emptyTitle": "No escalation policies yet",
+      "emptyDescription": "A policy sends follow-up notifications while an alert stays unacknowledged.",
       "steps": "Steps",
       "addStep": "Add step",
       "removeStep": "Remove step",
@@ -625,7 +623,7 @@
     "evidence": "Evidence",
     "alertCorrelationDisabled": "Alert correlation disabled",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Correlated alert groups are hidden because alert correlation is disabled for this organization.",
-    "retry": "Retry",
+    "whereSwitchedOn": "There is no switch for it on this page. An administrator turns it on with the setting ml.alert_correlation.enabled of the organization.",
     "incidents": "Incidents",
     "groupedAlerts": "Grouped alerts",
     "inboxReduction": "Inbox reduction",
@@ -638,6 +636,8 @@
     "loadFailed": "Couldn't load the alert groups",
     "refreshFailed": "Couldn't refresh the groups. What you see may be out of date.",
     "noCorrelatedAlertGroupsFound": "No correlated alert groups found.",
+    "emptyDescription": "A group appears when several alerts look like one incident. Single alerts stay in the alerts list.",
+    "openAlerts": "Go to alerts",
     "related": "related",
     "score": "score",
     "noiseCut": "noise cut",

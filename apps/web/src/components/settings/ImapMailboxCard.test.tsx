@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ImapMailboxCard from './ImapMailboxCard';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
@@ -46,5 +47,31 @@ describe('IMAP mailbox settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit connection' }));
     expect(screen.getByLabelText('IMAP app password')).toHaveValue('');
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+  });
+
+  it('offers Retry when the mailboxes cannot be read, and shows them after it', async () => {
+    fetchWithAuth.mockResolvedValueOnce(Response.json({ error: 'boom' }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [row] }));
+    render(<ImapMailboxCard />);
+    fireEvent.click(await screen.findByTestId('imap-mailbox-error-retry'));
+    expect(await screen.findByText('help@example.com')).toBeInTheDocument();
+    expect(screen.queryByTestId('imap-mailbox-error')).not.toBeInTheDocument();
+  });
+});
+
+describe('IMAP mailbox settings: leaving the page', () => {
+  it('asks while the open form differs from what is stored', async () => {
+    fetchWithAuth.mockReset().mockResolvedValueOnce(Response.json({ imapAvailable: true, connections: [row] }));
+    render(<PageWithGuard><ImapMailboxCard /></PageWithGuard>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit connection' }));
+    expect(asksBeforeLeaving()).toBe(false);
+    const host = screen.getByLabelText('IMAP hostname');
+    fireEvent.change(host, { target: { value: 'other.example.com' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(host, { target: { value: row.imapSettings.host } });
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(host, { target: { value: 'other.example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

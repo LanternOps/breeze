@@ -64,6 +64,7 @@ vi.mock('./TimeTrackingSettingsCard', () => ({
 }));
 
 import TicketingSettingsTabs from './TicketingSettingsTabs';
+import { useAuthStore, type User } from '../../stores/auth';
 import { applyLocale, i18n } from '@/lib/i18n';
 
 function renderWithPartnerScope() {
@@ -233,5 +234,36 @@ describe('TicketingSettingsTabs — org scope (dual-ownership Templates tab regr
     expect(screen.queryByTestId('ticketing-tab-forms')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ticketing-tab-email')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ticketing-tab-timeTracking')).not.toBeInTheDocument();
+  });
+});
+
+// The server refuses this person the statuses, priorities, categories and canned
+// responses, which are one set for all organizations.
+describe('TicketingSettingsTabs for a partner user limited to some organizations', () => {
+  beforeEach(() => {
+    window.location.hash = '';
+    currentScope.value = 'partner';
+    useAuthStore.setState({ user: { canManagePartnerWide: false } as User });
+  });
+  afterEach(() => {
+    window.location.hash = '';
+    useAuthStore.setState({ user: null });
+  });
+
+  it.each(['', '#statuses'])('opens on the routing rules and leaves the refused tabs out (%s)', (hash) => {
+    window.location.hash = hash;
+    render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('stub-ticket-routing-tab')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-ticket-statuses-tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-testid')!.replace('ticketing-tab-', '')))
+      .toEqual(['routing', 'templates', 'forms', 'email', 'timeTracking']);
+    expect(screen.getByTestId('ticketing-tab-routing')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows the checklist templates without the canned responses', () => {
+    window.location.hash = '#templates';
+    render(<TicketingSettingsTabs />);
+    expect(screen.getByTestId('stub-ticket-checklist-templates-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-canned-responses-card')).not.toBeInTheDocument();
   });
 });

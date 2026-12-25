@@ -2,6 +2,7 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pickEntity, pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 
 const net = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/auth', async () => ({ ...(await vi.importActual<object>('../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
@@ -9,6 +10,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/authScope', async () => ({
   ...(await vi.importActual<object>('@/lib/authScope')),
   getJwtClaims: () => ({ scope: 'partner', partnerId: 'p1', orgId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', partnerId: 'p1', orgId: null } }),
 }));
 vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: false, loaded: true }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -64,11 +66,10 @@ const open = async () => {
   render(<AutomationEditPage isNew />);
   await screen.findByRole('button', { name: /create/i });
 };
-const script = () => document.getElementById('action-0-script') as HTMLSelectElement;
+const script = () => screen.getByTestId('action-0-script');
 const fill = async (org: string) => {
   fireEvent.change(document.getElementById('automation-name')!, { target: { value: 'Nightly' } });
-  await waitFor(() => expect(script().querySelector(`option[value="script-${org}"]`)).not.toBeNull());
-  fireEvent.change(script(), { target: { value: `script-${org}` } });
+  await pickEntity(script(), `Clean ${org}`);
 };
 const save = () => fireEvent.click(screen.getByRole('button', { name: /create/i }));
 
@@ -80,7 +81,7 @@ describe('a new job and the organization in the header', () => {
     expect(screen.queryByTestId('new-record-org-elsewhere')).toBeNull();
     await header(B);
     expect(screen.getByTestId('new-record-org-elsewhere')).toHaveTextContent('Acme');
-    expect(script()).toHaveValue(`script-${A}`);
+    expect(pickedEntity(script())).toBe(`Clean ${A}`);
     save();
     await waitFor(() => expect(created()).toHaveLength(1));
     expect(created()[0]).toMatchObject({ orgId: A, asked: A, ownerScope: 'organization' });
@@ -107,9 +108,14 @@ describe('a new job and the organization in the header', () => {
     fireEvent.click(await screen.findByLabelText(/Group org-a/));
     await header(B);
     fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('automation-org')).toHaveValue(A);
+    expect(screen.getByLabelText(/Group org-a/)).toBeChecked();
+    fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(await screen.findByLabelText(/Group org-b/)).not.toBeChecked();
     expect(screen.getByTestId('automation-target-groups-empty')).toBeInTheDocument();
-    expect(script()).toHaveValue('');
+    expect(pickedEntity(script())).toBe('Select a script...');
     for (const list of LISTS) expect([list, reads(list).at(-1)]).toEqual([list, B]);
     fireEvent.click(screen.getByLabelText(/Group org-b/));
     await fill(B);
@@ -126,6 +132,8 @@ describe('a new job and the organization in the header', () => {
     fireEvent.click(screen.getByTestId('set-target'));
     await header(B);
     fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    expect(screen.queryByTestId('target-owner-change') !== null).toBe(unset);
+    if (unset) fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(screen.queryByTestId('automation-target-filter-incomplete') !== null).toBe(unset);
     save();
     if (unset) {

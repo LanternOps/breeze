@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -11,13 +11,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Loader2, TrendingDown, TrendingUp } from "lucide-react";
-import { cn, friendlyFetchError } from "@/lib/utils";
+import { TrendingDown, TrendingUp } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
-import AccessDenied from "../shared/AccessDenied";
+import {
+  AccessDenied,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  StateRegion,
+  readBody,
+  useRead,
+} from "../shared/states";
+import ReadFailed from "../shared/ReadFailed";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { trendLabel } from "./securityLabels";
 type TrendSummary = {
   current: number;
   previous: number;
@@ -52,15 +61,10 @@ const lineDotClasses: Record<string, string> = {
 type Period = "7d" | "30d" | "90d";
 export default function TrendsPage() {
   const { t } = useTranslation("security");
-  const [data, setData] = useState<TrendsData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [period, setPeriod] = useState<Period>("30d");
   const [visibleLines, setVisibleLines] = useState<Set<string>>(
     new Set(["overall", "antivirus", "firewall", "encryption"]),
   );
-  const abortRef = useRef<AbortController | null>(null);
   const lineLabelMap: Record<string, string> = {
     overall: t("securityTrendsPage.overall"),
     antivirus: t("securityTrendsPage.antivirus"),
@@ -71,38 +75,15 @@ export default function TrendsPage() {
     patch_compliance: t("securityTrendsPage.patchCompliance"),
     vulnerability_management: t("securityTrendsPage.vulnMgmt"),
   };
-  const fetchData = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const res = await fetchWithAuth(`/security/trends?period=${period}`, {
-        signal: controller.signal,
-      });
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2429).
-      throwIfNotOk(res);
-      const json = await res.json();
-      if (!json.data)
-        throw new Error(t("securityTrendsPage.invalidResponseFromServer"));
-      setData(json.data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      console.error("[TrendsPage] fetch error:", err);
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [period]);
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
+  const { data, error, loading, reload } = useRead(
+    `/security/trends?period=${period}`,
+    async (url, signal) => {
+      const json = await readBody<{ data?: TrendsData }>(await fetchWithAuth(url, { signal }));
+      if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
+      return json.data;
+    },
+    { keepOnFailure: (data) => data.dataPoints.length > 0 },
+  );
   const toggleLine = (key: string) => {
     setVisibleLines((prev) => {
       const next = new Set(prev);
@@ -114,23 +95,8 @@ export default function TrendsPage() {
       return next;
     });
   };
-  if (loading && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityTrendsPage.securityTrends")}
-          subtitle={t("securityTrendsPage.scoreMovementOverTime")}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — the permission gate will deny a retry too,
-  // so show the access-denied panel (no Retry button) instead of the transient
-  // failure banner below (#2429).
-  if (errorKind === "denied") {
+  // The same read would be refused again, so there is no Retry (#2429).
+  if (error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -141,111 +107,14 @@ export default function TrendsPage() {
       </div>
     );
   }
-  if (error && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityTrendsPage.securityTrends")}
-          subtitle={t("securityTrendsPage.scoreMovementOverTime")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityTrendsPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityTrendsPage.securityTrends")}
-          subtitle={t("securityTrendsPage.scoreMovementOverTime")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">
-            {t("securityTrendsPage.unableToLoadTrendsData")}
-          </p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityTrendsPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  const TrendIcon =
-    data.summary.trend === "improving" ? TrendingUp : TrendingDown;
   return (
     <div className="space-y-6" data-testid="security-trends-page">
       <SecurityPageHeader
         title={t("securityTrendsPage.securityTrends")}
         subtitle={t("securityTrendsPage.scoreMovementOverTime")}
         loading={loading}
-        onRefresh={fetchData}
+        onRefresh={reload}
       />
-
-      {error && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center">
-          <p className="text-sm text-amber-700">
-            {t("securityTrendsPage.dataMayBeOutdated", { error })}
-          </p>
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-4">
-        <SecurityStatCard
-          icon={TrendIcon}
-          testId="security-trends-current-score"
-          label={t("securityTrendsPage.currentScore")}
-          value={data.summary.current}
-          variant={
-            data.summary.current >= 80
-              ? "success"
-              : data.summary.current >= 60
-                ? "warning"
-                : "danger"
-          }
-        />
-        <SecurityStatCard
-          icon={TrendIcon}
-          label={t("securityTrendsPage.previousScore")}
-          value={data.summary.previous}
-        />
-        <SecurityStatCard
-          icon={TrendIcon}
-          label={t("securityTrendsPage.change")}
-          value={`${data.summary.change >= 0 ? "+" : ""}${data.summary.change}`}
-          variant={
-            data.summary.change > 0
-              ? "success"
-              : data.summary.change < 0
-                ? "danger"
-                : "default"
-          }
-        />
-        <SecurityStatCard
-          icon={TrendIcon}
-          label={t("securityTrendsPage.trend")}
-          value={data.summary.trend}
-          variant={
-            data.summary.trend === "improving"
-              ? "success"
-              : data.summary.trend === "declining"
-                ? "danger"
-                : "default"
-          }
-        />
-      </div>
 
       <div className="flex gap-2">
         {(["7d", "30d", "90d"] as Period[]).map((p) => (
@@ -267,6 +136,79 @@ export default function TrendsPage() {
                 : t("securityTrendsPage.value90Days")}
           </button>
         ))}
+      </div>
+
+      <StateRegion label={t("securityTrendsPage.securityTrends")} className="space-y-6">
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="security-trends-stale"
+            retryTestId="security-trends-stale-retry"
+          />
+        )}
+        {data === null && error ? (
+          <LoadErrorState
+            error={error}
+            onRetry={reload}
+            title={t("securityTrendsPage.unableToLoadTrendsData")}
+            testId="security-trends-error"
+          />
+        ) : data === null ? (
+          <LoadingState layout="cards" testId="security-trends-loading" />
+        ) : data.dataPoints.length === 0 ? (
+          <EmptyState
+            title={t("securityTrendsPage.notMeasuredTitle")}
+            description={t("securityTrendsPage.notMeasuredDescription")}
+            testId="security-trends-not-measured"
+          />
+        ) : (
+          <>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <SecurityStatCard
+          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          testId="security-trends-current-score"
+          label={t("securityTrendsPage.currentScore")}
+          value={data.summary.current}
+          variant={
+            data.summary.current >= 80
+              ? "success"
+              : data.summary.current >= 60
+                ? "warning"
+                : "danger"
+          }
+        />
+        <SecurityStatCard
+          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          label={t("securityTrendsPage.previousScore")}
+          value={data.summary.previous}
+        />
+        <SecurityStatCard
+          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          label={t("securityTrendsPage.change")}
+          value={`${data.summary.change >= 0 ? "+" : ""}${data.summary.change}`}
+          variant={
+            data.summary.change > 0
+              ? "success"
+              : data.summary.change < 0
+                ? "danger"
+                : "default"
+          }
+        />
+        <SecurityStatCard
+          icon={data.summary.trend === "improving" ? TrendingUp : TrendingDown}
+          label={t("securityTrendsPage.trend")}
+          value={trendLabel(data.summary.trend, t)}
+          variant={
+            data.summary.trend === "improving"
+              ? "success"
+              : data.summary.trend === "declining"
+                ? "danger"
+                : "default"
+          }
+        />
       </div>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -326,6 +268,9 @@ export default function TrendsPage() {
           </ResponsiveContainer>
         </div>
       </div>
+          </>
+        )}
+      </StateRegion>
     </div>
   );
 }

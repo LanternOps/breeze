@@ -110,7 +110,7 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Below that, **Active Scans** shows what's currently queued or running, and **Scan History** lists the most recent completed and failed runs with their result and duration.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
 - **Threats** — a filterable list of detected threats (by status, severity, device) across the fleet. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
@@ -344,7 +344,7 @@ The scan is queued as a `SECURITY_SCAN` command to the agent. The response retur
 | Status | Description |
 |--------|-------------|
 | **`queued`** | Scan command sent to the agent, waiting for execution |
-| **`running`** | Agent is actively scanning |
+| **`running`** | The scan was handed to the device. While the device has not picked it up, `waitingForDevice` is `true` in `GET /security/scans/:deviceId` |
 | **`completed`** | Scan finished; results include `threatsFound` count and `durationSeconds` |
 | **`failed`** | Scan encountered an error |
 | **`cancelled`** | The scan was stopped before it ran, for example when its sweep was cancelled |
@@ -357,6 +357,12 @@ GET /security/scans/{deviceId}?scanType=quick&status=completed&startDate=2026-02
 ```
 
 Returns paginated scan history for the device, filterable by `scanType`, `status`, and date range.
+
+```bash
+GET /security/scans?state=ended&orgId={orgId}&page=1&limit=25
+```
+
+Returns the scans of all devices you can see, newest first, with the name of each device and its organization (`orgName`). Filter by `state` (`active` for queued or running, `ended` for the rest), `deviceId` and `orgId`. The answer has the same `pagination` as the other lists, and `asOf`, the moment it was read: send it back as `asOf` with the next pages, and scans that start or end meanwhile neither repeat a row nor leave one out of the `ended` list. The devices are those of the device list: decommissioned devices, Quick Support sessions and devices waiting in an unassigned holding organization are left out, and the scans of a device that moved to another organization are listed under its present one.
 
 <Aside>
   On Windows, the scan also triggers a Microsoft Defender scan (`Start-MpScan`) alongside the Breeze agent's own signature scan, giving you dual-layer detection.
@@ -534,15 +540,16 @@ GET /security/dashboard?orgId={orgId}
 | `activeThreats` | Threats in `active` status |
 | `quarantinedThreats` | Threats currently quarantined |
 | `removedThreats` | Threats that have been removed |
-| `securityScore` | Fleet-wide average posture score (0-100) |
+| `securityScore` | Fleet-wide average posture score (0-100); `null` when no device was measured yet |
 | `providers` | AV provider distribution with device counts and coverage percentages |
 | `antivirus` | Real-time protection counts: `protected`, `unprotected`, and `unknown` (state could not be read) |
 | `firewall` | Firewall counts: `enabled`, `disabled`, and `unknown` |
 | `firewallEnabled` / `firewallDisabled` | Firewall state counts (devices with an unknown state are in neither) |
 | `encryption` | BitLocker and FileVault enabled counts |
-| `passwordPolicyCompliance` | Average password policy factor score |
+| `passwordPolicyCompliance` | Percentage of compliant devices among the measured ones (compliant or non-compliant), as on the **Password Policy** page; `null` when none was measured |
+| `passwordPolicy` | The device counts behind it: `total`, `compliant`, `nonCompliant`, `unknown`, `notReported`, and `compliancePercent` |
 | `adminAudit` | Summary of default/weak/stale admin account issues with top affected devices |
-| `recommendations` | Top security recommendations with priority and category |
+| `recommendations` | Top open security recommendations with priority and category; completed and dismissed ones are left out |
 | `trend` | 30-day score trend as timestamp/score data points |
 
 `protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. The **Antivirus** page tiles and the **Security** overview card both use it: the total is `protected + unprotected + unknown`, and coverage is `protected` divided by that total.
@@ -555,7 +562,7 @@ For a detailed per-factor breakdown, use the score breakdown endpoint:
 GET /security/score-breakdown
 ```
 
-Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold.
+Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
 
 ---
 
@@ -567,7 +574,7 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
 
-On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report has no reading for one is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A setting the agent leaves out because it is zero or off (the maximum age on macOS, complexity on Linux) was read, and fails. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant; with none, the page shows a dash and the API answers `compliancePercent: null`.
+On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report has no reading for one is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A setting the agent leaves out because it is zero or off (the maximum age on macOS, complexity on Linux) was read, and fails. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant; with none, the page shows a dash and the API answers `compliancePercent: null`. The password card on the **Security** overview shows the same percentage, and how many devices sent no data.
 
 ### Recovery keys on a device
 
@@ -672,6 +679,7 @@ All security endpoints require authentication and are scoped to `organization`, 
 | `POST` | `/security/threats/:id/remove` | Remove a detected threat |
 | `POST` | `/security/threats/:id/restore` | Restore a quarantined threat |
 | `POST` | `/security/scan/:deviceId` | Trigger an on-demand security scan |
+| `GET` | `/security/scans` | List the scans of all devices, newest first (filterable by `state`, `deviceId` and `orgId`, paginated). Needs `devices:read` |
 | `GET` | `/security/scans/:deviceId` | List scan history for a device |
 | `POST` | `/security/sweeps/preview` | Preview an IOC sweep: device count per organization, rule-set versions, skipped devices and a `previewDigest`. Writes nothing. Needs `devices:execute` |
 | `POST` | `/security/sweeps` | Start an IOC sweep; the body is the preview request plus the `previewDigest`. Needs `devices:execute`. Errors: `SWEEP_SCOPE_CHANGED`, `SWEEP_ALREADY_RUNNING`, `TOO_MANY_ACTIVE_SWEEPS`, `MFA_REQUIRED`, `RATE_LIMITED`, `SWEEP_TOO_LARGE`, `NO_ELIGIBLE_DEVICES`, `RULE_SET_NOT_FOUND`, `RULE_SET_NOT_PUBLISHED`, `ORG_OUT_OF_SCOPE`, `SITE_OUT_OF_SCOPE`, `DEVICE_OUT_OF_SCOPE` |

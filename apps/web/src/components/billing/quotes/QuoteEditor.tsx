@@ -43,6 +43,7 @@ import { useToastRailOffset } from '../../shared/toastRailOffset';
 import RichTextEditor from '../../common/RichTextEditor';
 import PolishButton from '../../catalog/PolishButton';
 import { BlockCard, QuoteImagePreview } from './QuoteBlockCard';
+import { moneyError } from './QuoteLineRows';
 import { blockContentLabel, nearestHeadingAbove } from './quoteOutlineLabels';
 import { ContractAutoVariableList } from './QuoteContractBlockEditor';
 import {
@@ -1735,8 +1736,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // Guard the unit price too (parity with the inline edit path's commitPrice):
     // a negative/NaN price shouldn't depend on the server to reject it.
     const priceNum = Number(form.unitPrice);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      handleActionError(new Error('invalid price'), t('quotes.editor.errors.unitPriceZeroOrMore'));
+    const tooManyDecimals = t('quotes.editor.errors.atMostTwoDecimals');
+    const priceProblem = moneyError(form.unitPrice, t('quotes.editor.errors.unitPriceZeroOrMore'), tooManyDecimals);
+    if (priceProblem) {
+      handleActionError(new Error('invalid price'), priceProblem);
       return Promise.resolve(false);
     }
     // Cost is optional, but a non-empty entry must be valid — reject it the same way
@@ -1744,8 +1747,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // would drop the user's cost and understate the margin with no feedback).
     const costEmpty = form.cost.trim() === '';
     const costNum = Number(form.cost);
-    if (!costEmpty && (!Number.isFinite(costNum) || costNum < 0)) {
-      handleActionError(new Error('invalid cost'), t('quotes.editor.errors.costZeroOrMore'));
+    const costProblem = moneyError(form.cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
+    if (costProblem) {
+      handleActionError(new Error('invalid cost'), costProblem);
       return Promise.resolve(false);
     }
     return runScoped(pendingKey.addLine(blockId), async () => {

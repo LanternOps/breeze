@@ -46,7 +46,8 @@ export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> =
  * null) while an execution is still in flight, but that's a server-side
  * invariant, not one this union enforces — so this guards it defensively
  * instead of trusting the caller. */
-const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(['completed', 'failed', 'timeout', 'cancelled']);
+export const FINISHED_STATUSES = ['completed', 'failed', 'timeout', 'cancelled'] as const satisfies readonly ExecutionStatus[];
+const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(FINISHED_STATUSES);
 
 /** Whether the run has ended, so its output is all there. */
 export function isExecutionFinished(status: ExecutionStatus): boolean {

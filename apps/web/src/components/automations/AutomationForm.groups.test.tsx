@@ -66,7 +66,7 @@ describe('AutomationForm groups target mode (#8599)', () => {
 
     expect(fetchMock.mock.calls.some(([url]) => url === `/device-groups?orgId=${ORG}`)).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-1'] });
   });
@@ -89,7 +89,7 @@ describe('AutomationForm groups target mode (#8599)', () => {
       />,
     );
     expect(screen.getByTestId('automation-target-partner-blocked')).toBeTruthy();
-    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    const save = screen.getByRole('button', { name: /Save job/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -119,7 +119,7 @@ describe('AutomationForm empty groups target (#13184)', () => {
       const notice = await screen.findByTestId('automation-target-groups-empty');
       expect(notice.getAttribute('role')).toBe('alert');
       expect(notice.textContent).toMatch(/at least one device group/i);
-      const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+      const save = screen.getByRole('button', { name: /Save job/i }) as HTMLButtonElement;
       expect(save.disabled).toBe(true);
       fireEvent.click(save);
       await flushSubmit();
@@ -163,7 +163,7 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(document.body.textContent).not.toContain('cannot target specific device groups');
     expect(document.body.textContent).not.toContain('partnerGroupsNote');
 
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['p-1'] });
   });
@@ -185,7 +185,7 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     );
     expect(((await screen.findByTestId('group-checkbox-p-1')) as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['p-1'] });
   });
@@ -201,7 +201,7 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     expect(await screen.findByTestId('group-unavailable-g-1')).toBeTruthy();
     const notice = await screen.findByTestId('automation-target-partner-blocked');
     expect(notice.textContent).toMatch(/organization's device groups/i);
-    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    const save = screen.getByRole('button', { name: /Save job/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -210,6 +210,29 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     fireEvent.click(screen.getByTestId('group-checkbox-g-1'));
     await waitFor(() => expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull());
     expect(save.disabled).toBe(false);
+  });
+
+  it.each([
+    ['nothing is picked', { targetConfig: { type: 'groups' as const, groupIds: [] } }],
+    ['the target is all devices', { targetConfig: { type: 'all' as const } }],
+  ])('changes the owner without a question while %s', async (_name, target) => {
+    render(<AutomationForm showOwnerScope ownerOrgId={ORG} defaultValues={{ ...advancedDefaults, ownerScope: 'organization', ...target }} />);
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    expect(screen.queryByTestId('target-owner-change')).toBeNull();
+    expect((screen.getByTestId('automation-owner-partner') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('asks before it takes out the site of a simple condition, and Save then waits for another one', async () => {
+    const onSubmit = vi.fn();
+    const conditions = [{ type: 'site' as const, operator: 'is' as const, value: 'site-1' }, { type: 'os' as const, operator: 'is' as const, value: 'windows' }];
+    render(<AutomationForm onSubmit={onSubmit} showOwnerScope ownerOrgId={ORG} defaultValues={{ name: 'Job', ownerScope: 'organization', conditions }} />);
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
+    await waitFor(() => expect(screen.queryByDisplayValue('site-1')).toBeNull());
+    expect(screen.getByDisplayValue('windows')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
+    await flushSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('clears the selected groups when the owner changes', async () => {
@@ -226,13 +249,20 @@ describe('AutomationForm partner groups for a partner-wide automation (#13184 W4
     fireEvent.click(await screen.findByRole('checkbox', { name: /Front desk/ }));
 
     fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    // Nothing is taken away before the answer, and Cancel leaves it all as it was.
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect((screen.getByTestId('automation-owner-org') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: /Front desk/ }) as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(screen.getByTestId('automation-owner-partner'));
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(await screen.findByRole('checkbox', { name: /All web servers/ })).toBeTruthy();
     expect(screen.queryByTestId('group-unavailable-g-1')).toBeNull();
     expect(screen.queryByTestId('automation-target-partner-blocked')).toBeNull();
 
     // No group is selected any more: an empty groups target is not saved.
     expect(screen.getByTestId('automation-target-groups-empty').textContent).toMatch(/at least one device group/i);
-    const save = screen.getByRole('button', { name: /Save automation/i }) as HTMLButtonElement;
+    const save = screen.getByRole('button', { name: /Save job/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(save);
     await flushSubmit();
@@ -283,7 +313,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
 
     expect(((await screen.findByTestId('group-checkbox-g-new')) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'groups', groupIds: ['g-new'] });
   });
@@ -321,7 +351,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     expect(note.textContent).toContain('Hostname');
 
     // The target is still the filter.
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0].targetConfig).toMatchObject({
       type: 'filter',
@@ -352,7 +382,7 @@ describe('AutomationForm Save as group from the target picker (#13184)', () => {
     expect(onSubmit).not.toHaveBeenCalled();
 
     expect(screen.getByTestId('target-save-as-group')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Save automation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save job/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0].targetConfig).toEqual({ type: 'filter', filter: osFilter });
   });

@@ -30,6 +30,12 @@ function chainMock(resolvedValue: unknown = []) {
   return Object.assign(Promise.resolve(resolvedValue), chain);
 }
 
+const backedUpSystemsMock = vi.hoisted(() => vi.fn(async (): Promise<Array<string | null>> => []));
+vi.mock('../../services/vmRestoreEligibility', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/vmRestoreEligibility')>()),
+  backedUpSystems: backedUpSystemsMock,
+}));
+
 const selectMock = vi.fn(() => chainMock([]));
 const updateMock = vi.fn(() => chainMock([]));
 const authorizeResilienceResourcesMock = vi.fn();
@@ -73,11 +79,12 @@ vi.mock('../../services/sentry', () => ({ captureException: (...args: unknown[])
 // in a policy for its device, or being its device and configuration's last
 // restore point. Resolved against real Postgres in
 // backupRetentionBlockers.integration.test.ts; none here unless a test says so.
-type BlockersMockResult = { seedProtectedSince?: ReadonlyMap<string, string>; policyHeldDeviceIds: ReadonlySet<string>; keptRestorePointIds: ReadonlySet<string> } | null;
+type BlockersMockResult = { seedProtectedSince?: ReadonlyMap<string, string>; policyHeldDeviceIds: ReadonlySet<string>; keptRestorePointIds: ReadonlySet<string>; keptCompleteIds: ReadonlySet<string> } | null;
 type BlockersMockOptions = { keptRestorePoints?: boolean; listedSnapshots?: Array<{ id: string }> } | undefined;
 const resolveRetentionBlockersMock = vi.fn(async (_orgId: string, _deviceIds: string[], _options?: BlockersMockOptions): Promise<BlockersMockResult> => ({
   policyHeldDeviceIds: new Set<string>() as ReadonlySet<string>,
   keptRestorePointIds: new Set<string>() as ReadonlySet<string>,
+  keptCompleteIds: new Set<string>() as ReadonlySet<string>,
 }));
 vi.mock('../../services/backupRetentionBlockers', () => ({
   resolveRetentionBlockers: (orgId: string, deviceIds: string[], options?: BlockersMockOptions) =>
@@ -951,7 +958,7 @@ describe('snapshot routes', () => {
   it.each(['list', 'detail'])('explains an expired restore point kept for a series in the %s', async view => {
     const since = '2026-02-01T12:00:00.000Z';
     resolveRetentionBlockersMock.mockResolvedValueOnce({
-      policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set([SNAPSHOT_ID]),
+      policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set([SNAPSHOT_ID]), keptCompleteIds: new Set(),
       seedProtectedSince: new Map([[SNAPSHOT_ID, since]]),
     });
     selectMock.mockReturnValueOnce(chainMock([makeSnapshot({id: SNAPSHOT_ID, legalHold: false,
@@ -968,6 +975,7 @@ describe('snapshot routes', () => {
     resolveRetentionBlockersMock.mockResolvedValueOnce({
       policyHeldDeviceIds: new Set(['device-held']),
       keptRestorePointIds: new Set(['snap-kept']),
+      keptCompleteIds: new Set(['snap-complete', 'snap-own-hold']),
     });
     selectMock.mockReturnValueOnce(chainMock([
       makeSnapshot({ id: 'snap-held', deviceId: 'device-held', legalHold: false }),
@@ -977,6 +985,7 @@ describe('snapshot routes', () => {
       }),
       makeSnapshot({ id: 'snap-own-hold', deviceId: 'device-held', legalHold: true }),
       makeSnapshot({ id: 'snap-kept', deviceId: 'device-1', legalHold: false }),
+      makeSnapshot({ id: 'snap-complete', deviceId: 'device-1', legalHold: false }),
       makeSnapshot({ id: 'snap-plain', deviceId: 'device-1', legalHold: false }),
     ]));
 
@@ -993,6 +1002,7 @@ describe('snapshot routes', () => {
       'snap-held-immutable': 'policy_legal_hold',
       'snap-own-hold': 'legal_hold',
       'snap-kept': 'last_restorable',
+      'snap-complete': 'last_complete',
       'snap-plain': null,
     });
     // The row's own hold flag is still reported as it is stored.
@@ -1003,7 +1013,7 @@ describe('snapshot routes', () => {
     expect([...resolveRetentionBlockersMock.mock.calls[0]![1]].sort()).toEqual(['device-1', 'device-held']);
     // Only the listed snapshots are resolved for the last kept restore point.
     expect(resolveRetentionBlockersMock.mock.calls[0]![2]!.listedSnapshots!.map((row) => row.id)).toEqual([
-      'snap-held', 'snap-held-immutable', 'snap-own-hold', 'snap-kept', 'snap-plain',
+      'snap-held', 'snap-held-immutable', 'snap-own-hold', 'snap-kept', 'snap-complete', 'snap-plain',
     ]);
   });
 
@@ -1011,6 +1021,7 @@ describe('snapshot routes', () => {
     resolveRetentionBlockersMock.mockResolvedValueOnce({
       policyHeldDeviceIds: new Set(['device-1']),
       keptRestorePointIds: new Set(),
+      keptCompleteIds: new Set(),
     });
     selectMock.mockReturnValueOnce(chainMock([makeSnapshot({ legalHold: false })]));
 
@@ -1053,6 +1064,7 @@ describe('snapshot routes', () => {
       resolveRetentionBlockersMock.mockResolvedValueOnce({
         policyHeldDeviceIds: new Set(['device-1']),
         keptRestorePointIds: new Set(),
+        keptCompleteIds: new Set(),
       });
       const body = await readOne({ expiresAt: PAST, isImmutable: true, immutableUntil: FUTURE });
       expect(body.retentionBlockedReason).toBe('policy_legal_hold');
@@ -1073,6 +1085,7 @@ describe('snapshot routes', () => {
       resolveRetentionBlockersMock.mockResolvedValueOnce({
         policyHeldDeviceIds: new Set(),
         keptRestorePointIds: new Set([SNAPSHOT_ID]),
+        keptCompleteIds: new Set(),
       });
       const body = await readOne({ expiresAt: PAST, isImmutable: true, immutableUntil: PAST });
       expect(body.retentionBlockedReason).toBe('last_restorable');
@@ -1151,6 +1164,18 @@ describe('snapshot routes', () => {
     expect(body.data[1].layoutManifestKey).toBeNull();
     // the manifest body itself is not shipped on the list
     expect(body.data[0].layoutManifest).toBeUndefined();
+  });
+
+  it('gives the system each backup holds, so Restore as VM can leave out the backups of other systems', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      makeSnapshot({ deviceId: 'mac-1' }),
+      makeSnapshot({ id: 'snapshot-2', deviceId: 'gone-1' }),
+    ]));
+    backedUpSystemsMock.mockResolvedValueOnce(['macos', null]);
+    const res = await app.request('/backup/snapshots', { method: 'GET', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.map((row: { deviceOs: unknown }) => row.deviceOs)).toEqual(['macos', null]);
   });
 
   it('exposes the layout platform so Restore-as-VM can match the rebuild host OS (W06d)', async () => {

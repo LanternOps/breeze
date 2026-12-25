@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import {
   Activity,
@@ -23,8 +24,9 @@ import SlaAgreementPicker, { type SlaAgreement } from './SlaAgreementPicker';
 import SLAEmptyState from './SLAEmptyState';
 import Sparkline from '../dashboard/Sparkline';
 import { metricHref } from '../dashboard/dashboardLinks';
-import { ErrorState, MissingValue } from '../shared/states';
+import { AccessDenied, ErrorState, loadErrorFromThrown, LoadErrorState, MissingValue, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError, throwIfNotOk } from '@/lib/httpError';
 import { FilterSelect } from '../shared/FilterSelect';
 import { cn, formatNumber } from '@/lib/utils';
 import { formatDate, formatTime } from '@/lib/dateTimeFormat';
@@ -46,6 +48,12 @@ const SLA_AGREEMENT_LIMIT = 100;
 
 /** Floors of the compliance gauge, the ones the dashboard's patch compliance tile uses. */
 const COMPLIANCE_FLOORS = { warning: 90, critical: 70 };
+
+/** The reads of this page, named as its error line names them. */
+const READ_SOURCES = ['metrics', 'analytics', 'performance', 'os', 'alerts', 'compliance', 'sla', 'devices'] as const;
+type ReadSource = (typeof READ_SOURCES)[number];
+
+const UNREAD: LoadError = { kind: 'error', retryable: true };
 
 const dateRanges = [
   { value: '24h', labelKey: 'analytics.analyticsPage.dateRanges.last24Hours' },
@@ -343,10 +351,7 @@ const normalizeSlaExclusions = (complianceExclusions: unknown): SlaExclusions | 
 };
 
 const fetchJson = async (url: string) => {
-  const response = await fetchWithAuth(url);
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`);
-  }
+  const response = throwIfNotOk(await fetchWithAuth(url));
   const text = await response.text();
   if (!text) return null;
   try {
@@ -394,7 +399,7 @@ const fetchTrends = async (url: string): Promise<TrendsResult> => {
     if (response.status === 403 && getRecord(payload).code === SITE_SCOPED_TRENDS_CODE) {
       return { unavailable: true };
     }
-    throw new Error(`${response.status} ${response.statusText}`);
+    throw new HttpError(response.status, response.statusText);
   }
 
   if (parseFailed) {
@@ -470,6 +475,7 @@ const isCompleteCustomRange = (start: string, end: string) => {
 };
 
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
+  usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [selectedDashboard, setSelectedDashboard] = useState('operations');
@@ -503,7 +509,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   // Only the newest read of an agreement's figure may draw.
   const slaSeq = useRef(0);
   const [slaLoading, setSlaLoading] = useState(false);
-  const [slaFailed, setSlaFailed] = useState(false);
+  /** Why the chosen agreement has no figure; a listing that failed is in `readErrors`. */
+  const [slaFailure, setSlaFailure] = useState<LoadError | null>(null);
   const [fleetSummary, setFleetSummary] = useState<FleetSummary>({
     totalDevices: null,
     onlineDevices: null,
@@ -514,6 +521,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [readErrors, setReadErrors] = useState<Partial<Record<ReadSource, LoadError>>>({});
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
   const [queryResult, setQueryResult] = useState<{ label: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
@@ -579,6 +587,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     setSlaLoading(true);
     // What the listing itself carried, kept when the live read fails.
     let summary: SlaSummary | null = agreement.listed;
+    let failure = UNREAD;
     try {
       const compliance = getRecord(await fetchJson(`/analytics/sla/${agreement.id}/compliance`));
       const uptime = pickOptionalNumber(compliance.liveUptime);
@@ -594,10 +603,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       }
     } catch (err) {
       console.error('[analytics] the live figure of an agreement could not be read', err);
+      failure = loadErrorFromThrown(err) ?? UNREAD;
     }
     if (seq !== slaSeq.current) return true;
     setSlaSummary(summary);
-    setSlaFailed(summary === null);
+    setSlaFailure(summary === null ? failure : null);
     setSlaLoading(false);
     return summary !== null;
   }, []);
@@ -615,7 +625,13 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     setLoading(true);
     setAlertRows([]);
 
-    const errors: string[] = [];
+    const errors: ReadSource[] = [];
+    const readFailed = (source: ReadSource, err: unknown) => {
+      errors.push(source);
+      const failure = loadErrorFromThrown(err) ?? UNREAD;
+      setReadErrors((prev) => ({ ...prev, [source]: failure }));
+    };
+    const readDone = (source: ReadSource) => setReadErrors((prev) => ({ ...prev, [source]: undefined }));
     const params = new URLSearchParams();
 
     if (dateRange === 'custom' && appliedCustomRange) {
@@ -669,8 +685,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
                 ? metricsRecord.sessionsChangeLabel
                 : undefined
             });
+            readDone('metrics');
           } catch (err) {
-            errors.push('metrics');
+            readFailed('metrics', err);
             setSummaryMetrics({});
           }
         })(),
@@ -680,14 +697,16 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const analyticsPayload = getRecord(analyticsData);
             const dataPayload = isRecord(analyticsPayload.data) ? analyticsPayload.data : analyticsPayload;
             analyticsRecord = getRecord(dataPayload);
+            readDone('analytics');
           } catch (err) {
-            errors.push('analytics');
+            readFailed('analytics', err);
             analyticsRecord = {};
           }
         })(),
         (async () => {
           try {
             const trends = await fetchTrends(withQuery('/metrics/trends'));
+            readDone('performance');
             if (trends.unavailable) {
               setPerformanceUnavailable(true);
               setPerformanceData([]);
@@ -696,7 +715,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             setPerformanceUnavailable(false);
             setPerformanceData(normalizePerformanceData(trends.data));
           } catch (err) {
-            errors.push('performance');
+            readFailed('performance', err);
             setPerformanceUnavailable(false);
             setPerformanceData([]);
           }
@@ -706,8 +725,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const osData = await fetchJson(withQuery('/analytics/os-distribution'));
             const fallback = osData ?? await fetchJson(withQuery('/devices/stats'));
             setOsDistribution(normalizeOsDistribution(fallback));
+            readDone('os');
           } catch (err) {
-            errors.push('os');
+            readFailed('os', err);
             setOsDistribution([]);
           }
         })(),
@@ -717,8 +737,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const rows = readOpenAlertRows(alertData);
             if (rows === null) throw new Error('No open alert counts in the response');
             setAlertRows(rows);
+            readDone('alerts');
           } catch (err) {
-            errors.push('alerts');
+            readFailed('alerts', err);
             setAlertRows([]);
           }
         })(),
@@ -729,8 +750,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               complianceData = await fetchJson(withQuery('/policies/compliance/summary'));
             }
             setComplianceStats(normalizeComplianceStats(complianceData));
+            readDone('compliance');
           } catch (err) {
-            errors.push('compliance');
+            readFailed('compliance', err);
             setComplianceStats({ complianceRate: null });
           }
         })(),
@@ -739,6 +761,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             const slaParams = new URLSearchParams(params);
             slaParams.set('limit', String(SLA_AGREEMENT_LIMIT));
             const slaData = await fetchJson(`/analytics/sla?${slaParams}`);
+            readDone('sla');
 
             // `/analytics/sla` lists SLA *definitions*; the measured numbers
             // live one call deeper, for the one agreement on screen.
@@ -769,17 +792,17 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               slaSeq.current += 1;
               setSlaSummary(normalizeSla(slaData));
               setSlaLoading(false);
-              setSlaFailed(false);
+              setSlaFailure(null);
             }
           } catch (err) {
-            errors.push('sla');
+            readFailed('sla', err);
             // A figure still being read is dropped, and with it its loading state.
             slaSeq.current += 1;
             setSlaLoading(false);
             setSlaAgreements([]);
             setSlaTotal(0);
             setSlaSummary(null);
-            setSlaFailed(false);
+            setSlaFailure(null);
             setSlaEmpty(false);
           }
         })(),
@@ -796,10 +819,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
                 })
                 .filter(Boolean)
             );
-          } catch {
+            readDone('devices');
+          } catch (err) {
             // QueryBuilder treats an empty deviceIds as "no devices selected",
             // so a swallowed failure here would misdiagnose a live fleet.
-            errors.push('devices');
+            readFailed('devices', err);
             setDeviceIds([]);
           }
         })()
@@ -962,6 +986,18 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const isInitialLoading = loading && !lastUpdated;
   const showPerformance = !performanceUnavailable;
 
+  const refreshAll = () => {
+    setRunwayRefreshToken((n) => n + 1);
+    void fetchAnalyticsData();
+  };
+
+  const failureOf = (source: ReadSource, title = t('analytics.chartWidget.readFailed')) => {
+    const failure = readErrors[source];
+    return failure && (
+      <LoadErrorState error={failure} title={title} onRetry={refreshAll} size="sm" testId={`analytics-${source}-error`} />
+    );
+  };
+
   const performanceCard = (
     <ChartWidget
       title={t('analytics.analyticsPage.widgets.performance.title')}
@@ -974,6 +1010,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         { key: 'memory', label: t('analytics.analyticsPage.widgets.performance.memory'), color: 'hsl(var(--success))' }
       ]}
       height={240}
+      failure={failureOf('performance')}
     />
   );
 
@@ -987,6 +1024,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       nameKey="name"
       valueKey="value"
       height={180}
+      failure={failureOf('os')}
     />
   );
 
@@ -999,7 +1037,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           </a>
         </h3>
       </div>
-      {alertRows.length === 0 ? (
+      {failureOf('alerts') ?? (alertRows.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
@@ -1028,7 +1066,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             ))}
           </ul>
         </>
-      )}
+      ))}
     </div>
   );
 
@@ -1038,7 +1076,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         <h3 className="text-sm font-semibold">{fleetSummary.trendLabel}</h3>
         <p className="text-xs text-muted-foreground">{t('analytics.executiveSummary.weeklyTrend')}</p>
       </div>
-      {fleetSummary.trendData.length === 0 ? (
+      {failureOf('analytics') ?? (fleetSummary.trendData.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
           {t('analytics.chartWidget.noData')}
         </div>
@@ -1070,7 +1108,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             max={Math.max(...fleetSummary.trendData.map(point => point.value), 1)}
           />
         </div>
-      )}
+      ))}
     </div>
   );
 
@@ -1079,6 +1117,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       title={t('analytics.analyticsPage.widgets.complianceGauge.title')}
       value={complianceStats.complianceRate ?? 0}
       failed={complianceStats.complianceRate === null && complianceStats.hasChecks !== false}
+      failure={failureOf('compliance', t('analytics.gaugeWidget.loadFailed'))}
       empty={complianceStats.hasChecks === false}
       thresholds={COMPLIANCE_FLOORS}
       lowerIsWorse
@@ -1102,7 +1141,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       definitionName={slaSummary.name}
       exclusions={slaSummary.exclusions}
     />
-  ) : slaFailed && selectedSlaId ? (
+  ) : slaFailure?.kind === 'forbidden' ? (
+    <AccessDenied testId="analytics-sla-error" />
+  ) : slaFailure && selectedSlaId ? (
     <ErrorState
       title={t('analytics.slaAgreements.loadFailed')}
       onRetry={() => chooseAgreement(selectedSlaId)}
@@ -1123,14 +1164,16 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           onSelect={chooseAgreement}
         />
       )}
-      <div aria-busy={slaLoading} className={cn(slaLoading && 'opacity-60')}>{slaFigure}</div>
+      <div aria-busy={slaLoading} className={cn(slaLoading && 'opacity-60')}>{failureOf('sla') ?? slaFigure}</div>
     </div>
   );
 
-  const refreshAll = () => {
-    setRunwayRefreshToken((n) => n + 1);
-    void fetchAnalyticsData();
-  };
+  const refused = READ_SOURCES.every((source) =>
+    readErrors[source]?.kind === 'forbidden' || (source === 'performance' && performanceUnavailable));
+  if (refused) return <AccessDenied testId="analytics-no-access" />;
+
+  const failures = [...Object.values(readErrors), slaFailure].filter((failure) => failure != null);
+  const canRetry = failures.length === 0 || failures.some((failure) => failure.retryable);
 
   return (
     <div className="space-y-6">
@@ -1239,14 +1282,16 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
           <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={refreshAll}
-            className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
-          >
-            <RefreshCw className="h-3 w-3" />
-            {t('analytics.analyticsPage.actions.retry')}
-          </button>
+          {canRetry && (
+            <button
+              type="button"
+              onClick={refreshAll}
+              className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t('analytics.analyticsPage.actions.retry')}
+            </button>
+          )}
         </div>
       )}
 

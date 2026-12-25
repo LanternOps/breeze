@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -10,8 +10,13 @@ import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
+import { replaceUrl } from "../../lib/replaceUrl";
+import { useHashState } from "../../lib/useHashState";
 import { fetchWithAuth } from "../../stores/auth";
-import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
+import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
+import ReadFailed from "../shared/ReadFailed";
 import {
   listFleetRequests,
   type FleetRequestRow,
@@ -19,7 +24,16 @@ import {
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
 import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { cancelDeployment } from "./cancelDeployment";
+import { useDeploymentsScope } from "./useDeploymentsScope";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
+import {
+  FIRST_DEPLOYMENT_LIST_VIEW,
+  deploymentHash,
+  deploymentListHash,
+  fleetRequestHash,
+  parseDeploymentListView,
+  type DeploymentListView,
+} from "./deploymentLinks";
 
 /** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
 function startOfDay(day: string, daysLater = 0): string {
@@ -63,6 +77,8 @@ type DeploymentRow = {
   deploymentType?: string;
   scheduleType: string;
   scheduledAt?: string | null;
+  /** When its installs were sent to the devices; null until then. */
+  dispatchedAt?: string | null;
   createdAt: string;
   status: SoftwareDeploymentAggregateStatus;
   counts: SoftwareDeploymentCounts;
@@ -114,6 +130,15 @@ export const statusConfig: Record<
   },
 };
 
+/** Nothing was sent yet because its maintenance window has not opened. The list and the deployment's page both say so. */
+export function waitsForMaintenanceWindow(deployment: {
+  status: SoftwareDeploymentAggregateStatus;
+  scheduleType?: string;
+  dispatchedAt?: string | null;
+}): boolean {
+  return deployment.status === "pending" && deployment.scheduleType === "maintenance" && !deployment.dispatchedAt;
+}
+
 const scheduleTypeLabelKeys: Record<string, string> = {
   immediate: "policies:software.deploymentList.immediate",
   scheduled: "policies:software.deploymentList.scheduled",
@@ -137,7 +162,21 @@ function formatDate(dateString: string): string {
 
 const PAGE_SIZE = 20;
 
-const NO_FILTERS = { status: "all", type: "all", from: "", to: "" };
+/** A name in the list: a link with an address of its own. A plain click opens the record in this page, any other is the browser's. */
+function NameLink({ hash, name, onOpen }: { hash: string; name: string; onOpen?: () => void }) {
+  const click = (event: MouseEvent<HTMLAnchorElement>) => {
+    // The row opens the same record.
+    event.stopPropagation();
+    if (!onOpen || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpen();
+  };
+  return (
+    <a href={`/software${hash}`} onClick={click} className={cn(ENTITY_LINK_CLASS, "font-medium text-foreground")}>
+      <span className="min-w-0 truncate">{name}</span>
+    </a>
+  );
+}
 
 /** One page of the list on screen: the rows of the view, and how many there are of this filter in all. */
 type ListAnswer = {
@@ -147,31 +186,46 @@ type ListAnswer = {
 };
 
 export interface DeploymentListProps {
-  onSelectDeployment?: (id: string) => void;
+  onSelectDeployment?: (id: string, orgId?: string) => void;
   /** Open one fleet request (#13183). Without it the chip and rows link to /software#fleet-request=<id>. */
   onSelectFleetRequest?: (requestId: string) => void;
+  /** The signed-in user may deploy (`devices.execute`); without it nothing can be cancelled here. */
+  canDeploy?: boolean;
   refreshToken?: number;
 }
 
 export default function DeploymentList({
   onSelectDeployment,
   onSelectFleetRequest,
+  canDeploy = true,
   refreshToken,
 }: DeploymentListProps) {
   const { t } = useTranslation(["policies", "common"]);
-  const [filters, setFilters] = useState(NO_FILTERS);
-  const [page, setPage] = useState(1);
+  // The filters and the page live in the address. The list is only drawn in the
+  // browser, so its first read already asks for what the address says.
+  const [filters, setView] = useHashState<DeploymentListView>(
+    parseDeploymentListView(typeof window === "undefined" ? "" : window.location.hash),
+    parseDeploymentListView,
+  );
+  const { page } = filters;
+  const changeView = useCallback((change: Partial<DeploymentListView>) => {
+    const next = { ...parseDeploymentListView(window.location.hash), ...change };
+    replaceUrl(window.location.pathname + window.location.search + deploymentListHash(next));
+    setView(next);
+  }, [setView]);
+  const setPage = useCallback((next: number) => changeView({ page: next }), [changeView]);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   // Fleet view (#13183): a full-access partner on "All organizations" sees fleet
   // requests, one row each, instead of one organization's deployments.
-  const fleetView = useFleetDeploymentMode().active;
+  const { active: fleetView, pending: fleetPending } = useFleetDeploymentMode();
+  // Outside the fleet view the list is of one organization: without one, or before
+  // the organizations are known, it is not asked for.
+  const scope = useDeploymentsScope();
+  const withoutOrg = !fleetView && scope.status !== "ready";
 
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
-  const changeFilter = (change: Partial<typeof NO_FILTERS>) => {
-    setFilters((current) => ({ ...current, ...change }));
-    setPage(1);
-  };
+  const changeFilter = (change: Partial<Omit<DeploymentListView, "page">>) => changeView({ ...change, page: 1 });
   const query = {
     ...(filters.status !== "all" ? { status: filters.status } : {}),
     // The fleet view has no filter on the kind of schedule.
@@ -182,7 +236,7 @@ export default function DeploymentList({
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...query });
   // The key names the view and the whole question: rows and number of another
   // filter, page or view are never shown as the answer to this one.
-  const list = useRead<ListAnswer>(`${fleetView ? "fleet" : "deployments"}?${params}`, async () => {
+  const list = useRead<ListAnswer>(withoutOrg ? null : `${fleetView ? "fleet" : "deployments"}|${scope.key}?${params}`, async () => {
     if (fleetView) {
       const answer = await listFleetRequests(page, PAGE_SIZE, query);
       return { fleet: answer.data, deployments: [], total: answer.pagination.total };
@@ -192,19 +246,19 @@ export default function DeploymentList({
     );
     if (!Array.isArray(body?.data)) throw new Error("deployments: malformed response");
     return { fleet: [], deployments: body.data, total: Number(body.pagination?.total ?? 0) };
-  });
+  }, { keepOnFailure: (data) => data.fleet.length + data.deployments.length > 0 });
   const { reload } = list;
   const rowCount = list.data ? (fleetView ? list.data.fleet : list.data.deployments).length : 0;
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   // The pager stays while a page is read and after that failed: with the last total of this filter.
-  const pagerTotal = useKnownTotal(`${fleetView}:${JSON.stringify(query)}`, list.data?.total ?? null);
+  const pagerTotal = useKnownTotal(`${fleetView}:${scope.key}:${JSON.stringify(query)}`, list.data?.total ?? null);
   const pagerPages = Math.ceil((pagerTotal ?? 0) / PAGE_SIZE);
   // The list became shorter than the page on screen: that is no empty list.
   const pastEnd = list.data !== null && page > totalPages;
   useEffect(() => {
     if (pastEnd) setPage(totalPages);
-  }, [pastEnd, totalPages]);
+  }, [pastEnd, totalPages, setPage]);
 
   const turning = (list.data === null && !list.error) || pastEnd;
   // Not `disabled`: the pressed button would lose the focus.
@@ -252,6 +306,14 @@ export default function DeploymentList({
         </p>
       </div>
 
+      {withoutOrg && scope.status === "failed" ? (
+        <OrgLoadFailedState />
+      ) : withoutOrg && scope.status === "needsOrg" && !fleetPending ? (
+        <OrgRequiredState
+          testId="deployment-list-needs-org"
+        />
+      ) : (
+      <>
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-xs lg:flex-row lg:items-end">
         <div className="flex-1">
           <label className="text-xs font-semibold uppercase text-muted-foreground">
@@ -356,13 +418,23 @@ export default function DeploymentList({
           label={i18n.t("policies:software.deploymentList.deploymentList")}
           className="mt-5"
         >
-        {list.error ? (
-          <ErrorState
+        {list.error && list.data && (
+          <div className="mb-3">
+            <ReadFailed
+              variant="warning"
+              message={t("common:stateParts.error.refreshFailed")}
+              onRetry={list.reload}
+              testId="deployment-list-stale"
+              retryTestId="deployment-list-stale-retry"
+            />
+          </div>
+        )}
+        {list.error && !list.data ? (
+          <LoadErrorState
+            error={list.error}
             title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}
-            message={list.error.message}
             onRetry={list.reload}
             testId="deployment-list-error"
-            retryTestId="deployment-list-retry"
           />
         ) : !list.data || pastEnd ? (
           <LoadingState
@@ -374,7 +446,7 @@ export default function DeploymentList({
         ) : rowCount === 0 ? (
           filtered ? (
             <NoMatchState
-              onClearFilters={() => changeFilter(NO_FILTERS)}
+              onClearFilters={() => changeView(FIRST_DEPLOYMENT_LIST_VIEW)}
               testId="deployment-list-no-match"
             />
           ) : (
@@ -439,8 +511,12 @@ export default function DeploymentList({
                             onSelectFleetRequest && "cursor-pointer hover:bg-muted/40",
                           )}
                         >
-                          <td className="px-4 py-3 font-medium text-foreground">
-                            {item.name}
+                          <td className="px-4 py-3">
+                            <NameLink
+                              hash={fleetRequestHash(item.requestId)}
+                              name={item.name}
+                              onOpen={onSelectFleetRequest && (() => onSelectFleetRequest(item.requestId))}
+                            />
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">
                             {item.organizationCount}
@@ -472,13 +548,12 @@ export default function DeploymentList({
                     const StatusIcon = status.icon;
                     const progress = deploymentProgressPercent(item.counts);
                     const cancellable =
-                      item.status === "pending" ||
-                      item.status === "in_progress";
+                      canDeploy && (item.status === "pending" || item.status === "in_progress");
                     return (
                       <tr
                         key={item.id}
                         data-testid={`deployment-row-${item.id}`}
-                        onClick={() => onSelectDeployment?.(item.id)}
+                        onClick={() => onSelectDeployment?.(item.id, item.orgId)}
                         className={cn(
                           "text-sm",
                           onSelectDeployment && "cursor-pointer hover:bg-muted/40",
@@ -486,9 +561,11 @@ export default function DeploymentList({
                       >
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <p className="font-medium text-foreground">
-                              {item.name}
-                            </p>
+                            <NameLink
+                              hash={deploymentHash({ deploymentId: item.id, orgId: item.orgId })}
+                              name={item.name}
+                              onOpen={onSelectDeployment && (() => onSelectDeployment(item.id, item.orgId))}
+                            />
                             {item.requestId && (
                               <a
                                 href={`/software#fleet-request=${encodeURIComponent(item.requestId)}`}
@@ -540,7 +617,9 @@ export default function DeploymentList({
                             )}
                           >
                             <StatusIcon className="h-3.5 w-3.5" />
-                            {t(/* i18n-dynamic */ status.labelKey)}
+                            {waitsForMaintenanceWindow(item)
+                              ? i18n.t("policies:software.deploymentList.waitingForWindow")
+                              : t(/* i18n-dynamic */ status.labelKey)}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -636,11 +715,14 @@ export default function DeploymentList({
           </div>
         )}
       </div>
+      </>
+      )}
 
       {cancelItem && (
         <CancelDeploymentDialog
           name={cancelItem.name}
           pendingCount={cancelItem.counts.pending}
+          runningCount={cancelItem.counts.inProgress}
           isLoading={cancellingId === cancelItem.id}
           onClose={() => setCancelItem(null)}
           onConfirm={() => void handleCancel(cancelItem)}

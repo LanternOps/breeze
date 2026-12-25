@@ -77,6 +77,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// jsdom lays nothing out: the classes are what a test can see.
+describe('board toolbar', () => {
+  it('gives the filter chips a line of their own until the window is wide', async () => {
+    mockBoardApi(fetchMock, {});
+    render(<OrganizationsBoardPage />);
+    await flush();
+    const chips = screen.getByTestId('org-board-filter-all').parentElement!;
+    expect(chips).toHaveClass('w-full', 'lg:order-last', '2xl:order-none', '2xl:w-auto');
+    expect(chips.parentElement).toHaveClass('lg:flex-wrap', '2xl:flex-nowrap');
+  });
+});
+
 describe('OrganizationsBoardPage — cold load', () => {
   it('renders the frame and skeleton rows, then rows from the list, then chips once the batch lands', async () => {
     let release: ((r: Response) => void) | undefined;
@@ -105,7 +117,9 @@ describe('OrganizationsBoardPage — cold load', () => {
     expect(screen.getByTestId('org-board-band-accountMissing-count')).toHaveTextContent('1');
     expect(screen.getByTestId('org-board-band-openTickets-count')).toHaveTextContent('1');
     expect(screen.getByTestId('org-board-band-all')).toHaveTextContent('1 trial · 0 suspended');
-    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('1 SLA breached');
+    // The big number counts organizations, the line below tickets: both are named.
+    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('With open tickets');
+    expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('Tickets: 2 open, 1 SLA breached');
     expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices · 2 open tickets');
   });
 

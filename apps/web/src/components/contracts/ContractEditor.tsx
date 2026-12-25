@@ -670,6 +670,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   const manualQtyIssue = lineType === 'manual' ? contractQuantityIssue(lineQty) : null;
   const manualQtyError: ContractQuantityIssue | null = manualQtyIssue
     ?? (lineType === 'manual' && lineQtyServerError ? 'format' : null);
+  // The price has the grammar of the quantity: up to 2 decimals, at most 10 digits before them.
+  const linePriceInvalid = !lineCatalogItem && contractQuantityIssue(linePrice) !== null;
   const quantityErrorText = (issue: ContractQuantityIssue): string => (issue === 'tooLarge'
     ? t('contracts.contractEditor.addLine.quantityTooLarge')
     : t('contracts.contractEditor.addLine.quantityInvalid'));
@@ -864,7 +866,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   }, [canWrite, isCreate, terms, contract, savePatch]);
 
   const addLine = useCallback(async () => {
-    if (busy || !contract || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError) return;
+    if (busy || !contract || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError || linePriceInvalid) return;
     setBusy(true);
     try {
       await runAction({
@@ -917,7 +919,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     } finally {
       setBusy(false);
     }
-  }, [busy, contract, linesEditable, lineType, lineDesc, linePrice, lineQty, lineSiteId, lineRoles, lineGroupId, lineCatalogItem, lineTaxable, lineAllowanceOn, lineIncludedQty, lineOverageMode, lineOveragePrice, lineBlockHours, lineBlockRollover, lineBlockCap, lineBlockAlert, blockSelected, blockBlocked, allowanceOn, allowanceIncomplete, catalogPriceUnresolved, roleLineMissingRoles, groupLineMissingGroup, siteLineUnread, manualQtyError, refresh, t]);
+  }, [busy, contract, linesEditable, lineType, lineDesc, linePrice, lineQty, lineSiteId, lineRoles, lineGroupId, lineCatalogItem, lineTaxable, lineAllowanceOn, lineIncludedQty, lineOverageMode, lineOveragePrice, lineBlockHours, lineBlockRollover, lineBlockCap, lineBlockAlert, blockSelected, blockBlocked, allowanceOn, allowanceIncomplete, catalogPriceUnresolved, roleLineMissingRoles, groupLineMissingGroup, siteLineUnread, manualQtyError, linePriceInvalid, refresh, t]);
 
   const removeLine = useCallback((lineId: string) =>
     runScoped(`remove-${lineId}`, async () => {
@@ -1279,6 +1281,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                         const patch = editing && d && base ? buildLinePatch(base, d) : null;
                         const saveDisabled = !d || !patch || Object.keys(patch).length === 0
                           || !base || editDraftIncomplete(base, d) || isPending(`edit-${l.id}`);
+                        const editPriceInvalid = d !== null && d.catalogItemId === null && contractQuantityIssue(d.unitPrice) !== null;
                         const editQtyIssue = d && l.lineType === 'manual' ? contractQuantityIssue(d.manualQuantity) : null;
                         return (
                           <tr key={l.id} className="border-t" data-testid={`line-row-${idx}`}>
@@ -1304,9 +1307,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                       <input
                                         value={d.unitPrice} disabled={d.catalogItemId !== null}
                                         onChange={(e) => setEditDraft({ ...d, unitPrice: e.target.value })}
+                                        aria-invalid={editPriceInvalid ? true : undefined}
+                                        aria-describedby={editPriceInvalid ? `line-edit-price-error-${idx}` : undefined}
                                         data-testid={`line-edit-price-${idx}`}
                                         className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
                                       />
+                                      {editPriceInvalid && (
+                                        <span id={`line-edit-price-error-${idx}`} className="text-xs text-destructive" data-testid={`line-edit-price-error-${idx}`}>
+                                          {t('contracts.contractEditor.addLine.priceInvalid')}
+                                        </span>
+                                      )}
                                       {d.catalogItemId !== null && (
                                         <span data-testid={`line-edit-price-source-${idx}`}>{t('contracts.contractEditor.editLine.priceFromCatalog')}</span>
                                       )}
@@ -1756,9 +1766,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                       readOnly={lineCatalogItem != null}
                       aria-readonly={lineCatalogItem != null}
                       onChange={(e) => { if (!lineCatalogItem) setLinePrice(e.target.value); }}
+                      aria-invalid={linePriceInvalid ? true : undefined}
+                      aria-describedby={linePriceInvalid ? 'contract-line-price-error' : undefined}
                       data-testid="contract-line-price"
                       className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring read-only:bg-muted/40 read-only:text-muted-foreground"
                     />
+                    {linePriceInvalid && (
+                      <span id="contract-line-price-error" className="text-xs text-destructive" data-testid="contract-line-price-error">
+                        {t('contracts.contractEditor.addLine.priceInvalid')}
+                      </span>
+                    )}
                     {catalogPriceGap && (
                       <span className="text-xs text-destructive" data-testid="contract-line-price-missing">
                         {t('contracts.contractEditor.addLine.noPriceInCurrency', { currency: contractCurrency })}
@@ -2046,7 +2063,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                   </span>
                   {can('contracts', 'write') && (
                     <button
-                      type="button" onClick={() => void addLine()} disabled={busy || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError !== null}
+                      type="button" onClick={() => void addLine()} disabled={busy || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError !== null || linePriceInvalid}
                       data-testid="add-line-btn"
                       className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                     >

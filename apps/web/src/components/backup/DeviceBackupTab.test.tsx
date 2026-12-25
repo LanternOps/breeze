@@ -1083,6 +1083,20 @@ describe('DeviceBackupTab', () => {
       expect(banner.className).not.toMatch(/destructive/);
     });
 
+    it.each([
+      ['Cancelled by user', 'Last backup was cancelled'],
+      ['Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)', 'The last scheduled backup was skipped'],
+    ])('says a run that ended with "%s" did not complete, without a warning colour', async (errorLog, title) => {
+      mockStatusWithVss(null, { status: 'cancelled', errorLog });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const banner = await screen.findByTestId('backup-last-job-diagnostic');
+      expect(banner.textContent).toContain(title);
+      expect(banner.textContent).not.toMatch(/completed|2026-12-08T/);
+      expect(banner.className).not.toMatch(/warning|destructive/);
+    });
+
     it('does not frame a historic run as "completed with warnings" over the recoverable index drop note (#11026)', async () => {
       mockStatusWithVss(null, {
         status: 'completed',
@@ -1339,9 +1353,9 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
       expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
-      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Failed to load some data (500)').parentElement, { block: 'center', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('device-backup-status-failed').parentElement, { block: 'center', behavior: 'smooth' });
 
       // The next poll is in flight: the banner must not blink off.
       await act(async () => {
@@ -1349,7 +1363,7 @@ describe('DeviceBackupTab', () => {
         await flush();
       });
       expect(statusCalls).toBe(3);
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         releasePoll(failed());
@@ -1383,13 +1397,13 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.queryByText('Failed to load some data (500)')).toBeNull();
+      expect(screen.queryByTestId('device-backup-status-failed')).toBeNull();
     });
 
     it('does not let an older poll response bring back a job that Stop already removed', async () => {

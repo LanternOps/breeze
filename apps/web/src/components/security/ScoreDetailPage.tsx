@@ -1,96 +1,62 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, ShieldCheck, Target, Users } from "lucide-react";
-import {
-  cn,
-  formatNumber,
-  friendlyFetchError,
-  widthPercentClass,
-} from "@/lib/utils";
+import { ShieldCheck, Target, Users } from "lucide-react";
+import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
-import AccessDenied from "../shared/AccessDenied";
+import {
+  AccessDenied,
+  EmptyState,
+  LoadErrorState,
+  LoadingState,
+  StateRegion,
+  readBody,
+  useRead,
+} from "../shared/states";
+import { MissingValue } from "../shared/states/MissingValue";
+import { scoreStatusLabel, securityFactorLabel } from "./securityLabels";
+import ReadFailed from "../shared/ReadFailed";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type ScoreComponent = {
   category: string;
   label: string;
-  score: number;
+  /** Null when no device sent a reading of this part. */
+  score: number | null;
   weight: number;
   status: string;
   affectedDevices: number;
+  /** Devices whose readings do not decide this part; none of them is affected. */
+  noDataDevices?: number;
   totalDevices: number;
 };
 type ScoreBreakdown = {
-  overallScore: number;
-  grade: string;
+  /** Null, with the grade, when no device was measured. */
+  overallScore: number | null;
+  grade: string | null;
   devicesAudited: number;
   components: ScoreComponent[];
 };
 const statusBadge: Record<string, string> = {
-  good: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
-  warning: "bg-amber-500/15 text-amber-700 border-amber-500/30",
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
+  good: "bg-success/15 text-success-ink border-success/30",
+  warning: "bg-warning/15 text-warning-ink border-warning/30",
+  critical: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  no_data: "bg-muted text-muted-foreground border-border",
 };
 const scoreBarColor = (score: number) =>
   score >= 80 ? "bg-emerald-500" : score >= 60 ? "bg-amber-500" : "bg-red-500";
 export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
-  const [data, setData] = useState<ScoreBreakdown | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const abortRef = useRef<AbortController | null>(null);
-  const fetchData = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const res = await fetchWithAuth("/security/score-breakdown", {
-        signal: controller.signal,
-      });
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2429).
-      throwIfNotOk(res);
-      const json = await res.json();
-      if (!json.data)
-        throw new Error(t("securityScoreDetailPage.invalidResponseFromServer"));
-      setData(json.data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      console.error("[ScoreDetailPage] fetch error:", err);
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
-  if (loading && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — the permission gate will deny a retry too,
-  // so show the access-denied panel (no Retry button) instead of the transient
-  // failure banner below (#2429).
-  if (errorKind === "denied") {
+  const { data, error, loading, reload } = useRead(
+    "/security/score-breakdown",
+    async (url, signal) => {
+      const json = await readBody<{ data?: ScoreBreakdown }>(await fetchWithAuth(url, { signal }));
+      if (!json.data) throw new Error(`[ScoreDetailPage] the answer of ${url} holds no data`);
+      return json.data;
+    },
+    { keepOnFailure: (data) => data.devicesAudited > 0 },
+  );
+  // The same read would be refused again, so there is no Retry (#2429).
+  if (error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -101,65 +67,43 @@ export default function ScoreDetailPage() {
       </div>
     );
   }
-  if (error && !data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityScoreDetailPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
-        />
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">
-            {t("securityScoreDetailPage.unableToLoadScoreData")}
-          </p>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="mt-2 text-sm text-primary hover:underline"
-          >
-            {t("securityScoreDetailPage.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="space-y-6" data-testid="security-score-page">
       <SecurityPageHeader
         title={t("securityScoreDetailPage.securityScore")}
         subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
         loading={loading}
-        onRefresh={fetchData}
+        onRefresh={reload}
       />
 
-      {error && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-center">
-          <p className="text-sm text-amber-700">
-            {t("securityScoreDetailPage.dataMayBeOutdated", { error })}
-          </p>
-        </div>
-      )}
-
+      <StateRegion label={t("securityScoreDetailPage.securityScore")} className="space-y-6">
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="security-score-stale"
+            retryTestId="security-score-stale-retry"
+          />
+        )}
+        {data === null && error ? (
+          <LoadErrorState
+            error={error}
+            onRetry={reload}
+            title={t("securityScoreDetailPage.unableToLoadScoreData")}
+            testId="security-score-error"
+          />
+        ) : data === null ? (
+          <LoadingState layout="cards" testId="security-score-loading" />
+        ) : data.devicesAudited === 0 || data.overallScore === null || data.grade === null ? (
+          <EmptyState
+            title={t("securityScoreDetailPage.notMeasuredTitle")}
+            description={t("securityScoreDetailPage.notMeasuredDescription")}
+            testId="security-score-not-measured"
+          />
+        ) : (
+          <>
       <div className="grid gap-4 sm:grid-cols-3">
         <SecurityStatCard
           icon={ShieldCheck}
@@ -238,9 +182,12 @@ export default function ScoreDetailPage() {
                   className="transition hover:bg-muted/40"
                 >
                   <td className="px-4 py-3 text-sm font-medium">
-                    {comp.label}
+                    {securityFactorLabel(comp.category, t)}
                   </td>
                   <td className="px-4 py-3">
+                    {comp.score === null ? (
+                      <MissingValue reason="notReported" />
+                    ) : (
                     <div className="flex items-center gap-3">
                       <div className="h-2 w-24 rounded-full bg-muted">
                         <div
@@ -253,32 +200,41 @@ export default function ScoreDetailPage() {
                       </div>
                       <span className="text-sm font-medium">{comp.score}%</span>
                     </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-center text-sm text-muted-foreground">
                     {comp.weight}%
                   </td>
                   <td className="px-4 py-3 text-center text-sm font-medium">
-                    {Math.round((comp.score * comp.weight) / 100)}
+                    {comp.score === null ? <MissingValue reason="notReported" /> : Math.round((comp.score * comp.weight) / 100)}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <span
                       className={cn(
-                        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
+                        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
                         statusBadge[comp.status] ?? statusBadge.warning,
                       )}
                     >
-                      {comp.status}
+                      {scoreStatusLabel(comp.status, t)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-sm">
                     {comp.affectedDevices > 0 ? (
-                      <span className="text-amber-600">
+                      <span className="text-warning-ink">
                         {comp.affectedDevices}/{comp.totalDevices}
                       </span>
                     ) : (
                       <span className="text-muted-foreground">
                         0/{comp.totalDevices}
                       </span>
+                    )}
+                    {(comp.noDataDevices ?? 0) > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid={`security-score-no-data-${comp.category}`}>
+                        {t("securityScoreDetailPage.noData", {
+                          count: comp.noDataDevices,
+                          countLabel: formatNumber(comp.noDataDevices!),
+                        })}
+                      </p>
                     )}
                   </td>
                 </tr>
@@ -287,6 +243,9 @@ export default function ScoreDetailPage() {
           </table>
         </div>
       </div>
+          </>
+        )}
+      </StateRegion>
     </div>
   );
 }

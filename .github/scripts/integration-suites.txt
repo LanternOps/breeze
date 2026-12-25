@@ -121,6 +121,9 @@ suite alert sources apps/api/src/services/flows/flowExecutionContext.ts
 suite alert sources apps/api/src/services/metricAnomalyPromotion.ts
 suite alert sources apps/api/src/services/orgMerge.ts
 suite alert sources apps/api/src/services/patchAlerts.ts
+# alertOrgMergeOnly.integration holds every writer of device alerts at its insert.
+suite alert sources apps/api/src/services/aiAgents/actVerify.ts
+suite alert sources apps/api/src/services/networkBaseline.ts
 
 # ── automation ──
 suite automation tests apps/api/src/__tests__/integration/automation[!a-z0-9]*
@@ -161,10 +164,15 @@ suite backup sources apps/api/src/jobs/backup*
 # import evidence: owned by another suite and imported by a test here
 suite backup sources apps/api/src/routes/agentWs.ts
 suite backup sources apps/api/src/routes/agents.ts
+suite backup sources apps/api/src/routes/agents/commands.ts
 suite backup sources apps/api/src/routes/devices/moveOrg.ts
 suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
+suite backup sources apps/api/src/services/aiTools.ts
 suite backup sources apps/api/src/services/aiToolsBackup.ts
+suite backup sources apps/api/src/services/aiToolsBackupShared.ts
+suite backup sources apps/api/src/services/aiToolsHyperv.ts
+suite backup sources apps/api/src/services/aiToolsMssql.ts
 suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
 suite backup sources apps/api/src/services/deviceDeletion.ts
 suite backup sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
@@ -247,6 +255,15 @@ suite flow sources apps/api/src/services/orgMergeExecutors.ts
 suite flow sources apps/api/src/services/partnerGroupTargets.ts
 suite flow sources apps/api/src/services/partnerWideAccess.ts
 
+# ── caughtQuery (core: its names span many suites) ──
+suite core tests apps/api/src/__tests__/integration/caughtQueryNameTaken.integration.test.ts
+
+# ── incident (core: too few suites for one of their own) ──
+suite core tests apps/api/src/__tests__/integration/incidentWorkflow.integration.test.ts
+
+# ── routes that wait for a device (core: backup, system tools and the queue in one) ──
+suite core tests apps/api/src/__tests__/integration/noTransactionDuringDeviceWait.integration.test.ts
+
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
 suite m365 sources apps/api/src/services/m365*
@@ -311,6 +328,11 @@ suite org sources apps/api/src/services/aiAgents/graduationService.ts
 suite org sources apps/api/src/services/wisp/effectIdentity.ts
 # #13033: orgMergeWispPromotions.integration opens a held fix watch on the losing org's device and merges it.
 suite org sources apps/api/src/services/aiAgents/fixWatch.ts
+# Built-in alert rules an organization merge folds, raised by their own producers.
+suite org sources apps/api/src/services/alertCooldown.ts
+suite org sources apps/api/src/services/alertService.ts
+suite org sources apps/api/src/services/patchAlerts.ts
+suite org sources apps/api/src/services/patchOutcomes/alerts.ts
 
 # ── pam ──
 suite pam tests apps/api/src/__tests__/integration/pam[!a-z0-9]*
@@ -365,6 +387,10 @@ suite patch sources apps/api/src/routes/agentWs.ts
 suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# patchEmptyScanReport: a deferred row, the device list route, a new install on the device row.
+suite patch sources apps/api/src/routes/agents/patchCatalogAllowance.ts
+suite patch sources apps/api/src/routes/devices.ts
+suite patch sources apps/api/src/services/deviceInstallBoundary/index.ts
 # #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
 suite patch sources apps/api/src/routes/agents.ts
 suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
@@ -378,6 +404,7 @@ suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransacti
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
 suite patch sources apps/api/src/services/orgMerge.ts
+suite patch sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──
@@ -449,6 +476,8 @@ suite script sources apps/api/src/services/script*
 suite script sources apps/api/src/routes/script*
 suite script sources apps/api/src/jobs/script*
 # import evidence: owned by another suite and imported by a test here
+suite script sources apps/api/src/routes/agentWs.ts
+suite script sources apps/api/src/routes/agents/commands.ts
 suite script sources apps/api/src/routes/ai/scriptProposals.ts
 suite script sources apps/api/src/routes/devices/events.ts
 suite script sources apps/api/src/services/aiModels/connectionFactory.ts
@@ -476,6 +505,7 @@ suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
+suite software sources apps/api/src/services/deviceLifecycle.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
 suite software sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite software sources apps/api/src/services/orgMerge.ts

@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Niveau 1 — Lectures"
+        "label": "Niveau 1 — Lectures",
+        "description": "Opérations en lecture seule exécutées automatiquement, sans approbation ni journalisation."
       },
       "tier2": {
-        "label": "Niveau 2 — Agit et journalise"
+        "label": "Niveau 2 — Agit et journalise",
+        "description": "Modifications à faible risque et lectures auditées, toujours consignées dans le journal d’audit. Les lectures s’exécutent automatiquement dans tous les modes d’approbation ; les modifications aussi, sauf avec l’approbation par étape, qui demande une confirmation rapide."
       },
       "tier3": {
-        "label": "Niveau 3 — Demande d’abord"
+        "label": "Niveau 3 — Demande d’abord",
+        "description": "Opérations destructrices ou modificatrices qui exigent l’approbation explicite d’un utilisateur avant leur exécution."
       },
       "tier4": {
-        "label": "Niveau 4 — Bloqué"
+        "label": "Niveau 4 — Bloqué",
+        "description": "Opérations jamais autorisées, comme l’accès aux données d’une autre organisation ou les outils inconnus."
       }
+    },
+    "categories": {
+      "devices": "Appareils et matériel",
+      "network": "Réseau et DNS",
+      "security": "Sécurité et conformité",
+      "alerts": "Alertes et notifications",
+      "files": "Fichiers, disque et registre",
+      "logs": "Journaux et audit",
+      "services": "Services et processus",
+      "scripts": "Scripts et automatisation",
+      "policies": "Politiques de configuration",
+      "fleet": "Opérations du parc",
+      "backup": "Sauvegarde et récupération",
+      "monitoring": "Surveillance et analyse",
+      "remote": "Accès et contrôle à distance",
+      "integrations": "Intégrations",
+      "ticketing": "Gestion des billets",
+      "billing": "Facturation",
+      "aiGovernance": "Gouvernance de l’IA",
+      "other": "Autres"
+    },
+    "errors": {
+      "device_offline": "L’appareil est hors ligne.",
+      "agent_update_required": "L’agent de l’appareil doit d’abord être mis à jour.",
+      "approval_required": "Cette action nécessite une approbation.",
+      "rate_limited": "La limite de débit a été atteinte.",
+      "invalid_input": "Les données saisies n’étaient pas valides.",
+      "not_found": "Introuvable.",
+      "tool_returned_error": "L’outil a signalé une erreur.",
+      "rbac_denied": "Une autorisation est manquante.",
+      "agent_policy_denied": "La politique de l’agent d’IA ne le permet pas.",
+      "kill_switch_engaged": "Les actions de l’IA sont désactivées.",
+      "external_tool_disabled": "L’outil externe est désactivé."
     }
   },
   "aiRiskAiRiskDashboard": {
@@ -183,10 +220,10 @@
     "defaultAccts": "Comptes par défaut",
     "device": "Dispositif",
     "enabled": "Activé",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
     "issues": "Problèmes",
     "lastLogin": "Dernière ouverture de session",
     "linux": "Linux",
+    "loadFailed": "Impossible de charger les comptes administrateur",
     "macos": "macOS",
     "next": "Suivant",
     "no": "Non",
@@ -227,6 +264,7 @@
     "protected": "Protégé",
     "provider": "Fournisseur",
     "providerDistribution": "Distribution des fournisseurs",
+    "providersFailed": "Impossible de charger la répartition des fournisseurs.",
     "realTime": "Temps réel",
     "status": "Statut",
     "statusUnknown": "Inconnu",
@@ -248,6 +286,7 @@
     "guardianGatekeeper": "Protection (Gatekeeper)",
     "lastScan": "Dernier scan",
     "loadingSecurityStatus": "Chargement de l’état de sécurité...",
+    "loadFailed": "Impossible de charger l’état de sécurité de cet appareil",
     "noDeviceSecurityDataAvailable": "Aucune donnée de sécurité de l’appareil disponible.",
     "policyEnforced": "Politique appliquée",
     "quickScan": "Analyse rapide",
@@ -261,10 +300,14 @@
   },
   "securityDeviceList": {
     "notReported": "Non rapporté",
-    "securityReport": "Rapport de sécurité reçu"
+    "securityReport": "Rapport de sécurité reçu",
+    "totalsFailed": "Impossible de charger les totaux."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Détection et réponse sur les terminaux",
+    "connectProvider": "Connecter {{provider}}",
+    "notConnectedTitle": "{{provider}} n'est pas connecté",
+    "notConnectedDescription": "Connectez {{provider}} dans Intégrations pour voir ses détections ici.",
     "huntressIncidents": "Incidents Huntress",
     "sentineloneThreats": "SentinelOne Menaces",
     "threatsAndIncidentsAcrossYourFleetFrom": "Menaces et incidents dans votre flotte, de SentinelOne et Huntress.",
@@ -275,6 +318,7 @@
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
     "loading": "Chargement des détections...",
+    "loadFailed": "Impossible de charger les détections",
     "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
     "refresh": "Actualiser",
     "filters": {
@@ -342,13 +386,25 @@
     "next": "Suivant"
   },
   "securityEdrSummaryPanel": {
-    "edrStatusUnavailable": "Le statut EDR n’a pas pu être chargé. Rafraîchissez pour réessayer.",
+    "edrStatusUnavailable": "Impossible de charger l'état EDR",
+    "providerFailed": "Impossible de charger l'état de {{provider}}.",
+    "providerDenied": "Vous n'avez pas accès à l'état de {{provider}}.",
+    "coverageFailed": "Impossible de charger la couverture des agents de sécurité.",
+    "coverageDenied": "Vous n'avez pas accès à la couverture des agents de sécurité.",
     "endpointDetectionAndAmpResponse": "Détection et réponse sur les terminaux",
     "huntressAgents": "Agents Huntress",
     "huntressOpenIncidents": "Huntress Incidents ouverts",
     "loadingEDRPosture": "Chargement de la posture EDR...",
     "sentineloneActiveThreats": "SentinelOne Menaces actives",
-    "sentineloneAgents": "Agents SentinelOne"
+    "sentineloneAgents": "Agents SentinelOne",
+    "highOrCriticalCount_one": "{{count}} élevée/critique",
+    "highOrCriticalCount_other": "{{count}} élevées/critiques",
+    "infectedCount_one": "{{count}} infecté",
+    "infectedCount_other": "{{count}} infectés",
+    "offlineCount_one": "{{count}} hors ligne",
+    "offlineCount_other": "{{count}} hors ligne",
+    "unmappedCount_one": "{{count}} non associé",
+    "unmappedCount_other": "{{count}} non associés"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -430,6 +486,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Comptes administratifs",
     "commonFailures": "Défaillances courantes",
+    "commonFailuresFailed": "Impossible de charger les défaillances courantes",
+    "commonFailuresDenied": "Vous n'avez pas accès aux défaillances courantes.",
     "compliance": "Conformité",
     "compliant": "Conforme",
     "current": "Actuel",
@@ -472,13 +530,16 @@
     "hideSteps": "Cacher les marches",
     "high": "Élevée",
     "impact": "Impact : {{value}}",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
     "low": "Faible",
     "markComplete": "Marque Complète",
     "reopen": "Rouvrir",
     "medium": "Moyenne",
     "next": "Suivant",
-    "noRecommendationsMatchYourFilters": "Aucune recommandation ne correspond à vos filtres.",
+    "loadFailed": "Impossible de charger les recommandations",
+    "notMeasuredTitle": "Pas encore de données",
+    "notMeasuredDescription": "Aucun appareil n'a envoyé de données de sécurité. Les recommandations apparaissent après le premier relevé.",
+    "nothingToFixTitle": "Rien à corriger",
+    "nothingToFixDescription": "Il n'y a aucune recommandation pour les appareils mesurés.",
     "open": "Ouvrir",
     "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
@@ -516,6 +577,8 @@
     "keyRotationQueuedTheNewKeyWill": "Rotation de clé en file d’attente — la nouvelle clé sera mise en séquestre lorsque l’agent l’aura terminée",
     "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS ne révèle la clé de récupération personnelle de FileVault que lorsqu’elle est tournée, et la rotation doit être autorisée par un utilisateur compatible FileVault (ou la clé de récupération actuelle). Les identifiants sont utilisés une seule fois et ne sont pas stockés.",
     "noRecoveryKeysEscrowed": "Aucune clé de récupération mise en séquestre.",
+    "loadFailed": "Impossible de charger les clés de récupération",
+    "refreshFailed": "Impossible de relire les clés de récupération. La liste et les accès récents ci-dessous peuvent être périmés.",
     "or": "— ou —",
     "password": "Mot de passe",
     "recentAccess": "Accès récent",
@@ -575,19 +638,20 @@
     "c2": "C+",
     "c3": "C-",
     "category": "Catégorie",
-    "dataMayBeOutdated": "Les données peuvent être obsolètes — {{error}}",
     "devicesAudited": "Dispositifs audités",
     "grade": "Note",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
     "overallScore": "Score global",
-    "retry": "Réessayer",
     "score": "Partition",
     "scoreBreakdownByCategory": "Répartition des scores par catégorie",
     "securityScore": "Score de sécurité",
     "status": "Statut",
     "unableToLoadScoreData": "Impossible de charger les données de score.",
+    "notMeasuredTitle": "Aucun appareil n'a encore été mesuré",
+    "notMeasuredDescription": "Le score apparaît dès qu'un appareil a envoyé ses données de sécurité.",
     "weight": "Poids",
-    "weighted": "Lesté"
+    "weighted": "Lesté",
+    "noData_one": "{{countLabel}} appareil n'a envoyé aucune donnée",
+    "noData_other": "{{countLabel}} appareils n'ont envoyé aucune donnée"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Sur tous les actifs",
@@ -617,7 +681,6 @@
     "medium": "Moyenne",
     "moreDevices": "+{{count}} autres",
     "networkDefense": "Défense réseau",
-    "noDataAvailable": "Aucune donnée disponible",
     "noDevicesReportingYet": "Aucun appareil ne signale encore",
     "noRecommendationsRightNowKeepMonitoringFor": "Aucune recommandation pour le moment. Continuez à surveiller les nouvelles directives.",
     "noWeakAdminAccountsDetected": "Aucun compte administrateur faible détecté.",
@@ -654,8 +717,6 @@
     "bitlockerPartial": "BitLocker partiel",
     "filevaultPartial": "FileVault partiel",
     "refreshTooltip": "Recharge le dernier instantané de sécurité. Les scores sont recalculés selon un horaire, pas au clic.",
-    "averageScore": "Score moyen",
-    "outOf100": "sur 100",
     "devicesFlagged_one": "{{countLabel}} appareil à risque",
     "devicesFlagged_other": "{{countLabel}} appareils à risque",
     "devicesFlaggedAtLeast_one": "Au moins {{countLabel}} appareil à risque",
@@ -664,7 +725,15 @@
     "adminReportingUnknown": "On ne sait pas combien d'appareils ont signalé leurs comptes administrateur.",
     "adminNotReported_one": "{{countLabel}} appareil n'a pas signalé ses comptes administrateur.",
     "adminNotReported_other": "{{countLabel}} appareils n'ont pas signalé leurs comptes administrateur.",
-    "adminNoDevices": "Il n'y a aucun appareil."
+    "adminNoDevices": "Il n'y a aucun appareil.",
+    "compliantDevices": "Appareils conformes",
+    "passwordCompliantOf_one": "{{compliant}} sur {{measured}} appareil mesuré",
+    "passwordCompliantOf_other": "{{compliant}} sur {{measured}} appareils mesurés",
+    "passwordNoData": "Aucun appareil n'a encore envoyé de données sur la politique des mots de passe.",
+    "passwordNotReported_one": "{{countLabel}} appareil n'a envoyé aucune donnée",
+    "passwordNotReported_other": "{{countLabel}} appareils n'ont envoyé aucune donnée",
+    "passwordUnknown_one": "{{countLabel}} appareil dont la politique des mots de passe est illisible",
+    "passwordUnknown_other": "{{countLabel}} appareils dont la politique des mots de passe est illisible"
   },
   "securitySecurityPageHeader": {
     "refresh": "Actualiser",
@@ -732,18 +801,16 @@
     "devicesSelected": "{{count}} dispositifs sélectionnés",
     "devicesSelected_one": "{{count}} appareil sélectionné",
     "devicesSelected_other": "{{count}} dispositifs sélectionnés",
+    "devicesShown": "{{shown}} appareils affichés sur {{total}}. Utilisez la recherche pour trouver les autres.",
     "duration": "Durée",
     "failed": "Échec",
     "fullScan": "Balayage complet",
-    "historyShowsTheLatestCompletedAndFailed": "L’historique montre les derniers scans complétés et ratés.",
-    "loadingDevices": "Chargement des dispositifs...",
     "multiSelect": "Multi-sélection",
     "noActiveScans": "Aucun scanner actif.",
     "noScanHistoryYet": "Pas encore d’historique de scan.",
     "quickScan": "Analyse rapide",
     "scanClean": "Aucune menace",
     "scanHistory": "Historique des numérisations",
-    "scanHistoryPartiallyUnavailable": "L'historique des analyses de {{failed}} des {{total}} appareils n'a pas pu être chargé — cette liste est incomplète.",
     "scanHistoryUnavailable": "Impossible de charger l'historique des analyses.",
     "scanRequestFailed": "Échec de la demande de balayage",
     "scanThreatsFound_one": "{{count}} menace détectée",
@@ -766,7 +833,21 @@
     "startedColumn": "Démarré",
     "status": "Statut : {{status}}",
     "status2": "Statut",
-    "type": "Type"
+    "type": "Type",
+    "submittingScans_one": "Envoi du scan à {{count}} appareil...",
+    "submittingScans_other": "Envoi des scans à {{count}} appareils...",
+    "activeScansUnavailable": "Impossible de charger les analyses actives.",
+    "allDevices": "Tous les appareils",
+    "clearDevice": "Afficher les analyses de tous les appareils",
+    "filterDevice": "Filtrer par appareil : {{device}}",
+    "filterState": "Filtrer par état",
+    "historyAsOf": "Analyses au {{time}}. Les plus récentes sont à la première page.",
+    "noActiveScansOnDevice": "Aucune analyse active sur cet appareil.",
+    "noScanHistoryOnDevice": "Aucune analyse terminée sur cet appareil.",
+    "oneDevice": "Un appareil",
+    "stateActive": "En attente ou en cours",
+    "stateAll": "Toutes les analyses",
+    "stateEnded": "Terminées"
   },
   "threatActionDialog": {
     "kill": {
@@ -871,7 +952,7 @@
     "relatedShownOfTotal": "Affichage de {{shown}} autres menaces sur {{total}} pour cet appareil."
   },
   "securityThreatList": {
-    "active": "Actives",
+    "active": "Active",
     "all": "tous",
     "allDevices": "Tous les appareils",
     "allSeverities": "Tous les niveaux de gravité",
@@ -881,7 +962,6 @@
     "detected": "Détecté",
     "device": "Dispositif",
     "high": "Élevée",
-    "loadingThreats": "Chargement des menaces...",
     "low": "Faible",
     "medium": "Moyenne",
     "noThreatsFound": "Aucune menace trouvée.",
@@ -910,19 +990,18 @@
     "antivirus": "Antivirus",
     "change": "Changement",
     "currentScore": "Score actuel",
-    "dataMayBeOutdated": "Les données peuvent être obsolètes — {{error}}",
     "encryption": "Chiffrement",
     "firewall": "Pare-feu",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
     "overall": "Globalisation",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
     "previousScore": "Score précédent",
-    "retry": "Réessayer",
     "scoreMovementOverTime": "Mouvement du score au fil du temps",
     "securityTrends": "Tendances en matière de sécurité",
     "trend": "Tendance",
     "unableToLoadTrendsData": "Impossible de charger les données de tendances.",
+    "notMeasuredTitle": "Aucun appareil n'a été mesuré pendant cette période",
+    "notMeasuredDescription": "Le score apparaît dès qu'un appareil a envoyé ses données de sécurité.",
     "value30Days": "30 Jours",
     "value7Days": "7 jours",
     "value90Days": "90 Jours",
@@ -993,7 +1072,7 @@
     }
   },
   "securityVulnerabilitiesPage": {
-    "active": "Actives",
+    "active": "Active",
     "allCategories": "Toutes les catégories",
     "allSeverities": "Tous les niveaux de gravité",
     "allStatuses": "Tous les statuts",
@@ -1004,7 +1083,7 @@
     "detectedThreatsAcrossAllDevices": "Menaces détectées sur tous les appareils",
     "device": "Dispositif",
     "high": "Élevée",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
+    "loadFailed": "Les menaces n'ont pas pu être chargées",
     "low": "Faible",
     "malware": "Logiciel malveillant",
     "medium": "Moyenne",
@@ -1015,6 +1094,7 @@
     "pup": "PUP",
     "quarantined": "En quarantaine",
     "ransomware": "Rançongiciel",
+    "refreshFailed": "Les menaces n'ont pas pu être actualisées. La liste montre la dernière réponse.",
     "removed": "Supprimé",
     "searchThreats": "Rechercher des menaces...",
     "selectAllThreats": "Sélectionner toutes les menaces",
@@ -1055,7 +1135,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger l’historique d’audit (HTTP {{status}})",
       "load": "Impossible de charger l’historique d’audit",
       "exportWithStatus": "Échec de l’exportation (HTTP {{status}})",
       "export": "Échec de l’exportation"
@@ -1071,11 +1150,6 @@
     "actions": {
       "exporting": "Exporter...",
       "exportCsv": "Exporter au format CSV"
-    },
-    "loading": "Chargement de l’historique d’audit...",
-    "empty": {
-      "title": "Aucun historique correspondant",
-      "description": "Ajustez les filtres pour voir l’historique des demandes d’altitude."
     },
     "table": {
       "requested": "Demandé",
@@ -1130,10 +1204,8 @@
     "recent": {
       "title": "Décisions récentes",
       "empty": "Aucune demande décidée pour l’instant.",
-      "amongNewest_one": "Dans la demande la plus récente",
-      "amongNewest_other": "Parmi les {{count}} demandes les plus récentes",
-      "noneAmongNewest_one": "La demande la plus récente n'est pas encore décidée.",
-      "noneAmongNewest_other": "Aucune des {{count}} demandes les plus récentes n'est encore décidée."
+      "newest": "{{count}} décisions récentes, la dernière en premier",
+      "partFailed": "Certaines décisions n’ont pas pu être lues ; il peut donc en manquer de plus récentes ici."
     },
     "expires": {
       "expired": "expiré"
@@ -1156,7 +1228,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger les requêtes (HTTP {{status}})",
       "load": "Impossible de charger les requêtes"
     },
     "filters": {
@@ -1170,11 +1241,9 @@
       "requestCount_one": "{{count}} demande",
       "requestCount_other": "{{count}} demandes"
     },
-    "loading": "Demandes de chargement...",
     "empty": {
       "title": "Aucune demande d’élévation",
       "pendingDescription": "Rien ne t’attend. Nouvelles invites UAC, demandes d’administration JIT et actions d’outils IA en file d’attente ici.",
-      "filteredDescription": "Les requêtes correspondant aux filtres actuels apparaîtront ici.",
       "policyPrefix": "Ne pas voir les demandes attendues ? La capture UAC est contrôlée par chaque dispositif par",
       "policyLink": "Politiques de configuration → accès privilégié"
     },
@@ -1299,6 +1368,14 @@
       "toolIgnoreVerdict": "Les règles d’action d’outil ne peuvent pas utiliser le verdict Ignorer.",
       "updateRule": "Impossible de mettre à jour la règle",
       "createRule": "Impossible de créer une règle",
+      "organizationsFailed": "Impossible de charger les organisations.",
+      "organizationsDenied": "Vous n'avez pas accès à la liste des organisations.",
+      "sitesFailed": "Impossible de charger les sites.",
+      "sitesDenied": "Vous n'avez pas accès aux sites de cette organisation.",
+      "sitesDeniedWaits": "Sans eux, une nouvelle règle couvrirait toute l'organisation; elle ne peut donc pas être créée ici.",
+      "signerGroupsFailed": "Impossible de charger les groupes de signataires.",
+      "signerGroupsDenied": "Vous n'avez pas accès aux groupes de signataires.",
+      "saveWaits": "La règle pourra être créée une fois le chargement terminé.",
       "network": "Erreur réseau"
     },
     "sections": {
@@ -1329,7 +1406,8 @@
       "none": "— aucun —",
       "daysNoneEveryDay": "Jours (aucun = tous les jours)",
       "timezoneOptional": "Fuseau horaire (optionnel)",
-      "enabled": "Activé"
+      "enabled": "Activé",
+      "chooseOrganization": "Choisissez une organisation"
     },
     "fields": {
       "signer": "Signataire",
@@ -1378,7 +1456,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Impossible de mettre à jour le verdict par défaut",
-      "loadWithStatus": "Impossible de charger les règles (HTTP {{status}})",
       "load": "Impossible de charger les règles",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
@@ -1407,7 +1484,6 @@
       "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
       "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
-    "loading": "Règles de chargement...",
     "empty": {
       "title": "Pas encore de règles PAM",
       "description": "Sans règles, chaque demande d’élévation attend une décision manuelle."
@@ -1438,7 +1514,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger les groupes de signataires (HTTP {{status}})",
       "load": "Impossible de charger les groupes de signataires",
       "deleteGroup": "Impossible de supprimer le groupe de signataires"
     },
@@ -1449,7 +1524,6 @@
     "actions": {
       "addSignerGroup": "Ajouter un groupe de signataires"
     },
-    "loading": "Chargement des groupes de signataires...",
     "empty": {
       "title": "Pas encore de groupes de signataires",
       "description": "Créez-en une pour réutiliser une liste d’éditeurs de confiance à travers plusieurs règles."
@@ -1496,6 +1570,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Impossible de créer un scan",
+      "policiesLoadFailed": "Impossible de charger les politiques.",
+      "policiesDenied": "Vous n'avez pas accès aux politiques d'analyse.",
       "devicesRequired": "Sélectionnez au moins un appareil",
       "devicesNotReady": "La liste des appareils est encore en cours de chargement ou est incomplète. Attendez la fin du chargement, puis réessayez.",
       "devicesLoadFailed": "La liste des appareils n'a pas pu être chargée. Utilisez Réessayer dans la liste des appareils, puis réessayez."
@@ -1518,8 +1594,7 @@
       "noDataYet": "Pas encore de données"
     },
     "errors": {
-      "fetchDashboard": "Impossible de récupérer le tableau de bord",
-      "generic": "Une erreur s’est produite"
+      "fetchDashboard": "Impossible de récupérer le tableau de bord"
     },
     "stats": {
       "totalFindings": "Nombre total de constats",
@@ -1535,7 +1610,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossible de récupérer les constats",
-      "generic": "Une erreur s’est produite",
       "updateFinding": "Impossible de mettre à jour le constat",
       "actionFailed": "Action échouée"
     },
@@ -1564,7 +1638,14 @@
       "actions": "Actions"
     },
     "empty": {
-      "noFilterMatches": "Aucun constat ne correspond aux filtres actuels.",
+      "neverScannedTitle": "Rien n'a encore été analysé",
+      "neverScannedDescription": "Lancez une analyse pour rechercher des données sensibles sur vos appareils.",
+      "unfinishedTitle": "Aucune analyse n'est encore terminée",
+      "unfinishedDescription": "Les constats apparaissent à la fin d'une analyse. L'onglet des analyses montre ce qui est en cours et ce qui a échoué.",
+      "cleanTitle": "Aucune donnée sensible trouvée",
+      "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
+      "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",
+      "goToScans": "Aller aux analyses",
       "noSearchMatches": "Aucun constat de cette page ne correspond à votre recherche."
     },
     "pagination": {
@@ -1580,7 +1661,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Impossible de récupérer des stratégies",
-      "generic": "Une erreur s’est produite",
       "savePolicy": "Impossible d’enregistrer la stratégie",
       "saveFailed": "Échec de l’enregistrement",
       "deletePolicy": "Impossible de supprimer la politique",
@@ -1684,8 +1764,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Impossible de récupérer les analyses",
-      "generic": "Une erreur s’est produite"
+      "fetchScans": "Impossible de récupérer les analyses"
     },
     "duration": {
       "running": "En cours…"
@@ -1816,8 +1895,8 @@
       "createPolicy": "Créer une politique"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Impossible de charger les intégrations (HTTP {{status}})",
       "loadIntegrationsFailed": "Impossible de charger les intégrations",
+      "integrationsDenied": "Vous n'avez pas accès aux intégrations DNS.",
       "pickIntegrationFirst": "Choisissez d’abord une intégration",
       "createFailed": "Impossible de créer une politique",
       "createSuccess": "Politique « {{name}} » créée",
@@ -1875,7 +1954,6 @@
       "editRetention": "Données stockées"
     },
     "messages": {
-      "loadHttpError": "Impossible de charger les intégrations (HTTP {{status}})",
       "loadFailed": "Impossible de charger les intégrations",
       "syncFailed": "Impossible de déclencher la synchronisation pour {{name}}",
       "syncQueued": "Synchronisé pour {{name}}",
@@ -1946,12 +2024,10 @@
       "add": "Ajouter"
     },
     "messages": {
-      "loadHttpError": "Impossible de charger des politiques (HTTP {{status}})",
       "loadFailed": "Impossible de charger les politiques",
       "updateDomainsFailed": "Impossible de mettre à jour les domaines",
       "domainsUpdated": "Domaines mis à jour"
     },
-    "loading": "Politiques de chargement...",
     "empty": {
       "title": "Aucune politique DNS configurée",
       "description": "Créez une liste de blocage ou une liste d’autorisations liée à l’une de vos intégrations DNS."
@@ -1985,8 +2061,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS événements de requête",
     "messages": {
-      "loadHttpError": "Impossible de charger des événements (HTTP {{status}})",
-      "loadFailed": "Impossible de charger les événements"
+      "loadFailed": "Impossible de charger les événements",
+      "loadMoreFailed": "Impossible de charger d'autres événements."
     },
     "loading": "Chargement...",
     "eventCount_one": "{{shown}} sur {{total}} événement",
@@ -2010,7 +2086,6 @@
       "blocked": "bloqué",
       "redirected": "redirigé"
     },
-    "loadingEvents": "Chargement des événements...",
     "empty": {
       "allTitle": "Aucun événement DNS enregistré",
       "blockedTitle": "Aucun événement bloqué DNS",
@@ -2048,7 +2123,9 @@
     "activeBaselines": "Lignes de base actives",
     "pendingRemediations": "En attente de remédiations",
     "pendingRemediationsTooltip": "Des corrections automatisées sont en attente d’approbation. Vérifiez-les avant de les appliquer : certaines modifications peuvent affecter le comportement du système.",
-    "notScannedYet": "Rien n'a encore été analysé"
+    "notScannedYet": "Rien n'a encore été analysé",
+    "scanFailed_one": "L'analyse a échoué sur {{count}} appareil",
+    "scanFailed_other": "L'analyse a échoué sur {{count}} appareils"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Rechercher un nom d’hôte ou une référence CIS...",
@@ -2077,10 +2154,14 @@
       "high": "Élevée",
       "critical": "Critique"
     },
-    "noFailedFindings": "Aucun constat en échec."
+    "noFailedFindings": "Aucun constat en échec.",
+    "scanFailed": "L'analyse a échoué",
+    "nothingEvaluated": "L'analyse n'a évalué aucun contrôle.",
+    "noReason": "L'appareil n'a donné aucune raison."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Références",
+    "searchPlaceholder": "Rechercher un nom de référence CIS...",
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier",
@@ -2089,6 +2170,9 @@
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
       "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
+      "triggerScanQueuedDevices": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
+      "triggerScanQueuedDevices_one": "Scan mis en file d’attente pour {{name}} sur {{count}} appareil",
+      "triggerScanQueuedDevices_other": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
       "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence.",
       "scanUnknown": "La réponse n’indique pas si un scan a été mis en file d’attente pour {{name}}."
     },
@@ -2178,6 +2262,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
+    "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
     "tooltip": "Corrections automatisées pour les échecs des vérifications CIS. Chacun doit être approuvé avant l’exécution sur l’appareil cible.",
     "filters": {
       "allStatuses": "Tous les statuts",
@@ -2293,12 +2378,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossible de récupérer les lignes de base",
-      "toggleFailed": "Impossible de basculer la ligne de base",
-      "genericError": "Une erreur s’est produite"
+      "toggleFailed": "Impossible de basculer la ligne de base"
     },
     "loading": "Chargement des lignes de base...",
     "actions": {
-      "tryAgain": "Réessayer",
       "newBaseline": "Nouvelle base",
       "edit": "Modifier"
     },
@@ -2313,7 +2396,7 @@
       "updated": "Mise à jour",
       "actions": "Actions"
     },
-    "empty": "Aucune référence trouvée. Créez-en un pour commencer.",
+    "emptyHint": "Créez une référence pour y comparer les appareils et l’appliquer.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2336,15 +2419,10 @@
       "apply": "Appliquer"
     },
     "messages": {
-      "fetchFailed": "Impossible de récupérer la base",
-      "notFound": "Référence non trouvée",
-      "genericError": "Une erreur s’est produite"
+      "fetchFailed": "Impossible de récupérer la base"
     },
     "loading": "Chargement de la ligne de base...",
     "backToAuditBaselines": "Retour aux références d’audit",
-    "actions": {
-      "tryAgain": "Réessayer"
-    },
     "breadcrumbs": {
       "auditBaselines": "Références d’audit",
       "baseline": "Référence"
@@ -2352,7 +2430,8 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    }
+    },
+    "object": "référence"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Détails de référence",
@@ -2412,16 +2491,12 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Impossible de récupérer le résumé de conformité",
-      "genericError": "Une erreur s’est produite"
-    },
-    "loading": "Chargement des données de conformité...",
-    "actions": {
-      "tryAgain": "Réessayer"
+      "fetchFailed": "Impossible de récupérer le résumé de conformité"
     },
     "empty": {
       "title": "Aucune donnée de conformité pour l’instant",
-      "description": "Activez une référence et attendez le prochain cycle d’évaluation de dérive pour voir les résultats ici."
+      "description": "Activez une référence et attendez le prochain cycle d’évaluation de dérive pour voir les résultats ici.",
+      "action": "Créer ou appliquer une référence"
     },
     "cards": {
       "devicesEvaluated": "Dispositifs évalués",
@@ -2508,7 +2583,8 @@
       "devices": "Dispositifs",
       "created": "Création",
       "expires": "Expiration",
-      "actions": "Actions"
+      "actions": "Actions",
+      "requestedBy": "Demandé par"
     },
     "baselineState": {
       "changed": "La référence a changé depuis cette demande. Soumettez une nouvelle demande pour appliquer les paramètres actuels.",
@@ -2517,6 +2593,20 @@
     "recordedSettings": {
       "summary": "Paramètres enregistrés ({{count}})",
       "target": "Plateforme : {{osType}} · Profil : {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Demandé par : {{name}}",
+      "you": "Vous",
+      "requesterLoading": "Chargement du nom...",
+      "requesterUnnamed": "Autre utilisateur (nom non disponible)",
+      "namesLoading": "Chargement des noms des appareils...",
+      "unnamedDevices_one": "{{count}} autre appareil dont le nom ne peut pas être affiché",
+      "unnamedDevices_other": "{{count}} autres appareils dont les noms ne peuvent pas être affichés"
+    },
+    "executeQuestion": {
+      "title_one": "Modifier les paramètres de sécurité de {{count}} appareil ?",
+      "title_other": "Modifier les paramètres de sécurité de {{count}} appareils ?",
+      "message": "Breeze applique maintenant la référence « {{baseline}} » à ces appareils :"
     }
   },
   "securityScansPage": {
@@ -2725,6 +2815,7 @@
     "subtitle": "Ensembles de règles pour les balayages IOC et la chasse aux menaces. Chaque modification est vérifiée sur le serveur avant d’être envoyée aux appareils.",
     "listHelp": "Associez des ensembles de règles dans l’onglet Sécurité d’une politique de configuration pour les utiliser dans les balayages IOC.",
     "newRuleSet": "Nouvel ensemble de règles",
+    "ruleSet": "ensemble de règles",
     "back": "Retour aux ensembles de règles",
     "loadFailed": "Impossible de charger les ensembles de règles.",
     "empty": "Aucun ensemble de règles pour l’instant.",
@@ -2981,8 +3072,39 @@
     "variableWithheld": "défini par sa variable du locataire",
     "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer; demandez une nouvelle demande."
   },
-  "cisHardeningListCap": {
-    "notice": "Affichage de {{shown}} lignes sur {{total}}.",
-    "searchHint": "La recherche et le tri ne portent que sur ces lignes."
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Ports ouverts",
+      "osCurrency": "Version du système d'exploitation"
+    },
+    "threatStatus": {
+      "restored": "Restaurée"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Logiciel publicitaire"
+    },
+    "scoreStatus": {
+      "good": "Bon",
+      "warning": "Avertissement",
+      "critical": "Critique",
+      "noData": "Aucune donnée"
+    },
+    "trend": {
+      "improving": "En amélioration",
+      "stable": "Stable",
+      "declining": "En baisse"
+    },
+    "scanStatus": {
+      "queued": "En file d’attente",
+      "waitingForDevice": "En attente de l’appareil"
+    }
+  },
+  "securityPromotion": {
+    "title": "Créer un incident de sécurité ?",
+    "message": "Breeze crée un incident de sécurité dans Réponse de sécurité à partir de ce résultat. Rien ne change sur l’appareil.",
+    "confirm": "Créer l’incident",
+    "created": "L’incident de sécurité a été créé.",
+    "open": "Ouvrir l’incident"
   }
 }

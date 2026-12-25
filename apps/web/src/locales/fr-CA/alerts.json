@@ -33,9 +33,7 @@
   "alertDetailPage": {
     "externalTickets": "Billets externes",
     "externalTicketsFailedToLoad": "Impossible de charger les billets externes.",
-    "loadingAlert": "Alerte chargement...",
     "backToAlerts": "Retour aux alertes",
-    "goBack": "Retourne",
     "createTicket": "Créer un ticket",
     "acknowledge": "Accuser réception",
     "resolve": "Résoudre",
@@ -50,7 +48,6 @@
     "openDeviceAnomalies": "Anomalies d’appareils ouverts",
     "linkedTickets": "Tickets liés",
     "linkedTicketsFailedToLoad": "Les tickets liés n’ont pas pu se charger.",
-    "retry": "Réessayer",
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",
@@ -61,8 +58,8 @@
     "unknownUser": "Utilisateur inconnu",
     "resolved": "Résolu",
     "contextData": "Données contextuelles",
-    "alertNotFound": "Alerte non trouvée",
     "failedToFetchAlert": "Impossible de récupérer l’alerte",
+    "object": "alerte",
     "unknownDevice": "Dispositif inconnu",
     "alertsBreadcrumb": "Alertes",
     "alertFallback": "Alerte",
@@ -128,7 +125,6 @@
     "viewTicket": "Voir le ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Mettez cette alerte en silence — arrête les notifications sans la résoudre",
     "suppress": "Masquer",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignorer définitivement — masque définitivement cette alerte (l’expiration de la garantie ne déclenchera pas de nouvelle alerte pour la même date de fin ; les autres conditions peuvent toujours ouvrir une nouvelle alerte si elles se reproduisent)",
     "dismiss": "Ignorer",
     "markAsSeenStopsEscalationButKeeps": "Marquer comme vu — arrête l’escalade mais reste en alerte active",
     "acknowledge": "Accuser réception",
@@ -153,7 +149,8 @@
       "sent": "Envoyé",
       "failed": "Échec",
       "pending": "En attente"
-    }
+    },
+    "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée; filtrez par statut pour la voir."
   },
   "alertFilters": {
     "category": "Alerte",
@@ -213,7 +210,6 @@
     "ack": "Acquitter",
     "closeThisAlertMarksTheIssueAs": "Fermez cette alerte — marque le problème comme résolu",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Mettez cette alerte en silence — arrête les notifications sans la résoudre",
-    "dismissPermanentlyHidesThisAlertForGood": "Ignorer définitivement — masque définitivement cette alerte (l’expiration de la garantie ne déclenchera pas de nouvelle alerte pour la même date de fin ; les autres conditions peuvent toujours ouvrir une nouvelle alerte si elles se reproduisent)",
     "dismiss": "Ignorer",
     "selectAlert": "Sélectionner {{title}}",
     "openIncidentGroup": "Groupe d’incident ouvert {{groupId}}",
@@ -237,7 +233,8 @@
       "resolved": "Résolu",
       "suppressed": "Masqué",
       "dismissed": "Ignoré"
-    }
+    },
+    "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée; filtrez par statut pour la voir."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Règle d’alerte de chargement...",
@@ -470,7 +467,6 @@
     "tryAgain": "Réessayer",
     "alerts": "Alertes",
     "alert": "alerte",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Les alertes ignorées sont définitivement cachées. L’expiration de la garantie ne se réalerte pas pour la même date de fin ; D’autres alertes peuvent toujours être déclenchées à neuf si leur état réapparaît.",
     "allClear": "Tout est clair",
     "noActiveAlertsYourFleetIsHealthy": "Aucune alerte active. Votre flotte est en bonne santé.",
     "noDevicesTitle": "Aucun appareil pour le moment",
@@ -481,7 +477,6 @@
     "setUpMonitors": "Configurer les moniteurs",
     "failedToFetchAlerts": "Impossible de récupérer les alertes",
     "unknownDevice": "Inconnu",
-    "genericError": "Une erreur s'est produite",
     "failedToAcknowledgeAlert": "Impossible de confirmer l’alerte",
     "alertAcknowledged": "Alerte confirmée",
     "failedToResolveAlert": "Impossible de résoudre l’alerte",
@@ -517,10 +512,11 @@
     "bulkNoneLeft": "Aucune de ces alertes n’est restée telle qu’au moment de la question. Il n’y a rien à confirmer.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerte ?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
-    "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>."
+    "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
+    "failedToFetchSummary": "Le nombre d’alertes n’a pas pu être lu.",
+    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit."
   },
   "alertsSummary": {
-    "activeAlerts": "Alertes actives",
     "vsYesterday": "contre hier :",
     "total": "Total",
     "alerts": "Alertes",
@@ -535,7 +531,8 @@
       "info": "Information"
     },
     "severityAlertCount_one": "{{count}} {{severity}} alerte",
-    "severityAlertCount_other": "{{count}} {{severity}} alertes"
+    "severityAlertCount_other": "{{count}} {{severity}} alertes",
+    "activeAndAcknowledged": "Alertes actives et acquittées"
   },
   "alertsTabStrip": {
     "alertsSections": "Sections Alertes",
@@ -596,7 +593,8 @@
       "occurrenceLimit": "Une politique peut envoyer au maximum 50 notifications.",
       "new": "Nouvelle politique d'escalade",
       "edit": "Modifier la politique d'escalade",
-      "empty": "Aucune politique d'escalade pour l'instant. Une politique envoie des notifications de relance tant qu'une alerte reste non acquittée.",
+      "emptyTitle": "Aucune politique d'escalade pour l'instant",
+      "emptyDescription": "Une politique envoie des notifications de relance tant qu'une alerte reste non acquittée.",
       "steps": "Étapes",
       "addStep": "Ajouter une étape",
       "removeStep": "Retirer l'étape",
@@ -625,7 +623,7 @@
     "evidence": "Preuves",
     "alertCorrelationDisabled": "Corrélation d’alerte désactivée",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Les groupes d’alerte corrélés sont cachés car la corrélation d’alerte est désactivée pour cette organisation.",
-    "retry": "Réessayer",
+    "whereSwitchedOn": "Cette page ne permet pas de l’activer. Un administrateur l’active avec le réglage ml.alert_correlation.enabled de l’organisation.",
     "incidents": "Incidents",
     "groupedAlerts": "Alertes groupées",
     "inboxReduction": "Réduction de la boîte de réception",
@@ -638,6 +636,8 @@
     "loadFailed": "Impossible de charger les groupes d’alertes",
     "refreshFailed": "Impossible d’actualiser les groupes. L’affichage n’est peut-être plus à jour.",
     "noCorrelatedAlertGroupsFound": "Aucun groupe d’alerte corrélé n’a été trouvé.",
+    "emptyDescription": "Un groupe apparaît lorsque plusieurs alertes semblent relever d’un même incident. Les alertes isolées restent dans la liste des alertes.",
+    "openAlerts": "Aller aux alertes",
     "related": "Liés",
     "score": "Partition",
     "noiseCut": "Coupe de bruit",

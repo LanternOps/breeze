@@ -214,6 +214,7 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
     { key: 'scriptId', labelKey: 'monitoring:fields.script', kind: 'script' },
     { key: 'intervalMinutes', labelKey: 'monitoring:fields.intervalMinutes', kind: 'number', min: 5, max: 1440 },
     { key: 'timeoutSeconds', labelKey: 'monitoring:fields.timeoutSeconds', kind: 'number', min: 10, max: 3600 },
+    { ...DURATION_MINUTES(), hintKey: 'monitoring:fields.scriptDurationHint' },
     { key: 'breachOnNonZeroExit', labelKey: 'monitoring:fields.breachOnNonZeroExit', kind: 'boolean' },
     // `parameters` (free-form record) is intentionally not authored here —
     // the editor doesn't collect it this wave (#5291 Task 8).

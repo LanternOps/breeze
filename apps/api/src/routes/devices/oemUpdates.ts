@@ -331,7 +331,7 @@ async function offeredLane(device: {
  * few hours around a window, accepted so a page load never takes a second pooled
  * connection for the partner read.
  */
-async function policySide(device: { id: string; enrolledAt: Date | null }, lane: OemLane | null, now: Date): Promise<OemPolicySide> {
+async function policySide(device: { id: string; enrolledAt: Date | null }, lane: OemLane | null, now: Date): Promise<OemPolicySide & { policyName?: string }> {
   const deviceId = device.id;
   const unmanaged = { linkEnabled: false, occurrence: null };
   if (!lane) return unmanaged;
@@ -351,7 +351,7 @@ async function policySide(device: { id: string; enrolledAt: Date | null }, lane:
     .where(eq(devices.id, deviceId))
     .limit(1);
   const timezone = effectiveTimezoneFrom(zone ?? { siteTimezone: null, orgSettings: null, partnerTimezone: null, partnerSettings: null });
-  return oemPolicySide({ deviceId, lane, link, timezone, now, enrolledAt: device.enrolledAt });
+  return { ...oemPolicySide({ deviceId, lane, link, timezone, now, enrolledAt: device.enrolledAt }), policyName: link.assignedPolicyName };
 }
 
 /** GET /devices/:id/oem-updates/status — the device section and whether to offer the action. */
@@ -416,6 +416,7 @@ oemUpdatesRoutes.get(
       gates,
       // Why an assigned policy runs nothing here, so "not managed" need not read as "no policy".
       notRunReason: side.notRunReason ?? null,
+      policyName: side.notRunReason ? side.policyName ?? null : null,
     });
   },
 );

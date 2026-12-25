@@ -8,7 +8,7 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEd
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
 const removeMock = vi.fn(async () => true);
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('./useFeatureLink', () => ({
   useFeatureLink: () => ({
     save: saveMock,
@@ -55,6 +55,17 @@ describe('ComplianceTab', () => {
 
     const call = saveMock.mock.calls[0] as unknown as [unknown, { featurePolicyId: string | null }];
     expect(call[1].featurePolicyId).toBeNull();
+  });
+
+  it('has no button inside a button; Delete says which rule set and does not open it', () => {
+    const items = ['Baseline', 'Extra'].map((name) => ({ name, rules: [{ type: 'disk_space_minimum', minGb: 5 }], enforcementLevel: 'warn', checkIntervalMinutes: 60 }));
+    const existingLink = { id: 'link-1', featureType: 'compliance', inlineSettings: { items } } as unknown as FeatureTabProps['existingLink'];
+    const { container } = render(<ComplianceTab {...baseProps} existingLink={existingLink} />);
+    expect(container.querySelectorAll('button button')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: Baseline' }));
+    expect(screen.queryByText('Baseline')).toBeNull();
+    expect(screen.getByText('Extra')).toBeInTheDocument();
   });
 
   // A rule set is identified by (feature link, name) across saves — the
@@ -106,6 +117,22 @@ describe('ComplianceTab', () => {
 
   // The name is copied into 200-character compliance state, alert and
   // automation-run columns; the API refuses anything longer.
+  it('enforcement and remedy can be chosen with the keyboard, and the count reads as words', () => {
+    render(<ComplianceTab {...baseProps} existingLink={{ id: 'link-1', featureType: 'compliance', featurePolicyId: null, inlineSettings: {
+      items: [{ name: 'Baseline', rules: [{ type: 'disk_space_minimum', minGb: 5 }], enforcementLevel: 'enforce', checkIntervalMinutes: 60 }],
+    } }} />);
+    expect(screen.getByText('1 rule')).toBeInTheDocument();
+    if (screen.queryAllByRole('radio').length === 0) fireEvent.click(screen.getByText('Baseline'));
+    const radios = screen.getAllByRole('radio');
+    expect(radios.length).toBeGreaterThanOrEqual(3);
+    for (const radio of radios) {
+      // `hidden` takes an input out of the tab order.
+      expect(radio).not.toHaveClass('hidden');
+      expect(radio).toHaveClass('sr-only');
+      expect(radio.closest('label')!.className).toContain('has-[:focus-visible]:ring-2');
+    }
+  });
+
   it('caps the rule set name input at 200 characters', () => {
     render(<ComplianceTab {...baseProps} />);
 
@@ -135,7 +162,7 @@ describe('ComplianceTab', () => {
         <ComplianceTab {...baseProps} existingLink={twoRules} />
       </FeatureDirtyReporterContext.Provider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
     expect(screen.getByDisplayValue('Baseline')).toBeTruthy();
     expect(reporter).not.toHaveBeenCalledWith(true);
   });
@@ -147,7 +174,7 @@ describe('ComplianceTab', () => {
         <ComplianceTab {...baseProps} existingLink={twoRules} />
       </FeatureDirtyReporterContext.Provider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
     expect(reporter).not.toHaveBeenCalledWith(true);
 
     const rows = container.querySelectorAll('[draggable="true"]');
@@ -210,7 +237,7 @@ describe('ComplianceTab', () => {
 
     it('says that it only reports, and is saved unchanged', async () => {
       render(<ComplianceTab {...baseProps} existingLink={stored} />);
-      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
 
       const note = screen.getByTestId('compliance-remedy-unavailable');
       expect(note).toHaveTextContent('Contoso Agent');
@@ -223,7 +250,7 @@ describe('ComplianceTab', () => {
 
     it('is no longer offered once another remedy is chosen', async () => {
       render(<ComplianceTab {...baseProps} existingLink={stored} />);
-      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
 
       fireEvent.click(screen.getByRole('radio', { name: 'None', hidden: true }));
       expect(screen.queryByTestId('compliance-remedy-unavailable')).toBeNull();
@@ -243,7 +270,7 @@ describe('ComplianceTab', () => {
         inlineSettings: { items: [{ name: 'Baseline', rules: [{ type: 'disk_space_minimum', minGb: 5, remediation }], enforcementLevel: 'enforce', checkIntervalMinutes: 60 }] },
       } as unknown as FeatureTabProps['existingLink'];
       render(<ComplianceTab {...baseProps} existingLink={existingLink} />);
-      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
     };
     const answer = (status: number, payload: unknown) =>
       fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => payload } as unknown as Response);
@@ -273,7 +300,7 @@ describe('ComplianceTab', () => {
     }) as unknown as FeatureTabProps['existingLink'];
     const open = (rule: Record<string, unknown>) => {
       render(<ComplianceTab {...baseProps} existingLink={link(rule)} />);
-      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Baseline/ }));
     };
     const addNew = (type?: string) => {
       render(<ComplianceTab {...baseProps} />);
@@ -390,7 +417,7 @@ describe('ComplianceTab', () => {
       save();
       await later();
       expect(screen.getByLabelText('Value Name')).toHaveFocus();
-      fireEvent.click(screen.getByRole('button', { name: /Set 2/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Set 2/ }));
       expect(screen.queryByLabelText('Value Name')).toBeNull();
       save();
       await later();
@@ -400,7 +427,7 @@ describe('ComplianceTab', () => {
 
     it('marks every folded set that has an incomplete rule, and only those', async () => {
       render(<ComplianceTab {...baseProps} existingLink={sets([{ type: 'config_check' }], [complete], [{ type: 'disk_space_minimum' }])} />);
-      const header = (n: number) => screen.getByRole('button', { name: new RegExp(`Set ${n}`) });
+      const header = (n: number) => screen.getByRole('button', { name: new RegExp(`^Set ${n}`) });
       expect(header(3)).not.toHaveTextContent('Incomplete');
       save();
       await later();
@@ -411,7 +438,7 @@ describe('ComplianceTab', () => {
 
     it('still puts the focus on the name of a set that the person opens', async () => {
       render(<ComplianceTab {...baseProps} existingLink={sets([complete])} />);
-      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Set 1/ }));
       await later();
       expect(screen.getByDisplayValue('Set 1')).toHaveFocus();
     });
@@ -426,8 +453,8 @@ describe('ComplianceTab', () => {
     it('opens with an entry that is no rule, and keeps it in its place on save', async () => {
       const stored = [null, { type: 'disk_space_minimum', minGb: 5 }, null, 'x'];
       render(<ComplianceTab {...baseProps} existingLink={sets(stored)} />);
-      expect(screen.getByRole('button', { name: /Set 1/ })).toHaveTextContent(/1\s*rule(?!s)/);
-      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      expect(screen.getByRole('button', { name: /^Set 1/ })).toHaveTextContent(/1\s*rule(?!s)/);
+      fireEvent.click(screen.getByRole('button', { name: /^Set 1/ }));
       expect(screen.getAllByLabelText('Rule Type')).toHaveLength(1);
       fireEvent.change(screen.getByLabelText('Minimum GB'), { target: { value: '7' } });
       save();
@@ -438,7 +465,7 @@ describe('ComplianceTab', () => {
     it('does not let the last rule be deleted when only such entries would stay', () => {
       const removable = (...rules: unknown[]) => {
         const { container, unmount } = render(<ComplianceTab {...baseProps} existingLink={sets(rules)} />);
-        fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+        fireEvent.click(screen.getByRole('button', { name: /^Set 1/ }));
         const enabled = !container.querySelector<HTMLButtonElement>('[draggable] > div > button:last-child')!.disabled;
         unmount();
         return enabled;
@@ -475,7 +502,7 @@ describe('ComplianceTab', () => {
       fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 's1', name: 'Fix' }) } as unknown as Response);
       const rule = { ...complete, remediation: { type: 'script', scriptId: 's1' } };
       render(<ComplianceTab {...baseProps} existingLink={sets([rule, rule, rule])} />);
-      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^Set 1/ }));
       expect(await screen.findAllByText('Fix')).toHaveLength(3);
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });

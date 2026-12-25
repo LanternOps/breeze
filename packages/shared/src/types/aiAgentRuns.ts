@@ -223,6 +223,8 @@ export interface AiAgentRunListItemDto {
    */
   summaryExcerpt: string | null;
   queuedAt: string;
+  /** Null while the run waits in the queue, and for a run that ended without ever starting. */
+  startedAt: string | null;
   finishedAt: string | null;
   costCents: number;
 }

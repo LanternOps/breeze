@@ -465,3 +465,63 @@ describe('ApiKeysPage search over every page', () => {
     expect(screen.getByText('Far away key')).toBeInTheDocument();
   });
 });
+
+describe('ApiKeysPage windows are dialogs', () => {
+  const escape = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Escape' });
+  const hasFocus = (el: HTMLElement) => waitFor(() => expect(el.contains(document.activeElement)).toBe(true));
+
+  beforeEach(() => routeFetch({ status: 200, payload: { key: 'brz_new_secret_value' } }));
+
+  it.each([
+    ['View', 'API Key Details'],
+    ['Rotate', 'Rotate API Key'],
+    ['Revoke', 'Revoke API Key'],
+  ])('%s: takes the focus and closes on Escape', async (action, title) => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    const dialog = screen.getByRole('dialog', { name: title });
+    await hasFocus(dialog);
+    escape(dialog);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('the create form closes on Escape when empty, and asks when something was typed', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Key' }));
+    escape(screen.getByRole('dialog', { name: 'Create API Key' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Key' }));
+    fireEvent.change(screen.getByPlaceholderText('My API Key'), { target: { value: 'New key' } });
+    escape(screen.getByRole('dialog', { name: 'Create API Key' }));
+    expect(screen.getByPlaceholderText('My API Key')).toHaveValue('New key');
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(screen.queryByPlaceholderText('My API Key')).toBeNull();
+  });
+
+  it('a new key that was not copied is not lost to Escape', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      await renderPage();
+      fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rotate Key' }));
+      await screen.findByDisplayValue('brz_new_secret_value');
+      const dialog = screen.getByRole('dialog', { name: 'API Key Created' });
+      await hasFocus(dialog);
+
+      escape(dialog);
+      const question = (await screen.findByTestId('settings-discard-dialog')).closest<HTMLElement>('[role="dialog"]')!;
+      expect(question).toHaveTextContent('Close without copying the key?');
+      fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByDisplayValue('brz_new_secret_value')).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Copy' }));
+      await within(dialog).findByText('Copied');
+      escape(dialog);
+      expect(screen.queryByDisplayValue('brz_new_secret_value')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+});

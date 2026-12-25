@@ -2,12 +2,15 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import DeliveryPage from '../../components/alerts/DeliveryPage';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
 ---
 
 <DashboardLayout titleKey="titles.alertsDelivery">
   <Breadcrumbs client:load items={[
-    { label: 'Alerts', href: '/alerts' },
-    { label: 'Delivery' }
+    { label: tServer(locale, 'titles.alerts'), href: '/alerts' },
+    { label: tServer(locale, 'breadcrumbs.alertsDelivery') }
   ]} />
   <DeliveryPage client:load />
 </DashboardLayout>

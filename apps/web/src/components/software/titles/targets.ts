@@ -17,7 +17,10 @@ import { fetchWithAuth } from '../../../stores/auth';
 import type { MatchingCount, MatchingResolution } from '../../shared/list/types';
 import { titleKeyFromRowId, type SoftwareTitleQuery } from './types';
 
-export type SoftwareTitleResolution = MatchingResolution<SoftwareTitleKey, SoftwareTitleSkipReason>;
+export type SoftwareTitleResolution = MatchingResolution<SoftwareTitleKey, SoftwareTitleSkipReason> & {
+  /** Clear: the titles among them that keep removing. Absent from an older API. */
+  keepRemovingCount?: number;
+};
 
 /** A failed targets request, with the server's message when it sent one. */
 export class SoftwareTitleTargetsError extends Error {

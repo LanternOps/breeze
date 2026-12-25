@@ -13,7 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatBytes } from './backupDashboardHelpers';
 import { useTranslation } from 'react-i18next';
@@ -54,18 +54,18 @@ type Readiness = {
   riskFactors: RiskFactor[];
 };
 
-const statusConfig: Record<VerificationStatus, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  pending: { icon: Clock, color: 'text-warning', label: 'Pending' },
-  running: { icon: Loader2, color: 'text-primary', label: 'Running' },
-  passed: { icon: CheckCircle2, color: 'text-success', label: 'Passed' },
-  failed: { icon: XCircle, color: 'text-destructive', label: 'Failed' },
-  partial: { icon: AlertTriangle, color: 'text-warning', label: 'Partial' },
+const statusConfig: Record<VerificationStatus, { icon: typeof CheckCircle2; color: string }> = {
+  pending: { icon: Clock, color: 'text-warning-ink' },
+  running: { icon: Loader2, color: 'text-primary' },
+  passed: { icon: CheckCircle2, color: 'text-success-ink' },
+  failed: { icon: XCircle, color: 'text-destructive' },
+  partial: { icon: AlertTriangle, color: 'text-warning-ink' },
 };
 
 const severityColors: Record<string, string> = {
-  low: 'bg-warning/10 text-warning border-warning/30',
-  medium: 'bg-warning/20 text-warning border-warning/40',
-  high: 'bg-destructive/10 text-destructive border-destructive/30',
+  low: 'bg-warning/10 text-warning-ink border-warning/30',
+  medium: 'bg-warning/20 text-warning-ink border-warning/40',
+  high: 'bg-destructive/10 text-destructive-ink border-destructive/30',
 };
 
 function formatDuration(seconds: number | null | undefined): string {
@@ -76,8 +76,8 @@ function formatDuration(seconds: number | null | undefined): string {
 
 
 function readinessColor(score: number): string {
-  if (score >= 85) return 'text-success';
-  if (score >= 70) return 'text-warning';
+  if (score >= 85) return 'text-success-ink';
+  if (score >= 70) return 'text-warning-ink';
   return 'text-destructive';
 }
 
@@ -90,6 +90,7 @@ export default function BackupVerificationTab({
   deviceId: string;
   deviceStatus?: DeviceStatus;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [verifications, setVerifications] = useState<Verification[]>([]);
   const [readiness, setReadiness] = useState<Readiness | null>(null);
@@ -214,7 +215,7 @@ export default function BackupVerificationTab({
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive flex items-center justify-between">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink flex items-center justify-between">
           <span>{error}</span>
         </div>
       )}
@@ -267,7 +268,7 @@ export default function BackupVerificationTab({
                   ))}
                 </ul>
               ) : (
-                <span className="text-xs text-success">{t('backupVerificationTab.noRiskFactors')}</span>
+                <span className="text-xs text-success-ink">{t('backupVerificationTab.noRiskFactors')}</span>
               )}
             </div>
           </div>
@@ -285,7 +286,7 @@ export default function BackupVerificationTab({
             <p className="text-sm text-muted-foreground">
               {t('backupVerificationTab.runChecksToValidateBackupIntegrityAndRecoverability')} </p>
             {startBlock && (
-              <p className="mt-2 text-sm text-warning">
+              <p className="mt-2 text-sm text-warning-ink">
                 {startBlock === 'offline'
                   ? t('backupVerificationTab.deviceIsOfflineVerificationRequiresAConnectedAgent')
                   : t('backupVerificationTab.verificationStartsOnlyWhenOnline')}
@@ -378,15 +379,15 @@ export default function BackupVerificationTab({
                     : null;
                   return (
                     <tr key={v.id} className="border-b last:border-0">
-                      <td className="py-2 pr-4 capitalize">
-                        {v.verificationType.replace(/_/g, ' ')}
+                      <td className="py-2 pr-4">
+                        {t(/* i18n-dynamic */ `verificationTypes.${v.verificationType}`, { defaultValue: v.verificationType.replace(/_/g, ' ') })}
                       </td>
                       <td className="py-2 pr-4">
                         <span className={`inline-flex items-center gap-1 ${cfg.color}`}>
                           <Icon
                             className={`h-3.5 w-3.5 ${v.status === 'running' ? 'animate-spin' : ''}`}
                           />
-                          {cfg.label}
+                          {t(/* i18n-dynamic */ `recordStatus.${statusConfig[v.status] ? v.status : 'failed'}`)}
                         </span>
                         {v.details && Boolean((v.details as Record<string, unknown>).simulated) && (
                           <span className="ml-1 inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border">
@@ -408,7 +409,7 @@ export default function BackupVerificationTab({
                       <td className="py-2 pr-4">
                         {v.status === 'running'
                           ? t('deviceBackupTab.activeJobs.checked', { done: formatNumber(v.filesChecked ?? v.filesVerified) })
-                          : <span className="text-success">{formatNumber(v.filesVerified)}</span>}
+                          : <span className="text-success-ink">{formatNumber(v.filesVerified)}</span>}
                       </td>
                       <td className="py-2 pr-4 text-destructive">{formatNumber(v.filesFailed)}</td>
                       <td className="py-2">{formatBytes(v.sizeBytes, '-')}</td>

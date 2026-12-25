@@ -67,6 +67,20 @@ describe('PartnerServicePrincipalsPage', () => {
     expect(empty.toLowerCase()).toContain('create');
   });
 
+  it('says that access is missing on a 403 instead of asking to try again', async () => {
+    mocks.fetchWithAuth.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: 'forbidden' }) } as Response);
+    render(<PartnerServicePrincipalsPage />);
+    expect(await screen.findByTestId('service-principals-error')).toHaveTextContent('accessDenied');
+    expect(screen.queryByTestId('service-principals-error-retry')).toBeNull();
+  });
+
+  it('reads the principals again on Retry', async () => {
+    mocks.fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as Response);
+    render(<PartnerServicePrincipalsPage />);
+    fireEvent.click(await screen.findByTestId('service-principals-error-retry'));
+    expect(await screen.findByText('Weavestream')).toBeInTheDocument();
+  });
+
   it('lists only masked prefixes', async () => {
     render(<PartnerServicePrincipalsPage />);
     expect(await screen.findByText('Weavestream')).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
 // Software Inventory selection and bulk (#7947 W3): the page wires the status
@@ -65,6 +66,7 @@ async function tick(name: string) {
 
 describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     window.localStorage.clear();
@@ -85,6 +87,14 @@ describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
   it('the status filter is on the toolbar', async () => {
     render(<SoftwareInventory />);
     expect(await screen.findByTestId('software-titles-status-filter')).toBeInTheDocument();
+  });
+
+  it('a user who can change nothing gets no ticks and no bulk bar', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    await within(table).findByText('Zoom');
+    expect(within(table).queryAllByRole('checkbox')).toEqual([]);
   });
 
   it('the request carries only eligible titles', async () => {

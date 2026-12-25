@@ -94,7 +94,7 @@ const STATE_FIELDS: Record<StateId, object> = {
   isolated: { status: 'online' },
   offline: { status: 'offline' },
   silent: { status: 'offline', watchdogStatus: 'failover', watchdogLastSeen: new Date().toISOString() },
-  maintenance: { status: 'maintenance' },
+  maintenance: { status: 'maintenance', lastSeenAt: new Date().toISOString() },
   decommissioned: { status: 'decommissioned' },
 };
 const STATES = Object.keys(STATE_FIELDS) as StateId[];
@@ -242,7 +242,7 @@ function expectedOffer(state: StateId, os: 'windows' | 'macos'): Map<string, str
   }
   return expected;
 }
-const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated']);
+const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated', 'maintenance']);
 
 async function expectTable(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const found = await offered();
@@ -370,7 +370,7 @@ const command = (type: string): Sent => ({ method: 'POST', path: `/devices/${ID}
 const RUNS: Run[] = [
   {
     label: 'Wake', state: 'offline', sends: command('wake'),
-    says: { type: 'success', message: 'Wake packet sent to alpha-01 via relay-01 (10.0.0.255). Watching for it to come online…' },
+    says: { type: 'success', message: 'Wake-on-LAN sent to alpha-01 via relay-01 (10.0.0.255). Watching for it to come online…' },
   },
   {
     label: 'Run script', asks: ['Pick a script for alpha-01'], answer: press('Choose Cleanup'),
@@ -381,19 +381,19 @@ const RUNS: Run[] = [
   {
     label: 'Reboot',
     asks: ['Reboot Device', 'Are you sure you want to reboot alpha-01? This will temporarily disconnect the device and any active sessions.'],
-    answer: press('Reboot'), sends: command('reboot'), says: { type: 'success', message: 'Reboot command sent to alpha-01' },
+    answer: press('Reboot'), sends: command('reboot'), says: { type: 'success', message: 'Reboot: command sent to alpha-01' },
   },
   {
     label: 'Reboot in safe mode',
     asks: ['Reboot to Safe Mode', 'Are you sure you want to reboot alpha-01 into Safe Mode with Networking? The device will boot into a minimal Windows environment with network access.'],
     answer: () => { byTestId('restart-bitlocker-none'); press('Reboot to Safe Mode')(); },
     sends: { ...command('reboot_safe_mode'), body: { type: 'reboot_safe_mode', bitLockerChoice: 'none' } },
-    says: { type: 'success', message: 'Reboot to Safe Mode command sent to alpha-01' },
+    says: { type: 'success', message: 'Reboot in safe mode: command sent to alpha-01' },
   },
   {
     label: 'Shut down',
-    asks: ['Shutdown Device', 'Are you sure you want to shutdown alpha-01? The device will go offline and will need to be manually powered on again.'],
-    answer: press('Shutdown'), sends: command('shutdown'), says: { type: 'success', message: 'Shutdown command sent to alpha-01' },
+    asks: ['Shut down device', 'Are you sure you want to shut down alpha-01? The device will go offline and will need to be manually powered on again.'],
+    answer: press('Shut down'), sends: command('shutdown'), says: { type: 'success', message: 'Shut down: command sent to alpha-01' },
   },
   {
     label: 'Force reboot now', asks: ['alpha-01', 'shutdown'],
@@ -426,9 +426,9 @@ const RUNS: Run[] = [
     sends: { method: 'POST', path: `/devices/${ID}/oem-updates/run`, body: { reboot: 'when_finished' } },
     says: { type: 'success', message: 'Vendor updates started on alpha-01.' },
   },
-  { label: 'Deploy software', goesTo: `/software#deploy=${ID}` },
+  { label: 'Deploy software', goesTo: `/software#deploy=${ID}&org=org-1` },
   {
-    label: 'Install Homebrew', os: 'macos', asks: ['Install Homebrew', 'Installs Homebrew as the currently signed-in user using a pinned, checksum-verified copy of the official installer.'],
+    label: 'Install Homebrew', os: 'macos', asks: ['Install Homebrew', 'Installs Homebrew on alpha-01 as the currently signed-in user using a pinned, checksum-verified copy of the official installer.'],
     answer: press('Install Homebrew'), sends: { method: 'POST', path: `/devices/${ID}/homebrew-bootstrap`, body: undefined },
     says: { type: 'success', message: 'Homebrew install queued for alpha-01. It runs as the signed-in console user.' },
   },
@@ -450,18 +450,18 @@ const RUNS: Run[] = [
     label: 'Move to site', asks: ['alpha-01', 'to a different site within'],
     answer: () => { fireEvent.change(screen.getByRole('combobox'), { target: { value: 'site-2' } }); fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button').at(-1)!); },
     sends: { method: 'PATCH', path: `/devices/${ID}`, body: { siteId: 'site-2', expectedSiteId: 'site-1' } },
-    says: { type: 'success', message: 'alpha-01 moved to new site' },
+    says: { type: 'success', message: 'alpha-01 moved to the new site' },
   },
   {
     label: 'Start maintenance', asks: ['Records a maintenance window on alpha-01 and notes who started it.'],
     answer: () => { type('maintenance-reason', 'patching'); byTestId('maintenance-submit'); },
     sends: { method: 'POST', path: `/devices/${ID}/maintenance`, body: { enable: true, reason: 'patching', durationHours: 4 } },
-    says: { type: 'success', message: 'alpha-01 put into maintenance mode' },
+    says: { type: 'success', message: 'Maintenance started on alpha-01' },
   },
   {
     label: 'End maintenance', state: 'maintenance', asks: ['End maintenance for alpha-01?'], answer: press('End maintenance'),
     sends: { method: 'POST', path: `/devices/${ID}/maintenance`, body: { enable: false } },
-    says: { type: 'success', message: 'alpha-01 taken out of maintenance mode' },
+    says: { type: 'success', message: 'Maintenance ended on alpha-01' },
   },
   {
     label: 'Remove', asks: ['Remove alpha-01?', 'What should happen to the Breeze agent?'],

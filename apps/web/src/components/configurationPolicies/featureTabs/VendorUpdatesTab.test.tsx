@@ -24,7 +24,7 @@ vi.mock('./useFeatureLink', () => ({
   }),
 }));
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => m.fetch(...args) }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...args: unknown[]) => m.fetch(...args) }));
 
 import VendorUpdatesTab from './VendorUpdatesTab';
 import type { FeatureLink } from './types';
@@ -420,5 +420,31 @@ describe('VendorUpdatesTab', () => {
     await waitFor(() => expect(screen.getByTestId('vendor-updates-gates-error')).toBeTruthy());
     expect(box('vendor-updates-dell-driver').disabled).toBe(true);
     expect((screen.getByTestId('vendor-updates-save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it.each([
+    ['a server fault', async () => new Response('{}', { status: 500 })],
+    ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('%s of the gates offers Retry and calls no category closed', async (_name, failure) => {
+    m.fetch.mockImplementation(failure);
+    render(<VendorUpdatesTab {...props} existingLink={link(stored({ driver: true }))} />);
+    const notice = await screen.findByTestId('vendor-updates-gates-error');
+    expect(screen.queryByTestId('vendor-updates-dell-driver-closed')).toBeNull();
+    expect(screen.queryByTestId('vendor-updates-dell-bios-closed')).toBeNull();
+    m.fetch.mockImplementation(async () => new Response(JSON.stringify({ data: gates({ driver: true }) }), { status: 200 }));
+    fireEvent.click(notice.querySelector('button')!);
+    await waitFor(() => expect(box('vendor-updates-dell-driver').disabled).toBe(false));
+    expect(screen.queryByTestId('vendor-updates-gates-error')).toBeNull();
+    expect(screen.getByTestId('vendor-updates-dell-bios-closed')).toBeTruthy();
+    expect((screen.getByTestId('vendor-updates-save') as HTMLButtonElement).disabled).toBe(false);
+    expect(m.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('refused gates say that access is missing, without Retry', async () => {
+    m.fetch.mockImplementation(async () => new Response('{}', { status: 403 }));
+    render(<VendorUpdatesTab {...props} existingLink={link(stored({ driver: true }))} />);
+    const notice = await screen.findByTestId('vendor-updates-gates-denied');
+    expect(notice.querySelector('button')).toBeNull();
+    expect(screen.queryByTestId('vendor-updates-dell-bios-closed')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
@@ -14,9 +14,13 @@ import {
   STATUS_COLORS,
 } from './constants';
 import { EntityLink } from '../shared/EntityLink';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import FindingsEmpty from './FindingsEmpty';
 import RemediationModal from './RemediationModal';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatPercent } from '@/lib/i18n/format';
+import { rowsIn } from '../security/readListBody';
+import { useListPaging } from '../security/useListPaging';
 
 type Finding = {
   id: string;
@@ -39,14 +43,16 @@ type Pagination = {
   totalPages: number;
 };
 
+const PAGE_SIZE = 25;
+const NO_FINDINGS: Finding[] = [];
+
+interface FindingsPage { rows: Finding[]; pagination: Pagination }
+
 export default function FindingsTab() {
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
-  const [findings, setFindings] = useState<Finding[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 25, total: 0, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
+  // Why the last change was refused; a failed read is said in the list's place.
   const [error, setError] = useState<string>();
-  const [forbidden, setForbidden] = useState(false);
 
   // Filters
   const [dataType, setDataType] = useState('');
@@ -58,53 +64,44 @@ export default function FindingsTab() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showRemediation, setShowRemediation] = useState(false);
 
-  // `keepTicked`: the ticks that outlive the read, where the page still lists the finding.
-  const fetchFindings = useCallback(async (page = 1, keepTicked?: ReadonlySet<string>) => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-      const params = new URLSearchParams({ page: String(page), limit: String(pagination.limit) });
-      if (dataType) params.set('dataType', dataType);
-      if (risk) params.set('risk', risk);
-      if (status) params.set('status', status);
+  const filters = new URLSearchParams();
+  if (dataType) filters.set('dataType', dataType);
+  if (risk) filters.set('risk', risk);
+  if (status) filters.set('status', status);
+  const filterKey = filters.toString();
+  // Another filter is another list, and it starts at page 1.
+  const [pageOf, setPageOf] = useState({ filterKey, page: 1 });
+  const page = pageOf.filterKey === filterKey ? pageOf.page : 1;
+  const goToPage = (next: number) => setPageOf({ filterKey, page: next });
+  const listUrl = `/sensitive-data/report?${new URLSearchParams([['page', String(page)], ['limit', String(PAGE_SIZE)], ...filters])}`;
+  const answer = useRead<FindingsPage>(
+    listUrl,
+    async (url, signal) => {
+      const json = await readBody<{ data?: Finding[]; pagination?: Pagination }>(await fetchWithAuth(url, { signal }));
+      return { rows: rowsIn(json.data), pagination: json.pagination ?? { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 } };
+    },
+    { keepOnFailure: (data) => data.rows.length > 0 },
+  );
+  const { read, totalPages } = useListPaging(answer, {
+    listKey: filterKey,
+    page,
+    goToPage,
+    rowsOf: (data: FindingsPage) => data.rows.length,
+    pagesOf: (data: FindingsPage) => data.pagination.totalPages,
+  });
+  const findings = read.data?.rows ?? NO_FINDINGS;
+  const pagination = read.data?.pagination ?? null;
 
-      const res = await fetchWithAuth(`/sensitive-data/report?${params}`);
-      if (res.status === 403) {
-        // Stale org selection (#9697): never keep the previous org's rows.
-        setFindings([]);
-        setSelectedIds(new Set());
-        setForbidden(true);
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(
-          t('sensitiveDataFindingsTab.errors.fetchFindings', {
-            defaultValue: 'Failed to fetch findings',
-          }),
-        );
-      }
-      const json = await res.json();
-      const rows: Finding[] = json.data ?? [];
-      setFindings(rows);
-      setPagination(json.pagination ?? { page: 1, limit: 25, total: 0, totalPages: 1 });
-      setSelectedIds(new Set(rows.map((f) => f.id).filter((id) => keepTicked?.has(id))));
-    } catch (err) {
-      setFindings([]);
-      setSelectedIds(new Set());
-      setError(
-        err instanceof Error
-          ? err.message
-          : t('sensitiveDataFindingsTab.errors.generic', { defaultValue: 'An error occurred' }),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [dataType, risk, status, pagination.limit, t]);
-
+  // Ticks never outlive the list they were set on, nor a finding that has left it.
   useEffect(() => {
-    fetchFindings(1);
-  }, [dataType, risk, status]);
+    setSelectedIds(new Set());
+  }, [listUrl]);
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const left = findings.filter((f) => prev.has(f.id)).map((f) => f.id);
+      return left.length === prev.size ? prev : new Set(left);
+    });
+  }, [findings]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -162,7 +159,9 @@ export default function FindingsTab() {
               }),
         onUnauthorized: handleSessionExpired,
       });
-      await fetchFindings(pagination.page);
+      setError(undefined);
+      setSelectedIds(new Set());
+      read.reload();
     } catch (err) {
       // ActionError already toasted (401 is handled by the auth redirect).
       if (err instanceof ActionError && err.status === 401) return;
@@ -178,10 +177,10 @@ export default function FindingsTab() {
     const left = new Set([...selectedIds].filter((id) => !done.has(id)));
     setShowRemediation(false);
     setSelectedIds(left);
-    fetchFindings(pagination.page, left);
+    read.reload();
   };
 
-  if (forbidden) return <SensitiveDataAccessDenied />;
+  if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
   return (
     <div className="space-y-4">
@@ -229,6 +228,24 @@ export default function FindingsTab() {
       )}
 
       {/* Table */}
+      <ReadRegion
+        read={read}
+        label={t('sensitiveDataSensitiveDataPage.tabs.findings')}
+        errorTitle={t('sensitiveDataFindingsTab.errors.fetchFindings', { defaultValue: 'Failed to fetch findings' })}
+        layout="rows"
+        testId="sensitive-findings"
+      >
+        {() => (findings.length === 0 ? (
+          <FindingsEmpty
+            filtered={filterKey !== ''}
+            onClearFilters={() => {
+              setDataType('');
+              setRisk('');
+              setStatus('');
+              setSearch('');
+            }}
+          />
+        ) : (
       <div className="overflow-x-auto rounded-lg border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -253,27 +270,16 @@ export default function FindingsTab() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading && (
-              <tr>
-                <td colSpan={10} className="px-4 py-8 text-center">
-                  <div className="mx-auto h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                </td>
-              </tr>
-            )}
-            {!loading && visibleFindings.length === 0 && (
+            {visibleFindings.length === 0 && (
               <tr>
                 <td colSpan={10} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {findings.length === 0
-                    ? t('sensitiveDataFindingsTab.empty.noFilterMatches', {
-                        defaultValue: 'No findings match the current filters.',
-                      })
-                    : t('sensitiveDataFindingsTab.empty.noSearchMatches', {
+                  {t('sensitiveDataFindingsTab.empty.noSearchMatches', {
                         defaultValue: 'No findings on this page match your search.',
-                      })}
+                  })}
                 </td>
               </tr>
             )}
-            {!loading && visibleFindings.map((f) => (
+            {visibleFindings.map((f) => (
                 <tr key={f.id} className="text-sm hover:bg-muted/20">
                   <td className="px-4 py-3">
                     <input
@@ -342,11 +348,14 @@ export default function FindingsTab() {
           </tbody>
         </table>
       </div>
+        ))}
+      </ReadRegion>
 
       {/* Pagination */}
+      {(findings.length > 0 || totalPages > 1) && (
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">
-          {search
+          {pagination === null ? null : search
             ? t('sensitiveDataFindingsTab.pagination.showingSearch', {
                 defaultValue:
                   'Showing {{visible}} of {{pageCount}} on this page ({{total}} total)',
@@ -363,8 +372,8 @@ export default function FindingsTab() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={pagination.page <= 1}
-            onClick={() => fetchFindings(pagination.page - 1)}
+            disabled={page <= 1}
+            onClick={() => goToPage(page - 1)}
             aria-label={t('common:actions.previousPage')}
             title={t('common:actions.previousPage')}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50 hover:bg-muted"
@@ -374,14 +383,14 @@ export default function FindingsTab() {
           <span>
             {t('sensitiveDataFindingsTab.pagination.pageOf', {
               defaultValue: 'Page {{page}} of {{totalPages}}',
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </span>
           <button
             type="button"
-            disabled={pagination.page >= pagination.totalPages}
-            onClick={() => fetchFindings(pagination.page + 1)}
+            disabled={page >= totalPages}
+            onClick={() => goToPage(page + 1)}
             aria-label={t('common:actions.nextPage')}
             title={t('common:actions.nextPage')}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md border disabled:opacity-50 hover:bg-muted"
@@ -390,6 +399,7 @@ export default function FindingsTab() {
           </button>
         </div>
       </div>
+      )}
 
       {showRemediation && (
         <RemediationModal

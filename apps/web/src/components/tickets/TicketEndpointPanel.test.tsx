@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketEndpointPanel from './TicketEndpointPanel';
@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
     selector({ user: { permissions: authState.permissions } }),
@@ -192,5 +193,68 @@ describe('TicketEndpointPanel', () => {
     render(<TicketEndpointPanel {...baseProps} readOnly />);
     await screen.findByTestId('ticket-endpoint-status');
     expect(screen.queryByTestId('ticket-workbench-device-edit')).toBeNull();
+  });
+
+  const SESSIONS = '/devices/dev-1/sessions/active';
+  const ALERTS = '/devices/dev-1/alerts?status=active&limit=3';
+  const failures: Array<[string, () => Promise<Response>]> = [
+    ['a 500', async () => json({ error: 'x' }, false, 500)],
+    ['no network', async () => { throw new Error('offline'); }],
+  ];
+  /** `mockDevice`, with one path answered by `answer` instead. */
+  const failFor = (path: string, answer: () => Promise<Response>, device: Record<string, unknown> = ONLINE) => {
+    mockDevice(device);
+    const impl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input) === path ? answer() : impl(input, init)));
+  };
+  const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
+
+  it.each(failures)('F15: %s for the signed-in user is not "No one signed in"; Retry reads only that', async (_name, answer) => {
+    const device = { ...ONLINE, lastUser: null };
+    failFor(SESSIONS, answer, device);
+    render(<TicketEndpointPanel {...baseProps} />);
+    const user = await screen.findByTestId('ticket-endpoint-user');
+    await waitFor(() => expect(user).toHaveTextContent('Unknown'));
+    expect(user).toHaveTextContent('Who is signed in could not be loaded.');
+    expect(user).not.toHaveTextContent('No one signed in');
+    await screen.findByTestId('ticket-endpoint-no-alerts');
+    fetchMock.mockClear();
+    mockDevice(device);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(user).toHaveTextContent('No one signed in'));
+    expect(user).not.toHaveTextContent('could not be loaded');
+    expect(urls()).toEqual([SESSIONS]);
+  });
+
+  it.each(failures)('F15: %s for the alerts has a Retry that reads only them', async (_name, answer) => {
+    failFor(ALERTS, answer);
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(await screen.findByTestId('ticket-endpoint-alerts-failed')).toHaveTextContent('Alerts could not load.');
+    expect(screen.queryByTestId('ticket-endpoint-no-alerts')).toBeNull();
+    fetchMock.mockClear();
+    mockDevice(ONLINE, { alerts: [{ id: 'al-1', title: 'Disk full', severity: 'high' }] });
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    fireEvent.click(retry); // no second read while the first runs
+    expect(await screen.findByTestId('ticket-endpoint-alert-al-1')).toBeInTheDocument();
+    expect(urls()).toEqual([ALERTS]);
+  });
+
+  it('F15: refused alerts say that access is missing, without Retry', async () => {
+    failFor(ALERTS, async () => json({ error: 'no' }, false, 403));
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(await screen.findByText("You don't have permission to view this.")).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-endpoint-no-alerts')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it.each(failures)('F15: %s for the device has a Retry that brings the live state', async (_name, answer) => {
+    failFor('/devices/dev-1', answer);
+    render(<TicketEndpointPanel {...baseProps} />);
+    expect(await screen.findByTestId('ticket-endpoint-failed')).toHaveTextContent("The device's live state could not load.");
+    mockDevice(ONLINE);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-endpoint-status')).toHaveTextContent('Online');
+    expect(screen.queryByTestId('ticket-endpoint-failed')).toBeNull();
   });
 });

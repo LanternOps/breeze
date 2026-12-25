@@ -187,7 +187,7 @@ export function narrowTimeline(entries: readonly IncidentTimelineEntry[], index:
   });
 }
 
-type IncidentContent = { id: string; orgId: string; affectedDevices: unknown; timeline: unknown; relatedAlerts?: unknown };
+type IncidentContent = { id: string; orgId: string; affectedDevices: unknown; timeline?: unknown; relatedAlerts?: unknown };
 
 const timelineOf = (value: unknown): IncidentTimelineEntry[] =>
   (Array.isArray(value) ? value : []) as IncidentTimelineEntry[];
@@ -201,8 +201,8 @@ const alertIdsOf = (value: unknown): string[] =>
  * timeline and report tools, which also serve MCP): for a caller restricted
  * on the site or exact-device axis, `affectedDevices` keeps only in-reach
  * ids, `relatedAlerts` (when the row carries it) only ids of alerts of the
- * incident's organization in reach (`alertInReach`), and `timeline` goes
- * through `narrowTimeline`. Rows are returned as
+ * incident's organization in reach (`alertInReach`), and `timeline` (when the
+ * row carries it) goes through `narrowTimeline`. Rows are returned as
  * given for a caller restricted on neither axis, with no read.
  */
 export async function scopeIncidentsForCaller<T extends IncidentContent>(auth: AuthContext, rows: T[]): Promise<T[]> {
@@ -289,8 +289,13 @@ export async function scopeIncidentsForCaller<T extends IncidentContent>(auth: A
     const allowed = allowedByOrg.get(row.orgId) ?? new Set<string>();
     const affectedDevices = (Array.isArray(row.affectedDevices) ? row.affectedDevices : [])
       .filter((id): id is string => typeof id === 'string' && allowed.has(id.toLowerCase()));
-    const timeline = narrowTimeline(timelineOf(row.timeline), { incidentId: row.id, actions, actionByCommand, episodes });
-    const narrowed = { ...row, affectedDevices, timeline };
+    const narrowed = {
+      ...row,
+      affectedDevices,
+      ...('timeline' in row
+        ? { timeline: narrowTimeline(timelineOf(row.timeline), { incidentId: row.id, actions, actionByCommand, episodes }) }
+        : {}),
+    };
     if (!('relatedAlerts' in row)) return narrowed;
     const relatedAlerts = alertIdsOf(row.relatedAlerts)
       .filter((id) => reachableAlerts.has(`${row.orgId}:${id.toLowerCase()}`));

@@ -7,6 +7,12 @@
 //
 // The lock is only honoured in fullscreen. While it holds, a short Esc goes to
 // the remote; the toolbar button and the fullscreen host key exit fullscreen.
+//
+// It is not taken while the page knows Ctrl, Alt or the Windows key to be down.
+// On Windows the webview takes these keys before the OS records them, so one
+// that goes down before the lock and up after it stays held on the technician's
+// own computer (#15227). A key that was down before the window got the focus is
+// not known here.
 
 export interface KeyboardLockApi {
   lock(keyCodes?: string[]): Promise<void>;
@@ -35,6 +41,8 @@ export function shouldLockKeyboard(state: {
 export interface KeyboardLockController {
   /** Lock when `want` is true, unlock when it turns false. Idempotent. */
   sync(want: boolean): void;
+  /** The keys held at a key press or a click, or null when the focus is lost and their release is not seen. */
+  noteModifiers(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey'> | null): void;
   /** Unlock unconditionally (session end, unmount). */
   release(): void;
   locked(): boolean;
@@ -45,6 +53,8 @@ export function createKeyboardLockController(
   log: (message: string) => void = (m) => console.debug('[keyboardLock]', m),
 ): KeyboardLockController {
   let wanted = false;
+  let asked = false;
+  let modifiersHeld = false;
   let isLocked = false;
 
   const unlock = () => {
@@ -56,31 +66,41 @@ export function createKeyboardLockController(
     isLocked = false;
   };
 
+  // Once per time it is wanted: a refused lock is not asked for again on every key.
+  const lock = () => {
+    if (!api || !wanted || asked || modifiersHeld) return;
+    asked = true;
+    api.lock().then(
+      () => {
+        // The condition may have ended while the lock was being granted.
+        if (!wanted) {
+          unlock();
+          return;
+        }
+        isLocked = true;
+      },
+      (err) => {
+        log(`lock refused: ${err instanceof Error ? err.message : String(err)}`);
+        isLocked = false;
+      },
+    );
+  };
+
   return {
     sync(want) {
       if (!api || want === wanted) return;
       wanted = want;
-      if (!want) {
-        if (isLocked) unlock();
-        return;
-      }
-      api.lock().then(
-        () => {
-          // The condition may have ended while the lock was being granted.
-          if (!wanted) {
-            unlock();
-            return;
-          }
-          isLocked = true;
-        },
-        (err) => {
-          log(`lock refused: ${err instanceof Error ? err.message : String(err)}`);
-          isLocked = false;
-        },
-      );
+      asked = false;
+      if (want) lock();
+      else if (isLocked) unlock();
+    },
+    noteModifiers(event) {
+      modifiersHeld = !!event && (event.ctrlKey || event.altKey || event.metaKey);
+      lock();
     },
     release() {
       wanted = false;
+      asked = false;
       if (api) unlock();
     },
     locked: () => isLocked,

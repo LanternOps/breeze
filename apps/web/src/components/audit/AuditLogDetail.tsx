@@ -4,7 +4,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { AuditResultChip } from './AuditResultChip';
 
-export type AuditActionResult = 'success' | 'failure' | 'denied';
+export type AuditActionResult = 'success' | 'failure' | 'denied' | 'dispatched';
 
 export type AuditLogEntry = {
   id: string;

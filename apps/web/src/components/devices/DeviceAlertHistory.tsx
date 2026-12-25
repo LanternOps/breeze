@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, XCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import HashLink from "../shared/HashLink";
@@ -8,6 +9,7 @@ import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
 import { useAlertActions } from "../alerts/useAlertActions";
 import AlertActionDialogs from "../alerts/AlertActionDialogs";
+import { severityConfig, type AlertSeverity } from "../alerts/alertConfig";
 import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
 import ResolveButton from "../alerts/ResolveButton";
 
@@ -29,23 +31,14 @@ type DeviceAlertHistoryProps = {
   timezone?: string;
   showFilters?: boolean;
   limit?: number;
-};
-
-// Severity badges use the same semantic-token vocabulary as the device status
-// badge (DeviceDetails statusColors) and the warranty card — one consistent
-// `bg-X/15 text-X border-X/30` pattern across the whole device surface, instead
-// of three divergent raw-palette systems (#device-overview-polish).
-const severityStyles: Record<string, string> = {
-  critical: "bg-destructive/15 text-destructive border-destructive/30",
-  error: "bg-destructive/15 text-destructive border-destructive/30",
-  warning: "bg-warning/15 text-warning border-warning/30",
-  info: "bg-info/15 text-info border-info/30",
+  /** Told after an action on an alert: the number on the tab may be another now. */
+  onChanged?: () => void;
 };
 
 type ActionableItem = { id: string; title: string; status: string };
 
-function formatDateTime(value?: string, timezone?: string) {
-  if (!value) return "Not reported";
+function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
+  if (!value) return missing;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -57,6 +50,7 @@ export default function DeviceAlertHistory({
   timezone,
   showFilters = true,
   limit,
+  onChanged,
 }: DeviceAlertHistoryProps) {
   const { t } = useTranslation("devices");
   const { t: ta } = useTranslation("alerts");
@@ -135,47 +129,16 @@ export default function DeviceAlertHistory({
     fetchAlerts();
   }, [fetchAlerts]);
 
-  // This route does not carry the end of a suppression; the alerts list does.
-  // One more read, only when a suppressed alert is shown. Without an answer the
-  // row makes no claim about the end.
-  const canReadAlerts = can("alerts", "read");
-  const hasSuppressed = alerts.some((a) => a.status === "suppressed" && a.suppressedUntil === undefined);
-  const [suppressionEnds, setSuppressionEnds] = useState<ReadonlyMap<string, string | null>>(new Map());
-  useEffect(() => {
-    if (!hasSuppressed || !canReadAlerts) return;
-    let current = true;
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(
-          `/alerts?${new URLSearchParams({ deviceId, status: "suppressed", limit: "100" })}`,
-          // Like the rows: the device decides, not the organization in the header.
-          { skipOrgIdInjection: true },
-        );
-        if (!response.ok) throw new Error(`suppressed alerts: ${response.status}`);
-        const rows: { id: string; suppressedUntil?: string | null }[] = (await response.json())?.data ?? [];
-        if (current) setSuppressionEnds(new Map(rows.flatMap((r) => (r.suppressedUntil === undefined ? [] : [[r.id, r.suppressedUntil] as const]))));
-      } catch (err) {
-        console.error("[device-alerts] reading the ends of suppressions failed", err);
-        if (current) setSuppressionEnds(new Map());
-      }
-    })();
-    return () => {
-      current = false;
-    };
-    // `alerts`: a re-read of the rows reads the ends again.
-  }, [alerts, canReadAlerts, deviceId, hasSuppressed]);
-
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-    // The re-read that follows drops the end again, so it is kept here as well.
-    if ("suppressedUntil" in patch) {
-      setSuppressionEnds((prev) => new Map(prev).set(id, patch.suppressedUntil as string | null));
-    }
   }, []);
 
   const actions = useAlertActions<ActionableItem>({
     // Silent refetch: no full-tab spinner, the row updates in place.
-    refresh: () => fetchAlerts(undefined, { silent: true }),
+    refresh: () => {
+      onChanged?.();
+      return fetchAlerts(undefined, { silent: true });
+    },
     patchAlert,
   });
 
@@ -290,12 +253,10 @@ export default function DeviceAlertHistory({
               alert.level ||
               "info"
             ).toLowerCase();
-            const badgeStyle =
-              severityStyles[severity] ||
-              "bg-muted/40 text-muted-foreground border-muted";
+            const known = severityConfig[severity as AlertSeverity];
             const alertId = alert.id;
             const status = (alert.status || "").toLowerCase();
-            const title = alert.title || alert.summary || alert.message || "Alert reported";
+            const title = alert.title || alert.summary || alert.message || t("recordWords.alertReported");
             const actionable: ActionableItem | null = alertId
               ? { id: alertId, title, status }
               : null;
@@ -331,12 +292,13 @@ export default function DeviceAlertHistory({
                       {formatDateTime(
                         alert.createdAt || alert.timestamp,
                         effectiveTimezone,
+                        t("recordWords.notReported"),
                       )}
                     </p>
                     {alertId && (
                       <AlertSuppressedUntil
                         status={status}
-                        suppressedUntil={alert.suppressedUntil === undefined ? suppressionEnds.get(alertId) : alert.suppressedUntil}
+                        suppressedUntil={alert.suppressedUntil}
                         className="mt-1"
                       />
                     )}
@@ -351,9 +313,12 @@ export default function DeviceAlertHistory({
                       </span>
                     )}
                     <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${badgeStyle}`}
+                      className={cn(
+                        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
+                        known ? [known.bg, known.border, known.color] : "bg-muted/40 text-foreground",
+                      )}
                     >
-                      {severity}
+                      {ta(/* i18n-dynamic */ `alertList.severityLabel.${severity}`, { defaultValue: severity })}
                     </span>
                   </div>
                 </div>
@@ -413,7 +378,7 @@ export default function DeviceAlertHistory({
                             type="button"
                             data-testid={`device-alert-dismiss-${actionable.id}`}
                             onClick={() => actions.requestDismiss(actionable)}
-                            title={ta("alertDetails.dismissPermanentlyHidesThisAlertForGood")}
+                            title={ta("alertDetails.dismissHint")}
                             aria-label={ta("alertList.dismissAlert", { title })}
                             className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                           >

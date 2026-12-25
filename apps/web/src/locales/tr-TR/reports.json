@@ -69,7 +69,8 @@
       "nothingToMeasure": "Ölçülecek kayıtlı cihaz yok"
     },
     "chartWidget": {
-      "noData": "Veri yok"
+      "noData": "Veri yok",
+      "readFailed": "Bu veriler yüklenemedi"
     },
     "dashboardGrid": {
       "drag": "Sürükle",
@@ -133,7 +134,7 @@
         "performance": "Performans"
       },
       "runQuery": "Sorguyu Çalıştır",
-      "running": "Koşuyor...",
+      "running": "Çalışıyor...",
       "timeRanges": {
         "customRange": "Özel aralık",
         "last1Hour": "Son 1 saat",
@@ -1648,6 +1649,9 @@
       "ownerIneligible": "Bu kuruluşlar için bir raporun sahibi olamazsınız: {{list}}",
       "ccTooMany": "Çok fazla dahili bilgi kopyası adresi (en fazla {{max}}).",
       "otherOrgs": "diğer kuruluşlar"
+    },
+    "reportExport": {
+      "deviceGroups": "Cihaz grupları: {{names}}"
     }
   }
 }

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Lock } from 'lucide-react';
@@ -59,6 +60,7 @@ export default function ScriptParametersForm({
   onChange
 }: ScriptParametersFormProps) {
   const { t } = useTranslation('scripts');
+  const formId = useId();
   const runtimeParams = runtimeParameters(parameters);
   const boundParams = parameters.filter(isBoundParameter);
   // VISIBILITY is gated on the whole parameter list; PROMPTING is gated on the
@@ -79,13 +81,14 @@ export default function ScriptParametersForm({
       <div className="grid gap-4 sm:grid-cols-2">
         {runtimeParams.map(param => (
           <div key={param.name} className="space-y-1">
-            <label className="text-sm font-medium">
+            <label htmlFor={`${formId}-${param.name}`} className="text-sm font-medium">
               {param.name}
               {param.required && <span className="text-destructive ml-1">*</span>}
             </label>
             {param.type === 'boolean' ? (
               <div className="flex items-center h-10">
                 <input
+                  id={`${formId}-${param.name}`}
                   type="checkbox"
                   checked={Boolean(values[param.name])}
                   onChange={e => onChange(param.name, e.target.checked)}
@@ -95,6 +98,7 @@ export default function ScriptParametersForm({
               </div>
             ) : param.type === 'select' && param.options ? (
               <select
+                id={`${formId}-${param.name}`}
                 value={String(values[param.name] || '')}
                 onChange={e => onChange(param.name, e.target.value)}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -108,6 +112,7 @@ export default function ScriptParametersForm({
               </select>
             ) : (
               <input
+                id={`${formId}-${param.name}`}
                 type={param.type === 'number' ? 'number' : 'text'}
                 value={String(values[param.name] ?? '')}
                 onChange={e => {

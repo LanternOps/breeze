@@ -13,7 +13,8 @@
         "duration": "Duration"
       },
       "showCost": "Show cost",
-      "hideCost": "Hide cost"
+      "hideCost": "Hide cost",
+      "notStarted": "Not started"
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -183,7 +184,6 @@
     "saveFailed": "Failed to save service principal",
     "loading": "Loading service principals…",
     "loadFailed": "Failed to load service principals.",
-    "retry": "Try again",
     "empty": "No service principals yet. Create one to get started.",
     "name": "Name",
     "principalDescription": "Description",
@@ -316,7 +316,8 @@
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
-      "languageDescription": "Default language for partner settings."
+      "languageDescription": "Default language for partner settings.",
+      "notSet": "Not set"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Default remote-tool provider"
       }
+    },
+    "orgChoice": {
+      "notSet": "Not set, each organization decides",
+      "yes": "Yes, for every organization",
+      "no": "No, for every organization"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Display name (optional)",
     "namePlaceholder": "Support",
-    "connect": "Connect"
+    "connect": "Connect",
+    "loadFailed": "Could not load mailboxes."
   },
   "imapMailbox": {
     "title": "IMAP mailboxes",
@@ -2695,7 +2702,6 @@
     "dueToday": "Due today",
     "pleaseReviewAllItemsBeforeCompleting": "Please review all items before completing",
     "loadingAccessReviews": "Loading access reviews...",
-    "tryAgain": "Try again",
     "accessReviews": "Access Reviews",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Conduct periodic reviews of user access and permissions to ensure compliance.",
     "reviewHistory": "Review History",
@@ -3404,7 +3410,8 @@
           "no_ring_resolved": "The device has no update ring",
           "ring_reference_invalid": "Policy's update ring is invalid",
           "unsupported_user_scope": "Per-user install Breeze cannot apply yet",
-          "device_not_in_org": "Device not in this organization"
+          "device_not_in_org": "Device not in this organization",
+          "deferred_by_decision": "Deferred: waits until its date or a new decision"
         },
         "failureClasses": {
           "transient": "Transient",
@@ -3517,7 +3524,8 @@
           "preview": "Preview",
           "attachToTicket": "Attach as internal note",
           "attach": "Attach {{name}} as internal note",
-          "ticketIdPlaceholder": "Ticket ID",
+          "chooseTicket": "Ticket the file goes to",
+          "ticketMissing": "Choose the ticket the file goes to.",
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
@@ -5554,7 +5562,8 @@
     "selectOrganization": "Select an organization…",
     "organizationRequired": "Pick the organization this key belongs to",
     "readCustomFieldValues": "Read the custom field values of devices",
-    "writeCustomFieldValues": "Change the custom field values of devices"
+    "writeCustomFieldValues": "Change the custom field values of devices",
+    "closeWithoutCopying": "Close without copying the key?"
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
@@ -6946,7 +6955,8 @@
         "autoReissueDescription": "The agent automatically receives a new certificate when the current one expires. This ensures uninterrupted connectivity.",
         "quarantineDescription": "The device is quarantined when its certificate expires. An administrator must manually approve the device before it can reconnect."
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",
@@ -8029,7 +8039,8 @@
       "email": "Enter a valid email address",
       "nameRequired": "Name is required",
       "roleRequired": "Select a role",
-      "orgRequired": "Provide at least one organization"
+      "orgRequired": "Provide at least one organization",
+      "siteRequired": "Select at least one site"
     },
     "actions": {
       "sendInvite": "Send Invite",
@@ -8043,6 +8054,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Choose a role"
+    },
+    "siteAccess": {
+      "title": "Site access",
+      "all": "All sites",
+      "selected": "Specific sites",
+      "sites": "Sites",
+      "searchPlaceholder": "Search sites...",
+      "noSites": "This organization has no sites.",
+      "noMatches": "No sites match your search.",
+      "removeSite": "Remove {{name}}",
+      "loadError": "The sites could not be loaded."
     },
     "orgAccess": {
       "title": "Organization access",
@@ -8071,7 +8093,13 @@
     "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
     "count": "{{filtered}} of {{total}} users",
+    "siteAccess": {
+      "all": "All sites",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} sites"
+    },
     "columns": {
+      "siteAccess": "Site access",
       "email": "Email",
       "role": "Role",
       "lastLogin": "Last login",
@@ -8127,7 +8155,8 @@
     },
     "edit": {
       "title": "Edit User",
-      "description": "Update role and permissions for {{name}}."
+      "description": "Update role and permissions for {{name}}.",
+      "roleHint": "A new role signs this user out everywhere."
     },
     "fields": {
       "email": "Email",
@@ -8139,6 +8168,7 @@
       "messageSuffix": " They will lose access immediately."
     },
     "toasts": {
+      "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
       "resendManual": "Invite resent for {{email}} but the email could not be sent. Copy the invite link to share manually.",
       "resent": "Invitation resent to {{email}}",
       "inviteManual": "Invite created for {{email}} but the email could not be sent. Copy the invite link to share manually.",
@@ -8146,7 +8176,7 @@
       "copied": "Copied!",
       "copyLink": "Copy link",
       "mfaReset": "MFA reset for {{email}}",
-      "roleUpdated": "Role updated",
+      "roleUpdated": "Role updated. The user was signed out everywhere.",
       "orgAccessUpdated": "Organization access updated",
       "userRemoved": "{{name}} removed"
     },
@@ -8155,6 +8185,65 @@
       "messagePrefix": "This removes the second factor for",
       "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
+    }
+  },
+  "moveUserToOrg": {
+    "action": "Move to organization…",
+    "actionFor": "Move {{name}} to this organization…",
+    "title": "Move to organization",
+    "description": "{{person}} leaves your team and becomes a member of one organization.",
+    "descriptionTo": "{{person}} leaves your team and becomes a member of {{orgName}}.",
+    "fields": {
+      "org": "Organization"
+    },
+    "placeholders": {
+      "org": "Choose an organization"
+    },
+    "noOrgs": "No active organization",
+    "orgsError": "The organizations could not be loaded.",
+    "rolesError": "The organization's roles could not be loaded.",
+    "consequences": {
+      "heading": "What changes for {{name}}",
+      "access": "They leave your team and lose access to every other organization. From then on they work only in {{orgName}}.",
+      "sessions": "They are signed out everywhere, and their live remote sessions end.",
+      "signIn": "They sign in again with the same password or passkey and the same MFA.",
+      "signInSso": "{{orgName}} enforces single sign-on, so from then on they sign in through its provider.",
+      "signInUnknown": "They sign in again with the same password or passkey, or through the provider of {{orgName}} if it enforces single sign-on.",
+      "apiKeys": "Every API key they created themselves, in any of your organizations, is revoked.",
+      "servicePrincipalKeys": "Keys of an organization's service principals that they created keep working. Rotate them after the move.",
+      "tickets": "Open tickets of other organizations are no longer assigned to them.",
+      "noUndo": "There is no single step that undoes this."
+    },
+    "keys": {
+      "heading": "Active API keys they created ({{total}})",
+      "note": "This list can't tell which keys belong to a service principal. Those keep working; the others are revoked.",
+      "error": "The active API keys they created could not be loaded, so they are not listed here."
+    },
+    "noFactor": "This move needs an authenticator app or a passkey on your own account, and it has neither. Set one up, then try again.",
+    "submit": "Move to organization",
+    "confirm": "Verify and move",
+    "moving": "Moving…",
+    "success": "{{name}} was moved to {{orgName}}",
+    "error": "This person could not be moved",
+    "outcomeUnknown": "Breeze got no clear answer, so this person may already have been moved. Check the list before you try again.",
+    "links": {
+      "servicePrincipals": "Open service principals",
+      "sso": "Open single sign-on settings"
+    },
+    "refusals": {
+      "self": "You can't move yourself. Ask another administrator of your team to do it.",
+      "platformAdmin": "This person is a platform administrator, and such an account can't belong to an organization. Contact support to have that access removed first.",
+      "otherPartner": "This person also belongs to another partner, so they can't be moved. They have to leave the other partner first, or you can invite a different email address into the organization.",
+      "partnerMismatch": "This account belongs to another partner and can't be moved. Contact support, or invite a different email address into the organization.",
+      "hasOrgMembership": "This person is on your team and already a member of an organization, so they can't be moved. Neither membership can be removed in Breeze while the other exists: contact support.",
+      "ownsServicePrincipals": "This person owns active service principals, and their keys would stop working after the move. Disable each one first. Once the owner has left the team, a disabled service principal can't be enabled again, so plan a replacement.",
+      "notActive": "Only an active account can be moved. If this person hasn't accepted the invitation yet, remove them from your team and invite them into the organization instead. A disabled account has to be enabled first.",
+      "noSignIn": "This person has no password and the organization has no active single sign-on provider, so they could not sign in after the move. Set up single sign-on for the organization first.",
+      "outranked": "This person's role on your team is above yours. Ask someone with that role or a higher one to move them.",
+      "notFound": "This person is no longer on your team, or you can't reach the organization anymore. Check the list and open this dialog again.",
+      "choiceUnavailable": "The role or one of the sites can't be used in this organization anymore. Choose them again.",
+      "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it. Choose another one.",
+      "changed": "Nobody was moved. This person or your own access changed while this was running, or the organization is suspended. Check the list and try again."
     }
   },
   "tenantVariablesPage": {
@@ -8904,6 +8993,15 @@
       "description": "A platform administrator switched these features on for your account before they are finished.",
       "unsupported": "Unsupported preview: it may not work and may change.",
       "since": "Since {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Checks per run",
+      "maxRepairsPerStep": "Repair attempts per step",
+      "perRunCostCents": "Highest cost per run",
+      "maxVerifiedPackages": "Verified packages",
+      "maxGrants": "Number of Wisps",
+      "budgetCentsPerDayCeiling": "Highest daily budget",
+      "minFloorTickMinutes": "Shortest check interval (minutes)"
     }
   },
   "ticketRouting": {
@@ -9575,5 +9673,21 @@
     "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
     "link": "Open alert delivery",
     "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
+  },
+  "discardChanges": {
+    "title": "Discard unsaved changes?",
+    "message": "What you entered has not been saved. Closing the window discards it.",
+    "confirm": "Discard"
+  },
+  "remoteToolSettings": {
+    "title": "Preferred remote tool",
+    "description": "Which remote-access tool Connect uses for you. Only affects your own sessions.",
+    "loadFailed": "Couldn't load the available remote tools. Reload the page to try again.",
+    "noneConfigured": "No remote tools are configured for your organization yet.",
+    "useDefault": "Use organization default",
+    "useDefaultNamed": "Use organization default ({{name}})",
+    "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
+    "saved": "Preferred remote tool saved.",
+    "saveFailed": "Failed to save your preferred remote tool"
   }
 }

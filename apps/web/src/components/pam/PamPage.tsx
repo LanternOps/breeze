@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHashTab } from '@/lib/useHashState';
 import { Activity, Inbox, ListChecks, ScrollText, ShieldCheck } from 'lucide-react';
@@ -25,16 +26,22 @@ const ELEVATION_EVENTS = [
   'elevation.withdrawn',
 ];
 
+/** An event is followed by a refresh this soon; events until then are part of it. */
+const EVENT_REFRESH_MS = 750;
+/** The overview makes several reads for one refresh, so events refresh it at most this often. */
+const OVERVIEW_EVENT_GAP_MS = 3_000;
 const DISCONNECTED_REFRESH_MS = 10_000;
 const CONNECTED_REFRESH_MS = 30_000;
 
 export default function PamPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashTab<Tab>(VALID_TABS, 'overview');
   // Bumped on every elevation.* event (debounced); tabs refetch when it changes.
   const [liveTick, setLiveTick] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const eventRefreshAt = useRef(-Infinity);
 
   const refresh = useCallback(() => {
     if (document.visibilityState === 'hidden') return;
@@ -53,10 +60,12 @@ export default function PamPage() {
       if (!event.type.startsWith('elevation.')) return;
       // Coalesce bursts without postponing refresh indefinitely during a storm.
       if (debounceRef.current) return;
+      const rest = activeTab === 'overview' ? eventRefreshAt.current + OVERVIEW_EVENT_GAP_MS - Date.now() : 0;
       debounceRef.current = setTimeout(() => {
         debounceRef.current = null;
+        eventRefreshAt.current = Date.now();
         refresh();
-      }, 750);
+      }, Math.max(EVENT_REFRESH_MS, rest));
     },
   });
 

@@ -19,6 +19,7 @@ vi.mock('../../lib/runAction', () => ({
 vi.mock('./CustomerDomainsCard', () => ({ CustomerDomainsCard: () => null }));
 
 import InboundEmailCard from './InboundEmailCard';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 function jsonRes(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body, blob: async () => new Blob() } as unknown as Response;
@@ -360,5 +361,18 @@ describe('InboundEmailCard: changing the address', () => {
     await askToChange({}, 'support');
     fireEvent.click(screen.getByText('Cancel'));
     expect(patches()).toHaveLength(0);
+  });
+});
+
+describe('InboundEmailCard: leaving the page', () => {
+  it('asks while the typed address is not saved, not once it is put back or saved', async () => {
+    routeFetch();
+    render(<PageWithGuard><InboundEmailCard /></PageWithGuard>);
+    const localPart = await screen.findByTestId('inbound-localpart');
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(localPart, { target: { value: 'help' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(localPart, { target: { value: 'acme' } });
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

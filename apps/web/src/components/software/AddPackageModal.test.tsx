@@ -5,7 +5,7 @@ import AddPackageModal from './AddPackageModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({ tokens: null }), { getState: () => ({ tokens: null }) }) }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 
 const showToast = vi.fn();
@@ -92,6 +92,27 @@ describe('AddPackageModal', () => {
 
     fillMinimum();
     await waitFor(() => expect(submit).toBeEnabled());
+  });
+
+  it('closes beside the dialog and with Escape only while nothing was typed', () => {
+    routeMock({});
+    const onClose = vi.fn();
+    render(<AddPackageModal open onClose={onClose} onCreated={() => {}} />);
+    const leave = [
+      () => fireEvent.click(screen.getByRole('dialog').parentElement!),
+      () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }),
+    ];
+    const name = screen.getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'Google Chrome' } });
+    for (const go of leave) go();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(name).toHaveValue('Google Chrome');
+    fireEvent.change(name, { target: { value: '' } });
+    for (const go of leave) go();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.change(name, { target: { value: 'Google Chrome' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 
   it('creates the catalog item then its first version and reports the new package', async () => {

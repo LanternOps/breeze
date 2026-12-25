@@ -16,7 +16,7 @@ const withinIntegerDigits = (v: string): boolean => v.split('.')[0]!.length <= C
 const decimal = (formatMessage: string) => z.string()
   .regex(CONTRACT_DECIMAL_RE, formatMessage)
   .refine(withinIntegerDigits, `must be at most ${CONTRACT_DECIMAL_MAX_INTEGER_DIGITS} digits before the decimal point`);
-const money = decimal('must be a 2-decimal money string');
+const money = decimal('must be an amount with up to 2 decimals');
 // #10293: same numeric(12,2) grammar as money, but a quantity is not money, so
 // the 400 a client sees names what is actually wrong.
 const quantity = decimal('must be a number with up to 2 decimals');

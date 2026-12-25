@@ -17,6 +17,7 @@ import {
   devices,
   sqlInstances,
 } from '../db/schema';
+import { ON_DEMAND_BACKUP_TARGETS } from '../db/schema/backupConstants';
 import { eq, and, desc, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
@@ -32,8 +33,10 @@ import {
   resolveBackupDestinationError,
 } from './backupProviderConfig';
 import { backupReadCredentialPayload, backupWriteCredentialPayload } from './backupCommandCredentials';
+import { backupPublishLeaseExpiresAt } from './backupGcKnobs';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
+import { mssqlChainState } from './mssqlBackupChain';
 
 function getOrgId(auth: AuthContext): string | null {
   return auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
@@ -169,7 +172,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'get_mssql_backup_status',
-      description: 'Get MSSQL backup chain status by database, including active chain metadata and latest full snapshot context.',
+      description: 'Get MSSQL backup chain status by database, with the latest full snapshot. A broken chain does not mean backups fail. On database_backup_lsn_mismatch later differentials do not build on the stored full; logs are unaffected; a new full starts a new chain.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -229,7 +232,9 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
         .limit(limit);
 
       const chains = rows.map((row) => {
-        const metadata = (row.chainMetadata ?? {}) as Record<string, unknown>;
+        const state = mssqlChainState(row);
+        // The stored state can be older than the loss of the full backup.
+        const metadata: Record<string, unknown> = { ...(row.chainMetadata as Record<string, unknown> | null), ...state };
         return {
           id: row.id,
           deviceId: row.deviceId,
@@ -239,12 +244,8 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
           database: row.targetName,
           targetId: row.targetId,
           isActive: row.isActive,
-          chainHealth:
-            typeof metadata.health === 'string'
-              ? metadata.health
-              : row.isActive
-                ? 'active'
-                : 'inactive',
+          chainHealth: state.health,
+          continuity: state.continuity,
           lastBackupAt:
             typeof metadata.lastBackupAt === 'string'
               ? metadata.lastBackupAt
@@ -344,10 +345,12 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
           status: 'pending',
           type: 'manual',
           backupType: 'database',
+          modeTargets: ON_DEMAND_BACKUP_TARGETS,
           // Stamped at creation, as the backup worker does at dispatch: the snapshot
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.
           storageIdentity: normalizeStorageIdentity(destination.provider, destination.providerConfig),
+          publishLeaseExpiresAt: backupPublishLeaseExpiresAt(new Date()),
           createdAt: new Date(),
           updatedAt: new Date(),
         })
@@ -359,6 +362,9 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
         deviceId,
         CommandTypes.MSSQL_BACKUP,
         {
+          // The agent attests the snapshot only when the payload carries
+          // `jobId`; `backupJobId` stays for the stale-command reaper.
+          jobId: backupJob?.id,
           backupJobId: backupJob?.id,
           configId: resolvedConfig.configId,
           // A reference only: resolved when the command is delivered.

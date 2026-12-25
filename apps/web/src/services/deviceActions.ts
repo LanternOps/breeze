@@ -1,9 +1,12 @@
 import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { extractApiError } from '../lib/apiError';
-import { UnknownOutcomeError, isUnknownOutcome } from '../lib/unknownOutcome';
+import { apiErrorMessage } from '../lib/apiErrorMessage';
+import { scriptOutcomeNotKnown } from '../lib/scriptExecute';
+import { wasNeverSent } from '../lib/neverSent';
+import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
@@ -30,7 +33,11 @@ export type BulkCommandFailureCode =
   // The device's organization or partner is not active.
   | 'TENANT_INACTIVE'
   // The command was created but cancelled before delivery; `message` carries the reason.
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'AGENT_UPGRADE_REQUIRED'
+  | 'BITLOCKER_SUSPEND_DELAY'
+  | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
+  | 'BITLOCKER_CHOICE_NOT_APPLICABLE';
 
 export interface BulkCommandFailed {
   deviceId: string;
@@ -73,41 +80,60 @@ export interface BulkCommandResponse {
  */
 export function summarizeBulkCommandFailures(failed: BulkCommandFailed[]): string {
   if (failed.length === 0) return '';
-  const buckets: Record<string, number> = {};
-  let tenantInactive = 0;
-  for (const f of failed) {
-    if (f.code === 'TENANT_INACTIVE') {
-      tenantInactive += 1;
-      continue;
-    }
-    const label = bulkCommandFailureLabel(f.code);
-    buckets[label] = (buckets[label] ?? 0) + 1;
-  }
-  const parts = Object.entries(buckets).map(([label, count]) => `${count} ${label}`);
-  // A full sentence, shown as runAction shows the same code, with its count after it.
-  if (tenantInactive > 0) parts.push(`${i18n.t('errors:TENANT_INACTIVE')} (${tenantInactive})`);
-  return parts.join('; ');
+  return joinFailureReasons(
+    failed,
+    (failure) => bulkCommandFailureLabel(failure.code),
+    () => i18n.t('devices:devicesPage.bulkFailureReasons.other'),
+  );
 }
 
-function bulkCommandFailureLabel(code: BulkCommandFailureCode): string {
+/**
+ * The reasons with their counts. A short label reads "2 removed"; a code without
+ * one takes its `errors:<code>` sentence, or `other`, with the count after it.
+ */
+function joinFailureReasons<T extends { code: string }>(failed: T[], labelOf: (failure: T) => string | null, other: () => string): string {
+  const short = new Map<string, number>();
+  const sentences = new Map<string, number>();
+  const add = (counts: Map<string, number>, text: string) => counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const failure of failed) {
+    const label = labelOf(failure);
+    if (label) add(short, label);
+    else add(sentences, errorCodeText(failure.code) ?? other());
+  }
+  return [
+    ...[...short].map(([label, count]) => `${count} ${label}`),
+    ...[...sentences].map(([text, count]) => `${text} (${count})`),
+  ].join('; ');
+}
+
+/** The text of an error code in the language of the user, or null when it has none. */
+function errorCodeText(code: string): string | null {
+  return i18n.exists(`errors:${code}`) ? i18n.t(/* i18n-dynamic */ `errors:${code}`) : null;
+}
+
+function bulkCommandFailureLabel(code: BulkCommandFailureCode): string | null {
   switch (code) {
     case 'TARGET_NOT_FOUND':
-      return 'not found or access denied';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.targetNotFound');
     case 'SITE_ACCESS_DENIED':
-      return 'in a site you cannot access';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.siteAccessDenied');
     case 'DECOMMISSIONED':
-      return 'removed';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.decommissioned');
     case 'INSERT_FAILED':
-      return 'could not be queued (server error)';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.insertFailed');
+    case 'CANCELLED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.cancelled');
+    case 'AGENT_UPGRADE_REQUIRED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.agentUpgradeRequired');
     default:
-      return `with error ${code}`;
+      return null;
   }
 }
 
 async function getErrorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const data = await response.json();
-    return extractApiError(data, fallback);
+    return apiErrorMessage(data, fallback);
   } catch {
     return fallback;
   }
@@ -188,29 +214,13 @@ export class WakeCommandError extends Error {
   }
 }
 
+const WAKE_ERRORS = new Set([
+  'NO_MACS', 'NO_SUBNET', 'IPV6_ONLY', 'NO_RELAY', 'RELAY_OVERRIDE_INVALID', 'WS_SEND_FAILED',
+  'TARGET_NOT_FOUND', 'WAKE_NOT_READY', 'WAKE_LOOKUP_FAILED',
+]);
+
 export function wakeFriendlyErrorMessage(code: string | undefined): string | null {
-  switch (code) {
-    case 'NO_MACS':
-      return 'No MAC address on file. The agent must check in at least once before Wake-on-LAN is available.';
-    case 'NO_SUBNET':
-      return 'No IPv4 record with a subnet mask in history.';
-    case 'IPV6_ONLY':
-      return 'Device only has IPv6 history. Wake-on-LAN requires IPv4.';
-    case 'NO_RELAY':
-      return 'No online peer agent at the same site and subnet to relay the packet.';
-    case 'RELAY_OVERRIDE_INVALID':
-      return 'Selected relay is not eligible (must be online and at the target’s site and subnet).';
-    case 'WS_SEND_FAILED':
-      return 'Relay agent dropped connection during dispatch. Try again.';
-    case 'TARGET_NOT_FOUND':
-      return 'Device not found.';
-    case 'WAKE_NOT_READY':
-      return 'This device’s Wake-on-LAN policy only shows wake for devices that are ready. Check the policy’s Wake-on-LAN status.';
-    case 'WAKE_LOOKUP_FAILED':
-      return 'Could not check this device’s Wake-on-LAN policy. Try again.';
-    default:
-      return null;
-  }
+  return code && WAKE_ERRORS.has(code) ? i18n.t(/* i18n-dynamic */ `devices:deviceRecord.wakeError.${code}`) : null;
 }
 
 export type WakeOutcome = 'online' | 'timeout' | 'aborted' | 'still-offline';
@@ -310,7 +320,7 @@ export async function sendWakeCommand(deviceId: string): Promise<WakeResponse> {
 /** Bulk-wake result codes: WakeFailureCode plus DECOMMISSIONED, which the bulk
  *  handler emits before reaching dispatchWake. It also emits TARGET_NOT_FOUND
  *  early, for "not found OR partner-scope access denied". */
-export type BulkWakeFailureCode = WakeFailureCode | 'DECOMMISSIONED';
+export type BulkWakeFailureCode = WakeFailureCode | 'DECOMMISSIONED' | 'SITE_ACCESS_DENIED' | 'TENANT_INACTIVE';
 
 export interface BulkWakeSucceeded {
   deviceId: string;
@@ -347,16 +357,14 @@ export function requestBulkWakeCommand(deviceIds: string[]): Promise<Response> {
  * Example: "3 with no online peer at their site; 1 with no MAC on file"
  */
 export function summarizeBulkWakeFailures(failed: BulkWakeFailed[]): string {
-  const buckets = new Map<string, { label: string; count: number }>();
-  for (const failure of failed) {
-    const bucket = buckets.get(failure.code);
-    if (bucket) bucket.count++;
-    else buckets.set(failure.code, { label: bulkWakeFailureLabel(failure), count: 1 });
-  }
-  return [...buckets.values()].map(({ label, count }) => `${count} ${label}`).join('; ');
+  return joinFailureReasons(
+    failed,
+    (failure) => bulkWakeFailureLabel(failure),
+    () => i18n.t('devices:devicesPage.wakeSkipReasons.other'),
+  );
 }
 
-function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
+function bulkWakeFailureLabel(failure: BulkWakeFailed): string | null {
   switch (failure.code) {
     case 'TARGET_ONLINE':
       return i18n.t('devices:devicesPage.wakeSkipReasons.online');
@@ -380,8 +388,12 @@ function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
       return i18n.t('devices:devicesPage.wakeSkipReasons.policyNotReady');
     case 'WAKE_LOOKUP_FAILED':
       return i18n.t('devices:devicesPage.wakeSkipReasons.policyLookupFailed');
+    case 'SITE_ACCESS_DENIED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.siteAccessDenied');
+    case 'DEVICE_PENDING_ASSIGNMENT':
+      return i18n.t('devices:devicesPage.wakeSkipReasons.notAssigned');
     default:
-      return failure.message;
+      return errorCodeText(failure.code) ? null : i18n.t('devices:devicesPage.wakeSkipReasons.other');
   }
 }
 
@@ -418,23 +430,25 @@ export async function executeScript(
   deviceIds: string[],
   parameters?: Record<string, unknown>,
   runAs?: ScriptRunAsOverride,
-  targetSessionId?: number
+  targetSessionId?: number,
+  /** The devices' organization, for a caller whose header may stand on another one. */
+  orgId?: string,
 ): Promise<ScriptAdmissionResult> {
   const body: Record<string, unknown> = { deviceIds };
   if (parameters) body.parameters = parameters;
   if (runAs) body.runAs = runAs;
   if (targetSessionId != null) body.targetSessionId = targetSessionId;
 
-  const notKnown = () => new UnknownOutcomeError(i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
+  const notKnown = () => scriptOutcomeNotKnown(deviceIds.length);
   let response: Response;
   try {
-    response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
+    response = await fetchForOrg(orgId, `/scripts/${scriptId}/execute`, {
       method: 'POST',
       body: JSON.stringify(body)
     });
   } catch (err) {
     // The session could not be renewed: the script was not asked for.
-    if (err instanceof Error && err.name.startsWith('Auth')) throw err;
+    if (wasNeverSent(err)) throw err;
     console.warn('[deviceActions] no answer to a script run', err);
     throw notKnown();
   }
@@ -442,7 +456,7 @@ export async function executeScript(
   const answer = await response.json().catch(() => null) as
     (Partial<ScriptAdmissionResult> & { code?: string }) | null;
   if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
-  if (!response.ok) throw new Error(extractApiError(answer, 'Failed to execute script'));
+  if (!response.ok) throw new Error(apiErrorMessage(answer, 'Failed to execute script'));
   if (!Array.isArray(answer?.targets)) throw notKnown();
   return answer as ScriptAdmissionResult;
 }
@@ -455,6 +469,8 @@ export interface RemoveDeviceOptions {
    * zombie agents nobody notices (owner decision 2026-08-24).
    */
   uninstallAgent: boolean;
+  /** The page is going away: the request must outlive it. */
+  keepalive?: boolean;
 }
 
 export async function decommissionDevice(
@@ -465,6 +481,7 @@ export async function decommissionDevice(
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uninstallAgent: opts.uninstallAgent }),
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 
   if (!response.ok) {
@@ -480,8 +497,8 @@ export async function decommissionDevice(
  * env-driven on the API (DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS) — operators tune
  * it per deployment, so the web must fetch it and never hardcode it.
  */
-export async function fetchRemovalConfig(): Promise<{ uninstallDrainWindowHours: number }> {
-  const response = await fetchWithAuth('/devices/removal-config');
+export async function fetchRemovalConfig(orgId?: string): Promise<{ uninstallDrainWindowHours: number }> {
+  const response = await fetchForOrg(orgId, '/devices/removal-config');
   if (!response.ok) {
     throw new Error(await getErrorMessage(response, 'Failed to load removal settings'));
   }
@@ -578,8 +595,8 @@ export async function bulkDecommissionDevices(
   return { succeeded, failed };
 }
 
-export async function clearDeviceSessions(deviceId: string): Promise<{ cleaned: number }> {
-  const response = await fetchWithAuth(`/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
+export async function clearDeviceSessions(deviceId: string, orgId?: string): Promise<{ cleaned: number }> {
+  const response = await fetchForOrg(orgId, `/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
     method: 'DELETE'
   });
 
@@ -784,7 +801,7 @@ export async function startBulkPurge(deviceIds: string[]): Promise<BulkPurgeStar
       | { error?: unknown; rejected?: BulkLifecycleFailure[] }
       | null;
     const message = body
-      ? extractApiError(body, 'Failed to start the permanent delete')
+      ? apiErrorMessage(body, 'Failed to start the permanent delete')
       : 'Failed to start the permanent delete';
     if (response.status === 409) {
       throw new BulkPurgeRejectedError(message, body?.rejected ?? []);
@@ -915,6 +932,13 @@ export interface MoveDeviceOrgBody {
 export interface MoveDeviceOrgResult {
   success: true;
   device: Record<string, unknown> | null;
+  /** What the move dropped; absent in the answer of an older server. */
+  lost?: MoveDeviceOrgLosses;
+}
+
+export interface MoveDeviceOrgLosses {
+  customFieldValues: number;
+  staticGroupMemberships: number;
 }
 
 /**

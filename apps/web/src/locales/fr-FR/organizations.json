@@ -42,7 +42,49 @@
       "service": "Prestations",
       "documents": "Documentation",
       "trust": "Centre de confiance",
+      "users": "Utilisateurs",
       "activity": "Activité"
+    },
+    "users": {
+      "loadError": "Impossible de charger les utilisateurs de l’organisation",
+      "rolesError": "Impossible de charger les rôles de l’organisation. Fermez cette fenêtre, puis rouvrez-la.",
+      "empty": {
+        "title": "Aucun utilisateur pour le moment",
+        "description": "Personne ne se connecte encore pour {{orgName}}. Invitez la première personne."
+      },
+      "invite": {
+        "title": "Inviter un utilisateur dans {{orgName}}",
+        "description": "Cette personne se connectera à Breeze pour cette organisation uniquement."
+      },
+      "changeRole": {
+        "title": "Changer le rôle",
+        "description": "Choisissez le nouveau rôle de {{name}}. L’enregistrement ferme toutes ses sessions."
+      },
+      "remove": {
+        "message": "{{person}} perd l’accès à {{orgName}} et toutes ses sessions sont fermées. Vous pourrez l’inviter de nouveau plus tard."
+      },
+      "resetMfa": {
+        "message": "Cela supprime tous les seconds facteurs de {{person}}. Toutes ses sessions sont fermées, la connexion se fera avec le seul mot de passe et la MFA devra être reconfigurée."
+      },
+      "refusals": {
+        "partnerMember": "Cette personne fait partie de votre équipe, et un membre de l’équipe ne peut pas être aussi membre d’une organisation. Pour l’amener ici, utilisez « Déplacer vers l’organisation… », proposé ci-dessous ou sur sa ligne dans Paramètres > Utilisateurs. Il faut avoir accès à toutes les organisations et l’autorisation d’inviter et de retirer des utilisateurs.",
+        "otherOrgMember": "Cette personne est déjà membre d’une autre de vos organisations. Un compte ne peut appartenir qu’à une seule organisation : retirez-la d’abord de l’autre, ou invitez une autre adresse e-mail.",
+        "alreadyMember": "Cette personne est déjà membre de cette organisation.",
+        "outsideAccess": "Cette personne a aussi accès en dehors de cette organisation, par exemple dans votre équipe ou dans une autre organisation. La modification touche tout son compte et ne peut donc pas être faite ici. Contactez le support.",
+        "mfaRequired": "Cette action nécessite l’authentification multifacteur. Veuillez vous reconnecter.",
+        "fullAccessRequired": "Seuls les membres du partenaire ayant accès à toutes les organisations peuvent gérer ces utilisateurs. Votre accès a peut-être changé.",
+        "accessChanged": "Votre propre accès a changé pendant l’opération, rien n’a donc été enregistré. Réessayez.",
+        "memberChanged": "Cet utilisateur a changé pendant l’opération, rien n’a donc été enregistré. Vérifiez la liste et réessayez.",
+        "inviteChanged": "Ce compte a changé pendant le traitement de l’invitation. Réessayez.",
+        "roleUnavailable": "Ce rôle ne peut pas être utilisé dans cette organisation. Choisissez-en un autre.",
+        "roleAboveYours": "Ce rôle comporte des autorisations que le vôtre n’a pas. Vous ne pouvez donc ni l’attribuer ni gérer une personne qui le possède.",
+        "siteUnavailable": "L’un des sites choisis ne fait plus partie de cette organisation. Choisissez de nouveau les sites.",
+        "permissionDenied": "Votre rôle ne permet pas cette action. Adressez-vous à un administrateur de votre équipe.",
+        "memberGone": "Cet utilisateur n’est plus membre de cette organisation.",
+        "orgUnavailable": "Cette organisation ne peut pas être gérée pour le moment. Elle a peut-être été suspendue ou archivée.",
+        "mfaNotEnrolled": "Cet utilisateur n’a pas de MFA à réinitialiser.",
+        "notInvited": "Cet utilisateur a déjà accepté l’invitation."
+      }
     },
     "devices": {
       "noneEnrolled": "Aucun appareil enrôlé dans {{orgName}} pour l'instant",
@@ -712,8 +754,9 @@
       "allSub": "{{trial}} en essai · {{suspended}} suspendues",
       "setupIncomplete": "Configuration incomplète",
       "accountMissing": "Données du compte manquantes",
-      "openTickets": "Tickets ouverts",
-      "openTicketsSub": "{{count}} SLA dépassés",
+      "openTickets": "Avec tickets ouverts",
+      "openTicketsSub": "Tickets : {{open}} ouverts, {{breached}} SLA dépassés",
+      "denied": "Vous n’avez pas accès à l’état de préparation de ces organisations.",
       "pending": "Vérification des organisations…",
       "partial": "Certaines organisations n'ont pas pu être vérifiées.",
       "unlinked": "Non liés",

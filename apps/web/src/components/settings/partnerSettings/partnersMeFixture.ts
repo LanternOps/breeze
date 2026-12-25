@@ -1,7 +1,6 @@
 // Test fixture: a partners/me response that exercises every branch of the
 // partners/me payload builder (trimmed website, cleared security limits,
-// explicit networkProxy, emailSignature). Used by usePartnersMeUnit.test.ts,
-// whose expected payload was captured from the pre-W2 `handleSave`.
+// explicit networkProxy, emailSignature).
 export const PARTNERS_ME_FIXTURE = {
   id: 'partner-1',
   name: 'Acme MSP',

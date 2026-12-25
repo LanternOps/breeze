@@ -36,7 +36,9 @@ import InstallScriptsFields from "./InstallScriptsFields";
 import PackageManagerPicker, {
   type SelectedPackageMethod,
 } from "./PackageManagerPicker";
+import { PACKAGE_CATEGORIES } from "./packageCategories";
 import VariableInput, { type DeviceCustomField } from "./VariableInput";
+import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import { useTenantVariables } from "@/lib/tenantVariableTokens";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -60,16 +62,6 @@ interface AddPackageModalProps {
   /** Called once the package AND its first version are persisted. */
   onCreated: (pkg: CreatedPackage) => void;
 }
-const CATEGORIES = [
-  "browser",
-  "utility",
-  "compression",
-  "productivity",
-  "communication",
-  "developer",
-  "media",
-  "security",
-] as const;
 const OS_OPTIONS = ["Windows", "macOS", "Linux"] as const;
 
 /**
@@ -136,6 +128,7 @@ export default function AddPackageModal({
   // available to both scopes.
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const [ownerScope, setOwnerScopeState] = useState<OwnerScope>("organization");
+  const openedWithScope = useRef<OwnerScope>("organization");
   // Ownership is create-only server-side. Once step 1 created the catalog row
   // (retry-after-partial-failure keeps it via createdCatalogId), changing the
   // selector could no longer change anything — lock it so the UI never claims
@@ -176,6 +169,7 @@ export default function AddPackageModal({
     if (!open) return;
     setForm(blankForm);
     setOwnerScopeState(defaultOwnerScope);
+    openedWithScope.current = defaultOwnerScope;
     setScopeLocked(false);
     setAdvancedOpen(false);
     createdCatalogId.current = null;
@@ -667,17 +661,26 @@ export default function AddPackageModal({
     onClose();
   };
   const uploadInFlight = saving && form.source === "file" && form.file !== null;
-  // Backdrop/Esc close is live during a chunked upload because handleClose
-  // aborts the transfer; the short metadata-only save stays blocked as before.
-  const dialogCloseHandler =
-    saving && !uploadInFlight ? () => {} : handleClose;
+  // What was typed or chosen is lost by a close, so Escape and a click beside
+  // the dialog close it only while nothing was changed; Cancel always leaves
+  // (and aborts an upload). Every field is compared with the blank form.
+  const changed =
+    ownerScope !== openedWithScope.current ||
+    (Object.keys(blankForm) as (keyof typeof blankForm)[]).some((key) => {
+      const value = form[key];
+      return Array.isArray(value)
+        ? JSON.stringify(value) !== JSON.stringify(blankForm[key])
+        : value !== blankForm[key];
+    });
+  useRegisterDirtyForm(open && changed);
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =
     "mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
   return (
     <Dialog
       open={open}
-      onClose={dialogCloseHandler}
+      onClose={() => { if (!changed && !saving) handleClose(); }}
+      dismissOnBackdrop={!changed}
       title={i18n.t("policies:software.addPackageModal.addSoftwarePackage")}
       labelledBy={titleId}
       maxWidth="2xl"
@@ -797,7 +800,7 @@ export default function AddPackageModal({
                 onChange={(e) => update("category", e.target.value)}
                 className={inputCls}
               >
-                {CATEGORIES.map((c) => (
+                {PACKAGE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c.charAt(0).toUpperCase() + c.slice(1)}
                   </option>

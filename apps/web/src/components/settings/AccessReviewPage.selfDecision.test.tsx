@@ -20,7 +20,7 @@ vi.mock('@/stores/auth', () => ({
   handleSessionExpired: vi.fn(),
   useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
 }));
-vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }) }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p1' } }) }));
 
 import AccessReviewPage, { decisionErrorMessage } from './AccessReviewPage';
 import enErrors from '../../locales/en/errors.json';

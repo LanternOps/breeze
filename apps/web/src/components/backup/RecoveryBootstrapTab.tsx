@@ -423,13 +423,13 @@ function formatStatusLabel(status?: string | null): string {
 function statusClassName(status?: string | null): string {
   switch ((status ?? '').toLowerCase()) {
     case 'active':
-      return 'bg-success/10 text-success';
+      return 'bg-success/10 text-success-ink';
     case 'revoked':
-      return 'bg-destructive/10 text-destructive';
+      return 'bg-destructive/10 text-destructive-ink';
     case 'expired':
-      return 'bg-warning/10 text-warning';
+      return 'bg-warning/10 text-warning-ink';
     case 'completed':
-      return 'bg-primary/10 text-primary';
+      return 'bg-primary/10 text-primary-ink';
     case 'used':
       return 'bg-muted text-muted-foreground';
     default:
@@ -1130,7 +1130,7 @@ function RecoveryBootstrap() {
       <div className="rounded-lg border border-warning/30 bg-warning/5 p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning">
+            <div className="inline-flex items-center gap-2 rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning-ink">
               <TerminalSquare className="h-3.5 w-3.5" />
               {t('recoveryBootstrapTab.manualRecoveryEnvironment')} </div>
             <h2 className="text-xl font-semibold text-foreground">
@@ -1150,7 +1150,7 @@ function RecoveryBootstrap() {
       {secondFactor.prompt}
       {unattestedStepUp.prompt}
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           <p>{error}</p>
           {errorReasons.length > 0 && (
             <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -1162,14 +1162,14 @@ function RecoveryBootstrap() {
         </div>
       )}
       {tokenMessage && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {tokenMessage}
         </div>
       )}
 
       <BareMetalRecoveryPanel />
 
-      <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+      <div data-testid="recovery-columns" className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <div className="space-y-6">
           <div className="rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
@@ -1582,7 +1582,7 @@ function RecoveryBootstrap() {
                   </div>
                   {restoreFailureReason(selectedToken.restoreResult) ? (
                     <p
-                      className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+                      className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink"
                       data-testid="recovery-restore-failure-reason"
                     >
                       <span className="font-semibold">Failure reason: </span>

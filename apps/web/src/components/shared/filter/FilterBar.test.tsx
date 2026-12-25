@@ -55,6 +55,14 @@ describe('FilterBar: the row', () => {
     expect(follows(get('preset'), get('chip-subject'))).toBe(true);
   });
 
+  it('a preset the page lets go of has a named remove button in place of the lock', () => {
+    const onRemove = vi.fn();
+    show({ presetChip: { label: 'Missing: Edge 131', onRemove } }, { filter: and(PRINTER) });
+    expect(get('active').firstElementChild).toBe(get('preset'));
+    fireEvent.click(within(get('preset')).getByRole('button', { name: /Missing: Edge 131/ }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
   it('hands the group menu the filter as it is and tells it of an unreadable link', () => {
     const menu = vi.fn((_props: unknown) => null);
     show({ groups: { menu, ruleBlockedReason: 'Not here' } }, { unreadable: true });
@@ -66,6 +74,20 @@ describe('FilterBar: the row', () => {
     expect(get('unreadable')).toHaveTextContent('Filter cannot be read');
     await userEvent.click(get('clear'));
     expect(query('unreadable')).toBeNull();
+  });
+});
+
+describe('FilterBar: a field that a row can have several times', () => {
+  it('a second choice is a condition of its own', async () => {
+    const groupId: FilterFieldDefinition = {
+      key: 'groupId', label: 'Group', category: 'device', categoryLabel: 'Device', type: 'enum', operators: ['equals', 'in'],
+      enumValues: ['a', 'b'], enumLabels: { a: 'Alpha', b: 'Beta' },
+    };
+    const [alpha, beta] = (['a', 'b'] as const).map((value) => ({ field: 'groupId', operator: 'equals' as const, value }));
+    const seen = show({ fields: [groupId], quickFilters: [] }, { filter: and(beta!) });
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-groupId'));
+    expect(seen.filter).toEqual(and(beta!, alpha!));
   });
 });
 

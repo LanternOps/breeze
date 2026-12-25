@@ -8,6 +8,7 @@ vi.mock('@/lib/navigation', () => nav);
 vi.mock('@/lib/authScope', async () => ({
   ...(await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope')),
   getJwtClaims: () => ({ scope: 'organization', partnerId: 'p-1', orgId: 'org-1' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: 'p-1', orgId: 'org-1' } }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: 'org-1', allOrgs: false, error: null, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }] };

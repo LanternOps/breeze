@@ -18,7 +18,7 @@ const json = (payload: unknown, status = 200): Response =>
 const run = (n: number, status = 'completed') => ({
   schemaVersion: 1, id: `run-${String(n).padStart(3, '0')}`, agentId: 'a1', agentName: 'Triage', orgId: 'org-1',
   orgName: 'Example Org', deviceId: 'd1', status, triggerKind: 'alert', profile: 'full', runVerdict: null,
-  queuedAt: new Date(Date.UTC(2026, 7, 20, 0, n)).toISOString(), finishedAt: null, costCents: 0,
+  queuedAt: new Date(Date.UTC(2026, 7, 20, 0, n)).toISOString(), startedAt: new Date(Date.UTC(2026, 7, 20, 0, n)).toISOString(), finishedAt: null, costCents: 0,
   findingsToReview: 0, summaryExcerpt: null,
 });
 

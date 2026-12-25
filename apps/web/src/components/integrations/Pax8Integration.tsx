@@ -22,7 +22,7 @@ import { NoMatchState } from "../shared/states/NoMatchState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import LinkSubscriptionPicker from "./LinkSubscriptionPicker";
 import { useTranslation } from "react-i18next";
@@ -148,8 +148,8 @@ export default function Pax8Integration() {
   // Cancel any in-flight sync poll on unmount.
   useEffect(() => () => syncAbortRef.current?.abort(), []);
 
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
   const isConfigured = !!integration;
   // A fresh integration needs both credentials; an existing one may save with

@@ -13,7 +13,8 @@
         "duration": "Duración"
       },
       "showCost": "Mostrar costo",
-      "hideCost": "Ocultar costo"
+      "hideCost": "Ocultar costo",
+      "notStarted": "Sin iniciar"
     },
     "detail": {
       "notFoundDescription": "Es posible que esta ejecución se haya eliminado, o que el enlace esté desactualizado.",
@@ -183,7 +184,6 @@
     "saveFailed": "No se pudo guardar el principal de servicio",
     "loading": "Cargando principales de servicio…",
     "loadFailed": "No se pudieron cargar los principales de servicio.",
-    "retry": "Reintentar",
     "empty": "Aún no hay principales de servicio. Cree uno para empezar.",
     "name": "Nombre",
     "principalDescription": "Descripción",
@@ -316,7 +316,8 @@
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
-      "languageDescription": "Idioma predeterminado para la configuración de socios."
+      "languageDescription": "Idioma predeterminado para la configuración de socios.",
+      "notSet": "Sin definir"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Proveedor de acceso remoto predeterminado"
       }
+    },
+    "orgChoice": {
+      "notSet": "Sin definir, cada organización decide",
+      "yes": "Sí, para todas las organizaciones",
+      "no": "No, para todas las organizaciones"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Nombre para mostrar (opcional)",
     "namePlaceholder": "Soporte",
-    "connect": "Conectar"
+    "connect": "Conectar",
+    "loadFailed": "No se pudieron cargar los buzones."
   },
   "imapMailbox": {
     "title": "Buzones IMAP",
@@ -2695,7 +2702,6 @@
     "dueToday": "Vencimiento hoy",
     "pleaseReviewAllItemsBeforeCompleting": "Revise todos los elementos antes de completar",
     "loadingAccessReviews": "Cargando revisiones de acceso...",
-    "tryAgain": "Intentar otra vez",
     "accessReviews": "Revisiones de acceso",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Realizar revisiones periódicas del acceso y permisos de los usuarios para garantizar el cumplimiento.",
     "reviewHistory": "Revisar el historial",
@@ -3404,7 +3410,8 @@
           "no_ring_resolved": "El dispositivo no tiene un anillo de actualización",
           "ring_reference_invalid": "El anillo de actualización de la directiva no es válido",
           "unsupported_user_scope": "Instalación por usuario que Breeze aún no puede aplicar",
-          "device_not_in_org": "El dispositivo no pertenece a esta organización"
+          "device_not_in_org": "El dispositivo no pertenece a esta organización",
+          "deferred_by_decision": "Diferido: espera hasta su fecha o una nueva decisión"
         },
         "failureClasses": {
           "transient": "Transitorio",
@@ -3517,7 +3524,8 @@
           "preview": "Vista previa",
           "attachToTicket": "Adjuntar como nota interna",
           "attach": "Adjuntar {{name}} como nota interna",
-          "ticketIdPlaceholder": "ID del ticket",
+          "chooseTicket": "Ticket al que va el archivo",
+          "ticketMissing": "Elige el ticket al que va el archivo.",
           "attachedToTicket": "Adjuntado al ticket como nota interna",
           "attachFailed": "No se pudo adjuntar el archivo a ese ticket",
           "attachedButCommentFailed": "Se adjuntó el archivo, pero no se pudo agregar la nota al ticket",
@@ -5554,7 +5562,8 @@
     "selectOrganization": "Selecciona una organización…",
     "organizationRequired": "Elige la organización a la que pertenece esta clave",
     "readCustomFieldValues": "Leer los valores de los campos personalizados de los dispositivos",
-    "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos"
+    "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos",
+    "closeWithoutCopying": "¿Cerrar sin copiar la clave?"
   },
   "apiKeyList": {
     "aPIKeys": "API Claves",
@@ -6883,7 +6892,8 @@
         "autoReissueDescription": "El agente recibe automáticamente un nuevo certificado cuando caduca el actual. Esto garantiza una conectividad ininterrumpida.",
         "quarantineDescription": "El dispositivo se pone en cuarentena cuando caduca su certificado. Un administrador debe aprobar manualmente el dispositivo antes de que pueda volver a conectarse."
       }
-    }
+    },
+    "notSet": "Sin definir"
   },
   "orgAiBudgetSettings": {
     "title": "Presupuesto y límites de IA",
@@ -7971,7 +7981,8 @@
       "email": "Introduzca una dirección de correo electrónico válida",
       "nameRequired": "El nombre es obligatorio",
       "roleRequired": "Seleccione un rol",
-      "orgRequired": "Proporcionar al menos una organización."
+      "orgRequired": "Proporcionar al menos una organización.",
+      "siteRequired": "Seleccione al menos un sitio"
     },
     "actions": {
       "sendInvite": "Enviar invitación",
@@ -7985,6 +7996,17 @@
       "name": "fulana",
       "email": "name@company.com",
       "role": "Elija un rol"
+    },
+    "siteAccess": {
+      "title": "Acceso a sitios",
+      "all": "Todos los sitios",
+      "selected": "Sitios específicos",
+      "sites": "Sitios",
+      "searchPlaceholder": "Buscar sitios...",
+      "noSites": "Esta organización no tiene sitios.",
+      "noMatches": "Ningún sitio coincide con su búsqueda.",
+      "removeSite": "Quitar {{name}}",
+      "loadError": "No se pudieron cargar los sitios."
     },
     "orgAccess": {
       "title": "Acceso a la organización",
@@ -8013,7 +8035,13 @@
     "searchLabel": "Buscar usuarios",
     "searchPlaceholder": "Buscar por nombre, correo electrónico o rol",
     "count": "{{filtered}} de usuarios de {{total}}",
+    "siteAccess": {
+      "all": "Todos los sitios",
+      "count_one": "{{count}} sitio",
+      "count_other": "{{count}} sitios"
+    },
     "columns": {
+      "siteAccess": "Acceso a sitios",
       "email": "Correo electrónico",
       "role": "Rol",
       "lastLogin": "Último inicio de sesión",
@@ -8069,7 +8097,8 @@
     },
     "edit": {
       "title": "Editar usuario",
-      "description": "Actualice la función y los permisos para {{name}}."
+      "description": "Actualice la función y los permisos para {{name}}.",
+      "roleHint": "Al cambiar el rol, se cierran todas las sesiones del usuario."
     },
     "fields": {
       "email": "Correo electrónico",
@@ -8081,6 +8110,7 @@
       "messageSuffix": "Perderán el acceso inmediatamente."
     },
     "toasts": {
+      "noInviteLink": "No se envió ninguna invitación a {{email}}: no se pudo crear el enlace. Reenvíe la invitación más tarde.",
       "resendManual": "Reenvío de invitación para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",
       "resent": "Invitación reenviada a {{email}}",
       "inviteManual": "Invitación creada para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",
@@ -8088,7 +8118,7 @@
       "copied": "¡Copiado!",
       "copyLink": "Copiar enlace",
       "mfaReset": "MFA restablecido para {{email}}",
-      "roleUpdated": "Rol actualizado",
+      "roleUpdated": "Rol actualizado. Se cerraron todas las sesiones del usuario.",
       "orgAccessUpdated": "Acceso a organizaciones actualizado",
       "userRemoved": "Se eliminó a {{name}}"
     },
@@ -8097,6 +8127,65 @@
       "messagePrefix": "Esto elimina el segundo factor de",
       "messageSuffix": " Iniciará sesión solo con su contraseña, se le pedirá configurar MFA de nuevo y se cerrarán las sesiones activas.",
       "confirm": "Restablecer MFA"
+    }
+  },
+  "moveUserToOrg": {
+    "action": "Mover a organización…",
+    "actionFor": "Mover a {{name}} a esta organización…",
+    "title": "Mover a organización",
+    "description": "{{person}} deja su equipo y pasa a ser miembro de una organización.",
+    "descriptionTo": "{{person}} deja su equipo y pasa a ser miembro de {{orgName}}.",
+    "fields": {
+      "org": "Organización"
+    },
+    "placeholders": {
+      "org": "Elija una organización"
+    },
+    "noOrgs": "No hay organizaciones activas",
+    "orgsError": "No se pudieron cargar las organizaciones.",
+    "rolesError": "No se pudieron cargar los roles de la organización.",
+    "consequences": {
+      "heading": "Qué cambia para {{name}}",
+      "access": "La persona deja su equipo y pierde el acceso a todas las demás organizaciones. A partir de entonces trabaja solo en {{orgName}}.",
+      "sessions": "Se cierran todas sus sesiones y terminan sus sesiones remotas en curso.",
+      "signIn": "Vuelve a iniciar sesión con la misma contraseña o llave de acceso y la misma MFA.",
+      "signInSso": "{{orgName}} exige inicio de sesión único, así que a partir de entonces la persona inicia sesión con el proveedor de la organización.",
+      "signInUnknown": "Vuelve a iniciar sesión con la misma contraseña o llave de acceso, o con el proveedor de {{orgName}} si la organización exige inicio de sesión único.",
+      "apiKeys": "Se revocan todas las claves de API que la propia persona creó, en cualquiera de sus organizaciones.",
+      "servicePrincipalKeys": "Las claves de principales de servicio de las organizaciones que la persona creó siguen funcionando. Rótelas después del cambio.",
+      "tickets": "Los tickets abiertos de otras organizaciones dejan de estar asignados a esta persona.",
+      "noUndo": "No hay una acción única que deshaga esto."
+    },
+    "keys": {
+      "heading": "Claves de API activas que creó la persona ({{total}})",
+      "note": "Esta lista no distingue qué claves pertenecen a un principal de servicio. Esas siguen funcionando; las demás se revocan.",
+      "error": "No se pudieron cargar las claves de API activas que creó la persona, por lo que no aparecen aquí."
+    },
+    "noFactor": "Este cambio requiere una app de autenticación o una llave de acceso en su propia cuenta, y no tiene ninguna de las dos. Configure una e intente de nuevo.",
+    "submit": "Mover a organización",
+    "confirm": "Verificar y mover",
+    "moving": "Moviendo…",
+    "success": "{{name}} ahora es miembro de {{orgName}}",
+    "error": "No se pudo mover a esta persona",
+    "outcomeUnknown": "Breeze no recibió una respuesta clara, así que es posible que esta persona ya se haya movido. Revise la lista antes de intentar de nuevo.",
+    "links": {
+      "servicePrincipals": "Abrir principales de servicio",
+      "sso": "Abrir la configuración de inicio de sesión único"
+    },
+    "refusals": {
+      "self": "No puede moverse a sí mismo. Pídaselo a otro administrador de su equipo.",
+      "platformAdmin": "Esta persona es administradora de la plataforma, y una cuenta así no puede pertenecer a una organización. Comuníquese con soporte para que primero se quite ese acceso.",
+      "otherPartner": "Esta persona también pertenece a otro partner, por lo que no se puede mover. Primero debe dejar el otro partner, o usted puede invitar otra dirección de correo electrónico a la organización.",
+      "partnerMismatch": "Esta cuenta pertenece a otro partner y no se puede mover. Comuníquese con soporte o invite otra dirección de correo electrónico a la organización.",
+      "hasOrgMembership": "Esta persona está en su equipo y ya es miembro de una organización, por lo que no se puede mover. En Breeze no se puede quitar ninguna de las dos membresías mientras exista la otra: comuníquese con soporte.",
+      "ownsServicePrincipals": "Esta persona es dueña de principales de servicio activos, y sus claves dejarían de funcionar después del cambio. Primero deshabilite cada uno. Cuando la persona dueña ya no está en el equipo, un principal de servicio deshabilitado no se puede volver a habilitar, así que planifique un reemplazo.",
+      "notActive": "Solo se puede mover una cuenta activa. Si esta persona aún no aceptó la invitación, quítela de su equipo e invítela a la organización. Una cuenta deshabilitada debe habilitarse primero.",
+      "noSignIn": "Esta persona no tiene contraseña y la organización no tiene un proveedor de inicio de sesión único activo, así que no podría iniciar sesión después del cambio. Primero configure el inicio de sesión único de la organización.",
+      "outranked": "El rol de esta persona en su equipo está por encima del suyo. Pida a alguien con ese rol o uno superior que haga el cambio.",
+      "notFound": "Esta persona ya no está en su equipo, o usted ya no tiene acceso a la organización. Revise la lista y abra este cuadro de nuevo.",
+      "choiceUnavailable": "El rol o uno de los sitios ya no se puede usar en esta organización. Elija de nuevo.",
+      "roleAboveYours": "Este rol tiene permisos que el suyo no tiene, por lo que no puede asignarlo. Elija otro.",
+      "changed": "No se movió a nadie. Esta persona o su propio acceso cambió durante la operación, o la organización está suspendida. Revise la lista e intente de nuevo."
     }
   },
   "tdSynnexSftpPanel": {
@@ -8904,6 +8993,15 @@
       "description": "Un administrador de la plataforma activó estas funciones para su cuenta antes de que estén terminadas.",
       "unsupported": "Vista previa no compatible: puede que no funcione y puede cambiar.",
       "since": "Desde {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Comprobaciones por ejecución",
+      "maxRepairsPerStep": "Intentos de reparación por paso",
+      "perRunCostCents": "Costo máximo por ejecución",
+      "maxVerifiedPackages": "Paquetes verificados",
+      "maxGrants": "Cantidad de Wisps",
+      "budgetCentsPerDayCeiling": "Presupuesto diario máximo",
+      "minFloorTickMinutes": "Intervalo mínimo entre comprobaciones (minutos)"
     }
   },
   "ticketRouting": {
@@ -9575,5 +9673,21 @@
     "text": "Estas opciones se guardan, pero todavía no se usan: Breeze no envía nada con el remitente, el servidor de correo, Slack, los webhooks ni los tipos de alerta de esta página. Las alertas salen por los canales de notificación.",
     "link": "Abrir la entrega de alertas",
     "partnerText": "Las opciones de remitente, servidor de correo y Slack de esta página se guardan, pero todavía no se usan: Breeze no envía nada con ellas. Las opciones de Pushover sí se usan. Las alertas salen por los canales de notificación."
+  },
+  "discardChanges": {
+    "title": "¿Descartar los cambios sin guardar?",
+    "message": "Lo que ingresó no se ha guardado. Al cerrar la ventana, se descarta.",
+    "confirm": "Descartar"
+  },
+  "remoteToolSettings": {
+    "title": "Herramienta remota preferida",
+    "description": "La herramienta de acceso remoto que «Conectar» usa para usted. Solo afecta a sus propias sesiones.",
+    "loadFailed": "No se pudieron cargar las herramientas remotas disponibles. Vuelva a cargar la página para intentarlo de nuevo.",
+    "noneConfigured": "Aún no hay herramientas remotas configuradas para su organización.",
+    "useDefault": "Usar la opción predeterminada de la organización",
+    "useDefaultNamed": "Usar la opción predeterminada de la organización ({{name}})",
+    "savedToolGone": "La herramienta que guardó ya no está disponible, por lo que las sesiones usan la opción predeterminada de la organización.",
+    "saved": "Se guardó la herramienta remota preferida.",
+    "saveFailed": "No se pudo guardar su herramienta remota preferida"
   }
 }

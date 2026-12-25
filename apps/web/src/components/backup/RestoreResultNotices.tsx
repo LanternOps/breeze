@@ -89,7 +89,7 @@ export default function RestoreResultNotices({ result, showUnattestedWarning = t
 
       {unattested ? (
         <div
-          className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-warning"
+          className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-warning-ink"
           data-testid="restore-result-unattested-warning"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

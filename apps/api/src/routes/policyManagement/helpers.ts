@@ -251,6 +251,26 @@ export function buildComplianceSummary(rows: Array<{ status: string; count: numb
   };
 }
 
+/**
+ * Status counts over every result that matches, not over one page of them.
+ * `joinDevices` when the condition reads a `devices` column.
+ */
+export async function countResultsByStatus(where: SQL | undefined, joinDevices: boolean) {
+  const counts = { status: automationPolicyCompliance.status, count: sql<number>`count(*)` };
+  return joinDevices
+    ? db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
+      .where(where)
+      .groupBy(automationPolicyCompliance.status)
+    : db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .where(where)
+      .groupBy(automationPolicyCompliance.status);
+}
+
 type PolicyViolation = {
   policyId: string;
   policyName: string;

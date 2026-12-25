@@ -219,6 +219,14 @@ describe('StorageRunway', () => {
       await expectError();
     });
 
+    it('on a 403 as "Access denied", without Retry', async () => {
+      fetchWithAuth.mockResolvedValue(failed(403));
+      render(<StorageRunway refreshToken={0} />);
+      await expectError();
+      expect(screen.getByTestId('storage-runway-error')).toHaveTextContent('Access denied');
+      expect(within(screen.getByTestId('storage-runway-error')).queryByRole('button')).toBeNull();
+    });
+
     it('on a network error', async () => {
       fetchWithAuth.mockRejectedValue(new TypeError('Failed to fetch'));
       render(<StorageRunway refreshToken={0} />);

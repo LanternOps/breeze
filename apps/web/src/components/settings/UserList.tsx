@@ -1,8 +1,9 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { STATUS_CHIP, userStatusChip } from './statusChip';
 
 export type UserStatus = 'active' | 'invited' | 'suspended' | 'pending';
 
@@ -46,6 +47,12 @@ export type User = {
   orgIds?: string[] | null;
   /** #5690 — ISO deadline, set only when `mfaStatus === 'pending'`. */
   mfaEnrollmentDeadline?: string | null;
+  /**
+   * #12683 — organization members on the organization record: the sites the
+   * member is limited to, null for every site. Present on any row, it adds the
+   * Site access column.
+   */
+  siteIds?: string[] | null;
 };
 
 type UserListProps = {
@@ -56,11 +63,18 @@ type UserListProps = {
    */
   owner?: 'partner' | 'organization';
   currentUserId?: string;
+  /** An action without its handler is not offered. */
   onInvite?: () => void;
   onEdit?: (user: User) => void;
   onRemove?: (user: User) => void;
   onResendInvite?: (user: User) => void;
   onResetMfa?: (user: User) => void;
+  /** #12683 — partner staff only: moves the person into one of the organizations. */
+  onMoveToOrg?: (user: User) => void;
+  /** What the edit action is called where it changes one thing only. Defaults to Edit. */
+  editLabel?: string;
+  /** Whether a row links to the user's mobile devices. Default: true */
+  linkDevices?: boolean;
   /**
    * #10111 — the user selected by the page's `#<userId>` hash (Wisp links a
    * user as `/settings/users#<id>`). The row is marked and scrolled into view.
@@ -74,12 +88,6 @@ type UserListProps = {
   scrolledToUserIdRef?: MutableRefObject<string | null>;
 };
 
-const statusStyles: Record<string, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  invited: 'bg-amber-500/10 text-amber-700',
-  suspended: 'bg-destructive/10 text-destructive',
-  pending: 'bg-muted text-muted-foreground'
-};
 const statusLabelKeys: Record<UserStatus, string> = {
   active: 'userList.status.active',
   invited: 'userList.status.invited',
@@ -88,10 +96,10 @@ const statusLabelKeys: Record<UserStatus, string> = {
 };
 
 const mfaStatusStyles: Record<MfaStatus, string> = {
-  enrolled: 'bg-emerald-500/10 text-emerald-700',
-  pending: 'bg-amber-500/10 text-amber-700',
-  overdue: 'bg-destructive/10 text-destructive',
-  not_required: 'bg-muted text-muted-foreground',
+  enrolled: STATUS_CHIP.success,
+  pending: STATUS_CHIP.warning,
+  overdue: STATUS_CHIP.destructive,
+  not_required: STATUS_CHIP.neutral,
 };
 const mfaStatusLabelKeys: Record<MfaStatus, string> = {
   enrolled: 'userList.mfaStatus.enrolled',
@@ -99,6 +107,10 @@ const mfaStatusLabelKeys: Record<MfaStatus, string> = {
   overdue: 'userList.mfaStatus.overdue',
   not_required: 'userList.mfaStatus.notRequired',
 };
+
+/** The API answers in no fixed order. The id settles two people with one name and address. */
+const byName = (a: User, b: User) =>
+  a.name.localeCompare(b.name) || a.email.localeCompare(b.email) || a.id.localeCompare(b.id);
 
 export default function UserList({
   users,
@@ -109,6 +121,9 @@ export default function UserList({
   onRemove,
   onResendInvite,
   onResetMfa,
+  onMoveToOrg,
+  editLabel,
+  linkDevices = true,
   highlightedUserId,
   scrolledToUserIdRef,
 }: UserListProps) {
@@ -136,10 +151,11 @@ export default function UserList({
   }, [highlightedUserId, highlightedVisible, scrolledRef]);
 
   const filteredUsers = useMemo(() => {
+    const sorted = [...users].sort(byName);
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return users;
+    if (!normalized) return sorted;
 
-    return users.filter(user => {
+    return sorted.filter(user => {
       return (
         user.name.toLowerCase().includes(normalized) ||
         user.email.toLowerCase().includes(normalized) ||
@@ -147,6 +163,52 @@ export default function UserList({
       );
     });
   }, [query, users]);
+
+  const showSiteAccess = users.some(user => user.siteIds !== undefined);
+
+  const rowActions = (user: User): { key: string; node: ReactNode }[] => {
+    const isSelf = user.id === currentUserId;
+    const button = (key: string, label: string, onSelect: (user: User) => void, tone = 'text-primary') => ({
+      key,
+      node: (
+        <button
+          type="button"
+          data-testid={`user-${key}-${user.id}`}
+          onClick={() => onSelect(user)}
+          className={cn('whitespace-nowrap text-sm font-medium hover:underline', tone)}
+        >
+          {label}
+        </button>
+      ),
+    });
+    return [
+      ...(onResendInvite && user.status === 'invited'
+        ? [button('resend-invite', t('userList.actions.resendInvite'), onResendInvite)]
+        : []),
+      ...(onEdit ? [button('edit', editLabel ?? t('common:actions.edit'), onEdit)] : []),
+      ...(linkDevices && !isSelf
+        ? [
+            {
+              key: 'devices',
+              node: (
+                <a
+                  href={`/admin/users/${user.id}/devices`}
+                  className="text-sm font-medium text-primary hover:underline"
+                  title={t('userList.actions.manageMobileDevices')}
+                >
+                  {t('userList.actions.devices')}
+                </a>
+              ),
+            },
+          ]
+        : []),
+      ...(onResetMfa && !isSelf && (user.mfaProtected ?? user.mfaEnabled)
+        ? [button('reset-mfa', t('userList.actions.resetMfa'), onResetMfa)]
+        : []),
+      ...(onMoveToOrg && !isSelf ? [button('move-to-org', t('moveUserToOrg.action'), onMoveToOrg)] : []),
+      ...(onRemove && !isSelf ? [button('remove', t('common:actions.remove'), onRemove, 'text-destructive')] : []),
+    ];
+  };
 
   return (
     <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
@@ -163,13 +225,16 @@ export default function UserList({
               : owner === 'organization' ? t('userList.organizationDescription') : t('userList.description')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onInvite?.()}
-          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          {t('userList.actions.invite')}
-        </button>
+        {onInvite && (
+          <button
+            type="button"
+            data-testid="user-list-invite"
+            onClick={() => onInvite()}
+            className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('userList.actions.invite')}
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -179,6 +244,7 @@ export default function UserList({
           </label>
           <input
             id="user-search"
+            data-testid="user-search"
             type="search"
             placeholder={t('userList.searchPlaceholder')}
             value={query}
@@ -191,13 +257,14 @@ export default function UserList({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-x-auto rounded-lg border">
         <table className="w-full border-collapse text-left text-sm">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('common:labels.name')}</th>
               <th className="px-4 py-3">{t('userList.columns.email')}</th>
               <th className="px-4 py-3">{t('userList.columns.role')}</th>
+              {showSiteAccess && <th className="px-4 py-3">{t('userList.columns.siteAccess')}</th>}
               <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3">{t('userList.columns.mfaStatus')}</th>
               <th className="px-4 py-3">{t('userList.columns.lastLogin')}</th>
@@ -218,11 +285,18 @@ export default function UserList({
                 <td className="px-4 py-3 font-medium">{user.name}</td>
                 <td className="px-4 py-3 text-muted-foreground">{user.email}</td>
                 <td className="px-4 py-3">{user.role}</td>
+                {showSiteAccess && (
+                  <td className="px-4 py-3" data-testid={`user-sites-${user.id}`}>
+                    {user.siteIds
+                      ? t('userList.siteAccess.count', { count: user.siteIds.length })
+                      : t('userList.siteAccess.all')}
+                  </td>
+                )}
                 <td className="px-4 py-3">
                   <span
                     className={cn(
                       'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize',
-                      statusStyles[user.status] ?? 'bg-muted text-muted-foreground'
+                      userStatusChip(user.status)
                     )}
                   >
                     {statusLabelKeys[user.status as UserStatus] ? t(/* i18n-dynamic */ statusLabelKeys[user.status as UserStatus]) : user.status}
@@ -246,58 +320,14 @@ export default function UserList({
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{user.lastLogin}</td>
                 <td className="px-4 py-3 text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    {user.status === 'invited' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onResendInvite?.(user)}
-                          className="text-sm font-medium text-primary hover:underline"
-                        >
-                          {t('userList.actions.resendInvite')}
-                        </button>
-                        <span className="text-muted-foreground">|</span>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onEdit?.(user)}
-                      className="text-sm font-medium text-primary hover:underline"
-                    >
-                      {t('common:actions.edit')}
-                    </button>
-                    {user.id !== currentUserId && (
-                      <>
-                        <span className="text-muted-foreground">|</span>
-                        <a
-                          href={`/admin/users/${user.id}/devices`}
-                          className="text-sm font-medium text-primary hover:underline"
-                          title={t('userList.actions.manageMobileDevices')}
-                        >
-                          {t('userList.actions.devices')}
-                        </a>
-                        {(user.mfaProtected ?? user.mfaEnabled) && (
-                          <>
-                            <span className="text-muted-foreground">|</span>
-                            <button
-                              type="button"
-                              onClick={() => onResetMfa?.(user)}
-                              className="text-sm font-medium text-primary hover:underline"
-                            >
-                              {t('userList.actions.resetMfa')}
-                            </button>
-                          </>
-                        )}
-                        <span className="text-muted-foreground">|</span>
-                        <button
-                          type="button"
-                          onClick={() => onRemove?.(user)}
-                          className="text-sm font-medium text-destructive hover:underline"
-                        >
-                          {t('common:actions.remove')}
-                        </button>
-                      </>
-                    )}
+                  <div className={cn('flex items-center justify-end gap-2', onMoveToOrg && 'flex-wrap')}>
+                    {rowActions(user).map(({ key, node }, index, { length }) => (
+                      // The separator stays with the action before it when the row wraps.
+                      <span key={key} className="inline-flex items-center gap-2">
+                        {node}
+                        {index < length - 1 && <span className="text-muted-foreground">|</span>}
+                      </span>
+                    ))}
                   </div>
                 </td>
               </tr>
@@ -305,7 +335,7 @@ export default function UserList({
             })}
             {filteredUsers.length === 0 && (
               <tr className="border-t">
-                <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={7}>
+                <td className="px-4 py-8 text-center text-sm text-muted-foreground" colSpan={showSiteAccess ? 8 : 7}>
                   {t('userList.empty')}
                 </td>
               </tr>

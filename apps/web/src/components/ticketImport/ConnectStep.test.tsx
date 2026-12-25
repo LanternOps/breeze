@@ -137,6 +137,24 @@ describe('ConnectStep — a new source (#8313 W6)', () => {
   });
 });
 
+describe('ConnectStep — the service principals cannot be read', () => {
+  it.each([
+    ['a 500', () => json(500, { error: 'boom' })],
+    ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+  ])('says so with Retry and never claims that you own none (%s)', async (_name, fail) => {
+    let down = true;
+    const reusable = { id: PRINCIPAL_ID, name: 'Import: old', status: 'active', scopes: ['tickets:write'], expiresAt: null, owner: { id: 'user-me', name: 'Me' }, keys: [] };
+    route({ 'GET /partner-service-principals': () => (down ? fail() : json(200, { data: [reusable] })) });
+    render(<ConnectStep modules={modules} sources={[]} source={null} onCreated={vi.fn()} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+    expect(await screen.findByTestId('ticket-import-connect-principals-failed')).toHaveTextContent('Could not load your service principals');
+    expect(screen.queryByText(/You own no principal/)).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('ticket-import-connect-principal-reuse')).toBeEnabled());
+    expect(screen.queryByTestId('ticket-import-connect-principals-failed')).toBeNull();
+  });
+});
+
 describe('ConnectStep — an existing source (#8313 W6)', () => {
   it('lets the owner send a new token (reconnecting a revoked source) and never shows the stored one', async () => {
     route({ [`PATCH /ticket-imports/sources/${SOURCE_ID}`]: () => json(200, { data: {} }) });

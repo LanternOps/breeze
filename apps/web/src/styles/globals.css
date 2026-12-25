@@ -160,6 +160,30 @@
   }
 }
 
+/* The forms plugin paints these fields white, so in the dark theme a field
+   without a background class had nearly white text on white. Tailwind
+   puts the plugin's rule last in this layer, so `html` gives this one the
+   weight to win; a bg-* class, in the utilities layer, still beats both. */
+@layer base {
+  html input:where([type='text']),
+  html input:where(:not([type])),
+  html input:where([type='email']),
+  html input:where([type='url']),
+  html input:where([type='password']),
+  html input:where([type='number']),
+  html input:where([type='date']),
+  html input:where([type='datetime-local']),
+  html input:where([type='month']),
+  html input:where([type='search']),
+  html input:where([type='tel']),
+  html input:where([type='time']),
+  html input:where([type='week']),
+  html select,
+  html textarea {
+    background-color: hsl(var(--background));
+  }
+}
+
 @utility skeleton {
   /* Skeleton loading placeholder */
   @apply animate-pulse rounded bg-muted;
@@ -34270,6 +34294,13 @@
   select {
     padding-right: 1.75rem !important;
   }
+
+  /* The forms plugin gives every select 0.5rem above and below the text. A
+     select of a fixed small height has no room for that and cuts its text at
+     the lower edge; it is centred without it. A `py-*` class still wins. */
+  select:where(.h-7, .h-8, .h-9) {
+    padding-block: 0;
+  }
 }
 
 @layer base {
@@ -34437,6 +34468,16 @@
   /* Dark mode: slightly more line-height for readability */
   .dark body {
     line-height: 1.6;
+  }
+}
+
+/* A scroll frame holds what is absolute inside it. `sr-only` is absolute: in a
+   frame without a position it belongs to a box further out, the frame does not
+   clip it, and the whole page scrolls sideways into an empty area. Any position
+   class (sticky, absolute, fixed) still wins over this layer. */
+@layer base {
+  :where([class*='overflow-auto'], [class*='overflow-x-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-x-scroll'], [class*='overflow-y-scroll']) {
+    position: relative;
   }
 }
 
@@ -34756,8 +34797,8 @@ html[data-toast-dock] {
   }
 }
 
-/* Toasts with a shared Drawer open (#14316). Drawer stamps data-toast-drawer on
-   <html> while any drawer is open. Drawer widths differ per call site and its
+/* Toasts with a shared Drawer or Dialog open (#14316). Both stamp
+   data-toast-drawer on <html> while any of them is open. Drawer widths differ per call site and its
    footer actions sit bottom-right, so there is no fixed side offset: at every
    width the stack goes to the top right, under the drawer header and the
    close-blocked reason bar below it (top 7rem), and clear of the footer.

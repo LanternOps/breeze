@@ -593,6 +593,20 @@ describe('search routes', () => {
       expect(scriptWhere).toContain(ORG_A);
     });
 
+    it.each([
+      ['%', '%\\%%'],
+      ['50%_a\\b', '%50\\%\\_a\\\\b%'],
+    ])('looks for the typed text %s itself, not for a wildcard', async (typed, pattern) => {
+      partnerCaller();
+      const captured = stubCapturingSelects();
+
+      const res = await app.request(`/search?q=${encodeURIComponent(typed)}`);
+
+      expect(res.status).toBe(200);
+      expect(captured.where).toHaveLength(3);
+      for (const where of captured.where.map(text)) expect(where).toContain(JSON.stringify(pattern));
+    });
+
     it('does not narrow when no org is selected', async () => {
       partnerCaller();
       stubCapturingSelects();

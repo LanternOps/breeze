@@ -33,8 +33,19 @@
  */
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { devicePatches, organizations, patchApprovals, patchJobs } from '../db/schema';
-import { readManualInstallApprovedPatchIds } from './patchManualDecisions';
+import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
+import { devicePatches, organizations, patchApprovals, patches, patchJobs } from '../db/schema';
+import { heldVersionVerdict } from './patchApprovalEvaluator';
+import { resolveDevicePatchEvaluation } from './patchEligibility';
+import { loadHeldVersions } from './patchHolds/resolver';
+import {
+  readManualInstallApprovedPatchIds,
+  resolveLatestManualDecisions,
+  runningDeferralEnd,
+  selectManualDecisionRows,
+} from './patchManualDecisions';
+import { patchProviderKey } from './patchOutcomes/providerKey';
+import { EFFECTIVE_PATCH_TITLE_SQL } from './patchReportedAttributes';
 
 export type BulkInstallSkipReason = 'notFound' | 'siteDenied' | 'decommissioned' | 'noApprovedPatches';
 
@@ -131,6 +142,138 @@ export async function planBulkPatchInstall(reachable: readonly BulkInstallDevice
 
   const jobs = [...byOrg].map(([orgId, group]) => ({ orgId, deviceIds: group.deviceIds, patchIds: [...group.patchIds].sort() }));
   return { verdicts, jobs };
+}
+
+/** A patch of the plan whose offered version is held on some of the devices. */
+export interface BulkInstallHeldPatch {
+  patchId: string;
+  title: string;
+  /** The version those devices were offered; null when they report different ones, or none. */
+  version: string | null;
+  deviceCount: number;
+}
+
+/**
+ * The patches of a plan that a version hold keeps out, for the confirmation
+ * before the install. The job judges each device again and records what it left
+ * out (`held_version`); this says it beforehand.
+ *
+ * The gate's own reads (`judgeOutstandingPatches`): the version is the device's
+ * own reported one, and an automatic hold does not count on a device whose ring
+ * does not follow automatic holds. That setting is read only for a device an
+ * automatic hold matches.
+ */
+export async function loadBulkInstallHeldPatches(plan: BulkInstallPlan): Promise<BulkInstallHeldPatch[]> {
+  const held = new Map<string, { title: string; versions: Set<string | null>; devices: Set<string> }>();
+  for (const job of plan.jobs) {
+    const rows = await db
+      .select({
+        deviceId: devicePatches.deviceId,
+        patchId: devicePatches.patchId,
+        source: patches.source,
+        externalId: patches.externalId,
+        title: EFFECTIVE_PATCH_TITLE_SQL,
+        version: devicePatches.availableVersion,
+      })
+      .from(devicePatches)
+      .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(and(
+        inArray(devicePatches.deviceId, job.deviceIds),
+        inArray(devicePatches.patchId, job.patchIds),
+        eq(devicePatches.status, 'pending'),
+        sql`${devicePatches.scope} IS DISTINCT FROM 'user'`,
+      ));
+    const keys = rows.flatMap((row) => patchProviderKey(row) ?? []);
+    const index = await loadHeldVersions(job.orgId, keys);
+    const matched = rows.filter((row) => heldVersionVerdict(row, index).hold);
+    if (matched.length === 0) continue;
+
+    const manual = await loadHeldVersions(job.orgId, keys, { includeAutomatic: false });
+    const followsAutomatic = new Map<string, boolean>();
+    for (const row of matched) {
+      if (!heldVersionVerdict(row, manual).hold) {
+        if (!followsAutomatic.has(row.deviceId)) {
+          const { config } = await resolveDevicePatchEvaluation(row.deviceId);
+          followsAutomatic.set(row.deviceId, config.holdFailingVersions !== false);
+        }
+        if (!followsAutomatic.get(row.deviceId)) continue;
+      }
+      const entry = held.get(row.patchId) ?? { title: row.title, versions: new Set(), devices: new Set() };
+      entry.versions.add(row.version);
+      entry.devices.add(row.deviceId);
+      held.set(row.patchId, entry);
+    }
+  }
+  return [...held]
+    .map(([patchId, { title, versions, devices }]) => ({
+      patchId,
+      title,
+      version: versions.size === 1 ? [...versions][0]! : null,
+      deviceCount: devices.size,
+    }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title) || a.patchId.localeCompare(b.patchId));
+}
+
+/** A patch of the plan that waits for a deferral on some of the devices. */
+export interface BulkInstallDeferredPatch {
+  patchId: string;
+  title: string;
+  deviceCount: number;
+}
+
+/**
+ * The patches of a plan that somebody deferred, for the confirmation before the
+ * install. An approval in any ring puts a patch in the plan; the job then judges
+ * it for the ring of each device and leaves it out there
+ * (`deferred_by_decision`) while a deferral for that ring, or for all rings, is
+ * the newest decision. A device's ring is read only for a deferral that belongs to
+ * a ring, or that a ring's newer decision may have ended.
+ */
+export async function loadBulkInstallDeferredPatches(plan: BulkInstallPlan): Promise<BulkInstallDeferredPatch[]> {
+  if (plan.jobs.length === 0) return [];
+  const now = new Date();
+  const patchIdsByDevice = new Map(plan.verdicts.flatMap((v) => (v.outcome === 'install' ? [[v.deviceId, v.patchIds] as const] : [])));
+  const orgRows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(inArray(organizations.id, plan.jobs.map((job) => job.orgId)));
+  const partnerByOrg = new Map(orgRows.map((row) => [row.id, row.partnerId]));
+
+  const devicesByPatch = new Map<string, Set<string>>();
+  const ringByDevice = new Map<string, string | null>();
+  for (const job of plan.jobs) {
+    const partnerId = partnerByOrg.get(job.orgId);
+    if (!partnerId) continue;
+    const decisions = await readOwnPartnerAxisRows(partnerId, () => selectManualDecisionRows(partnerId, job.patchIds));
+    const waiting = new Set(decisions.filter((row) => runningDeferralEnd(row, now) !== undefined).map((row) => row.patchId));
+    if (waiting.size === 0) continue;
+    for (const deviceId of job.deviceIds) {
+      const ids = new Set((patchIdsByDevice.get(deviceId) ?? []).filter((id) => waiting.has(id)));
+      const rows = decisions.filter((row) => ids.has(row.patchId));
+      if (rows.length === 0) continue;
+      if (rows.some((row) => row.ringId !== null) && !ringByDevice.has(deviceId)) {
+        ringByDevice.set(deviceId, (await resolveDevicePatchEvaluation(deviceId)).config.ringId);
+      }
+      for (const patchId of resolveLatestManualDecisions(rows, { ringId: ringByDevice.get(deviceId) ?? null }, now).deferred.keys()) {
+        devicesByPatch.set(patchId, (devicesByPatch.get(patchId) ?? new Set()).add(deviceId));
+      }
+    }
+  }
+  if (devicesByPatch.size === 0) return [];
+
+  // The title a device of the install reports for it, else the catalog's.
+  const titles = await db
+    .select({ patchId: patches.id, title: EFFECTIVE_PATCH_TITLE_SQL })
+    .from(devicePatches)
+    .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+    .where(and(
+      inArray(devicePatches.patchId, [...devicesByPatch.keys()]),
+      inArray(devicePatches.deviceId, [...new Set([...devicesByPatch.values()].flatMap((ids) => [...ids]))]),
+    ));
+  const titleByPatch = new Map(titles.map((row) => [row.patchId, row.title]));
+  return [...devicesByPatch]
+    .map(([patchId, ids]) => ({ patchId, title: titleByPatch.get(patchId) ?? patchId, deviceCount: ids.size }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title) || a.patchId.localeCompare(b.patchId));
 }
 
 /**

@@ -13,7 +13,8 @@
         "duration": "Dauer"
       },
       "showCost": "Kosten anzeigen",
-      "hideCost": "Kosten ausblenden"
+      "hideCost": "Kosten ausblenden",
+      "notStarted": "Nicht gestartet"
     },
     "detail": {
       "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",
@@ -183,7 +184,6 @@
     "saveFailed": "Dienstprinzipal konnte nicht gespeichert werden",
     "loading": "Dienstprinzipale werden geladen…",
     "loadFailed": "Dienstprinzipale konnten nicht geladen werden.",
-    "retry": "Erneut versuchen",
     "empty": "Noch keine Dienstprinzipale. Erstellen Sie eines, um loszulegen.",
     "name": "Name",
     "principalDescription": "Beschreibung",
@@ -316,7 +316,8 @@
       "twelveHour": "12 Stunden",
       "twentyFourHour": "24 Stunden",
       "language": "Sprache",
-      "languageDescription": "Standardsprache für Partnereinstellungen."
+      "languageDescription": "Standardsprache für Partnereinstellungen.",
+      "notSet": "Nicht festgelegt"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Standard-Fernwartungsanbieter"
       }
+    },
+    "orgChoice": {
+      "notSet": "Nicht festgelegt, jede Organisation entscheidet",
+      "yes": "Ja, für jede Organisation",
+      "no": "Nein, für jede Organisation"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Anzeigename (optional)",
     "namePlaceholder": "Unterstützung",
-    "connect": "Verbinden"
+    "connect": "Verbinden",
+    "loadFailed": "Postfächer konnten nicht geladen werden."
   },
   "imapMailbox": {
     "title": "IMAP-Postfächer",
@@ -2695,7 +2702,6 @@
     "dueToday": "Heute fällig",
     "pleaseReviewAllItemsBeforeCompleting": "Bitte überprüfen Sie alle Punkte, bevor Sie den Vorgang abschließen",
     "loadingAccessReviews": "Zugriffsüberprüfungen werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "accessReviews": "Zugriffsüberprüfungen",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Führen Sie regelmäßige Überprüfungen des Benutzerzugriffs und der Berechtigungen durch, um die Einhaltung sicherzustellen.",
     "reviewHistory": "Überprüfungsverlauf",
@@ -3404,7 +3410,8 @@
           "no_ring_resolved": "Das Gerät hat keinen Update-Ring",
           "ring_reference_invalid": "Update-Ring der Richtlinie ist ungültig",
           "unsupported_user_scope": "Installation pro Benutzer, die Breeze noch nicht anwenden kann",
-          "device_not_in_org": "Gerät gehört nicht zu dieser Organisation"
+          "device_not_in_org": "Gerät gehört nicht zu dieser Organisation",
+          "deferred_by_decision": "Zurückgestellt: wartet auf sein Datum oder eine neue Entscheidung"
         },
         "failureClasses": {
           "transient": "Vorübergehend",
@@ -3517,7 +3524,8 @@
           "preview": "Vorschau",
           "attachToTicket": "Als interne Notiz anhängen",
           "attach": "{{name}} als interne Notiz anhängen",
-          "ticketIdPlaceholder": "Ticket-ID",
+          "chooseTicket": "Ticket, an das die Datei geht",
+          "ticketMissing": "Wählen Sie das Ticket aus, an das die Datei geht.",
           "attachedToTicket": "Als interne Notiz an das Ticket angehängt",
           "attachFailed": "Die Datei konnte nicht an dieses Ticket angehängt werden",
           "attachedButCommentFailed": "Die Datei wurde angehängt, aber die Notiz konnte nicht zum Ticket hinzugefügt werden",
@@ -5554,7 +5562,8 @@
     "selectOrganization": "Organisation auswählen…",
     "organizationRequired": "Wählen Sie die Organisation für diesen Schlüssel",
     "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
-    "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern"
+    "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern",
+    "closeWithoutCopying": "Schließen, ohne den Schlüssel zu kopieren?"
   },
   "apiKeyList": {
     "aPIKeys": "API-Schlüssel",
@@ -6649,7 +6658,7 @@
     "save": "Speichern",
     "cancel": "Abbrechen",
     "responseMinutes": "{{count}}m Antwort",
-    "resolveMinutes": "{{count}}m Entschlossenheit",
+    "resolveMinutes": "Lösung {{count}} Min.",
     "hourlyRate": "{{rate}}/h",
     "categoryCreated": "Kategorie „{{name}}“ erstellt",
     "moveUp": "{{name}} nach oben verschieben",
@@ -6883,7 +6892,8 @@
         "autoReissueDescription": "Der Agent erhält automatisch ein neues Zertifikat, wenn das aktuelle abläuft. Dies gewährleistet eine unterbrechungsfreie Konnektivität.",
         "quarantineDescription": "Das Gerät wird unter Quarantäne gestellt, wenn sein Zertifikat abläuft. Ein Administrator muss das Gerät manuell genehmigen, bevor es erneut eine Verbindung herstellen kann."
       }
-    }
+    },
+    "notSet": "Nicht festgelegt"
   },
   "orgAiBudgetSettings": {
     "title": "KI-Budget & Limits",
@@ -7971,7 +7981,8 @@
       "email": "Geben Sie eine gültige E-Mail-Adresse ein",
       "nameRequired": "Name ist erforderlich",
       "roleRequired": "Wählen Sie eine Rolle aus",
-      "orgRequired": "Geben Sie mindestens eine Organisation an"
+      "orgRequired": "Geben Sie mindestens eine Organisation an",
+      "siteRequired": "Wählen Sie mindestens einen Standort aus"
     },
     "actions": {
       "sendInvite": "Einladung senden",
@@ -7985,6 +7996,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Rolle auswählen"
+    },
+    "siteAccess": {
+      "title": "Standortzugriff",
+      "all": "Alle Standorte",
+      "selected": "Bestimmte Standorte",
+      "sites": "Standorte",
+      "searchPlaceholder": "Standorte suchen...",
+      "noSites": "Diese Organisation hat keine Standorte.",
+      "noMatches": "Keine Standorte entsprechen Ihrer Suche.",
+      "removeSite": "{{name}} entfernen",
+      "loadError": "Die Standorte konnten nicht geladen werden."
     },
     "orgAccess": {
       "title": "Organisationszugriff",
@@ -8013,7 +8035,13 @@
     "searchLabel": "Benutzer suchen",
     "searchPlaceholder": "Nach Name, E-Mail oder Rolle suchen",
     "count": "{{filtered}} von {{total}} Benutzern",
+    "siteAccess": {
+      "all": "Alle Standorte",
+      "count_one": "{{count}} Standort",
+      "count_other": "{{count}} Standorte"
+    },
     "columns": {
+      "siteAccess": "Standortzugriff",
       "email": "E-Mail",
       "role": "Rolle",
       "lastLogin": "Letzter Login",
@@ -8069,7 +8097,8 @@
     },
     "edit": {
       "title": "Benutzer bearbeiten",
-      "description": "Rolle und Berechtigungen für {{name}} aktualisieren."
+      "description": "Rolle und Berechtigungen für {{name}} aktualisieren.",
+      "roleHint": "Bei einer neuen Rolle wird die Person überall abgemeldet."
     },
     "fields": {
       "email": "E-Mail",
@@ -8081,6 +8110,7 @@
       "messageSuffix": "Sie verlieren sofort den Zugriff."
     },
     "toasts": {
+      "noInviteLink": "An {{email}} wurde keine Einladung gesendet: Es konnte kein Einladungslink erstellt werden. Senden Sie die Einladung später erneut.",
       "resendManual": "Die Einladung wurde für {{email}} erneut gesendet, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",
       "resent": "Einladung erneut an {{email}} gesendet",
       "inviteManual": "Einladung für {{email}} erstellt, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",
@@ -8088,7 +8118,7 @@
       "copied": "Kopiert!",
       "copyLink": "Link kopieren",
       "mfaReset": "MFA für {{email}} zurückgesetzt",
-      "roleUpdated": "Rolle aktualisiert",
+      "roleUpdated": "Rolle aktualisiert. Die Person wurde überall abgemeldet.",
       "orgAccessUpdated": "Organisationszugriff aktualisiert",
       "userRemoved": "{{name}} entfernt"
     },
@@ -8097,6 +8127,65 @@
       "messagePrefix": "Dies entfernt den zweiten Faktor für",
       "messageSuffix": " Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
       "confirm": "MFA zurücksetzen"
+    }
+  },
+  "moveUserToOrg": {
+    "action": "In Organisation verschieben…",
+    "actionFor": "{{name}} in diese Organisation verschieben…",
+    "title": "In Organisation verschieben",
+    "description": "{{person}} verlässt Ihr Team und wird Mitglied einer Organisation.",
+    "descriptionTo": "{{person}} verlässt Ihr Team und wird Mitglied von {{orgName}}.",
+    "fields": {
+      "org": "Organisation"
+    },
+    "placeholders": {
+      "org": "Organisation auswählen"
+    },
+    "noOrgs": "Keine aktive Organisation",
+    "orgsError": "Die Organisationen konnten nicht geladen werden.",
+    "rolesError": "Die Rollen der Organisation konnten nicht geladen werden.",
+    "consequences": {
+      "heading": "Was sich für {{name}} ändert",
+      "access": "Die Person verlässt Ihr Team und verliert den Zugriff auf alle anderen Organisationen. Danach arbeitet sie nur noch in {{orgName}}.",
+      "sessions": "Die Person wird überall abgemeldet, und ihre laufenden Remote-Sitzungen enden.",
+      "signIn": "Die Person meldet sich mit demselben Passwort oder Passkey und derselben MFA wieder an.",
+      "signInSso": "{{orgName}} erzwingt Single Sign-On. Die Person meldet sich danach über den Anbieter der Organisation an.",
+      "signInUnknown": "Die Person meldet sich mit demselben Passwort oder Passkey wieder an oder über den Anbieter von {{orgName}}, falls die Organisation Single Sign-On erzwingt.",
+      "apiKeys": "Alle API-Schlüssel, die die Person selbst erstellt hat, werden in allen Ihren Organisationen widerrufen.",
+      "servicePrincipalKeys": "Von ihr erstellte Schlüssel für Dienstprinzipale einer Organisation funktionieren weiter. Rotieren Sie diese nach dem Verschieben.",
+      "tickets": "Offene Tickets anderer Organisationen sind der Person nicht mehr zugewiesen.",
+      "noUndo": "Es gibt keinen einzelnen Schritt, der dies rückgängig macht."
+    },
+    "keys": {
+      "heading": "Aktive API-Schlüssel, die die Person erstellt hat ({{total}})",
+      "note": "Diese Liste zeigt nicht, welche Schlüssel zu einem Dienstprinzipal gehören. Diese funktionieren weiter, die übrigen werden widerrufen.",
+      "error": "Die aktiven API-Schlüssel, die die Person erstellt hat, konnten nicht geladen werden und sind daher hier nicht aufgeführt."
+    },
+    "noFactor": "Für das Verschieben ist eine Authentifizierungs-App oder ein Passkey in Ihrem eigenen Konto erforderlich, und beides fehlt. Richten Sie eines davon ein und versuchen Sie es dann erneut.",
+    "submit": "In Organisation verschieben",
+    "confirm": "Bestätigen und verschieben",
+    "moving": "Wird verschoben…",
+    "success": "{{name}} wurde in die Organisation {{orgName}} verschoben",
+    "error": "Diese Person konnte nicht verschoben werden",
+    "outcomeUnknown": "Breeze hat keine eindeutige Antwort erhalten. Die Person wurde möglicherweise bereits verschoben. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+    "links": {
+      "servicePrincipals": "Dienstprinzipale öffnen",
+      "sso": "Single-Sign-On-Einstellungen öffnen"
+    },
+    "refusals": {
+      "self": "Sie können sich nicht selbst verschieben. Bitten Sie einen anderen Administrator Ihres Teams darum.",
+      "platformAdmin": "Diese Person ist Plattformadministrator, und ein solches Konto kann keiner Organisation angehören. Wenden Sie sich an den Support, damit dieser Zugriff zuerst entfernt wird.",
+      "otherPartner": "Diese Person gehört auch zu einem anderen Partner und kann daher nicht verschoben werden. Sie muss den anderen Partner zuerst verlassen, oder Sie laden eine andere E-Mail-Adresse in die Organisation ein.",
+      "partnerMismatch": "Dieses Konto gehört zu einem anderen Partner und kann nicht verschoben werden. Wenden Sie sich an den Support oder laden Sie eine andere E-Mail-Adresse in die Organisation ein.",
+      "hasOrgMembership": "Diese Person gehört zu Ihrem Team und ist bereits Mitglied einer Organisation. Sie kann daher nicht verschoben werden. In Breeze lässt sich keine der beiden Mitgliedschaften entfernen, solange die andere besteht: Wenden Sie sich an den Support.",
+      "ownsServicePrincipals": "Diese Person besitzt aktive Dienstprinzipale, deren Schlüssel nach dem Verschieben nicht mehr funktionieren würden. Deaktivieren Sie zuerst jeden davon. Sobald die Person das Team verlassen hat, kann ein deaktivierter Dienstprinzipal nicht wieder aktiviert werden. Planen Sie daher einen Ersatz.",
+      "notActive": "Nur ein aktives Konto kann verschoben werden. Hat diese Person die Einladung noch nicht angenommen, entfernen Sie sie aus Ihrem Team und laden Sie sie stattdessen in die Organisation ein. Ein deaktiviertes Konto muss zuerst aktiviert werden.",
+      "noSignIn": "Diese Person hat kein Passwort und die Organisation keinen aktiven Single-Sign-On-Anbieter, daher könnte sie sich nach dem Verschieben nicht anmelden. Richten Sie zuerst Single Sign-On für die Organisation ein.",
+      "outranked": "Die Rolle dieser Person in Ihrem Team liegt über Ihrer. Bitten Sie jemanden mit dieser oder einer höheren Rolle, die Person zu verschieben.",
+      "notFound": "Diese Person gehört nicht mehr zu Ihrem Team, oder Sie können auf die Organisation nicht mehr zugreifen. Prüfen Sie die Liste und öffnen Sie diesen Dialog erneut.",
+      "choiceUnavailable": "Die Rolle oder einer der Standorte kann in dieser Organisation nicht mehr verwendet werden. Wählen Sie erneut.",
+      "roleAboveYours": "Diese Rolle hat Berechtigungen, die Ihre eigene Rolle nicht hat. Sie können sie daher nicht vergeben. Wählen Sie eine andere.",
+      "changed": "Es wurde niemand verschoben. Diese Person oder Ihr eigener Zugriff hat sich währenddessen geändert, oder die Organisation ist gesperrt. Prüfen Sie die Liste und versuchen Sie es erneut."
     }
   },
   "tdSynnexSftpPanel": {
@@ -8904,6 +8993,15 @@
       "description": "Ein Plattformadministrator hat diese Funktionen für Ihr Konto aktiviert, bevor sie fertiggestellt wurden.",
       "unsupported": "Nicht unterstützte Vorschau: Sie funktioniert möglicherweise nicht und kann sich ändern.",
       "since": "Seit {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Prüfungen pro Lauf",
+      "maxRepairsPerStep": "Reparaturversuche pro Schritt",
+      "perRunCostCents": "Höchste Kosten pro Lauf",
+      "maxVerifiedPackages": "Verifizierte Pakete",
+      "maxGrants": "Anzahl der Wisps",
+      "budgetCentsPerDayCeiling": "Höchstes Tagesbudget",
+      "minFloorTickMinutes": "Kürzester Prüfabstand (Minuten)"
     }
   },
   "ticketRouting": {
@@ -9575,5 +9673,21 @@
     "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
     "link": "Warnungszustellung öffnen",
     "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
+  },
+  "discardChanges": {
+    "title": "Nicht gespeicherte Änderungen verwerfen?",
+    "message": "Ihre Eingaben sind nicht gespeichert. Beim Schließen des Fensters werden sie verworfen.",
+    "confirm": "Verwerfen"
+  },
+  "remoteToolSettings": {
+    "title": "Bevorzugtes Remote-Tool",
+    "description": "Welches Fernzugriffs-Tool „Verbinden“ für Sie verwendet. Betrifft nur Ihre eigenen Sitzungen.",
+    "loadFailed": "Die verfügbaren Remote-Tools konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+    "noneConfigured": "Für Ihre Organisation sind noch keine Remote-Tools konfiguriert.",
+    "useDefault": "Standard der Organisation verwenden",
+    "useDefaultNamed": "Standard der Organisation verwenden ({{name}})",
+    "savedToolGone": "Ihr gespeichertes Tool ist nicht mehr verfügbar, daher verwenden Sitzungen den Standard der Organisation.",
+    "saved": "Bevorzugtes Remote-Tool gespeichert.",
+    "saveFailed": "Ihr bevorzugtes Remote-Tool konnte nicht gespeichert werden"
   }
 }

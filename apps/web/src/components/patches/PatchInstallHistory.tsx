@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle,
   ChevronDown,
@@ -20,11 +20,13 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { useKnownTotal } from '../shared/list/useKnownTotal';
+import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shared/states';
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
+import { PATCH_CHIP } from './patchChips';
+import { PATCH_SKIP_REASONS } from './patchSkipReasons';
 
 type PatchResult = {
   id?: string;
@@ -47,6 +49,8 @@ type HistoryResult = {
   restorePoint?: RestorePointBadgeOutcome;
   results?: PatchResult[];
   errorMessage?: string;
+  /** Why the server cancelled the operation before it was sent. */
+  reason?: string;
 };
 
 type PatchHistoryEntry = {
@@ -82,28 +86,33 @@ const typeConfig: Record<string, { labelKey: string; icon: typeof Download }> = 
 const statusConfig: Record<string, { labelKey: string; color: string; icon: typeof CheckCircle }> = {
   completed: {
     labelKey: 'patchInstallHistory.status.completed',
-    color: 'bg-success/15 text-success border-success/30',
+    color: 'bg-success/15 text-success-ink border-success/30',
     icon: CheckCircle,
   },
   failed: {
     labelKey: 'patchInstallHistory.status.failed',
-    color: 'bg-destructive/15 text-destructive border-destructive/30',
+    color: PATCH_CHIP.bad,
     icon: XCircle,
   },
   pending: {
     labelKey: 'patchInstallHistory.status.pending',
-    color: 'bg-warning/15 text-warning border-warning/30',
+    color: PATCH_CHIP.warn,
     icon: Clock,
   },
   running: {
     labelKey: 'patchInstallHistory.status.running',
-    color: 'bg-blue-500/20 text-blue-700 border-blue-500/40',
+    color: PATCH_CHIP.info,
     icon: Loader2,
   },
   timeout: {
     labelKey: 'patchInstallHistory.status.timeout',
-    color: 'bg-warning/15 text-warning border-warning/30',
+    color: PATCH_CHIP.warn,
     icon: AlertTriangle,
+  },
+  cancelled: {
+    labelKey: 'patchInstallHistory.status.cancelled',
+    color: PATCH_CHIP.neutral,
+    icon: X,
   },
 };
 
@@ -205,103 +214,97 @@ function getPatchResultKb(patch: PatchResult): string | null {
   return kb.toUpperCase().startsWith('KB') ? kb.toUpperCase() : `KB${kb}`;
 }
 
+async function loadHistory(url: string): Promise<{ entries: PatchHistoryEntry[]; total: number }> {
+  const body = await readBody<any>(await fetchWithAuth(url));
+  const data = body?.data ?? body;
+  const entries = data?.history ?? data;
+  if (!Array.isArray(entries)) throw new Error('patch history: the answer has no list');
+  return { entries, total: typeof data?.total === 'number' ? data.total : entries.length };
+}
+
 export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [history, setHistory] = useState<PatchHistoryEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string>();
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const hasInProgress = useMemo(
-    () => history.some(h => h.status === 'pending' || h.status === 'running'),
-    [history]
-  );
-
-  const fetchHistory = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      setError(undefined);
-      try {
-        const offset = (currentPage - 1) * PAGE_SIZE;
-        const params = new URLSearchParams({
-          limit: String(PAGE_SIZE),
-          offset: String(offset),
-        });
-        if (typeFilter !== 'all') params.set('type', typeFilter);
-        if (statusFilter !== 'all') params.set('status', statusFilter);
-
-        const response = await fetchWithAuth(
-          `/devices/${deviceId}/patches/history?${params.toString()}`
-        );
-        if (!response.ok) {
-          if (response.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(stableT('patchInstallHistory.errors.fetchHistory'));
-        }
-        const json = await response.json();
-        const data = json?.data ?? json;
-        const entries: PatchHistoryEntry[] = Array.isArray(data?.history ?? data)
-          ? (data?.history ?? data)
-          : [];
-        setHistory(entries);
-        setTotal(typeof data?.total === 'number' ? data.total : entries.length);
-      } catch (err) {
-        if (!silent) setError(err instanceof Error ? err.message : stableT('patchInstallHistory.errors.fetchHistory'));
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [deviceId, currentPage, typeFilter, statusFilter, stableT]
-  );
-
-  useEffect(() => {
-    fetchHistory();
-  }, [fetchHistory]);
+  const filters = new URLSearchParams();
+  if (typeFilter !== 'all') filters.set('type', typeFilter);
+  if (statusFilter !== 'all') filters.set('status', statusFilter);
+  const filtered = filters.size > 0;
+  const params = new URLSearchParams([
+    ['limit', String(PAGE_SIZE)],
+    ['offset', String((currentPage - 1) * PAGE_SIZE)],
+    ...filters,
+  ]);
+  const read = useRead(`/devices/${deviceId}/patches/history?${params}`, loadHistory, {
+    keepOnFailure: (data) => data.entries.length > 0,
+  });
+  const { reload } = read;
+  const refreshing = read.loading && read.data !== null;
 
   // Auto-refresh polling when in-progress operations exist
+  const hasInProgress = read.data?.entries.some((h) => h.status === 'pending' || h.status === 'running') ?? false;
   useEffect(() => {
     if (!hasInProgress) return;
-    const interval = setInterval(() => fetchHistory(true), POLL_INTERVAL_MS);
+    const interval = setInterval(reload, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [hasInProgress, fetchHistory]);
+  }, [hasInProgress, reload]);
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // The pager stays while a page is read and after that failed.
+  const total = useKnownTotal(`${deviceId}?${filters}`, read.data?.total ?? null);
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE));
+  const pastEnd = read.data !== null && currentPage > totalPages;
+  useEffect(() => {
+    if (pastEnd) setCurrentPage(totalPages);
+  }, [pastEnd, totalPages]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">{t('patchInstallHistory.loading')}</p>
-        </div>
+  const clearFilters = () => {
+    setTypeFilter('all');
+    setStatusFilter('all');
+    setCurrentPage(1);
+  };
+
+  const drawEntries = (history: PatchHistoryEntry[]) => (
+      <div className="overflow-x-auto rounded-md border">
+        <table className="min-w-full divide-y">
+          <thead className="bg-muted/40">
+            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <th className="px-4 py-3">{t('patchInstallHistory.table.operation')}</th>
+              <th className="px-4 py-3">{t('patchInstallHistory.table.status')}</th>
+              <th className="px-4 py-3">{t('patchInstallHistory.table.patches')}</th>
+              <th className="px-4 py-3">{t('patchInstallHistory.table.duration')}</th>
+              <th className="px-4 py-3">{t('patchInstallHistory.table.date')}</th>
+              <th className="px-4 py-3 w-10" />
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {history.map(entry => {
+                const typeConf = getTypeConfig(entry.type);
+                const TypeIcon = typeConf.icon;
+                const statusConf = getStatusConfig(entry.status);
+                const StatusIcon = statusConf.icon;
+                const isExpanded = expandedId === entry.id;
+
+                return (
+                  <HistoryRow
+                    key={entry.id}
+                    entry={entry}
+                    typeConf={typeConf}
+                    TypeIcon={TypeIcon}
+                    statusConf={statusConf}
+                    StatusIcon={StatusIcon}
+                    isExpanded={isExpanded}
+                    onToggle={() => setExpandedId(isExpanded ? null : entry.id)}
+                    t={t}
+                  />
+                );
+              })}
+          </tbody>
+        </table>
       </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => {
-            void fetchHistory();
-          }}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('patchInstallHistory.actions.retry')}
-        </button>
-      </div>
-    );
-  }
+  );
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -311,7 +314,9 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           <div>
             <h3 className="text-lg font-semibold">{t('patchInstallHistory.title')}</h3>
             <p className="text-sm text-muted-foreground">
-              {t(/* i18n-dynamic */ total === 1 ? 'patchInstallHistory.operationCountOne' : 'patchInstallHistory.operationCountMany', { count: total })}
+              {total === null
+                ? t('patchInstallHistory.emptyValue')
+                : t(/* i18n-dynamic */ total === 1 ? 'patchInstallHistory.operationCountOne' : 'patchInstallHistory.operationCountMany', { count: total })}
             </p>
           </div>
         </div>
@@ -345,12 +350,9 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           </select>
           <button
             type="button"
-            disabled={refreshing}
-            onClick={async () => {
-              setRefreshing(true);
-              await fetchHistory(true);
-              setRefreshing(false);
-            }}
+            disabled={read.loading}
+            onClick={reload}
+            data-testid="patch-history-refresh"
             className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -359,66 +361,20 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
         </div>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('patchInstallHistory.table.operation')}</th>
-              <th className="px-4 py-3">{t('patchInstallHistory.table.status')}</th>
-              <th className="px-4 py-3">{t('patchInstallHistory.table.patches')}</th>
-              <th className="px-4 py-3">{t('patchInstallHistory.table.duration')}</th>
-              <th className="px-4 py-3">{t('patchInstallHistory.table.date')}</th>
-              <th className="px-4 py-3 w-10" />
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {history.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  <div className="flex flex-col items-center gap-2">
-                    <History className="h-8 w-8 text-muted-foreground/50" />
-                    <p>{t('patchInstallHistory.empty')}</p>
-                    {(typeFilter !== 'all' || statusFilter !== 'all') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTypeFilter('all');
-                          setStatusFilter('all');
-                          setCurrentPage(1);
-                        }}
-                        className="text-primary hover:underline"
-                      >
-                        {t('patchInstallHistory.actions.clearFilters')}
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              history.map(entry => {
-                const typeConf = getTypeConfig(entry.type);
-                const TypeIcon = typeConf.icon;
-                const statusConf = getStatusConfig(entry.status);
-                const StatusIcon = statusConf.icon;
-                const isExpanded = expandedId === entry.id;
-
-                return (
-                  <HistoryRow
-                    key={entry.id}
-                    entry={entry}
-                    typeConf={typeConf}
-                    TypeIcon={TypeIcon}
-                    statusConf={statusConf}
-                    StatusIcon={StatusIcon}
-                    isExpanded={isExpanded}
-                    onToggle={() => setExpandedId(isExpanded ? null : entry.id)}
-                    t={t}
-                  />
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      <div className="mt-6">
+        <ReadRegion
+          read={pastEnd ? { ...read, data: null } : read}
+          label={t('patchInstallHistory.title')}
+          errorTitle={t('patchInstallHistory.errors.fetchHistory')}
+          layout="rows"
+          testId="patch-history"
+        >
+          {({ entries }) => entries.length > 0
+            ? drawEntries(entries)
+            : filtered
+              ? <NoMatchState onClearFilters={clearFilters} variant="plain" testId="patch-history-no-match" />
+              : <EmptyState title={t('patchInstallHistory.empty')} variant="plain" testId="patch-history-empty" />}
+        </ReadRegion>
       </div>
 
       {totalPages > 1 && (
@@ -426,8 +382,8 @@ export default function PatchInstallHistory({ deviceId }: PatchInstallHistoryPro
           <span>
             {t('patchInstallHistory.pagination.showing', {
               start: (currentPage - 1) * PAGE_SIZE + 1,
-              end: Math.min(currentPage * PAGE_SIZE, total),
-              total,
+              end: Math.min(currentPage * PAGE_SIZE, total ?? 0),
+              total: total ?? 0,
             })}
           </span>
           <div className="flex items-center gap-2">
@@ -550,6 +506,9 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
   const result = entry.result;
   const type = entry.type.toLowerCase();
   const isScan = type.includes('scan');
+  const cancelReason = entry.status === 'cancelled' && result?.reason && PATCH_SKIP_REASONS.has(result.reason)
+    ? t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.reason}`)
+    : null;
 
   return (
     <div className="border-t bg-muted/10 px-6 py-4 space-y-4">
@@ -558,19 +517,19 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
         {result?.installedCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.installed')}</p>
-            <p className="text-lg font-semibold text-green-700">{result.installedCount}</p>
+            <p className="text-lg font-semibold text-success-ink">{result.installedCount}</p>
           </div>
         )}
         {result?.failedCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.failed')}</p>
-            <p className="text-lg font-semibold text-red-700">{result.failedCount}</p>
+            <p className="text-lg font-semibold text-destructive-ink">{result.failedCount}</p>
           </div>
         )}
         {isScan && result?.pendingCount != null && (
           <div className="rounded-md border bg-card p-3">
             <p className="text-xs font-medium text-muted-foreground">{t('patchInstallHistory.detail.pending')}</p>
-            <p className="text-lg font-semibold text-yellow-700">{result.pendingCount}</p>
+            <p className="text-lg font-semibold text-warning-ink">{result.pendingCount}</p>
           </div>
         )}
         {isScan && result?.scannedCount != null && (
@@ -581,7 +540,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
         )}
         {result?.rebootRequired && (
           <div className="rounded-md border border-yellow-400/50 bg-yellow-500/10 p-3">
-            <p className="text-xs font-medium text-yellow-700">{t('patchInstallHistory.detail.rebootRequired')}</p>
+            <p className="text-xs font-medium text-warning-ink">{t('patchInstallHistory.detail.rebootRequired')}</p>
             <p className="text-sm font-medium text-yellow-800">{t('patchInstallHistory.detail.yes')}</p>
           </div>
         )}
@@ -601,7 +560,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
       {/* Error message */}
       {(entry.status === 'failed' || entry.status === 'timeout') && result?.errorMessage && (
         <div className="rounded-md border border-red-500/40 bg-red-500/5 p-4">
-          <p className="text-xs font-semibold text-red-700 mb-1">{t('patchInstallHistory.detail.error')}</p>
+          <p className="text-xs font-semibold text-destructive-ink mb-1">{t('patchInstallHistory.detail.error')}</p>
           <p className="text-sm text-red-800 whitespace-pre-wrap">{result.errorMessage}</p>
         </div>
       )}
@@ -642,12 +601,12 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
                         </td>
                         <td className="px-4 py-2">
                           {isInstalled ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-success/15 border border-success/30 px-2 py-0.5 text-xs font-medium text-success">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-success/15 border border-success/30 px-2 py-0.5 text-xs font-medium text-success-ink">
                               <CheckCircle className="h-3 w-3" />
                               {t('patchInstallHistory.detail.installed')}
                             </span>
                           ) : isFailed ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive-ink">
                               <XCircle className="h-3 w-3" />
                               {t('patchInstallHistory.detail.failed')}
                             </span>
@@ -664,7 +623,7 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
                         </td>
                         <td className="px-4 py-2 text-xs text-muted-foreground max-w-xs">
                           {patch.errorMessage ? (
-                            <span className="text-red-600 truncate block" title={patch.errorMessage}>
+                            <span className="text-destructive-ink truncate block" title={patch.errorMessage}>
                               {patch.errorMessage}
                             </span>
                           ) : (
@@ -683,7 +642,9 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
 
       {/* No detailed results */}
       {(!result?.results || result.results.length === 0) && !result?.errorMessage && (
-        <p className="text-sm text-muted-foreground italic">{t('patchInstallHistory.detail.empty')}</p>
+        <p className={cn('text-sm text-muted-foreground', !cancelReason && 'italic')}>
+          {cancelReason ?? t('patchInstallHistory.detail.empty')}
+        </p>
       )}
     </div>
   );

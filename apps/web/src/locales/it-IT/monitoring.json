@@ -17,6 +17,7 @@
     "description": "Osserva una condizione, rispondi sul dispositivo, notifica ed esegui l'escalation quando continua a verificarsi.",
     "new": "Nuovo monitor",
     "empty": "Ancora nessun monitor.",
+    "emptyDescription": "Crea un monitor per controllare una condizione sui tuoi dispositivi e generare un avviso quando si verifica.",
     "columns": {
       "name": "Nome",
       "kind": "Tipo",
@@ -43,14 +44,25 @@
       "codeValidationFailed": "Le impostazioni salvate non sono più valide",
       "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
       "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
-      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta."
+      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_other": "Disattivare {{formatted}} monitor?",
+      "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
+      "attached_one": "{{formatted}} di questi è associato a criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_other": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri.",
+      "disableTitle": "Disattivare {{formatted}} monitor?",
+      "attached": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri."
     },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
       "description": "Associa i monitor integrati a una policy."
-    }
+    },
+    "attachedOne_one": "È associato a {{formatted}} criterio: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
+    "attachedOne_other": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
+    "attachedOne": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
   "lifecycle": {
     "autoResolveOn": "Attivo",
@@ -87,7 +99,8 @@
     "errors": {
       "load": "Impossibile caricare i valori predefiniti del ciclo di vita.",
       "save": "Impossibile salvare i valori predefiniti del ciclo di vita."
-    }
+    },
+    "readOnlyOrg": "Non hai l’autorizzazione per modificare questi valori predefiniti."
   },
   "editor": {
     "attachedToPolicy": "Monitor creato e collegato alla policy",
@@ -257,6 +270,7 @@
       "scriptsFailed": "Impossibile caricare gli script.",
       "softwareFailed": "Impossibile caricare i titoli software.",
       "aiAgentsFailed": "Impossibile caricare gli agenti IA.",
+      "testDevicesFailed": "Impossibile caricare i dispositivi.",
       "truncated": "Sono elencate solo le prime {{shown}} voci.",
       "unknownPolicy": "Criterio di escalation sconosciuto ({{id}})"
     }
@@ -323,6 +337,7 @@
     "intervalMinutes": "Esegui ogni (minuti)",
     "timeoutSeconds": "Timeout (secondi)",
     "breachOnNonZeroExit": "Violazione se il codice di uscita non è zero",
+    "scriptDurationHint": "Facoltativo. Avvisa solo quando lo script continua a fallire per questo tempo, dalla prima all’ultima esecuzione fallita. Una durata inferiore all’intervallo di esecuzione equivale a due errori consecutivi.",
     "checkType": "Tipo di verifica",
     "target": "Destinazione",
     "port": "Numero di porta",
@@ -432,6 +447,7 @@
     "detachConfirm": "Scollegare da {{policy}}?",
     "errors": {
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
+      "loadSites": "Impossibile caricare i siti.",
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
@@ -547,8 +563,11 @@
       "title": "Nessuna attività finora",
       "body": "Questo monitor non ha ancora valutato alcun dispositivo."
     },
+    "loadFailed": "Impossibile caricare l’attività di questo monitor.",
     "episodes": {
       "title": "Episodi",
+      "empty": "Ancora nessun episodio su questo dispositivo.",
+      "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
       "endReason": {
         "recovered": "Ripristinato",
         "monitorDetached": "Monitor scollegato"
@@ -583,7 +602,7 @@
       "title": "Policy con regole legacy",
       "loading": "Caricamento delle policy…",
       "empty": "Nessuna policy contiene regole di avviso inline, controlli o automazioni attivate da avvisi.",
-      "error": "Impossibile caricare i criteri con regole legacy. Aggiorna per riprovare."
+      "error": "Impossibile caricare i criteri con regole legacy."
     },
     "title": "Conversione necessaria",
     "description": "Le regole di avviso inline, i controlli di servizi/processi e le automazioni attivate da avvisi di questa policy non sono ancora stati convertiti in monitor. La conversione ritira la riga di origine sul posto; nulla viene eliminato.",
@@ -643,6 +662,7 @@
       "undo": "Annulla",
       "more": "Carica altro",
       "empty": "Nessuna conversione precedente.",
+      "loadFailed": "Impossibile caricare la cronologia conversioni.",
       "system": "Sistema",
       "unknownUser": "Utente sconosciuto",
       "reverted": "Annullato",

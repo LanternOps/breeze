@@ -118,13 +118,13 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/DevicesPage.tsx:653-673` and `:685-688` only log, verified in code.
 - Cost: B. Size: S.
-- Fix: an error with Retry in the picker. Filed: . Fixed: .
+- Fix: an error with Retry in the picker. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a line above the list names the filter choices that could not be loaded, with Retry.
 
 ### F17. The script dialog shows a load error without Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/ScriptPickerModal.tsx:392-395`, verified in code.
 - Cost: C. Size: S.
-- Fix: the shared error state with Retry. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the shared error state with Retry; the count of scripts is not shown for a failed read.
 
 ### F18. The advanced filter and the add-device dialogs do not change the address when opened, although the address can open the dialogs.
 - Rule: 12. Mark: Partial.

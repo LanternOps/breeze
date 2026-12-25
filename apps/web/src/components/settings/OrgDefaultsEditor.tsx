@@ -8,6 +8,7 @@ import AgentVersionPinSelectors, {
   type AgentVersionPinsValue,
 } from './AgentVersionPinSelectors';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
+import { useReportDirty } from './useReportDirty';
 import type { InheritableDefaultSettings } from '@breeze/shared';
 import {
   MAINTENANCE_WINDOW_ALWAYS,
@@ -63,7 +64,7 @@ type OrgDefaultsEditorProps = {
   // (#9617). Without it the picker is empty (only "None").
   organizationId?: string;
   defaults?: DefaultsData;
-  onDirty?: () => void;
+  onDirty?: (dirty?: boolean) => void;
   /**
    * Saves ONLY the fields the admin changed or reset (issue #9945), `null` for
    * one that goes back to inheriting; `false` when they were not stored. A field
@@ -188,9 +189,10 @@ export default function OrgDefaultsEditor({
   const storedWindow = lockedSeed.maintenanceWindow ?? defaults?.maintenanceWindow;
   const storedWindowInvalid =
     typeof storedWindow === 'string' && storedWindow.trim() !== '' && !isValidMaintenanceWindow(storedWindow);
+  const legacyDeviceGroup = defaults?.deviceGroup !== undefined && !UUID_RE.test(String(defaults.deviceGroup));
   const form = useSettingsDraft<DefaultsData>(defaults, defaultValues, onDirty, {
     ...(storedWindowInvalid && !isLocked('maintenanceWindow') ? { maintenanceWindow: null } : {}),
-    ...(defaults?.deviceGroup !== undefined && !UUID_RE.test(String(defaults.deviceGroup)) ? { deviceGroup: null } : {}),
+    ...(legacyDeviceGroup ? { deviceGroup: null } : {}),
   });
   const shown: DefaultsData = { ...form.shown, ...lockedSeed };
   // Version pins are inherit-with-override (issue #2124): the org can always set
@@ -243,6 +245,14 @@ export default function OrgDefaultsEditor({
 
   const windowError =
     windowInputs && !buildWindow(windowInputs) ? t('orgDefaultsEditor.maintenance.errors.invalidWindow') : null;
+
+  // Dropping the legacy device group is nothing the user did, so it is not
+  // reported. An invalid stored window is: the editor already shows it corrected.
+  useReportDirty(
+    windowError !== null || Object.entries(form.draft).some(([field, value]) =>
+      !(field === 'deviceGroup' && value === null && legacyDeviceGroup)),
+    onDirty,
+  );
 
   // The partner cap is surfaced read-only: an org that could raise it wouldn't
   // be capped at all. `locked` carries `defaults.maxEnrollmentLinkTtlMinutes`
@@ -303,14 +313,6 @@ export default function OrgDefaultsEditor({
       </div>
     );
   };
-
-  // If the stored window was invalid, the editor is already showing a corrected
-  // value — mark the form dirty on mount so saving actually persists the fix.
-  // Mount-only: intentionally empty deps (onDirty/storedWindowInvalid are stable
-  // for the editor's lifetime).
-  useEffect(() => {
-    if (storedWindowInvalid) onDirty?.();
-  }, []);
 
   const handleSave = async () => {
     if (windowError) return; // never persist an invalid window

@@ -193,7 +193,8 @@ describe('ActionMenu: what goes on as before', () => {
   it('an item that is a link is followed with one tap', () => {
     render(<Page item={{ href: '#there' }} />);
     open();
-    expect(tap(item())).toBe(true);
+    tap(item());
+    expect(window.location.hash).toBe('#there');
   });
 
   it('scrolling that starts there is not blocked', async () => {

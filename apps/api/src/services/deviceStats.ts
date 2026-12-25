@@ -6,6 +6,7 @@ import { devices, sites } from '../db/schema';
 import { buildGroupSQL, type FilterQueryTx } from './filterEngine';
 import { compileFleetFilter, FLEET_GROUP_ROW_LIMIT } from './fleetFilter';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { shownDeviceStatusSql } from './deviceMaintenanceStatus';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
 
 export interface DeviceStats {
@@ -81,20 +82,28 @@ export function fleetConditions(scope: SQL | undefined, filter: FleetFilter | un
  */
 type StatsExecutor = Pick<FilterQueryTx, 'select'>;
 
-async function countByStatus(exec: StatsExecutor, conditions: SQL[]): Promise<DeviceStats> {
+/**
+ * The status a count, a breakdown and a page row name: the one the Devices list
+ * shows, so a count and the list it links to agree. A filter by status reads the
+ * stored status (`fleetConditions`), and an answer to it names that one.
+ */
+const statusSql = (filter: FleetFilter | undefined): SQL<string> =>
+  filter?.status === undefined ? shownDeviceStatusSql() : sql<string>`${devices.status}::text`;
+
+async function countByStatus(exec: StatsExecutor, conditions: SQL[], status: SQL<string>): Promise<DeviceStats> {
   const rows = await exec
     .select({
-      status: devices.status,
+      status,
       count: sql<number>`count(*)`,
       // Filtered within the same per-status group; summed across groups
       // below this yields the tenant-wide migration-required total.
       migrationRequiredCount: sql<number>`count(*) filter (where ${devices.migrationRequired})`,
-      // Non-zero only in the 'online' group (the predicate requires it).
+      // Needs a device that is online now, so non-zero only in 'online' and 'maintenance'.
       logShippingFailingCount: sql<number>`count(*) filter (where ${logShippingFailingPredicate()})`,
     })
     .from(devices)
     .where(and(...conditions))
-    .groupBy(devices.status);
+    .groupBy(status);
 
   const byStatus: Record<string, number> = {};
   let total = 0;
@@ -122,18 +131,18 @@ async function countByStatus(exec: StatsExecutor, conditions: SQL[]): Promise<De
 export async function queryDeviceStats(scope: SQL | undefined): Promise<DeviceStats> {
   // No caller-supplied predicate: a fixed-shape count over the caller's scope,
   // shared with GET /devices/stats, so it stays on the ambient `db` unbounded.
-  return countByStatus(db, fleetConditions(scope, undefined));
+  return countByStatus(db, fleetConditions(scope, undefined), statusSql(undefined));
 }
 
 const UNKNOWN_GROUP_KEY = 'unknown';
 
 /**
- * The device column each `groupBy` value reads. Raw stored values: an
+ * The device column each `groupBy` value reads. Raw stored values, except that
+ * `status` is read as in the counts above (`statusSql`): an
  * `architecture` breakdown shows what the agent reported (e.g. `amd64`), not
  * the filter engine's `x64` projection.
  */
-const GROUP_BY_COLUMN: Record<FleetFilterGroupBy, PgColumn> = {
-  status: devices.status,
+const GROUP_BY_COLUMN: Record<Exclude<FleetFilterGroupBy, 'status'>, PgColumn> = {
   osType: devices.osType,
   osVersion: devices.osVersion,
   siteId: devices.siteId,
@@ -159,10 +168,10 @@ export interface FleetDeviceStats extends DeviceStats {
  * merged with a literal `unknown` so a key appears once. Ties are in byte
  * order ("C"), whatever the database's collation.
  */
-async function groupCounts(tx: FilterQueryTx, conditions: SQL[], by: FleetFilterGroupBy): Promise<NonNullable<FleetDeviceStats['groups']>> {
+async function groupCounts(tx: FilterQueryTx, conditions: SQL[], by: FleetFilterGroupBy, status: SQL<string>): Promise<NonNullable<FleetDeviceStats['groups']>> {
   // A literal, not a bind parameter: SELECT and GROUP BY would number it
   // differently, and Postgres would not see one expression.
-  const key = sql<string>`coalesce(nullif(${GROUP_BY_COLUMN[by]}::text, ''), ${sql.raw(`'${UNKNOWN_GROUP_KEY}'`)})`;
+  const key = sql<string>`coalesce(nullif(${by === 'status' ? status : GROUP_BY_COLUMN[by]}::text, ''), ${sql.raw(`'${UNKNOWN_GROUP_KEY}'`)})`;
   const fields = {
     key,
     count: sql<string | number>`count(*)`,
@@ -210,8 +219,9 @@ export async function queryFleetDeviceStats(tx: FilterQueryTx, p: {
   groupBy?: FleetFilterGroupBy;
 }): Promise<FleetDeviceStats> {
   const conditions = fleetConditions(p.scope, p.filter);
-  const stats: FleetDeviceStats = await countByStatus(tx, conditions);
-  if (p.groupBy) stats.groups = await groupCounts(tx, conditions, p.groupBy);
+  const status = statusSql(p.filter);
+  const stats: FleetDeviceStats = await countByStatus(tx, conditions, status);
+  if (p.groupBy) stats.groups = await groupCounts(tx, conditions, p.groupBy, status);
   return stats;
 }
 
@@ -240,7 +250,7 @@ export async function pageFleetDevices(tx: FilterQueryTx, p: {
       id: devices.id,
       hostname: devices.hostname,
       displayName: devices.displayName,
-      status: devices.status,
+      status: statusSql(p.filter),
       osType: devices.osType,
       siteId: devices.siteId,
       lastSeenAt: devices.lastSeenAt,

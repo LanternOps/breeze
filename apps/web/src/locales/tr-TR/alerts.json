@@ -33,9 +33,7 @@
   "alertDetailPage": {
     "externalTickets": "Harici destek talepleri",
     "externalTicketsFailedToLoad": "Harici destek talepleri yüklenemedi.",
-    "loadingAlert": "Uyarı yükleniyor...",
     "backToAlerts": "Uyarılara geri dön",
-    "goBack": "Geri dön",
     "createTicket": "Bilet oluştur",
     "acknowledge": "Teşekkür ederim",
     "resolve": "Çöz",
@@ -50,7 +48,6 @@
     "openDeviceAnomalies": "Açık cihaz anormallikleri",
     "linkedTickets": "Bağlantılı Biletler",
     "linkedTicketsFailedToLoad": "Bağlantılı biletler yüklenemedi.",
-    "retry": "Tekrar dene",
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
@@ -61,8 +58,8 @@
     "unknownUser": "Bilinmeyen kullanıcı",
     "resolved": "Çözüldü",
     "contextData": "Bağlam Verileri",
-    "alertNotFound": "Uyarı Bulunamadı",
     "failedToFetchAlert": "Uyarı yüklenemedi",
+    "object": "uyarı",
     "unknownDevice": "Bilinmeyen Cihaz",
     "alertsBreadcrumb": "Uyarılar",
     "alertFallback": "Uyarı",
@@ -79,7 +76,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "createPsaTicket": "PSA bileti oluştur",
     "psaTicketRequested": "PSA bileti istendi",
@@ -128,7 +125,6 @@
     "viewTicket": "Bileti görüntüle {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Bu uyarıyı sessize alın — bildirimleri çözüme kavuşturmadan durdurur",
     "suppress": "Bastır",
-    "dismissPermanentlyHidesThisAlertForGood": "Kalıcı olarak kapat — bu uyarıyı tamamen gizler (garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer koşullar tekrarlanırsa yine de yeni bir uyarı açabilir)",
     "dismiss": "Kapat",
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
     "acknowledge": "Teşekkür ederim",
@@ -147,13 +143,14 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "notificationStatus": {
       "sent": "Gönderildi",
       "failed": "Başarısız",
       "pending": "Beklemede"
-    }
+    },
+    "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
   "alertFilters": {
     "category": "Uyarı",
@@ -213,7 +210,6 @@
     "ack": "Teşekkürler",
     "closeThisAlertMarksTheIssueAs": "Bu uyarıyı kapatın — sorunu düzeltildi olarak işaretler",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Bu uyarıyı sessize alın — bildirimleri çözüme kavuşturmadan durdurur",
-    "dismissPermanentlyHidesThisAlertForGood": "Kalıcı olarak kapat — bu uyarıyı tamamen gizler (garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer koşullar tekrarlanırsa yine de yeni bir uyarı açabilir)",
     "dismiss": "Kapat",
     "selectAlert": "{{title}} seçeneğini seçin",
     "openIncidentGroup": "Olay grubunu aç {{groupId}}",
@@ -236,8 +232,9 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
-    }
+      "dismissed": "Kapatıldı"
+    },
+    "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Uyarı kuralı yükleniyor...",
@@ -470,13 +467,11 @@
     "tryAgain": "Tekrar deneyin",
     "alerts": "Uyarılar",
     "alert": "uyarı",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Kapatılan uyarılar tamamen gizlenir. Garantinin sona ermesi aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, durumları tekrarlanırsa yine de tetiklenebilir.",
     "allClear": "Her şey yolunda",
     "noActiveAlertsYourFleetIsHealthy": "Etkin uyarı yok. Filonuz sağlıklı.",
     "setUpMonitors": "Monitörleri ayarla",
     "failedToFetchAlerts": "Uyarılar yüklenemedi",
     "unknownDevice": "Bilinmiyor",
-    "genericError": "Bir hata oluştu",
     "failedToAcknowledgeAlert": "Uyarı onaylanamadı",
     "alertAcknowledged": "Uyarı onaylandı",
     "failedToResolveAlert": "Uyarı çözülemedi",
@@ -503,7 +498,7 @@
       "acknowledged": "onaylandı",
       "resolved": "çözüldü",
       "suppressed": "bastırıldı",
-      "dismissed": "görevden alındı"
+      "dismissed": "kapatıldı"
     },
     "bulkConfirmQuestion": "{{count}} uyarı: {{action}}?",
     "bulkLeftOut": "{{count}} uyarı dışarıda bırakıldı: soru sorulduktan sonra değişti veya listeden çıktı.",
@@ -517,10 +512,11 @@
     "installYourFirstDevice": "İlk cihazınızı yükleyin",
     "noActiveAlerts": "Etkin uyarı yok",
     "deviceStatusUnavailable": "Cihaz durumunuz yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
-    "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın."
+    "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın.",
+    "failedToFetchSummary": "Uyarı sayısı okunamadı.",
+    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir."
   },
   "alertsSummary": {
-    "activeAlerts": "Aktif Uyarılar",
     "vsYesterday": "ve dün:",
     "total": "toplam",
     "alerts": "Uyarılar",
@@ -535,7 +531,8 @@
       "info": "Bilgi"
     },
     "severityAlertCount_one": "{{count}} {{severity}} uyarısı",
-    "severityAlertCount_other": "{{count}} {{severity}} uyarıları"
+    "severityAlertCount_other": "{{count}} {{severity}} uyarıları",
+    "activeAndAcknowledged": "Aktif ve onaylanan uyarılar"
   },
   "alertsTabStrip": {
     "alertsSections": "Uyarılar bölümleri",
@@ -596,7 +593,8 @@
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
       "new": "Yeni yükseltme ilkesi",
       "edit": "Yükseltme ilkesini düzenle",
-      "empty": "Henüz yükseltme ilkesi yok. Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
+      "emptyTitle": "Henüz yükseltme ilkesi yok",
+      "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",
       "addStep": "Adım ekle",
       "removeStep": "Adımı kaldır",
@@ -625,7 +623,7 @@
     "evidence": "Kanıt",
     "alertCorrelationDisabled": "Uyarı korelasyonu devre dışı",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Bu kuruluş için uyarı korelasyonu devre dışı olduğundan ilişkili uyarı grupları gizlendi.",
-    "retry": "Tekrar dene",
+    "whereSwitchedOn": "Bu sayfada bunun için bir anahtar yok. Bir yönetici, kuruluşun ml.alert_correlation.enabled ayarıyla etkinleştirir.",
     "incidents": "Olaylar",
     "groupedAlerts": "Gruplandırılmış uyarılar",
     "inboxReduction": "Gelen kutusunun azaltılması",
@@ -638,6 +636,8 @@
     "loadFailed": "Uyarı grupları yüklenemedi",
     "refreshFailed": "Gruplar yenilenemedi. Gördükleriniz güncel olmayabilir.",
     "noCorrelatedAlertGroupsFound": "İlişkili uyarı grubu bulunamadı.",
+    "emptyDescription": "Birden çok uyarı tek bir olay gibi göründüğünde bir grup oluşur. Tekil uyarılar uyarı listesinde kalır.",
+    "openAlerts": "Uyarılara git",
     "related": "ilgili",
     "score": "puan",
     "noiseCut": "gürültü kesme",
@@ -748,7 +748,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "actions": {
       "acknowledgeFailed": "Uyarı grubu onaylanamadı",

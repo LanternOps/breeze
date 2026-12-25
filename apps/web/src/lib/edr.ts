@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { throwIfNotOk } from './httpError';
 import { runAction } from './runAction';
 import { showToast } from '../components/shared/Toast';
@@ -88,10 +89,7 @@ export async function fetchS1Threats(filters: S1ThreatFilters = {}): Promise<{ r
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /s1/threats returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /s1/threats: the answer holds no list');
   return { rows: body.data as S1Threat[], total: Number(body?.pagination?.total ?? body.data.length) };
 }
 
@@ -105,10 +103,7 @@ export async function fetchHuntressIncidents(
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /huntress/incidents returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /huntress/incidents: the answer holds no list');
   return { rows: body.data as HuntressIncident[], total: Number(body?.total ?? body.data.length) };
 }
 
@@ -132,7 +127,7 @@ export async function isolateDevice(
 ): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth('/s1/isolate', {
+      fetchForOrg(orgId, '/s1/isolate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, deviceIds: [deviceId], isolate }),
@@ -153,7 +148,7 @@ export async function runS1ThreatAction(
 ): Promise<void> {
   const answer = await runAction<{ warnings?: unknown } | null>({
     request: () =>
-      fetchWithAuth('/s1/threat-action', {
+      fetchForOrg(orgId, '/s1/threat-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),

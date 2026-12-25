@@ -1,6 +1,8 @@
+import { readProviderBackups, readRestorePoints } from '../../services/backupRestorePoints';
 import { laterCheckpointSql, unpromotedPartSql } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
@@ -8,12 +10,13 @@ import {
   backupConfigs,
   backupJobs,
   backupSnapshots,
+  sites,
   devices,
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../../db/schema';
 import { canAccessSite, type UserPermissions } from '../../services/permissions';
-import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
+import { type BackupAssignedDevice, resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import {
   backupJobHistoryOrderBy,
   compareBackupRunRecency,
@@ -26,11 +29,13 @@ import {
   isSkippedBackupMessage,
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
+  stripInternalTagPrefix,
   type ActiveBackupJob,
   type BackupFailureCategory,
   type BackupFailureCause,
 } from '@breeze/shared';
-import { backupJobColumns, backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, isWaitingForDevice, getNextRun, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
+import { loadActiveBackupSelections } from '../../services/backupJobCreation';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { deviceIdParamSchema, usageHistoryQuerySchema } from './schemas';
@@ -264,7 +269,18 @@ async function loadDestinationEvidence(
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
 /** All of them: the caller cuts the list once every source is in it. */
-type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
+// A device whose latest runs gave no whole backup. The web localizes it from
+// these fields; title/description are the fallback the item shape requires.
+type FailingBackupAttentionItem = AttentionItem & {
+  kind: 'backup_failing';
+  problem: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  deviceName: string;
+  failures: number;
+  reason: string | null;
+  at: string;
+};
+
+type AttentionItemsResult = { items: Array<AttentionItem | FailingBackupAttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
 // `partial` belongs here alongside `failed` (#3000): a run that stored a
@@ -339,7 +355,7 @@ async function resolveAttentionItems(
       byDevice.set(row.deviceId, list);
     }
 
-    const items: Array<AttentionItem & { lastFailureAt: string }> = [];
+    const items: Array<FailingBackupAttentionItem & { lastFailureAt: string }> = [];
     for (const [deviceId, jobs] of byDevice) {
       const sorted = [...jobs].sort((a, b) => a.rn - b.rn);
       const latest = sorted[0];
@@ -355,10 +371,17 @@ async function resolveAttentionItems(
       if (latest.status === 'completed_with_errors') {
         const deviceName = latest.deviceName ?? latest.deviceHostname ?? deviceId.slice(0, 8);
         const lastFailureAt = (latest.completedAt ?? latest.createdAt).toISOString();
+        const fileErrors = stripInlineIndexDropNote(latest.errorLog).warning;
         items.push({
           id: `backup-failing-${deviceId}`,
+          kind: 'backup_failing',
+          problem: 'file_errors',
+          deviceName,
+          failures: 1,
+          reason: fileErrors || null,
+          at: lastFailureAt,
           title: `${deviceName}: latest backup completed with file errors`,
-          description: [stripInlineIndexDropNote(latest.errorLog).warning, `Completed ${lastFailureAt}`].filter(Boolean).join(' · '),
+          description: [fileErrors, `Completed ${lastFailureAt}`].filter(Boolean).join(' · '),
           severity: 'warning',
           lastFailureAt,
         });
@@ -383,7 +406,7 @@ async function resolveAttentionItems(
         if (!reason && job.errorLog) {
           reason = classifyBackupFailureDetail(job).cause === 'helper_stopped'
             ? HELPER_STOPPED.backup
-            : splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+            : splitReparseSkipNotice(stripInlineIndexDropNote(stripInternalTagPrefix(job.errorLog)).warning).diagnostic;
         }
       }
 
@@ -396,6 +419,14 @@ async function resolveAttentionItems(
 
       items.push({
         id: `backup-failing-${deviceId}`,
+        kind: 'backup_failing',
+        problem: consecutiveFailures > 1
+          ? sawPartial ? 'unsuccessful' : 'failures'
+          : latest.status === 'partial' ? 'partial' : 'failed',
+        deviceName,
+        failures: consecutiveFailures,
+        reason: reason || null,
+        at: lastFailureAt,
         title:
           consecutiveFailures > 1
             ? sawPartial
@@ -453,45 +484,78 @@ async function resolveAttentionItems(
  * posture report cannot disagree about the word "covered".
  */
 const OVERDUE_MAX_ITEMS = 20;
+/** One request of /overdue-devices gives up to this many: every page works out the whole organization again. */
+const OVERDUE_MAX_PAGE = 500;
 
-type OverdueDevice = { id: string; name: string; lastBackup: string | null; seeding?: boolean };
+const overdueDevicesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(OVERDUE_MAX_PAGE).default(OVERDUE_MAX_ITEMS),
+  offset: z.coerce.number().int().min(0).default(0),
+});
 
+type OverdueDevice = {
+  id: string; name: string; siteName: string | null; lastBackup: string | null; seeding?: boolean;
+  online: boolean;
+  /** A job for a part of its backup is pending or running. */
+  running: boolean;
+  /** A manual run would start a backup on it now. */
+  canStart: boolean;
+};
+/** Of all overdue devices: how many can start now, and why the others cannot (`blocked`: no usable backup configuration). */
+type OverdueCounts = { ready: number; offline: number; running: number; blocked: number };
+const OVERDUE_ORDER = ['ready', 'offline', 'running', 'blocked'] as const satisfies readonly (keyof OverdueCounts)[];
+
+/**
+ * In the order in which a run should take them: what can start now first, the
+ * longest overdue first. So a second run reaches the devices after the first,
+ * and devices that stay offline hold nobody up.
+ */
 async function resolveOverdueDevices(
   orgId: string,
-  assignedDeviceIds: string[],
-  nameByDeviceId: ReadonlyMap<string, string>,
-): Promise<{ devices: OverdueDevice[]; total: number }> {
-  if (assignedDeviceIds.length === 0) return { devices: [], total: 0 };
-  const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
-  const provider = await getProviderCoverageForDevices(orgId, assignedDeviceIds);
-  const overdue: OverdueDevice[] = [];
-  // The list is cut; the total is what the page says beside it.
-  let total = 0;
-  for (const deviceId of assignedDeviceIds) {
-    if (firstParty.get(deviceId)?.covered) continue;
-    if (provider.get(deviceId)?.covered) continue;
-    total += 1;
-    if (overdue.length >= OVERDUE_MAX_ITEMS) continue;
-    overdue.push({
-      id: deviceId,
-      name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
-      ...(firstParty.get(deviceId)?.seeding ? { seeding: true } : {}),
-      lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
-    });
-  }
+  assigned: readonly BackupAssignedDevice[],
+  { limit, offset }: { limit: number; offset: number } = { limit: OVERDUE_MAX_ITEMS, offset: 0 },
+): Promise<{ devices: OverdueDevice[]; total: number; counts: OverdueCounts }> {
+  const counts: OverdueCounts = { ready: 0, offline: 0, running: 0, blocked: 0 };
+  if (assigned.length === 0) return { devices: [], total: 0, counts };
+  const assignedIds = assigned.map((a) => a.deviceId);
+  const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedIds);
+  const provider = await getProviderCoverageForDevices(orgId, assignedIds);
+  const overdue = assigned.filter(({ deviceId }) => !firstParty.get(deviceId)?.covered && !provider.get(deviceId)?.covered);
+  if (overdue.length === 0) return { devices: [], total: 0, counts };
 
-  // The names passed in come from the few most recent jobs, and an overdue
-  // device is rarely one of them.
-  const unnamed = overdue.filter((d) => !nameByDeviceId.has(d.id));
-  if (unnamed.length > 0) {
-    const rows = await db
-      .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname })
-      .from(devices)
-      .where(and(eq(devices.orgId, orgId), inArray(devices.id, unnamed.map((d) => d.id))));
-    const names = new Map(rows.map((row) => [row.id, row.displayName ?? row.hostname]));
-    for (const device of unnamed) device.name = names.get(device.id) ?? device.name;
-  }
-  return { devices: overdue, total };
+  const deviceRows = await db
+    .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname, status: devices.status, backupVersion: devices.backupVersion, siteName: sites.name })
+    .from(devices)
+    .leftJoin(sites, eq(sites.id, devices.siteId))
+    .where(and(eq(devices.orgId, orgId), inArray(devices.id, overdue.map((a) => a.deviceId))));
+  const deviceById = new Map(deviceRows.map((row) => [row.id, row]));
+  const isActive = await loadActiveBackupSelections(orgId);
+
+  const sorted = overdue.map((assignment) => {
+    const id = assignment.deviceId;
+    const device = deviceById.get(id);
+    const blocker = manualRunBlocker(assignment, device ?? { status: 'offline', backupVersion: null }, isActive, 'some');
+    const group: keyof OverdueCounts = blocker === null ? 'ready'
+      : blocker === 'offline' ? 'offline'
+        : blocker === 'already_running' ? 'running' : 'blocked';
+    counts[group] += 1;
+    const lastBackup = firstParty.get(id)?.lastSuccessAt ?? null;
+    return {
+      rank: OVERDUE_ORDER.indexOf(group),
+      // A device without any backup is overdue the longest.
+      since: lastBackup ? Date.parse(lastBackup) : 0,
+      device: {
+        id,
+        name: device?.displayName ?? device?.hostname ?? id.slice(0, 8),
+        siteName: device?.siteName ?? null,
+        ...(firstParty.get(id)?.seeding ? { seeding: true } : {}),
+        lastBackup,
+        online: device?.status === 'online',
+        running: group === 'running',
+        canStart: group === 'ready',
+      },
+    };
+  }).sort((a, b) => a.rank - b.rank || a.since - b.since || (a.device.id < b.device.id ? -1 : 1));
+  return { devices: sorted.slice(offset, offset + limit).map((entry) => entry.device), total: overdue.length, counts };
 }
 
 dashboardRoutes.get(
@@ -597,6 +661,32 @@ dashboardRoutes.get(
   }
 );
 
+/**
+ * Every overdue device, page by page: the list that /dashboard starts. A read
+ * that fails is an error here, because an empty page would say that nothing is overdue.
+ */
+dashboardRoutes.get(
+  '/overdue-devices',
+  requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ),
+  zValidator('query', overdueDevicesQuerySchema),
+  async (c) => {
+    const orgId = resolveScopedOrgId(c.get('auth'), c.req.query('orgId'));
+    if (!orgId) {
+      return c.json({ error: 'orgId is required for this scope' }, 400);
+    }
+
+    const { limit, offset } = c.req.valid('query');
+    const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, c.get('permissions') as UserPermissions | undefined);
+    const assigned = await resolveAllBackupAssignedDevices(orgId);
+    const { devices: data, total, counts } = await resolveOverdueDevices(
+      orgId,
+      allowedDeviceIds ? assigned.filter((a) => allowedDeviceIds.includes(a.deviceId)) : assigned,
+      { limit, offset },
+    );
+    return c.json({ data, pagination: { limit, offset, total }, counts });
+  },
+);
+
 dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -617,7 +707,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
 
   // Run the required aggregation queries in parallel. A failure in any of them
   // is a 500. The optional reads that degrade instead run after this block.
-  const [configCount, jobCount, snapshotCount, last24hStats, storageStats, recentJobsRaw, storageProviders] =
+  const [configCount, jobCount, { count: snapshotCount, deviceIds: devicesWithRestorePoint }, last24hStats, storageStats, recentJobsRaw, storageProviders] =
     await Promise.all([
       db
         .select({ count: sql<number>`count(*)::int` })
@@ -629,12 +719,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         .from(backupJobs)
         .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve(0) : db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(backupSnapshots)
-        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope,
-          sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`))
-        .then((r) => r[0]?.count ?? 0),
+      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : readRestorePoints(orgId, snapshotDeviceScope),
       noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
@@ -703,27 +788,22 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     ? recentJobsRaw.filter((r) => allowedDeviceIds.includes(r.job.deviceId))
     : recentJobsRaw;
 
-  const assignedDeviceIds = assignedDevices.map((a) => a.deviceId);
-  const nameByDeviceId = new Map<string, string>(
-    recentJobs.map((r) => [r.job.deviceId, r.deviceName ?? r.deviceHostname ?? r.job.deviceId]),
-  );
-
   // One try/catch and one savepoint for the whole provider block, all or
   // nothing: a transient failure here must degrade the panel, not 500 the
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the four reads, so
   // partial results have nothing to report them with.
   let overdue: { devices: OverdueDevice[]; total: number } = { devices: [], total: 0 };
-  let providerCoverage = new Map<string, { covered: boolean; health: string }>();
+  let providerBackups: Awaited<ReturnType<typeof readProviderBackups>> = { hasBackup: false, deviceIds: [] };
   let providerAttention: AttentionItem[] = [];
   let largeBackups: Awaited<ReturnType<typeof getLargeBackupAttention>> = [];
   let providerError = false;
   try {
     // In sequence, not Promise.all: a read still running when a sibling fails
     // would carry on after the savepoint has rolled back.
-    [overdue, providerCoverage, providerAttention, largeBackups] = await withDbTransaction(async () => [
-      await resolveOverdueDevices(orgId, assignedDeviceIds, nameByDeviceId),
-      await getProviderCoverageForDevices(orgId, assignedDeviceIds),
+    [overdue, providerBackups, providerAttention, largeBackups] = await withDbTransaction(async () => [
+      await resolveOverdueDevices(orgId, assignedDevices),
+      await readProviderBackups(orgId, allowedDeviceIds),
       noSiteAllowedDevices
         ? ([] as AttentionItem[])
         : ((await getProviderAttentionItems(orgId, {
@@ -737,12 +817,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     providerError = true;
   }
 
-  // A device the vendor protects counts as protected even when no first-party
-  // policy is assigned to it (spec D4).
-  const protectedDevices = new Set(assignedDeviceIds);
-  for (const [deviceId, coverage] of providerCoverage) {
-    if (coverage.covered) protectedDevices.add(deviceId);
-  }
+  // Protected means there is something to restore: a restore point here, or one
+  // at the vendor, which counts even when no first-party policy is assigned to
+  // the device (spec D4). A policy alone has stored nothing yet.
+  const protectedDevices = new Set([...devicesWithRestorePoint, ...providerBackups.deviceIds]);
 
   const attentionItems = [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention];
 
@@ -796,6 +874,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       },
       coverage: {
         protectedDevices: protectedDevices.size,
+        // No device with a restore point, and nothing at a vendor either, which
+        // may keep backups of machines and mailboxes that are no device here.
+        nothingBackedUp: !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup,
       },
       latestJobs,
       // #2562: the Overview "Storage by Provider" panel read this key from the
@@ -878,6 +959,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     verifiedFiles: j.verifiedFiles ?? null,
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
+    waitingForDevice: isWaitingForDevice(j),
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
     phaseFiles: j.phaseFiles ?? undefined,
     bytesProcessed: j.bytesProcessed ?? undefined,

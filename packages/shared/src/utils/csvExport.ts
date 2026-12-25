@@ -84,6 +84,11 @@ export interface RowsToCsvOptions {
    * come from the first row's keys. Labels are escaped like any other cell.
    */
   headerLabels?: Readonly<Record<string, string>>;
+  /**
+   * Facts about the whole file, one a line after the rows: the header stays the
+   * first line. Each line is as wide as the header, for strict readers.
+   */
+  notes?: readonly string[];
 }
 
 /** Serialize report rows to CSV (header from first row's keys). Empty input → ''. */
@@ -94,7 +99,8 @@ export function rowsToCsv(rows: unknown[], options: RowsToCsvOptions = {}): stri
   const headerRow = labels
     ? headers.map((h) => (Object.hasOwn(labels, h) ? labels[h]! : h))
     : headers;
-  return [csvRow(headerRow), ...body.map(csvRow)].join('\n');
+  const notes = (options.notes ?? []).map((note) => headers.map((_, i) => (i === 0 ? note : '')));
+  return [csvRow(headerRow), ...body.map(csvRow), ...notes.map(csvRow)].join('\n');
 }
 
 /** Serialize report rows to TSV (Excel-compatible). Empty input → ''. */

@@ -971,11 +971,37 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(300);
     const result = await promise;
 
-    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome' });
+    // Closed while no sender held it: no device ever got it.
+    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome', neverSent: true });
+    expect(updateSet).toHaveBeenCalledTimes(1);
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
     }));
+  });
+
+  it('does not say never sent when a sender took the command before the wait closed it', async () => {
+    vi.useFakeTimers();
+    const pending = { id: 'cmd-taken', status: 'pending', type: 'mssql_backup' };
+    const timedOut = { id: 'cmd-taken', status: 'failed', result: { status: 'timeout' } };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending]).mockResolvedValueOnce([pending])
+            .mockResolvedValue([timedOut]),
+        }),
+      }),
+    } as any);
+    const returning = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'cmd-taken', status: 'failed' }]);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning }) }),
+    } as any);
+
+    const promise = waitForCommandResult('cmd-taken', 250, 100);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(await promise).toEqual({ ...timedOut, provenance: 'server_outcome' });
+    expect(returning).toHaveBeenCalledTimes(2);
   });
 
   // #12956 W02: `run_script` waits through `waitForCommandResult`, never through
@@ -1821,6 +1847,22 @@ describe('command queue service', () => {
       expect(sendCommandToAgent).toHaveBeenCalledTimes(2);
       for (const call of vi.mocked(sendCommandToAgent).mock.calls) expect(call[0]).toBe('agent-after-reattach');
       expect(result.status).toBe('completed');
+    });
+
+    it('pushes the payload the claim narrowed, not the one it queued', async () => {
+      vi.useFakeTimers();
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'claimed', id: 'cmd-x', executedAt: new Date(), agentId: 'agent-1', payload: { path: '/narrowed' },
+      });
+      vi.mocked(sendCommandToAgent).mockReturnValueOnce(true);
+
+      const promise = executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+      await vi.advanceTimersByTimeAsync(2000);
+      await promise;
+
+      expect(vi.mocked(sendCommandToAgent).mock.calls[0]![1]).toMatchObject({ payload: { path: '/narrowed' } });
     });
 
     it('skips dispatch entirely when the push claim reports not_claimable', async () => {

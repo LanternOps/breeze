@@ -233,7 +233,7 @@ describe('manage_software_inventory remove with keepRemoving (#8959 W7)', () => 
     });
     const out = await run(removeInput({ keepRemoving: true }));
     expect(h.keep).toHaveBeenCalledWith(expect.objectContaining({
-      orgId: ORG, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }], actorUserId: 'user-1',
+      orgId: ORG, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }], actorUserId: 'user-1', actor: 'ai',
     }));
     expect(out).toMatchObject({ keepRemoving: { policyId: POLICY } });
   });

@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // this policy has the feature, Reset to parent when the parent has it too.
 // The red case is a CHILD policy (linkedPolicyId set) whose parent lacks the
 // feature: before F1, 21 tabs offered "Revert to parent" there and no Remove.
-vi.mock('../../../stores/auth', () => ({
-  registerOrgIdProvider: vi.fn(),
-  fetchWithAuth: vi.fn(),
-  useAuthStore: Object.assign(() => ({}), { getState: () => ({}) }),
-}));
+vi.mock('../../../stores/auth', () => {
+  // Someone who may do everything. A tab reads one value of the store with a
+  // selector, so the selector has to run: the real `permissions` is a list or undefined.
+  const state = { user: { permissions: [{ resource: '*', action: '*' }] } };
+  return {
+    registerOrgIdProvider: vi.fn(),
+    fetchWithAuth: vi.fn(),
+    useAuthStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state }),
+  };
+});
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../../lib/api/onedrive', () => ({
   fetchM365ConnectionStatus: vi.fn().mockResolvedValue({ connected: false }),

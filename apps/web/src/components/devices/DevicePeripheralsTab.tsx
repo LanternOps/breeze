@@ -1,8 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import type { ReactNode } from 'react';
 import { Usb, ShieldAlert, Activity, Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordOrgId } from '@/hooks/useRecordOrg';
+import { fetchForOrg } from '@/lib/orgFetch';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
+import { StateRegion } from '../shared/states/StateRegion';
+import { readBody, useRead, type Read } from '../shared/states/useRead';
 
 type PeripheralEvent = {
   id: string;
@@ -61,87 +66,78 @@ function formatDateTime(value?: string, timezone?: string) {
   return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d, timezone ? { timeZone: timezone } : undefined);
 }
 
+async function readEvents(deviceId: string, orgId?: string): Promise<PeripheralEvent[]> {
+  const body = await readBody<{ data?: PeripheralEvent[] } | PeripheralEvent[]>(
+    await fetchForOrg(orgId, `/peripherals/activity?deviceId=${deviceId}&limit=50`),
+  );
+  const rows = Array.isArray(body) ? body : body.data;
+  if (!Array.isArray(rows)) throw new Error('Unexpected peripheral events response');
+  return rows;
+}
+
+// The device's EFFECTIVE set (site/group/device targeting + partner-wide
+// rows), resolved server-side — not every active policy of the org (#9621).
+async function readPolicies(deviceId: string, orgId?: string): Promise<PeripheralPolicy[]> {
+  const body = await readBody<{ data?: EffectivePolicy[] }>(
+    await fetchForOrg(orgId, `/peripherals/devices/${deviceId}/effective`),
+  );
+  if (!Array.isArray(body.data)) throw new Error('Unexpected policies response');
+  return body.data.map((p) => ({
+    id: p.id,
+    name: p.name ?? p.id.slice(0, 8),
+    deviceClass: p.deviceClass,
+    action: p.action,
+    targetType: p.targetType ?? p.source,
+    isActive: true,
+  }));
+}
+
+/** A number of a read: a dash while it is on its way, "Unknown" when it failed. Never a zero nobody counted. */
+function Count<T>({ read, of }: { read: Read<T[]>; of: (rows: T[]) => number }) {
+  if (read.data) return <>{of(read.data)}</>;
+  return read.error ? <MissingValue reason="unknown" /> : <>—</>;
+}
+
+/** The list of one read, its empty text, or why there is no list. */
+function ReadList<T>({ read, label, errorTitle, emptyText, testId, children }: {
+  read: Read<T[]>;
+  label: string;
+  errorTitle: string;
+  emptyText: string;
+  testId: string;
+  children: (rows: T[]) => ReactNode;
+}) {
+  let content: ReactNode;
+  if (read.data) {
+    content = read.data.length === 0
+      ? <div className="py-8 text-center text-sm text-muted-foreground">{emptyText}</div>
+      : children(read.data);
+  } else if (read.error) {
+    content = (
+      <div className="p-4">
+        <LoadErrorState error={read.error} title={errorTitle} onRetry={read.reload} size="sm" testId={testId} />
+      </div>
+    );
+  } else {
+    content = (
+      <div role="status" aria-label={label} data-state-loading="" className="flex items-center justify-center py-8">
+        <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+  return <StateRegion label={label}>{content}</StateRegion>;
+}
+
 export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePeripheralsTabProps) {
   const { t } = useTranslation('devices');
-  const [events, setEvents] = useState<PeripheralEvent[]>([]);
-  const [policies, setPolicies] = useState<PeripheralPolicy[]>([]);
-  const [loadingEvents, setLoadingEvents] = useState(true);
-  const [loadingPolicies, setLoadingPolicies] = useState(true);
-  const [policiesFailed, setPoliciesFailed] = useState(false);
-  const [error, setError] = useState<string>();
-
-  // Summary counters
-  const [totalEvents24h, setTotalEvents24h] = useState(0);
-  const [blockedEvents24h, setBlockedEvents24h] = useState(0);
-  const [connectedCount, setConnectedCount] = useState(0);
-
-  const fetchEvents = useCallback(async () => {
-    setLoadingEvents(true);
-    try {
-      const response = await fetchWithAuth(`/peripherals/activity?deviceId=${deviceId}&limit=50`);
-      if (!response.ok) throw new Error('Failed to fetch events');
-      const json = await response.json();
-      const data = Array.isArray(json.data) ? json.data : Array.isArray(json) ? json : [];
-      setEvents(data);
-
-      // Compute 24h summaries
-      const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-      const recent = data.filter((e: PeripheralEvent) => new Date(e.occurredAt).getTime() > oneDayAgo);
-      setTotalEvents24h(recent.length);
-      setBlockedEvents24h(recent.filter((e: PeripheralEvent) => e.eventType === 'blocked').length);
-      setConnectedCount(recent.filter((e: PeripheralEvent) => e.eventType === 'connected').length);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
-    } finally {
-      setLoadingEvents(false);
-    }
-  }, [deviceId]);
-
-  const fetchPolicies = useCallback(async () => {
-    setLoadingPolicies(true);
-    try {
-      // The device's EFFECTIVE set (site/group/device targeting + partner-wide
-      // rows), resolved server-side — not every active policy of the org (#9621).
-      const response = await fetchWithAuth(`/peripherals/devices/${deviceId}/effective`);
-      if (!response.ok) throw new Error('Failed to fetch policies');
-      const json = await response.json();
-      if (!Array.isArray(json.data)) throw new Error('Unexpected policies response');
-      const data = json.data;
-      setPoliciesFailed(false);
-      setPolicies(
-        data.map((p: EffectivePolicy): PeripheralPolicy => ({
-          id: p.id,
-          name: p.name ?? p.id.slice(0, 8),
-          deviceClass: p.deviceClass,
-          action: p.action,
-          targetType: p.targetType ?? p.source,
-          isActive: true,
-        })),
-      );
-    } catch (err) {
-      console.error('[DevicePeripheralsTab] Failed to fetch policies:', err);
-      // A failed load must not read as "no policies apply to this device".
-      setPoliciesFailed(true);
-      setPolicies([]);
-      setError(err instanceof Error ? err.message : 'An error occurred');
-    } finally {
-      setLoadingPolicies(false);
-    }
-  }, [deviceId]);
-
-  useEffect(() => {
-    fetchEvents();
-    fetchPolicies();
-  }, [fetchEvents, fetchPolicies]);
+  const orgId = useRecordOrgId();
+  const events = useRead(deviceId, (id) => readEvents(id, orgId));
+  const policies = useRead(deviceId, (id) => readPolicies(id, orgId));
+  const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const recent = (rows: PeripheralEvent[]) => rows.filter((e) => new Date(e.occurredAt).getTime() > oneDayAgo);
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-4">
         <div className="rounded-lg border bg-card p-4 shadow-xs">
@@ -149,28 +145,28 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
             <Activity className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.events24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold">{loadingEvents ? '—' : totalEvents24h}</p>
+          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).length} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <ShieldAlert className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.blocked24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold">{loadingEvents ? '—' : blockedEvents24h}</p>
+          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).filter((e) => e.eventType === 'blocked').length} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Usb className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.connected24h')}
           </div>
-          <p className="mt-2 text-2xl font-bold">{loadingEvents ? '—' : connectedCount}</p>
+          <p className="mt-2 text-2xl font-bold"><Count read={events} of={(rows) => recent(rows).filter((e) => e.eventType === 'connected').length} /></p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Shield className="h-4 w-4" />
             {t('devicePeripheralsTab.summary.activePolicies')}
           </div>
-          <p className="mt-2 text-2xl font-bold">{loadingPolicies || policiesFailed ? '—' : policies.length}</p>
+          <p className="mt-2 text-2xl font-bold"><Count read={policies} of={(rows) => rows.length} /></p>
         </div>
       </div>
 
@@ -179,15 +175,14 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
         <div className="border-b px-4 py-3">
           <h3 className="text-sm font-semibold">{t('devicePeripheralsTab.recentEvents')}</h3>
         </div>
-        {loadingEvents ? (
-          <div className="flex items-center justify-center py-8">
-            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        ) : events.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            {t('devicePeripheralsTab.emptyEvents')}
-          </div>
-        ) : (
+        <ReadList
+          read={events}
+          label={t('devicePeripheralsTab.recentEvents')}
+          errorTitle={t('devicePeripheralsTab.eventsLoadFailed')}
+          emptyText={t('devicePeripheralsTab.emptyEvents')}
+          testId="device-peripherals-events-error"
+        >
+          {(rows) => (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -201,7 +196,7 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {events.map((event) => (
+                {rows.map((event) => (
                   <tr key={event.id} className="text-sm">
                     <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                       {formatDateTime(event.occurredAt, timezone)}
@@ -220,7 +215,8 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
               </tbody>
             </table>
           </div>
-        )}
+          )}
+        </ReadList>
       </div>
 
       {/* Applied policies */}
@@ -228,19 +224,14 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
         <div className="border-b px-4 py-3">
           <h3 className="text-sm font-semibold">{t('devicePeripheralsTab.activePolicies')}</h3>
         </div>
-        {loadingPolicies ? (
-          <div className="flex items-center justify-center py-8">
-            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        ) : policiesFailed ? (
-          <div className="py-8 text-center text-sm text-muted-foreground" data-testid="device-peripherals-policies-error">
-            —
-          </div>
-        ) : policies.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">
-            {t('devicePeripheralsTab.emptyPolicies')}
-          </div>
-        ) : (
+        <ReadList
+          read={policies}
+          label={t('devicePeripheralsTab.activePolicies')}
+          errorTitle={t('devicePeripheralsTab.policiesLoadFailed')}
+          emptyText={t('devicePeripheralsTab.emptyPolicies')}
+          testId="device-peripherals-policies-error"
+        >
+          {(rows) => (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -252,12 +243,12 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {policies.map((p) => (
+                {rows.map((p) => (
                   <tr key={p.id} className="text-sm">
                     <td className="px-4 py-3 font-medium">{p.name}</td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium capitalize">
-                        {p.deviceClass.replace('_', ' ')}
+                      <span className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-medium">
+                        {t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${p.deviceClass}`, { defaultValue: p.deviceClass.replace('_', ' ') })}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -265,13 +256,14 @@ export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePerip
                         {t(/* i18n-dynamic */ `devicePeripheralsTab.actions.${p.action}`, { defaultValue: p.action.replace('_', ' ') })}
                       </span>
                     </td>
-                    <td className="px-4 py-3 capitalize text-muted-foreground">{p.targetType}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{t(/* i18n-dynamic */ `devicePeripheralsTab.targets.${p.targetType}`, { defaultValue: p.targetType })}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
+          )}
+        </ReadList>
       </div>
     </div>
   );

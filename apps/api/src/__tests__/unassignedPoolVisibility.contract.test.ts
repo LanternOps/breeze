@@ -252,8 +252,10 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 98 → 99 (#8959 W3a): services/softwareRemoval/scope.ts, the removal
  * targets (notParkedDeviceCondition() beside the filter; a parkedFanoutModules
  * entry).
+ * 99 → 100: routes/security/fleetScans.ts, the scans of all devices
+ * (notParkedDeviceCondition() beside the filter).
  */
-const EPHEMERAL_DISCOVERED_FILES = 99;
+const EPHEMERAL_DISCOVERED_FILES = 100;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

@@ -578,6 +578,64 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
+  it('says a request a colleague answered is already decided and reads the list again', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/intentApprovals')>('@/lib/intentApprovals');
+    intentApprovalsMock.decide.mockImplementation((...args: unknown[]) =>
+      (actual.decideIntentApproval as (...a: unknown[]) => Promise<unknown>)(...args),
+    );
+    let answered = false;
+    fetchMock.mockImplementation((async (url: string) => {
+      if (String(url).includes('/pending/count')) return response({ count: answered ? 0 : 1 });
+      return response({ approvals: answered ? [] : [pendingApproval], nextCursor: null });
+    }) as unknown as typeof fetchWithAuth);
+    authenticatorMock.getApprovalAssertion.mockImplementation(async () => {
+      answered = true;
+      throw new AssertionChallengeError('Already expired', 409, 'Already expired', undefined, undefined, {
+        error: 'Already expired',
+        finalStatus: 'expired',
+      });
+    });
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+
+    await waitFor(() => expect(screen.queryByTestId('approval-row-approval-1')).not.toBeInTheDocument());
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'This request was already decided, or it has expired.' });
+  });
+
+  it('keeps "already decided" on the card, not "verification failed", when the list still names it', async () => {
+    intentApprovalsMock.decide.mockRejectedValue(
+      new ActionError('x', 409, undefined, { error: 'Already denied', finalStatus: 'denied' }),
+    );
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('This request was already decided, or it has expired.');
+  });
+
+  it('shows the parameters of a request, without internal identifiers', async () => {
+    fetchMock.mockImplementation((async (url: string) => {
+      if (String(url).includes('/pending/count')) return response({ count: 1 });
+      return response({
+        approvals: [{ ...pendingApproval, actionArguments: { deviceId: 'dev-internal', serviceName: 'Spooler' } }],
+        nextCursor: null,
+      });
+    }) as unknown as typeof fetchWithAuth);
+    render(<ApprovalsInbox />);
+    const parameters = await screen.findByTestId('approval-parameters-approval-1');
+    expect(parameters).toHaveTextContent('Show parameters');
+    expect(parameters).toHaveTextContent('"serviceName": "Spooler"');
+    expect(parameters).not.toHaveTextContent('dev-internal');
+  });
+
+  it('gives the search field its own line on a narrow screen', async () => {
+    render(<ApprovalsInbox />);
+    const field = (await screen.findByTestId('approvals-filter-search')).parentElement!;
+    expect(field).toHaveClass('w-full');
+    expect(field).not.toHaveClass('flex-1');
+  });
+
   it('does not say the target was removed for an ordinary 410 expiry', async () => {
     intentApprovalsMock.decide.mockRejectedValue(
       new ActionError('Expired', 410, undefined, { error: 'Expired', finalStatus: 'expired' }),

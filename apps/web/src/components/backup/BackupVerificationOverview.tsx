@@ -60,8 +60,8 @@ type FleetHealth = {
 };
 
 function readinessColor(score: number): string {
-  if (score >= BACKUP_HIGH_READINESS_THRESHOLD) return 'text-success';
-  if (score >= BACKUP_LOW_READINESS_THRESHOLD) return 'text-warning';
+  if (score >= BACKUP_HIGH_READINESS_THRESHOLD) return 'text-success-ink';
+  if (score >= BACKUP_LOW_READINESS_THRESHOLD) return 'text-warning-ink';
   return 'text-destructive';
 }
 
@@ -210,7 +210,7 @@ export default function BackupVerificationOverview() {
             <CheckCircle2 className="h-4 w-4" />
             {t('backupVerificationOverview.highReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-success" data-testid="verification-high-readiness">{countOrUnknown(highReadiness)}</span>
+            <span className="text-2xl font-semibold text-success-ink" data-testid="verification-high-readiness">{countOrUnknown(highReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -218,7 +218,7 @@ export default function BackupVerificationOverview() {
             <AlertTriangle className="h-4 w-4" />
             {t('backupVerificationOverview.lowReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-warning">{countOrUnknown(lowReadiness)}</span>
+            <span className="text-2xl font-semibold text-warning-ink">{countOrUnknown(lowReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -263,11 +263,11 @@ export default function BackupVerificationOverview() {
                     <td className="py-2 pr-4 font-medium text-foreground">
                       <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8), hostname: v.deviceHostname }} showOrg={false} />
                     </td>
-                    <td className="py-2 pr-4 capitalize text-muted-foreground">
-                      {v.verificationType.replace(/_/g, ' ')}
+                    <td className="py-2 pr-4 text-muted-foreground">
+                      {t(/* i18n-dynamic */ `verificationTypes.${v.verificationType}`, { defaultValue: v.verificationType.replace(/_/g, ' ') })}
                     </td>
                     <td className="py-2 pr-4 text-muted-foreground">{formatTime(v.startedAt)}</td>
-                    <td className="py-2 pr-4 text-success">{v.filesVerified}</td>
+                    <td className="py-2 pr-4 text-success-ink">{v.filesVerified}</td>
                     <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
                     <td className="py-2 text-muted-foreground">
                       {typeof v.details?.reason === 'string' && v.details.reason.trim() ? v.details.reason.trim() : '--'}

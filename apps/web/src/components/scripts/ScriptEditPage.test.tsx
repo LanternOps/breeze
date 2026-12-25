@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useScriptAiStore } from '@/stores/scriptAiStore';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn()
 }));
 
@@ -20,7 +20,8 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('@/lib/authScope', () => ({
-  getJwtClaims: () => ({ scope: 'organization' })
+  getJwtClaims: () => ({ scope: 'organization' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization' } })
 }));
 
 const scriptFormPropsSpy = vi.fn();
@@ -60,6 +61,22 @@ const baseScript = {
   partnerId: null,
   isSystem: false
 };
+
+describe('ScriptEditPage save', () => {
+  it('goes to the list once the form says it is saved, not from the save itself', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
+    render(<ScriptEditPage scriptId="script-1" />);
+    await screen.findByText('script form');
+    const form = () => scriptFormPropsSpy.mock.lastCall![0] as { onSubmit: (values: unknown) => Promise<void>; onSaved: () => void };
+
+    await act(() => form().onSubmit({ name: 'Edited' }));
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/scripts/script-1', expect.objectContaining({ method: 'PUT' }));
+    expect(navigateToMock).not.toHaveBeenCalled();
+    form().onSaved();
+    expect(navigateToMock).toHaveBeenCalledWith('/scripts');
+  });
+});
 
 describe('ScriptEditPage duplicate action (#4887)', () => {
   beforeEach(() => {
@@ -234,5 +251,41 @@ describe('ScriptEditPage draft hand-off (AI Suggested Fixes W2)', () => {
     await screen.findByText('script form');
     expect(useScriptAiStore.getState().panelOpen).toBe(false);
     expect(sessionStorage.getItem('breeze.scriptDraftHandoff')).not.toBeNull();
+  });
+
+  describe('a script that could not be read', () => {
+    const answerScript = (script: () => Promise<Response>) => fetchWithAuthMock.mockImplementation(async (input) => (
+      String(input) === '/scripts/script-1' ? script() : makeJsonResponse({ versions: [] })
+    ));
+
+    it.each([
+      ['a server fault', async () => makeJsonResponse({}, false, 500)],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without the script', async () => makeJsonResponse({})],
+    ])('%s offers no form, and a Retry that reads it again', async (_name, failure) => {
+      answerScript(failure);
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-error')).toHaveTextContent('Failed to fetch script');
+      expect(screen.queryByTestId('script-edit-page')).toBeNull();
+      answerScript(async () => makeJsonResponse(baseScript));
+      fireEvent.click(screen.getByTestId('script-error-action'));
+      expect(await screen.findByTestId('script-edit-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 403));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-forbidden')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-forbidden-retry')).toBeNull();
+      expect(screen.getByTestId('script-forbidden-action')).toHaveAttribute('href', '/scripts');
+    });
+
+    it('a script that is gone is not found, not a fault', async () => {
+      answerScript(async () => makeJsonResponse({}, false, 404));
+      render(<ScriptEditPage scriptId="script-1" />);
+      expect(await screen.findByTestId('script-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+    });
   });
 });

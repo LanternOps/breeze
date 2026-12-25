@@ -5,6 +5,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useJwtClaims } from '@/lib/authScope';
 import { StepUpMintError, type StepUpReauth } from '@/lib/mfaStepUp';
 import { ActionError, runAction } from '@/lib/runAction';
+import { submitOnEnter } from '@/lib/submitOnEnter';
 import { detectBrowserTimezone, discoverStepUpTier, fetchWispThread, isNoActiveGrant, mintWispGrantStepUp, WispPreviewError } from '@/lib/wispGrant';
 import { fetchWithAuth } from '@/stores/auth';
 import type { WispState } from '@/stores/aiStore';
@@ -376,6 +377,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
               value={code}
               disabled={busy}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={submitOnEnter(canConfirm, () => void submit())}
             />
           </label>
         ) : tier === 'passkey' ? (

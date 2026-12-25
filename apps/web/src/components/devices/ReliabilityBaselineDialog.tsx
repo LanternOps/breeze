@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '../../lib/runAction';
 import type { ReliabilityBaselineReason } from './ReliabilityBaselineSection';
 
@@ -50,6 +50,7 @@ function computeBounds(now: Date): Bounds {
 }
 
 export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onSaved }: ReliabilityBaselineDialogProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const [reason, setReason] = useState<ReliabilityBaselineReason>('remediated');
   const [bounds, setBounds] = useState<Bounds>(() => computeBounds(new Date()));

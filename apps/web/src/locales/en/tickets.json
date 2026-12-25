@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Organization contacts",
+    "contactsFailed": "Organization contacts could not be loaded.",
+    "portalUsersFailed": "Portal users could not be loaded.",
     "saveContact": "Save requester as an organization contact",
     "saveContactHint": "Requires an email address. No portal account or invitation is created. If linked to an existing portal login, that login can see this ticket.",
     "limitHint": "Up to 100 organization contacts are listed. For another contact, enter their name and email manually.",
@@ -381,6 +383,7 @@
     "unknownSender": "(unknown sender)",
     "noSubject": "(no subject)",
     "selectOrganization": "Select organization…",
+    "orgsFailed": "The organizations could not be loaded.",
     "createTicket": "Create ticket",
     "convertToTicket": "Convert to ticket",
     "dismiss": "Dismiss",
@@ -421,12 +424,14 @@
     "requesterEmail": "Requester email",
     "deviceOptional": "Device (optional)",
     "category": "Category",
+    "categoriesFailed": "Categories could not be loaded.",
     "priority": "Priority",
     "creating": "Creating",
     "createTicket": "Create ticket",
     "creationFailed": "Ticket creation failed. Retry.",
     "createdToast": "Ticket {{number}} created",
     "startFromForm": "Start from a form (optional)",
+    "formsFailed": "Intake forms could not be loaded.",
     "blankTicketOption": "Blank ticket",
     "priorityOptions": {
       "low": "Low",
@@ -439,6 +444,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Select…"
   },
+  "ticketFilters": {
+    "assignee": "Assignee",
+    "assigneeHeld": {
+      "title": "This tab already chooses the assignee",
+      "description": "Your filter names an assignee as well, so nothing was loaded. Remove that condition to load the list. Your other filters and the search stay.",
+      "remove": "Remove assignee filter"
+    },
+    "nameNotKnown": "{{field}}: name not known",
+    "refused": {
+      "nested": "Conditions on tickets can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "notHere": "The ticket list cannot be filtered by this"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Unread replies",
     "waitingForTechnician": "Waiting for technician",
@@ -448,13 +467,7 @@
     "reviewQueue": "Review queue",
     "archived": "Archived",
     "searchPlaceholder": "Search tickets",
-    "filterByPriority": "Filter by priority",
-    "allPriorities": "All priorities",
-    "filterByCategory": "Filter by category",
-    "allCategories": "All categories",
     "assigneeLockedTitle": "Tab already filters by assignee",
-    "filterByAssignee": "Filter by assignee",
-    "allAssignees": "All assignees",
     "sortTickets": "Sort tickets",
     "loadFailed": "Tickets failed to load.",
     "selectAll": "Select all {{count}} shown",
@@ -469,6 +482,7 @@
     "clearSelection": "Clear",
     "noSelection": "Select a ticket. Use j/k to move, Enter to expand.",
     "ticketNotInView": "Ticket {{number}} is not in this view.",
+    "ticketNotLoaded": "Ticket {{number}} could not be loaded.",
     "ticketNotOnPage": "Ticket {{number}} is not on this page.",
     "movedToClosed": {
       "message": "{{status}} — now under {{tab}}",
@@ -476,7 +490,7 @@
     },
     "ticketingSettings": "Ticketing settings",
     "assignFailed": "Assign failed. Retry.",
-    "assignedToYou": "Assigned to you",
+    "assignedToYou": "Ticket {{number}} assigned to you",
     "restoreFailed": "Restore failed. Retry.",
     "ticketRestored": "Ticket restored",
     "tabs": {
@@ -508,8 +522,9 @@
       "closed": "Closed"
     },
     "empty": {
-      "title": "No tickets yet",
-      "description": "Tickets arrive from the customer portal, from alert rules, and from technicians. Create the first one, or wire an alert rule to open tickets automatically."
+      "title": "No open tickets",
+      "description": "Resolved and closed tickets are under Closed. New ones arrive from the customer portal, from alert rules, and from technicians.",
+      "viewClosed": "View closed tickets"
     },
     "bulk": {
       "assignToAria": "Bulk assign to",
@@ -557,8 +572,6 @@
       "message": "This hides them from all queues; an admin can restore them from Archived.",
       "confirm": "Delete tickets"
     },
-    "filterByType": "Filter by type",
-    "allTypes": "All types",
     "showMerged": "Show merged",
     "shortcutsButton": "Shortcuts",
     "announce": {
@@ -661,11 +674,11 @@
       "reopened": "Reopened {{number}}.",
       "reopenFailed": "Could not reopen the ticket.",
       "loading": "Loading tickets…",
-      "candidatesFailed": "Could not load tickets. Close the dialog and try again.",
+      "candidatesFailed": "The tickets could not be loaded.",
       "noCandidates": "No other open tickets in this organization.",
       "noCandidatesAll": "No other tickets in this organization.",
       "previewLoading": "Checking the merge…",
-      "previewFailed": "Could not check this merge. Pick the ticket again to retry.",
+      "previewFailed": "This merge could not be checked.",
       "side": {
         "source": "This ticket",
         "survivor": "The target",
@@ -1167,11 +1180,13 @@
       "os": "Operating system",
       "signedIn": "Signed in",
       "nobodySignedIn": "No one signed in",
+      "sessionFailed": "Who is signed in could not be loaded.",
       "lastUser": "Last user {{user}}",
       "activeAlerts": "Active alerts",
       "noAlerts": "No active alerts",
       "alertsFailed": "Alerts could not load.",
       "untitledAlert": "Untitled alert",
+      "alertMenu": "More actions: {{title}}",
       "userSignedIn": "{{user}} signed in",
       "alertCount": "{{count}} alerts",
       "alertCount_one": "{{count}} alert",

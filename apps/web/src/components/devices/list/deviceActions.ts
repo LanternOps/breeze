@@ -55,7 +55,7 @@ import { showToast } from '../../shared/Toast';
 import type { ActionTargets, BlockReason, ObjectAction, RowFacts } from '../../shared/list/types';
 import {
   Columns2, Eye, FileCode, FolderMinus, FolderPlus, Link, Lock, MapPin, MessageSquarePlus,
-  Monitor, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
+  Monitor, MonitorCog, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { Device, DeviceStatus } from '../deviceTypes';
@@ -81,7 +81,7 @@ import {
 } from './deviceRecordActions';
 
 export const START_CHAT_ACTION_ID = 'start-chat';
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', 'connect-with', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 // The page-only bulk actions (patch scan and install, group admit and dismiss,
 // `DEVICE_PAGE_BULK_ACTION_IDS`)
@@ -178,6 +178,7 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   terminal: { resource: 'remote', action: 'access' },
   'edit-details': { resource: 'devices', action: 'write' },
   connect: { resource: 'remote', action: 'access' },
+  'connect-with': { resource: 'remote', action: 'access' },
   view: { resource: 'devices', action: 'read' },
   edit: { resource: 'devices', action: 'write' },
 };
@@ -237,6 +238,7 @@ export function deviceRowFacts(row: DeviceRow): RowFacts {
   return {
     class: row.class,
     status: row.status,
+    maintenanceUntil: row.maintenanceUntil ?? null,
     orgId: row.orgId,
     siteId: row.siteId,
     decommissioned: row.status === 'decommissioned',
@@ -247,13 +249,13 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   terminal: Terminal, 'run-script': FileCode, 'start-chat': MessageSquarePlus, reboot: RotateCcw,
   wake: Zap, 'edit-details': Pencil, 'move-site': MapPin, 'maintenance-on': Shield,
   'maintenance-off': Shield, decommission: Trash2, restore: RotateCcw, 'permanent-delete': Trash2,
-  'delete-manual': Trash2, connect: Monitor, view: Eye, edit: Pencil, compare: Columns2,
+  'delete-manual': Trash2, connect: Monitor, 'connect-with': MonitorCog, view: Eye, edit: Pencil, compare: Columns2,
   'reboot-safe-mode': ShieldCheck, shutdown: Power, lock: Lock, 'send-message': Send,
   'deploy-software': Package, 'add-to-group': FolderPlus, 'remove-from-group': FolderMinus,
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status'> & { wakeAvailability?: { show: boolean }; maintenanceUntil?: string | null; record?: DeviceRecordFacts };
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
 
 export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'>): RowFacts & DeviceMenuFacts {
   return {
@@ -268,7 +270,7 @@ export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 
 }
 
 const MENU_ORDER: DeviceActionId[] = [
-  'terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
+  'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
   'maintenance-on', 'maintenance-off',
 ];
 const REMOVAL: DeviceActionId[] = ['decommission', 'restore', 'permanent-delete', 'delete-manual'];
@@ -319,9 +321,7 @@ export function deviceMenuEntries(
     .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && (a.visibleFor?.(visibility) ?? true))
     .sort((a, b) => rank(a) - rank(b))
     .map(({ id, label, recordLabel, recordHint, appliesToFacts, surfaces }) => {
-      // An active maintenance window can precede the next reported status.
-      const verdict = appliesToFacts(id === 'maintenance-off' && isInMaintenance(facts)
-        ? { ...facts, status: 'maintenance' } : facts);
+      const verdict = appliesToFacts(facts);
       const removal = REMOVAL.includes(id as DeviceActionId);
       const hint = surface === 'record' ? recordHint?.(facts) : undefined;
       return {
@@ -366,12 +366,12 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     }
     // Wake and Disable maintenance act on a status: a device already online has
     // nothing to wake, and one not in maintenance has nothing to disable. The row
-    // counts as skipped in the bar hint and the confirmation. The shared limits'
-    // `excludeStatuses` carries the same rule for "all matching" (#14307).
+    // counts as skipped in the bar hint and the confirmation. The shared limits
+    // carry the same rules for "all matching" (#14307).
     if (id === 'wake' && facts.status === 'online') {
       return { reason: t('devices:deviceListV2.actions.reasons.alreadyOnline') };
     }
-    if (id === 'maintenance-off' && facts.status !== 'maintenance') {
+    if (id === 'maintenance-off' && (facts.status === 'decommissioned' || !isInMaintenance(facts))) {
       return { reason: t('devices:deviceListV2.actions.reasons.notInMaintenance') };
     }
     return true;
@@ -486,6 +486,13 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: isAgent,
       appliesTo: liveSession,
     },
+    // The same launcher, waiting for a choice of tool.
+    'connect-with': {
+      label: t('devices:deviceListV2.actions.connectWith'),
+      surfaces: ['row'],
+      visibleFor: isAgent,
+      appliesTo: liveSession,
+    },
     view: {
       label: t('devices:deviceListV2.actions.view'),
       surfaces: ['row'],
@@ -511,18 +518,21 @@ function deviceIdOf(rowId: string): string {
 
 /**
  * Deploy software's `run`: stores the selection for the deploy wizard and
- * opens it on `#deploy=@<nonce>`. Ticked rows go as the agents' device ids;
+ * opens it on `#deploy=@<nonce>`. Ticked rows go as the eligible device ids;
  * "all matching" goes as its captured query and exclusions. When the browser
  * refuses storage, a selection an old link could carry goes in the hash
  * instead; anything larger says it could not be carried.
  */
-function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
+function deploySoftwareHandoff(t: DeviceTranslation, eligible: (facts: RowFacts) => Verdict): DeviceActionHandler {
   return async (targets) => {
     const selection: HandoffSelection<DeviceListQuery> =
       targets.mode === 'ids'
         ? {
             mode: 'ids',
-            ids: targets.ids.filter((_, i) => targets.facts[i]?.class === 'agent').map(deviceIdOf),
+            ids: targets.ids.filter((_, i) => {
+              const facts = targets.facts[i];
+              return facts !== undefined && eligible(facts) === true;
+            }).map(deviceIdOf),
           }
         : { mode: 'matching', query: targets.query, excluded: targets.excluded };
     if (selection.mode === 'ids' && selection.ids.length === 0) {
@@ -570,6 +580,25 @@ function placeBulkActions(actions: RegistryAction[]): RegistryAction[] {
     .map(({ a }) => a);
 }
 
+/**
+ * What a row menu starts with; every other action keeps its place behind it.
+ * A fixed order, never a place relative to another action: an action the user
+ * may not run is not in the list, and the rest must stand as they do for
+ * everyone else. Beside a page's own primary action Connect is a menu item,
+ * and the first one. The bulk bar reads only the bulk actions of this order.
+ */
+const ROW_MENU_LEAD: readonly DeviceActionId[] = [
+  'connect', 'terminal', 'connect-with', 'run-script', START_CHAT_ACTION_ID, 'edit-details',
+];
+
+function leadWithRowMenu(actions: RegistryAction[]): void {
+  const rank = ({ id }: RegistryAction): number => {
+    const lead = ROW_MENU_LEAD.indexOf(id as DeviceActionId);
+    return lead >= 0 ? lead : ROW_MENU_LEAD.length;
+  };
+  actions.sort((a, b) => rank(a) - rank(b));
+}
+
 export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] {
   const { t, can, handlers, messagingEnabled } = opts;
   const allowed = (id: DeviceActionId): DeviceActionHandler | null => {
@@ -602,7 +631,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       ...(spec.recordHint ? { recordHint: spec.recordHint } : {}),
       ...(spec.visibleFor ? { visibleFor: spec.visibleFor } : {}),
       confirm: confirmFor(id),
-      run: id === 'deploy-software' ? deploySoftwareHandoff(t) : handler,
+      run: id === 'deploy-software' ? deploySoftwareHandoff(t, eligible) : handler,
       surfaces: withRecord(id, spec.surfaces),
     });
   }
@@ -630,20 +659,9 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       surfaces: spec.surfaces,
       primary: spec.primary,
     };
-    // Row menus read this order, the bulk bar only the bulk actions: the
-    // per-device items sit around Run script, ahead of the power commands and
-    // removals that the bulk placement puts last.
-    const at = (anchor: string) => actions.findIndex(a => a.id === anchor);
-    if (id === 'terminal') {
-      actions.splice(Math.max(at('run-script'), 0), 0, action);
-    } else if (id === START_CHAT_ACTION_ID) {
-      actions.splice(at('run-script') + 1, 0, action);
-    } else if (id === 'edit-details') {
-      actions.splice(Math.max(at(START_CHAT_ACTION_ID), at('run-script'), at('terminal')) + 1, 0, action);
-    } else {
-      actions.push(action);
-    }
+    actions.push(action);
   }
+  leadWithRowMenu(actions);
 
   const recordOnly = deviceRecordOnlySpecs(t);
   for (const id of DEVICE_RECORD_ONLY_ACTION_IDS) {

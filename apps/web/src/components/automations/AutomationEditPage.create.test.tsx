@@ -26,7 +26,7 @@ const { getJwtClaimsMock, orgState, formValues } = vi.hoisted(() => ({
 
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector?: (state: typeof orgState.current) => unknown) =>

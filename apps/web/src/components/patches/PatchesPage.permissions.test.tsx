@@ -14,10 +14,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [{ id: 'org-1', name: 'Acme Corp' }] });
@@ -144,6 +141,24 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
     );
+  });
+
+  it('offers New Ring, and Edit and Delete of a ring, only with devices:write', async () => {
+    window.history.replaceState({}, '', '/#rings');
+    const ring = { id: 'r-1', name: 'Pilot', ringOrder: 1, deferralDays: 0, deadlineDays: null, status: 'active' };
+    fetchMock.mockImplementation(async (input) => (String(input) === '/update-rings' ? json({ data: [ring] }) : json({ data: [] })));
+    const viewer = render(<PatchesPage />);
+    expect((await screen.findAllByText('Pilot')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('patch-new-ring')).toBeNull();
+    expect(screen.queryByTestId('ring-edit-r-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete Pilot' })).toBeNull();
+    viewer.unmount();
+
+    h.granted.add('devices:write');
+    render(<PatchesPage />);
+    expect(await screen.findByTestId('ring-edit-r-1')).toBeEnabled();
+    expect(screen.getByTestId('patch-new-ring')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete Pilot' })).toBeEnabled();
   });
 
   it('claims no missing permission while the permissions are still loading', async () => {

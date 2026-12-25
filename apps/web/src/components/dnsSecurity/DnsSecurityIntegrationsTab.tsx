@@ -9,6 +9,8 @@ import { navigateTo } from '@/lib/navigation';
 import AddDnsIntegrationModal from './AddDnsIntegrationModal';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 
 type Provider =
   | 'umbrella'
@@ -84,7 +86,7 @@ export default function DnsSecurityIntegrationsTab() {
   const { t } = useTranslation('security');
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [retentionTarget, setRetentionTarget] = useState<Integration | null>(null);
@@ -109,22 +111,24 @@ export default function DnsSecurityIntegrationsTab() {
       setLoading(true);
       setError(null);
     }
+    // The session is over: nothing is known, and the login page takes over.
+    let ended = false;
     try {
       const res = await fetchWithAuth('/dns-security/integrations', { signal });
       if (!res.ok) {
         if (res.status === 401) {
           void navigateTo('/login', { replace: true });
+          ended = true;
           return 'unauthorized';
         }
-        throw new Error(t('dnsSecurityDnsSecurityIntegrationsTab.messages.loadHttpError', { status: res.status }));
       }
-      const body = await res.json();
+      const body = await readBody<{ data?: unknown; integrations?: unknown }>(res);
       if (signal?.aborted) return 'aborted';
       if (requestId !== latestRequest.current) return 'stale';
       const payload: unknown = body?.data ?? body?.integrations;
       // A 200 without a list is a failure, not "no integrations": read as an
       // empty list it would announce every pending delete as finished.
-      if (!Array.isArray(payload)) throw new Error(t('dnsSecurityDnsSecurityIntegrationsTab.messages.loadFailed'));
+      if (!Array.isArray(payload)) throw new Error('[DnsSecurityIntegrationsTab] the answer holds no list');
       const rows = payload as Integration[];
       setIntegrations(rows);
       setError(null);
@@ -142,10 +146,17 @@ export default function DnsSecurityIntegrationsTab() {
     } catch (err) {
       if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return 'aborted';
       if (requestId !== latestRequest.current) return 'stale';
-      setError(err instanceof Error ? err.message : t('dnsSecurityDnsSecurityIntegrationsTab.messages.loadFailed'));
+      const failure = loadErrorFromThrown(err);
+      if (failure === null) {
+        ended = true;
+        return 'unauthorized';
+      }
+      setError(failure);
+      // The rows of an earlier answer stay under the notice, but not after a refusal.
+      if (failure.kind === 'forbidden') setIntegrations([]);
       return 'failed';
     } finally {
-      if (!quiet && !signal?.aborted) setLoading(false);
+      if (!quiet && !signal?.aborted && !ended) setLoading(false);
     }
   }, []);
 
@@ -275,17 +286,26 @@ export default function DnsSecurityIntegrationsTab() {
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      <StateRegion label={t('dnsSecurityDnsSecurityIntegrationsTab.title')} className="space-y-4">
+      {error && integrations.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('dnsSecurityDnsSecurityIntegrationsTab.messages.loadFailed')}
+          onRetry={() => fetchIntegrations()}
+          testId="dns-integrations-stale"
+          retryTestId="dns-integrations-stale-retry"
+        />
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 rounded-md border bg-card px-4 py-6 text-sm text-muted-foreground">
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          {t('dnsSecurityDnsSecurityIntegrationsTab.loading')}
-        </div>
+        <LoadingState layout="rows" columns={5} label={t('dnsSecurityDnsSecurityIntegrationsTab.loading')} testId="dns-integrations-loading" />
+      ) : error && integrations.length === 0 ? (
+        <LoadErrorState
+          error={error}
+          onRetry={() => void fetchIntegrations()}
+          title={t('dnsSecurityDnsSecurityIntegrationsTab.messages.loadFailed')}
+          testId={error.kind === 'forbidden' ? 'dns-integrations-denied' : 'dns-integrations-error'}
+        />
       ) : integrations.length === 0 ? (
         <div className="rounded-md border border-dashed bg-card px-4 py-8 text-center">
           <Plug className="mx-auto h-8 w-8 text-muted-foreground" />
@@ -402,6 +422,7 @@ export default function DnsSecurityIntegrationsTab() {
           </table>
         </div>
       )}
+      </StateRegion>
 
       {retentionTarget && (
         <EditDnsRetentionModal

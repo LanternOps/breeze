@@ -565,7 +565,8 @@
       "connecting": "Conectando...",
       "disconnected": "Desconectado",
       "failed": "Fallido",
-      "reconnecting": "Reconectando"
+      "reconnecting": "Reconectando",
+      "waiting": "Esperando al dispositivo..."
     },
     "welcome": "Bienvenido",
     "copy": {
@@ -844,7 +845,13 @@
       "preparing": "La conexión se está preparando y ya no se puede cancelar. Podrá cerrar esta ventana en un momento."
     }
   },
+  "connectDevice": {
+    "title": "Conectar",
+    "chooseTitle": "Conectar con…",
+    "tabHint": "La herramienta se abre en una pestaña nueva. Si no se abrió ninguna, el navegador la bloqueó: vuelve a presionar el botón para conectar."
+  },
   "sessionHistoryPage": {
+    "unknownUser": "Usuario desconocido",
     "detailsTitle": "Detalles de la sesión",
     "errors": {
       "exportFetch": "No se pudieron obtener las sesiones para exportar"

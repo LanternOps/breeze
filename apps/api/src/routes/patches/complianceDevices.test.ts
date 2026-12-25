@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildComplianceDeviceRows,
+  complianceDeviceListFields,
   devicePercent,
+  newestScanTime,
   pageComplianceDevices,
   summarizeComplianceDevices,
   type ComplianceDeviceDetail,
@@ -43,7 +45,7 @@ const needing = (id: string, over: Partial<NeedingDevice> = {}): NeedingDevice =
 });
 
 // a: compliant, reboot pending. b: 3 pending, 1 critical. c: 2 pending, 1 failed,
-// 1 third-party (other org). d: compliant. e: stale image only.
+// 1 third-party (other org). d: compliant. e: stale image only, never scanned.
 function fixture() {
   const details = [
     detail('a', { pendingReboot: true, displayName: 'Front Desk' }),
@@ -57,14 +59,14 @@ function fixture() {
     ['c', needing('c', { missingCount: 2, approvedMissing: 1, failedMissing: 1, thirdPartyMissing: 1 })],
     ['e', needing('e', { missingCount: 0, approvedMissing: 0, osMissing: 0, staleImages: 1 })],
   ]);
-  return buildComplianceDeviceRows(details, need);
+  return buildComplianceDeviceRows(details, need, new Set(['a', 'b', 'c', 'd']));
 }
 
 describe('devicePercent', () => {
-  it('is 0 for an empty fleet, never NaN', () => {
-    expect(devicePercent(0, 0)).toBe(0);
+  it('is null when nothing was measured, not 0 or 100', () => {
+    expect(devicePercent(0, 0)).toBeNull();
   });
-  it('rounds compliant over total', () => {
+  it('rounds compliant over measured', () => {
     expect(devicePercent(2, 3)).toBe(67);
     expect(devicePercent(5, 5)).toBe(100);
   });
@@ -97,6 +99,24 @@ describe('buildComplianceDeviceRows', () => {
   });
 });
 
+describe('a device that was never scanned', () => {
+  const rows = () => buildComplianceDeviceRows(
+    [detail('a'), detail('b'), detail('c')], new Map([['c', needing('c')]]), new Set(['a', 'c']),
+  );
+
+  it('is on neither side, listed between them', () => {
+    expect(rows().map((r) => [r.id, r.compliant])).toEqual([['c', false], ['b', null], ['a', true]]);
+    expect(summarizeComplianceDevices(rows()).deviceCounts).toMatchObject({ all: 3, compliant: 1, needsPatches: 1, notScanned: 1 });
+    expect(pageComplianceDevices(rows(), { status: 'not-scanned', limit: 50, offset: 0 }).devices.map((r) => r.id)).toEqual(['b']);
+  });
+
+  it('is left out of the percentage and counted beside it', () => {
+    expect(complianceDeviceListFields(rows(), {})).toMatchObject({ devicePercent: 50, notScannedDevices: 1 });
+    const none = buildComplianceDeviceRows([detail('a')], new Map(), new Set());
+    expect(complianceDeviceListFields(none, {})).toMatchObject({ devicePercent: null, notScannedDevices: 1 });
+  });
+});
+
 describe('summarizeComplianceDevices', () => {
   it('counts every status and totals outstanding patches', () => {
     const s = summarizeComplianceDevices(fixture());
@@ -104,6 +124,7 @@ describe('summarizeComplianceDevices', () => {
       all: 5,
       compliant: 2,
       needsPatches: 3,
+      notScanned: 0,
       failed: 1,
       critical: 1,
       reboot: 1,
@@ -168,5 +189,21 @@ describe('pageComplianceDevices', () => {
   it('treats search text literally (no wildcard semantics)', () => {
     expect(pageComplianceDevices(fixture(), { status: 'all', search: '%', limit: 50, offset: 0 }).total).toBe(0);
     expect(pageComplianceDevices(fixture(), { status: 'all', search: 'host_', limit: 50, offset: 0 }).total).toBe(0);
+  });
+});
+
+describe('newestScanTime', () => {
+  const full = new Date('2026-12-02T10:00:00.000Z');
+  it('takes the later of the last row check and the last full scan, or the only one there is', () => {
+    expect(newestScanTime(undefined, null)).toBeUndefined();
+    expect(newestScanTime('2026-12-01 10:00:00+00', undefined)).toBe('2026-12-01 10:00:00+00');
+    expect(newestScanTime(null, full)).toBe('2026-12-02T10:00:00.000Z');
+    expect(newestScanTime('2026-12-01 10:00:00+00', full)).toBe('2026-12-02T10:00:00.000Z');
+    expect(newestScanTime('2026-12-03 10:00:00+00', full)).toBe('2026-12-03 10:00:00+00');
+  });
+
+  it('gives a compliant device its last full scan, which left no row', () => {
+    const [row] = buildComplianceDeviceRows([detail('a', { lastPatchScanAt: full })], new Map(), new Set(['a']));
+    expect(row).toMatchObject({ compliant: true, lastScannedAt: '2026-12-02T10:00:00.000Z' });
   });
 });

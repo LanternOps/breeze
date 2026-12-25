@@ -41,7 +41,7 @@ You can combine these filters or use either one on its own.
 Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change request**. The type tells your team what kind of work a ticket is, separately from its category.
 
 - **Defaults.** New tickets are Incidents, whether they come from an alert, the portal, email, the API, the AI assistant, or a technician. Planned work -- tickets created for a service deliverable occurrence or a project task -- starts as a Service request. The **Create ticket** form defaults to Incident and lets you pick another type.
-- **In the queue.** Each row shows a type chip, and the filter bar has a **Filter by type** control. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The type filter is kept in the page URL, so a filtered view can be bookmarked.
+- **In the queue.** Each row shows a type chip, and **Type** is one of the conditions under **Add filter**. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The queue tab, the filters, the search and the sort are kept in the page URL, so a view can be bookmarked or shared and survives a reload.
 - **On a ticket.** Users with ticket edit permission change the type from the **Ticket type** selector in the workbench; read-only users see the chip. Changing the type is recorded in the ticket's activity as an internal note. It does not recalculate the SLA or re-run category rules.
 - **In the portal.** Customers see the type as a label next to the ticket number, but cannot choose it: tickets they submit get the default type.
 
@@ -597,6 +597,26 @@ Click the stop icon in the header widget to open the stop popover, where you can
 ### Manual time entry
 
 Click **Log time** in the ticket's Time & Billing rail to open the quick-add form. Enter the number of minutes, an optional description, and whether the entry is billable, then click **Save**. The entry is back-dated so the end time is now and the start time is now minus the minutes you entered.
+
+### Limits on time entries
+
+Invoices bill the minutes of time entries, so a mistyped year or date must not turn into thousands of billable hours. The same limits apply to every way of entering time -- the web app, the mobile app, the Outlook add-in, the AI assistant and the API:
+
+- An entry is **at most 24 hours** long. Log longer work as one entry per day.
+- The start **cannot be in the future** (up to five minutes are allowed for clocks that differ) and cannot be before **2000-01-01**.
+
+**A running timer is not limited.** A timer that ran for more than 24 hours can always be stopped, and is recorded with the time it really ran; a phone that was offline sends the stop later. Starting a new timer still stops it. A timer that was started offline and is only on the phone is a new entry when the phone sends it, so the 24 hours apply to it.
+
+An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected through the API (`PATCH /time-entries/:id`) or the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
+
+Over the API, a refusal is a `400` with one of these codes:
+
+| Code | Meaning |
+|---|---|
+| `TIME_ENTRY_TOO_LONG` | The entry would be longer than 24 hours |
+| `TIME_ENTRY_START_IN_FUTURE` | The start is in the future |
+| `TIME_ENTRY_START_TOO_EARLY` | The start is before 2000-01-01 |
+| `TIME_ENTRY_ONLY_SHORTER` | The entry is longer than 24 hours already, and the change would make it longer |
 
 ### Deleting a time entry
 

@@ -51,6 +51,7 @@ import {
 } from '../services/vaultSyncPersistence';
 import { claimConsumeOnce, consumeDispatchedExpectation, recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import {
+  applyBackupCommandAck,
   applyBackupProgress,
   applyBackupStartedAck,
   isBackupStartedAck,
@@ -60,6 +61,7 @@ import {
 } from '../services/backupProgress';
 import { applyCommandProgress } from '../services/commandProgress';
 import { backupCommandResultSchema } from './backup/resultSchemas';
+import { unreadableBackupResultError } from '../services/backupResultPayload';
 import { describeZodIssues } from '../lib/zodIssues';
 import { matchRoleScopedAgentTokenHash, suspendAgentToken, type AgentCredentialRole } from '../middleware/agentAuth';
 import { PARKED_DEVICE_REFUSAL, PARKED_REFUSAL_HEADER } from '../middleware/agentAuthParked';
@@ -2360,19 +2362,12 @@ export async function processOrphanedCommandResult(
       // result.stdout), never a pre-parsed object. Decode it so the schema can
       // read snapshot id / total size / file count (F13). Without this a
       // completed backup shows Size "-" and Storage Used stays 0 B.
-      let backupStructured: unknown = result.result ?? result.stdout;
-      if (typeof backupStructured === 'string') {
-        try {
-          backupStructured = JSON.parse(backupStructured);
-        } catch {
-          backupStructured = undefined;
-        }
-      }
-      const parsedBackup = backupCommandResultSchema.safeParse(backupStructured ?? {});
+      const parsedBackup = backupCommandResultSchema.safeParse(
+        tryParseBackupResultPayload(result.result, result.stdout) ?? {});
       const backupData = parsedBackup.success ? parsedBackup.data : undefined;
-      const malformedPayloadError = parsedBackup.success
-        ? null
-        : `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`;
+      // A success without details at all is refused where it is recorded.
+      const ownError = result.error || result.stderr;
+      const resultError = parsedBackup.success ? ownError : unreadableBackupResultError(result.status, parsedBackup.error, ownError);
 
       if (isRedisAvailable()) {
         // Exit the held org-scoped transaction context for the Redis
@@ -2435,7 +2430,7 @@ export async function processOrphanedCommandResult(
               seedLiveRoots: backupData.seedLiveRoots,
               seedDeclinedReason: backupData.seedDeclinedReason,
             } : {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           {
             actorType: 'agent',
@@ -2456,7 +2451,7 @@ export async function processOrphanedCommandResult(
           agentStatus: backupData?.status,
           result: {
             ...(backupData ?? {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           dispatchExpectationVerified: true,
         });
@@ -3221,7 +3216,22 @@ async function processCommandResult(
       console.warn(`[AgentWs] Ignoring stale or already-processed command result ${result.commandId} for agent ${agentId}`);
       return 'handled';
     }
-    if (finalized === 'queue_ack') return 'handled';
+    if (finalized === 'queue_ack') {
+      // The job records that the device took the backup, whoever queued it. In
+      // its own transaction: the command's ack is settled, and a failure here
+      // must not undo it — the helper's next progress frame repairs the job.
+      try {
+        await runWithAgentOrgDbAccess('agentWs.commandResult.backupAck', orgId, partnerId, () =>
+          applyBackupCommandAck({
+            command: { deviceId: resolvedDeviceId!, payload: finalizedCommand.payload },
+            queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedResult.result, stdout)),
+          }));
+      } catch (err) {
+        console.error(`[AgentWs] Failed to record the backup acknowledgement of command ${result.commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return 'handled';
+    }
 
     // #12502: the finalize transaction (and any lock its handler took) has
     // committed. Awaited, so the agent is acknowledged only after the queue

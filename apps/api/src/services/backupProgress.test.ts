@@ -720,7 +720,8 @@ describe('applyBackupProgress', () => {
       for (let i = 0; i < 50; i++) {
         expect(await call()).toEqual({ applied: false, reason: 'not-found', suppressed: true });
       }
-      expect(db.select).toHaveBeenCalledTimes(1);
+      // One round only: the job by id, then the command that may name it.
+      expect(db.select).toHaveBeenCalledTimes(2);
     });
 
     it('flags repeated non-UUID commandIds as suppressed (first is not)', async () => {
@@ -737,10 +738,10 @@ describe('applyBackupProgress', () => {
         applyBackupProgress({ agentId: 'agent-1', commandId: NOT_FOUND_UUID, progress: { current: 1 } });
       await call();
       await call();
-      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(db.select).toHaveBeenCalledTimes(2);
       vi.advanceTimersByTime(11_000);
       await call();
-      expect(db.select).toHaveBeenCalledTimes(2);
+      expect(db.select).toHaveBeenCalledTimes(4);
     });
 
     it('keys per agent + commandId', async () => {
@@ -748,7 +749,7 @@ describe('applyBackupProgress', () => {
       await applyBackupProgress({ agentId: 'agent-1', commandId: NOT_FOUND_UUID, progress: {} });
       const other = await applyBackupProgress({ agentId: 'agent-2', commandId: NOT_FOUND_UUID, progress: {} });
       expect(other).toEqual({ applied: false, reason: 'not-found' });
-      expect(db.select).toHaveBeenCalledTimes(2);
+      expect(db.select).toHaveBeenCalledTimes(4);
     });
 
     it('never negative-caches a matched job', async () => {
@@ -805,6 +806,11 @@ describe('tryParseBackupResultPayload', () => {
 
   it('falls back to result.stdout when result.result is absent', () => {
     expect(tryParseBackupResultPayload(undefined, '{"started":true}')).toEqual({ started: true });
+  });
+
+  it('unwraps output an older agent encoded twice, and leaves plain text alone', () => {
+    expect(tryParseBackupResultPayload(undefined, JSON.stringify('{"queued":true}'))).toEqual({ queued: true });
+    expect(tryParseBackupResultPayload(undefined, '"done"')).toBe('done');
   });
 
   it('returns undefined (no throw) on malformed JSON', () => {

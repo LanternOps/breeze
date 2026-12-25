@@ -294,7 +294,8 @@
         "priceNotRepresentable": "The saved {{currency}} price for this item is not valid in {{currency}} — correct it in the catalog, or clear the catalog link and enter a manual line.",
         "priceSourceOrgOverride": "Organization-specific price for {{org}}",
         "catalogUnread": "The catalog could not be read.",
-        "sitesUnread": "The sites could not be read. You can choose once they are."
+        "sitesUnread": "The sites could not be read. You can choose once they are.",
+        "priceInvalid": "Enter a price of 0 or more, with up to 2 decimals (for example 12.50) and at most 10 digits before them."
       },
       "editLine": {
         "save": "Save line",
@@ -513,6 +514,10 @@
       "created": "Template created",
       "archiveError": "Failed to archive the template",
       "archiveSuccess": "Template archived",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "restoreError": "Failed to restore the template",
+      "restoreSuccess": "“{{name}}” is active again",
       "columns": {
         "name": "Name",
         "owner": "Owner",
@@ -619,7 +624,7 @@
       "autoVariables": "Auto variables",
       "manualVariables": "Manual variables",
       "noManualVariables": "None detected",
-      "archivedNotice": "This template is archived. New versions cannot be added.",
+      "archivedNotice": "This template is archived. New versions cannot be added until you restore it.",
       "saveError": "Failed to save the draft version",
       "saveSuccess": "Draft version saved",
       "uploadError": "Failed to upload the PDF",
@@ -773,7 +778,7 @@
       "oneOrganization": "One organization",
       "archiveConfirm": {
         "title": "Archive this agreement template?",
-        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. Breeze cannot bring an archived template back today.",
+        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. You can restore it later.",
         "usageReading": "Checking what uses this template…",
         "usageNotCounted": "Agreement requests that are waiting for a signature are not counted.",
         "usageUnknown": "We couldn't check what this template is used by.",
@@ -784,6 +789,26 @@
         "first": "“{{name}}” can then be added to quotes, and new quotes get version {{number}}. A published version can no longer be changed.",
         "replaces": "New quotes that use “{{name}}” get version {{number}} instead of version {{current}}. Quotes that already carry the template keep the version they have. A published version can no longer be changed.",
         "older": "Version {{number}} of “{{name}}” is older than the version in use: new quotes go on using version {{current}}. A published version can no longer be changed."
+      },
+      "version": {
+        "open": "Open v{{number}}",
+        "title": "Version {{number}}",
+        "unknownTitle": "Version not found",
+        "unknown": "This template has no such version.",
+        "notEdited": "Read only. This is not the version being edited.",
+        "edited": "Read only. The text in the editor started from this version; this is the text as it was saved.",
+        "saved": "Saved",
+        "published": "Published",
+        "notPublished": "Not published",
+        "author": "Author",
+        "authorHidden": "Not shown to you",
+        "authorLoading": "Loading name…",
+        "authorUnknown": "Name could not be read",
+        "readFailed": "The text of this version could not be read",
+        "empty": "This version holds no text.",
+        "uploaded": "This version is an uploaded PDF.",
+        "download": "Download PDF",
+        "fileFailed": "The PDF of this version could not be read"
       },
       "details": {
         "title": "Name and description",
@@ -1192,7 +1217,8 @@
         "sectionAddedListStale": "Section added, but the list could not refresh. Reload the page to see it.",
         "lineAddedListStale": "Line added, but the list could not refresh. Reload the page to see it.",
         "saveExpiry": "Could not save the expiry date.",
-        "saveIntroNotes": "Could not save the intro notes."
+        "saveIntroNotes": "Could not save the intro notes.",
+        "atMostTwoDecimals": "Use at most 2 decimals."
       },
       "image": {
         "alt": "Quote image",
@@ -2045,7 +2071,8 @@
       "saveTerms": "Could not save terms.",
       "updateLine": "Could not update line.",
       "noPriceForCurrency": "No {{currency}} price for this item. Add one in the catalog or enter a manual line.",
-      "saveLineDetail": "Couldn't update how time entries print"
+      "saveLineDetail": "Couldn't update how time entries print",
+      "atMostTwoDecimals": "Use at most 2 decimals."
     },
     "fields": {
       "descriptionOptional": "Description (optional)",
@@ -2340,7 +2367,8 @@
       "fillDeposit": "Deposit ({{amount}})",
       "fillBalance": "Full balance ({{amount}})",
       "refreshFailed": "The payments could not be read again. This list may be old.",
-      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded."
+      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded.",
+      "amountInvalid": "Enter an amount greater than 0, with up to 2 decimals."
     },
     "requestPayment": {
       "invoiceSent": "Invoice sent",
@@ -2361,6 +2389,7 @@
     "terms": "Terms & Conditions",
     "void": {
       "button": "Void invoice",
+      "contractDescription": "This invoice bills a contract. Voiding releases the time and parts on it, but the contract's billing period stays billed and no new invoice is made for it. To bill the period again, choose \"{{reissue}}\" below. This cannot be undone.",
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "error": "Could not void the invoice.",
       "reason": "Reason",
@@ -2461,6 +2490,7 @@
       "confirm": "Issue invoices"
     },
     "bulkVoid": {
+      "contractNote": "The billing period of a contract stays billed. To bill it again, open the invoice and void it there with \"{{reissue}}\".",
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "reason": "Reason",
       "submit": "Void invoices",

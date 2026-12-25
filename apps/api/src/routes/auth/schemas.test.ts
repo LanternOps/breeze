@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource } from './schemas';
+import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource, userMoveOrgStepUpResource } from './schemas';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 
 // SR2-09: mfaVerifySchema must accept a 6-digit TOTP/SMS code OR the
@@ -305,6 +305,31 @@ describe('mfaStepUpSchema operation field', () => {
     };
     const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'device_move_org', resource });
     expect(parsed.resource).toEqual(resource);
+  });
+
+  // #12683 D2: the member-move binding is strict and first in the union, so
+  // no looser member can match it and strip roleId or siteIds.
+  it('keeps a user_move_org resource whole, siteIds included', () => {
+    const resource = {
+      userId: '00000000-0000-4000-8000-000000000010',
+      orgId: '00000000-0000-4000-8000-000000000020',
+      roleId: '00000000-0000-4000-8000-000000000030',
+      siteIds: ['00000000-0000-4000-8000-000000000040'],
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'user_move_org', resource });
+    expect(parsed.operation).toBe('user_move_org');
+    expect(parsed.resource).toEqual(resource);
+  });
+
+  it('refuses a user_move_org resource with an empty site list or an extra field', () => {
+    const base = {
+      userId: '00000000-0000-4000-8000-000000000010',
+      orgId: '00000000-0000-4000-8000-000000000020',
+      roleId: '00000000-0000-4000-8000-000000000030',
+    };
+    expect(userMoveOrgStepUpResource.safeParse({ ...base, siteIds: [] }).success).toBe(false);
+    expect(userMoveOrgStepUpResource.safeParse({ ...base, orgAccess: 'all' }).success).toBe(false);
+    expect(userMoveOrgStepUpResource.safeParse(base).success).toBe(true);
   });
 
   it('accepts device_move_org with a move-org resource binding', () => {

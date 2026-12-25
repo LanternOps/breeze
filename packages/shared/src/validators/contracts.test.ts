@@ -782,6 +782,6 @@ describe('manual quantity grammar (#10293)', () => {
   it('keeps the money message for unitPrice (validation unchanged, not loosened)', () => {
     const r = contractLineInputSchema.safeParse({ ...manual, unitPrice: '', manualQuantity: '1' });
     expect(r.success).toBe(false);
-    expect(r.error!.issues.find((i) => i.path[0] === 'unitPrice')?.message).toBe('must be a 2-decimal money string');
+    expect(r.error!.issues.find((i) => i.path[0] === 'unitPrice')?.message).toBe('must be an amount with up to 2 decimals');
   });
 });

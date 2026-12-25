@@ -5,7 +5,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { ActionError, runAction } from '../../lib/runAction';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { showToast } from '../shared/Toast';
 import { phaseWithWait } from './backupJobProgress';
 import { formatBytes, formatSeedFiles } from './backupDashboardHelpers';
@@ -55,6 +55,7 @@ type FileListResult = {
 };
 
 function OutstandingFiles({ series }: Pick<Props, 'series'>) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const panel = useId();
   const [open, setOpen] = useState(false);
@@ -124,6 +125,7 @@ function OutstandingFiles({ series }: Pick<Props, 'series'>) {
 }
 
 export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [busy, setBusy] = useState(false);
   const { hold, holdReason, bytesInventoried, bytesCovered, lastAdvanceAt, nextEligibleAt } = series;

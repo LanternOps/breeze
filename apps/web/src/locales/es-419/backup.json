@@ -121,7 +121,8 @@
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución.",
-    "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas."
+    "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas.",
+    "tabNeedsOrganization": "La pestaña {{tab}} funciona para una organización a la vez. Elija una para abrirla."
   },
   "backupJobList": {
     "loadingBackupJobs": "Cargando trabajos de copia de seguridad...",
@@ -156,7 +157,6 @@
     "failedToCancelJob": "No se pudo cancelar el trabajo",
     "notStoppable": "Solo se pueden detener los trabajos en cola y en ejecución",
     "viewDetails": "Ver detalles",
-    "stopManyTitle": "¿Detener {{count}} trabajos de copia de seguridad?",
     "stopManyMessage": "Se detendrán {{count}} trabajos de copia de seguridad en cola o en ejecución. Los trabajos que ya terminaron no cambian.",
     "jobDetailsTitle": "Trabajo de copia de seguridad en {{device}}",
     "bulkCode": {
@@ -188,7 +188,27 @@
     "failedCount_other": "{{count}} con errores",
     "failedFilesTooltip": "Archivos que fallaron durante esta copia de seguridad",
     "filesNotBackedUp_one": "{{count}} archivo no respaldado",
-    "filesNotBackedUp_other": "{{count}} archivos no respaldados"
+    "filesNotBackedUp_other": "{{count}} archivos no respaldados",
+    "kind": {
+      "file": "Archivos",
+      "system_image": "Imagen del sistema",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Estado del sistema"
+    },
+    "trigger": {
+      "scheduled": "Programada",
+      "manual": "Iniciada manualmente",
+      "incremental": "Incremental"
+    },
+    "stopTitle_one": "¿Detener {{count}} trabajo de copia de seguridad?",
+    "stopTitle_other": "¿Detener {{count}} trabajos de copia de seguridad?",
+    "stopOneMessage": "Se detendrá la copia de seguridad en cola o en curso de {{device}}.",
+    "stopped_one": "{{formatted}} detenido",
+    "stopped_other": "{{formatted}} detenidos",
+    "stoppedOf": "{{stopped}} de {{total}} detenidos",
+    "alreadyStopped": "Ya se habían detenido",
+    "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -213,6 +233,16 @@
     "allDevicesAreOnScheduleNothingOverdue": "Todos los dispositivos están según lo previsto. Nada atrasado.",
     "lastBackup": "Última copia de seguridad",
     "runOverdueBackups": "Ejecutar copias de seguridad vencidas",
+    "runOverdueTitle": "¿Iniciar un respaldo en {{count}} dispositivos atrasados que están en línea?",
+    "runOverdueTitle_one": "¿Iniciar un respaldo en {{count}} dispositivo atrasado que está en línea?",
+    "runOverdueTitle_other": "¿Iniciar un respaldo en {{count}} dispositivos atrasados que están en línea?",
+    "runOverdueTitleFirst": "¿Iniciar un respaldo en {{shown}} de los {{total}} dispositivos atrasados que están en línea?",
+    "runOverdueMessage": "Breeze intenta iniciar un respaldo ahora en cada uno de estos dispositivos, primero en los más atrasados. Se omite un dispositivo que pierda la conexión antes de su turno.",
+    "runOverdueApart": "No forman parte de esta ejecución: {{offline}} sin conexión, {{running}} con un respaldo ya en curso.",
+    "runOverdueBlocked": "{{count}} dispositivos atrasados no tienen una configuración de respaldo utilizable.",
+    "runOverdueBlocked_one": "{{count}} dispositivo atrasado no tiene una configuración de respaldo utilizable.",
+    "runOverdueBlocked_other": "{{count}} dispositivos atrasados no tienen una configuración de respaldo utilizable.",
+    "runOverdueChanged": "La cantidad de dispositivos que pueden iniciar cambió después de abrir la pregunta. Todavía no se inició ningún respaldo.",
     "attentionNeeded": "Atención necesaria",
     "alertsForBackupPerformanceAndCoverage": "Alertas sobre el rendimiento y la cobertura de la copia de seguridad.",
     "noActiveAlertsBackupHealthLooksGood": "No hay alertas activas. La salud de la copia de seguridad se ve bien.",
@@ -236,13 +266,11 @@
     "cancel": "Cancelar",
     "runBackups": "Ejecutar copias de seguridad",
     "overdueShown": "Se muestran {{shown}} de {{total}} dispositivos atrasados.",
+    "overdueSeeAll": "Ver todos",
+    "overdueAllTitle": "Dispositivos atrasados",
     "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
-    "runOverdueTitle": "¿Ejecutar las copias de seguridad atrasadas?",
-    "runOverdueMessage": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
-    "runOverdueMessage_one": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivo. Se omite si está sin conexión o ya ejecuta un respaldo.",
-    "runOverdueMessage_other": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
-    "runOverdueCut": "Hay {{total}} dispositivos atrasados. Solo se inician los que aparecen en esta página.",
+    "runOverdueUnread": "Breeze no pudo leer qué dispositivos están atrasados. No se inició ningún respaldo.",
     "overdueUnknown": "Breeze no pudo comprobar qué dispositivos están atrasados. Esto no significa que no haya ninguno.",
     "attentionUnknown": "Breeze no pudo comprobar si hay problemas de copia de seguridad. Esto no significa que no los haya.",
     "attentionPartial": "No se pudieron hacer algunas comprobaciones. Puede haber más problemas de los que muestra esta lista.",
@@ -252,6 +280,31 @@
       "started_one": "Se inició {{count}} trabajo de copia de seguridad.",
       "started_other": "Se iniciaron {{count}} trabajos de copia de seguridad.",
       "noneStarted": "No se inició ningún trabajo de copia de seguridad.",
+      "noneOverdue": "Ya no hay ningún dispositivo atrasado.",
+      "noneReady": "Ningún dispositivo atrasado puede iniciar un respaldo ahora: cada uno está sin conexión, ya ejecuta un respaldo o no tiene una configuración de respaldo utilizable.",
+      "overdueDevices": "Dispositivos atrasados: {{started}} iniciados, {{refused}} rechazados, {{unknown}} sin confirmar.",
+      "overdueDevicesEnded": "Dispositivos atrasados: {{started}} iniciados, {{refused}} rechazados, {{unknown}} sin confirmar, {{notSent}} sin enviar.",
+      "overdueLeft": "{{count}} dispositivos atrasados más no formaron parte de esta ejecución.",
+      "overdueLeft_one": "{{count}} dispositivo atrasado más no formó parte de esta ejecución.",
+      "overdueLeft_other": "{{count}} dispositivos atrasados más no formaron parte de esta ejecución.",
+      "partly": "{{count}} dispositivos se iniciaron solo en parte:",
+      "partly_one": "{{count}} dispositivo se inició solo en parte:",
+      "partly_other": "{{count}} dispositivos se iniciaron solo en parte:",
+      "progress": "Iniciando respaldos: {{done}} de {{total}} dispositivos.",
+      "keepOpen": "Mantenga abierta y visible esta pestaña del navegador hasta que termine la ejecución.",
+      "stop": "Detener",
+      "stopping": "Deteniendo…",
+      "ended": {
+        "stopped": "Se detuvo la ejecución.",
+        "timeUp": "La ejecución terminó a los diez minutos.",
+        "outage": "La ejecución terminó porque el servidor no respondió varias veces seguidas.",
+        "signedOut": "La ejecución terminó antes de tiempo porque no se pudo confirmar su sesión. Vuelva a iniciar sesión para iniciar el resto.",
+        "sessionPending": "La ejecución terminó antes de tiempo porque en este momento no se pudo renovar su sesión. Vuelva a intentarlo en breve para iniciar el resto.",
+        "mfa": "La ejecución terminó antes de tiempo porque iniciar respaldos requiere autenticación multifactor (MFA) en esta sesión."
+      },
+      "unknown": "No hubo respuesta para {{count}} dispositivos; es posible que sus respaldos se hayan iniciado:",
+      "unknown_one": "No hubo respuesta para {{count}} dispositivo; es posible que su respaldo se haya iniciado:",
+      "unknown_other": "No hubo respuesta para {{count}} dispositivos; es posible que sus respaldos se hayan iniciado:",
       "notStartedHeading": "No iniciados:",
       "group": "{{reason}}: {{count}}",
       "more": "y {{count}} más",
@@ -265,11 +318,22 @@
         "request_failed": "La solicitud falló",
         "seed_not_due": "La siguiente parte de la primera copia de seguridad aún no corresponde"
       },
-      "leftOutHeading": "Quedan fuera:",
-      "overdueNotStarted": "{{count}} dispositivos atrasados no se iniciaron.",
-      "overdueNotStarted_one": "{{count}} dispositivo atrasado no se inició.",
-      "overdueNotStarted_other": "{{count}} dispositivos atrasados no se iniciaron.",
-      "overdueNotListed": "{{count}} de ellos no están en la lista de esta página. Puede iniciar su copia de seguridad desde la página del dispositivo."
+      "leftOutHeading": "Quedan fuera:"
+    },
+    "showRecent": "Mostrar recientes",
+    "viewAll": "Ver todos",
+    "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
+    "setUpBackup": "Configurar copias de seguridad",
+    "success": "Correcto",
+    "failing": {
+      "partial": "La última copia de seguridad se completó solo en parte",
+      "fileErrors": "La última copia de seguridad se completó con errores de archivos",
+      "failures_one": "{{count}} copia de seguridad fallida",
+      "failures_other": "{{count}} copias de seguridad fallidas seguidas",
+      "unsuccessful_one": "{{count}} copia de seguridad sin éxito",
+      "unsuccessful_other": "{{count}} copias de seguridad sin éxito seguidas",
+      "lastUnsuccessful": "Último intento sin éxito: {{date}}",
+      "completedAt": "Terminado: {{date}}"
     }
   },
   "backupVerificationOverview": {
@@ -328,6 +392,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Cargando datos de copia de seguridad...",
     "noBackupConfigured": "No hay copia de seguridad configurada",
+    "statusLoadFailed": "No se pudo leer el estado de respaldo de este dispositivo.",
+    "seedingLoadFailed": "No se pudo leer el progreso de la copia inicial por etapas de este dispositivo.",
+    "statusUnknownRunBackup": "El estado de respaldo es desconocido. Vuelva a leerlo antes de iniciar un respaldo.",
     "assignABackupPolicyToProtectThisDevice": "Asigne una política de respaldo para proteger este dispositivo.",
     "lastBackup": "Última copia de seguridad",
     "lastBackupEnded": "finalizó {{time}}",
@@ -345,7 +412,8 @@
     "backupsStartOnlyWhenOnline": "Las copias de seguridad solo comienzan cuando el estado del dispositivo es En línea. Vuelve a intentarlo entonces.",
     "fullLog": "Registro completo",
     "refresh": "Actualizar",
-    "jobHistory": "Historial de Trabajo",
+    "jobHistory": "Historial de trabajos",
+    "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
     "type": "Tipo",
     "status": "Estado",
     "started": "Iniciado",
@@ -361,10 +429,10 @@
     "lastBackupCompletedWithWarnings": "La última copia de seguridad se completó con advertencias",
     "warningLabel": "Advertencia",
     "lastBackupCompletedWithErrors": "La última copia de seguridad se completó con errores",
-    "writer": "Escritor",
     "state": "Estado",
     "noVssWriterDetailsWereReportedForThe": "No se informaron detalles del escritor VSS para la última copia de seguridad.",
     "restorePoints": "Puntos de restauración",
+    "restorePointsLoadFailed": "No se pudieron leer los puntos de restauración.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Administre la protección de instantáneas para este dispositivo sin salir del registro del dispositivo.",
     "restorePoint": "punto de restauración",
     "legalHold": "Retención legal",
@@ -405,13 +473,15 @@
     "filesScanned": "Archivos analizados: {{files}}",
     "filesChecked": "Archivos comprobados: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Enviado al dispositivo, esperando a que comience",
+      "waiting_for_device": "Esperando a que el dispositivo se conecte",
       "queued_on_device": "Esperando a que termine otro respaldo en este dispositivo",
       "waiting_for_previous_run": "Esperando a que se libere una ejecución interrumpida",
       "checking": "Comprobando datos ya subidos",
       "resuming": "Reanudando un respaldo interrumpido",
       "scanning": "Analizando archivos",
-      "backing_up": "Respaldando"
+      "backing_up": "Respaldando",
+      "waiting_for_turn": "Esperando su turno",
+      "sent": "Enviado al dispositivo, esperando a que comience"
     },
     "activeJobs": {
       "title": "Respaldo en curso",
@@ -427,7 +497,37 @@
         "mssql": "Respaldo de SQL Server",
         "hyperv": "Respaldo de Hyper-V"
       }
-    }
+    },
+    "protectionWords": {
+      "legalHoldProvider": "Retención legal + inmutabilidad del proveedor",
+      "legalHoldApp": "Retención legal + inmutabilidad de la aplicación",
+      "provider": "Inmutabilidad del proveedor",
+      "app": "Inmutabilidad de la aplicación",
+      "application": "Inmutabilidad de la aplicación",
+      "standard": "Retención estándar",
+      "fromPolicy": "Heredada de la política de copia de seguridad",
+      "manually": "Aplicada manualmente",
+      "worm": "WORM aplicado por el proveedor",
+      "appCleanup": "Protección contra la limpieza en la aplicación",
+      "providerLock": "Bloqueo del proveedor",
+      "appLock": "Bloqueo de la aplicación",
+      "working": "Procesando...",
+      "applyHold": "Aplicar retención legal",
+      "extend": "Ampliar la inmutabilidad",
+      "apply": "Aplicar inmutabilidad",
+      "holdApplied": "Retención legal aplicada al punto de restauración seleccionado.",
+      "holdReleased": "Retención legal retirada del punto de restauración seleccionado.",
+      "immutabilityApplied": "Inmutabilidad aplicada al punto de restauración seleccionado: {{kind}}.",
+      "immutabilityExtended": "Inmutabilidad ampliada para el punto de restauración seleccionado: {{kind}}.",
+      "immutabilityReleased": "Inmutabilidad de la aplicación retirada del punto de restauración seleccionado.",
+      "updateFailed": "No se pudo actualizar la protección del punto de restauración"
+    },
+    "cancelJobFailed": "No se pudo cancelar el trabajo",
+    "noJobsYet": "Aún no hay trabajos. La primera copia de seguridad se ejecutará a la próxima hora programada.",
+    "noJobs": "No hay trabajos registrados.",
+    "writer": "Escritor",
+    "lastBackupCancelled": "La última copia de seguridad se canceló",
+    "lastBackupSkipped": "La última copia de seguridad programada se omitió"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Cargando estado de la bóveda...",
@@ -445,7 +545,12 @@
     "snapshot": "instantánea",
     "stored": "almacenado",
     "snapshotCount_one": "instantánea {{count}} almacenada",
-    "snapshotCount_other": "instantáneas {{count}} almacenadas"
+    "snapshotCount_other": "instantáneas {{count}} almacenadas",
+    "types": {
+      "local": "Disco local",
+      "usb": "USB",
+      "smb": "Recurso compartido de red (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Cargando claves de cifrado...",
@@ -459,7 +564,8 @@
     "unavailableNotice": "Las claves de cifrado del lado del cliente aún no están disponibles. Las claves que aparecen aquí no se usan para cifrar ninguna copia de seguridad.",
     "providerEncryptionNote": "Hoy, las copias de seguridad las cifra en reposo el proveedor de almacenamiento, cuando el destino lo admite (cifrado del lado del servidor de Amazon S3).",
     "statusActive": "Activa",
-    "statusInactive": "Inactiva"
+    "statusInactive": "Inactiva",
+    "loadFailed": "No se pudieron cargar las claves de cifrado"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Cargando máquinas virtuales Hyper-V...",
@@ -481,7 +587,7 @@
     "filterByState": "Filtrar por estado",
     "allStates": "Todos los estados",
     "running": "En ejecución",
-    "off": "Apagado",
+    "off": "Desactivado",
     "saved": "Guardado",
     "paused": "En pausa",
     "filterByHost": "Filtrar por anfitrión",
@@ -496,7 +602,7 @@
     "warnings": "Advertencias",
     "actions": "Acciones",
     "noVmsMatchYourFilters": "Ninguna máquina virtual coincide con sus filtros.",
-    "on": "En",
+    "on": "Activado",
     "passThrough": "paso a través",
     "manage": "Administrar",
     "checkpoints": "Puntos de control",
@@ -508,7 +614,12 @@
     "stateNotRefreshed": "Después de una acción no se pudo leer el nuevo estado del host. La tabla sigue mostrando el estado de la hora indicada al lado. Ejecute una detección para actualizarlo.",
     "discoveryUnreadable": "El host respondió, pero no se pudo leer su lista de máquinas virtuales. La tabla no se actualizó.",
     "discoveryFailed": "La detección falló. Inténtelo de nuevo.",
-    "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó."
+    "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó.",
+    "earlyAccess": "La copia de seguridad y la restauración de VM de Hyper-V están en acceso anticipado. La exportación, la importación y la gestión de puntos de control funcionan, pero es posible que no cubran todas las configuraciones de VM.",
+    "vmState": {
+      "starting": "Iniciando",
+      "stopping": "Deteniendo"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Controles de energía",
@@ -560,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Los controles de finalización de la migración están ocultos hasta que el backend los admita de extremo a extremo.",
     "host": "Host:",
     "backgroundSync": "Sincronización en segundo plano",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Los controles de finalización de la migración permanecen ocultos hasta que el backend admita un comando de finalización real."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Los controles de finalización de la migración permanecen ocultos hasta que el backend admita un comando de finalización real.",
+    "booting": "Iniciando"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Cargando instancias de SQL Server...",
@@ -587,6 +699,29 @@
     "actions": "Acciones",
     "noInstancesMatchYourSearch": "Ninguna instancia coincide con su búsqueda.",
     "backupChains": "Cadenas de respaldo",
+    "chains": {
+      "noneYet": "Aún no hay ninguna cadena de respaldo. La primera copia de seguridad completa de una base de datos inicia una.",
+      "unknownDatabase": "Base de datos desconocida",
+      "health": {
+        "active": "Sin interrupciones registradas",
+        "broken": "Interrumpida"
+      },
+      "continuity": {
+        "missing_full_backup": "No hay una copia de seguridad completa en la que se basen las posteriores. Ejecute una copia completa para empezar de nuevo.",
+        "database_backup_lsn_mismatch": "Una copia diferencial no corresponde a la copia completa de la cadena, por lo que las diferenciales posteriores no se basan en ella. Las copias de registro no se ven afectadas. Ejecute una copia completa para iniciar una cadena nueva."
+      },
+      "fullBackupKept": "La copia completa de la cadena se conserva hasta la siguiente copia completa.",
+      "activeMeaning": "“Sin interrupciones registradas” solo significa que Breeze no registró ninguna interrupción. No comprueba que cada copia posterior a la completa siga almacenada.",
+      "inUse": "Activa",
+      "notInUse": "No activa",
+      "lastBackup": "Última copia de seguridad",
+      "lastFullBackup": "Última copia de seguridad completa",
+      "noFullBackup": "No hay ninguna copia completa almacenada",
+      "notKnown": "Se desconoce",
+      "latestBackups": "Copias de seguridad más recientes",
+      "latestBackupsLimit": "Copias de seguridad más recientes, {{limit}} como máximo",
+      "noBackups": "No se encontraron copias de seguridad almacenadas para esta cadena."
+    },
     "discover": "Descubrir",
     "database": "Base de datos",
     "recoveryModel": "Modelo de recuperación",
@@ -601,6 +736,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "No llegó respuesta para {{name}}, por lo que no se sabe si la copia de seguridad se inició. La lista se leyó de nuevo.",
     "backupUnknownUnread": "No llegó respuesta para {{name}}, por lo que no se sabe si la copia de seguridad se inició. La lista no se pudo leer de nuevo.",
+    "backupNotSent": "La copia de seguridad nunca se envió al dispositivo, por lo que no se ejecutó.",
+    "backupJobNamed": "El trabajo de copia de seguridad es {{job}}.",
+    "viewBackupJobs": "Ver trabajos de copia de seguridad",
     "discoveryFailed": "Falló la detección de SQL Server. Inténtelo de nuevo.",
     "discoveryUnreadable": "La detección se ejecutó, pero Breeze no pudo leer el resultado del dispositivo. La lista no se actualizó.",
     "discoveryNotStored": "La detección se ejecutó, pero Breeze no pudo guardar el resultado. La lista no se actualizó.",
@@ -610,7 +748,8 @@
     "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
     "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó.",
     "discoveryUnknown": "No llegó respuesta, por lo que el resultado no se conoce. La lista se leyó de nuevo.",
-    "discoveryUnknownUnread": "No llegó respuesta, por lo que el resultado no se conoce. No se pudo leer la lista de nuevo."
+    "discoveryUnknownUnread": "No llegó respuesta, por lo que el resultado no se conoce. No se pudo leer la lista de nuevo.",
+    "earlyAccess": "La copia de seguridad de SQL Server está en acceso anticipado. La detección y las cadenas de copias funcionan, pero la recuperación todavía requiere usar la API directamente o la intervención de un operador."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Cargando herramientas de arranque de recuperación...",
@@ -838,7 +977,22 @@
     "cancelRestoreMessage": "La restauración se detiene. Los archivos que ya se escribieron permanecen en el dispositivo, por lo que lo restaurado puede estar incompleto.",
     "keepRestoreRunning": "Dejar que continúe",
     "historyLoadFailed": "No se pudo leer el historial de restauraciones, así que Breeze no puede decir cuáles se ejecutaron.",
-    "filesLoadFailed": "No se pudieron leer los archivos de esta carpeta."
+    "filesLoadFailed": "No se pudieron leer los archivos de esta carpeta.",
+    "noSnapshotSelected": "Ninguna instantánea seleccionada",
+    "earlyAccess": "La restauración de archivos con carpeta intermedia y rutas seleccionadas está en acceso anticipado. Es posible reanudar restauraciones interrumpidas, pero no se ha probado a fondo.",
+    "steps": {
+      "snapshot": "Seleccionar instantánea",
+      "files": "Seleccionar archivos",
+      "review": "Revisar"
+    },
+    "up": "Subir",
+    "loadMore": "Cargar más",
+    "loadingContents": "Cargando el contenido de la instantánea...",
+    "noFiles": "No hay archivos disponibles para esta instantánea.",
+    "alternatePathReview": "Ruta alternativa: {{path}}",
+    "noPathEntered": "(sin indicar)",
+    "startRestore": "Iniciar restauración",
+    "startFailed": "No se pudo iniciar la restauración"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",
@@ -899,7 +1053,8 @@
     "figuresFailed": "No se pudieron cargar las cifras del SLA.",
     "configsFailed": "No se pudieron cargar las configuraciones de SLA.",
     "eventsFailed": "No se pudieron cargar los eventos de incumplimiento.",
-    "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo."
+    "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo.",
+    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -976,7 +1131,7 @@
     "verifyTheRestoreConfigurationBeforeStarting": "Verifique la configuración de restauración antes de comenzar.",
     "snapshot": "Instantánea",
     "targetHost": "Anfitrión objetivo",
-    "vmSpecs": "VM Especificaciones",
+    "vmSpecs": "Especificaciones de la VM",
     "cpu": "CPU,",
     "mbRam": "MB RAM,",
     "gbDisk": "GB Disco",
@@ -986,7 +1141,9 @@
     "rebuildEngine": "Motor de reconstrucción",
     "manualAttachNote": "Conecte el VHDX a una VM de Hyper-V manualmente. Breeze crea la VM por usted solo cuando una instantánea de Windows se reconstruye en un host Windows con un nombre de VM indicado.",
     "hypervVmNote": "Breeze crea la VM de Hyper-V \"{{vmName}}\" en el host de reconstrucción en cuanto se valida la imagen.",
-    "newIdentityNote": "La imagen reconstruida siempre recibe una identidad de máquina nueva y nunca retoma la identidad del dispositivo original."
+    "newIdentityNote": "La imagen reconstruida siempre recibe una identidad de máquina nueva y nunca retoma la identidad del dispositivo original.",
+    "noneSelected": "Nada seleccionado",
+    "noOutputPath": "Sin indicar"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Especificaciones de VM",
@@ -1055,7 +1212,21 @@
     "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración.",
     "noRestoreModeAvailable": "Esta instantánea no se puede restaurar como VM. Solo está disponible el motor de reconstrucción, que necesita una instantánea de equipo completo marcada como restaurable en bare metal. Elija una de esas instantáneas.",
     "snapshotsLoadFailed": "No se pudieron cargar las instantáneas.",
-    "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada."
+    "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada.",
+    "snapshotNotVmRestorable": "Esta copia de seguridad no puede convertirse en una máquina virtual. Elige una copia de archivos o de imagen del sistema.",
+    "noSuitableBackup": "Ninguna de estas copias de seguridad puede restaurarse como máquina virtual.",
+    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
+    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
+    "chooseASnapshotToContinue": "Elige una instantánea para continuar.",
+    "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
+    "chooseARebuildHostToContinue": "Elige un host de reconstrucción para continuar.",
+    "enterAnOutputPathToContinue": "Introduce la ruta de salida para continuar.",
+    "allDevices": "Todos los dispositivos",
+    "earlyAccess": "La restauración de copias de seguridad como VM de Hyper-V y el arranque instantáneo están en acceso anticipado. Estas funciones crean VM nuevas a partir de copias a nivel de archivo y pueden requerir la instalación manual de controladores en algunas configuraciones de hardware.",
+    "startFullRestore": "Iniciar restauración completa",
+    "startInstantBoot": "Iniciar arranque instantáneo",
+    "fullRestoreStarted": "La restauración de la VM se inició.",
+    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1100,7 +1271,15 @@
     "deactivated": "Bóveda desactivada. El dispositivo deja de copiar en ella cuando recibe el cambio.",
     "activate": "Activar",
     "activated": "Bóveda activada. Un dispositivo usa una sola bóveda a la vez: la activa que se agregó más recientemente.",
-    "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo."
+    "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo.",
+    "earlyAccess": "Las bóvedas locales (disco local/USB) están en acceso anticipado. La sincronización, la retención y la restauración alternativa funcionan, pero no se han probado con todas las configuraciones de almacenamiento. Los recursos compartidos de red no se admiten como bóvedas.",
+    "state": {
+      "syncing": "Sincronizando",
+      "completed": "Terminado",
+      "failed": "Fallido",
+      "never": "Nunca sincronizado"
+    },
+    "smbUnsupported": "SMB (no compatible)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Cargando recuperación ante desastres...",
@@ -1672,7 +1851,8 @@
     "legalHold": "La limpieza de retención está bloqueada por la retención legal de esta instantánea.",
     "policyLegalHold": "La limpieza de retención está bloqueada por una retención legal establecida en una política que se aplica a este dispositivo. Liberar la retención solo en esta instantánea no la levanta.",
     "immutable": "La limpieza de retención está bloqueada por la ventana de inmutabilidad de esta instantánea.",
-    "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento porque es el último punto de restauración de este dispositivo y configuración.",
+    "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento para que siempre haya un punto de restauración para este dispositivo y esta configuración.",
+    "lastComplete": "La retención conserva esta instantánea después de su vencimiento hasta que una copia de seguridad completa más reciente, creada por una política de copia de seguridad, pueda reemplazarla o hasta que ninguna política de copia de seguridad cubra estos datos.",
     "unknown": "La limpieza de retención está bloqueada actualmente para esta instantánea."
   },
   "restoreStartUnknown": {
@@ -1686,5 +1866,45 @@
     "confirmVm": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda crea otra vez la máquina virtual o su archivo de disco y puede sobrescribir lo que escribió la primera.",
     "confirm": "Permitir otra restauración",
     "waiting": "Esperando la respuesta de la restauración de {{device}} iniciada el {{time}}. Hasta entonces no se puede iniciar aquí otra restauración."
+  },
+  "recordStatus": {
+    "checkpointed": "Con punto de control",
+    "completed": "Completada",
+    "running": "En curso",
+    "failed": "Fallida",
+    "partial": "Parcial",
+    "completed_with_errors": "Completada con errores",
+    "pending": "Pendiente",
+    "cancelled": "Cancelada",
+    "passed": "Superada",
+    "syncing": "Sincronizando",
+    "never": "Nunca sincronizada",
+    "stable": "Estable",
+    "waiting": "En espera",
+    "unknown": "Desconocido"
+  },
+  "stats": {
+    "total_backups": "Trabajos totales",
+    "snapshots": "Instantáneas",
+    "success_rate": "Tasa de éxito (24 h)",
+    "devices_covered": "Dispositivos con punto de restauración",
+    "storage_used": "Almacenamiento usado"
+  },
+  "snapshotCards": {
+    "shown": "Mostrando {{shown}} de {{total}}",
+    "showMore": "Mostrar más"
+  },
+  "backupTabs": {
+    "overview": "Resumen",
+    "verification": "Verificación",
+    "profiles": "Perfiles",
+    "restore": "Restaurar",
+    "vault": "Bóveda",
+    "sla": "SLA",
+    "encryption": "Cifrado"
+  },
+  "verificationTypes": {
+    "integrity": "Verificación de integridad",
+    "test_restore": "Restauración de prueba"
   }
 }

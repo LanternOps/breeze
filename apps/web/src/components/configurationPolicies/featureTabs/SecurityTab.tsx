@@ -146,7 +146,7 @@ export default function SecurityTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "security");
   };
   // Revert = delete the child's own override link, falling back to the
@@ -154,7 +154,7 @@ export default function SecurityTab({
   // remove path, so the detail page's own featureLinks state doesn't go stale.
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "security");
   };
   return (

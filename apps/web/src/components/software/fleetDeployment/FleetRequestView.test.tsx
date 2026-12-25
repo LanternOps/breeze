@@ -37,7 +37,8 @@ describe('FleetRequestView', () => {
     expect(screen.getByTestId('fleet-request-deployment-d2')).toHaveTextContent('Failed');
     expect(screen.getByTestId('fleet-request-deployment-d3')).toHaveTextContent('In progress');
     fireEvent.click(screen.getByTestId('fleet-request-deployment-d3'));
-    expect(onSelect).toHaveBeenCalledWith('d3');
+    // With its organization: the deployment can only be read in it.
+    expect(onSelect).toHaveBeenCalledWith('d3', 'o2');
   });
 
   it('says so when the request is not found, and offers a retry on a failed read', async () => {

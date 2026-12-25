@@ -33,7 +33,7 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 | Held versions | A hand-written table without search, sorting or paging (F20). Its first load has a Retry; a later refresh has none (F16). |
 | Vendor updates | The shared device list. Loading, error with a retry, pending and organization required are all built. Shown only while the server has the feature on. |
 | Jobs | A hand-written table; no organization is named and nothing can be filtered (F8, F9, F14, F17, F21, F22). |
-| Missing apps | The shared device list with a fixed filter. The actions on a missing app are only on the device (F18). |
+| Missing apps | The shared device list with a fixed filter. |
 | Update rings | A hand-written table with its own search and pages, for partner users only (F2, F15, F19). |
 
 ## Shared faults
@@ -59,7 +59,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: The error is drawn only on the Update rings tab (`components/patches/PatchesPage.tsx:969-979`); the selector gets no error (`:942-947`), and the drawer reads an empty list as "none" (`components/patches/PatchDetailsDrawer.tsx:115-116`, rings passed at `components/patches/PatchesPage.tsx:1093-1097`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
-- Fix: pass the read error to the selector and the drawer, and draw the shared error state with Retry. Filed: . Fixed: .
+- Fix: pass the read error to the selector and the drawer, and draw the shared error state with Retry. Filed: . Fixed: #15225.
 
 ### F3. Approving or declining many patches starts on the first click, while approving one patch asks first and says that it covers every organization.
 - Rule: 9. Mark: Partial.
@@ -87,7 +87,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/PatchesPage.tsx:1091-1098` hands the drawer nothing, and the drawer then draws nothing (`components/patches/PatchDetailsDrawer.tsx:87`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: open the drawer with a "not found" state, as the job drawer has. Filed: . Fixed: .
+- Fix: open the drawer with a "not found" state, as the job drawer has. Filed: . Fixed: #15225.
 
 ### F7. Search, severity, status, OS, source, sort, page and the chosen ring are lost on reload and are not in a link.
 - Rule: 12. Mark: Partial.
@@ -129,14 +129,14 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: One text for both cases: `components/patches/PatchList.tsx:849-854` and `:919-924`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared states: "no patches yet, run a scan" and "nothing matches, clear the filters". Filed: . Fixed: .
+- Fix: the shared states: "no patches yet, run a scan" and "nothing matches, clear the filters". Filed: . Fixed: #15225.
 
 ### F13. The number of devices behind a patch opens a small popup of names; those devices cannot be selected or installed on together, or opened as a list.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/patches/PatchDevicesPopover.tsx:157-229`; used at `components/patches/PatchList.tsx:498-505`, verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: open the Compliance tab filtered to the patch. The device list needs a "missing patch X" filter for that. Filed: . Fixed: .
+- Fix: open the Compliance tab filtered to the patch. The device list needs a "missing patch X" filter for that. Filed: . Fixed: #15257.
 
 ### F14. The devices behind a patch and in a job are drawn as rows of their own, without the columns, status chip or menu of the device list.
 - Rule: 1. Mark: Partial.
@@ -157,7 +157,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/PatchComplianceDeviceList.tsx:268-272`; `components/patches/HeldVersionsTab.tsx:159-161`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared error state. Filed: . Fixed: .
+- Fix: the shared error state. Filed: . Fixed: #15225.
 
 ### F17. In a patch job the device names and patch titles are plain text, so the technician looks up each failed device by hand.
 - Rule: 2. Mark: Partial.
@@ -171,7 +171,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/MissingAppsTab.tsx:19-24` says where they live, and the mount passes no actions (`:32-45`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: pass them as page actions for a row and for ticked rows. Filed: . Fixed: .
+- Fix: pass them as page actions for a row and for ticked rows. Filed: . Fixed: #15257.
 
 ### F19. The update ring editor, with well over ten fields and a list of overrides, is a dialog; it cannot be linked.
 - Rule: 14. Mark: Partial.

@@ -149,7 +149,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
     render(<PasswordPolicyPage />);
     const pill = within(await table()).getByTestId(`password-compliant-${uuid(9)}`);
     expect(pill).toHaveTextContent(/^Unknown$/);
-    expect(pill.className).toContain('slate');
+    expect(pill.className).toContain('bg-muted');
   });
 
   it('no compliance percentage when no device was measured', async () => {
@@ -192,7 +192,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
     expect(within(drawer).getByText('host-2')).toBeInTheDocument();
     expect(within(drawer).getAllByTestId(/^password-check-/).map((r) => r.textContent)).toEqual([
       'Minimum lengthFail612',
-      'ComplexityPass--',
+      'ComplexityPassNot reportedNot reported',
       // A setting the agent did not read is Unknown, not Fail.
       'LockoutUnknownUnknown1-5',
     ]);

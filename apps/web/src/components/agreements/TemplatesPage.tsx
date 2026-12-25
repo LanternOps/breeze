@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { FileText, Plus } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import ReadFailed from '../shared/ReadFailed';
@@ -15,6 +15,7 @@ import {
   listContractTemplates,
   createContractTemplate,
   archiveContractTemplate,
+  restoreContractTemplate,
   type ContractTemplateWithLatest,
   type TemplateOwnerScope,
 } from '../../lib/api/contractTemplates';
@@ -40,8 +41,8 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { scope, partnerId } = getJwtClaims();
-  const isPartnerScope = scope === 'partner' && !!partnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
@@ -112,14 +113,15 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   // /agreements/templates/new renders this list with the create dialog already
   // open — openDialog resets every field, so this is exactly the "New" button.
-  // Deliberately keyed on `openCreate` alone: openDialog is recreated every
-  // render and re-running this on identity change would reopen the dialog the
-  // user just dismissed.
-  const openCreateRef = useRef(openCreate);
-  openCreateRef.current = openCreate;
+  // It opens once, when the scope is known: the owner's default follows from it,
+  // and a second run would reopen the dialog the user just dismissed.
+  const createPending = useRef(openCreate);
+  const scopeKnown = jwt.status === 'resolved';
   useEffect(() => {
-    if (openCreateRef.current) openDialog();
-  }, []);
+    if (!createPending.current || !scopeKnown) return;
+    createPending.current = false;
+    openDialog();
+  }, [scopeKnown]);
 
   const submitCreate = async () => {
     const name = formName.trim();
@@ -169,6 +171,32 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
       await load();
     } catch (err) {
       if (reportActionError(err, t('contracts.templatesTab.archiveError'))) await load();
+    }
+  };
+
+  // The templates that are being restored: a second press sends nothing.
+  const restoringRef = useRef(new Set<string>());
+  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
+  const restore = async ({ id, name }: { id: string; name: string }) => {
+    if (restoringRef.current.has(id)) return;
+    restoringRef.current.add(id);
+    setRestoring(new Set(restoringRef.current));
+    try {
+      await runAction({
+        request: () => restoreContractTemplate(id),
+        errorFallback: t('contracts.templatesTab.restoreError'),
+        successMessage: t('contracts.templatesTab.restoreSuccess', { name }),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
+        onUnauthorized: UNAUTHORIZED,
+      });
+      await load();
+    } catch (err) {
+      const stale = err instanceof ActionError && err.status === 409; // restored by someone else
+      if (reportActionError(err, t('contracts.templatesTab.restoreError')) || stale) await load();
+    } finally {
+      restoringRef.current.delete(id);
+      setRestoring(new Set(restoringRef.current));
     }
   };
 
@@ -288,6 +316,18 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
                       >
                         {t('contracts.templatesTab.archive')}
+                      </button>
+                    )}
+                    {tpl.status === 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => void restore({ id: tpl.id, name: tpl.name })}
+                        disabled={restoring.has(tpl.id)}
+                        aria-label={t('contracts.templatesTab.restoreNamed', { name: tpl.name })}
+                        data-testid="contract-template-restore"
+                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                      >
+                        {t('contracts.templatesTab.restore')}
                       </button>
                     )}
                   </td>

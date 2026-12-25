@@ -121,7 +121,8 @@
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
     "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running.",
-    "tabsNeedOrganization": "The table above covers all organizations. Snapshots, restores, SQL Server, Hyper-V, vaults, SLA and the other backup tabs work for one organization at a time. Choose one to open them."
+    "tabsNeedOrganization": "The table above covers all organizations. Snapshots, restores, SQL Server, Hyper-V, vaults, SLA and the other backup tabs work for one organization at a time. Choose one to open them.",
+    "tabNeedsOrganization": "The {{tab}} tab works for one organization at a time. Choose one to open it."
   },
   "backupJobList": {
     "loadingBackupJobs": "Loading backup jobs...",
@@ -156,7 +157,6 @@
     "failedToCancelJob": "The job could not be cancelled",
     "notStoppable": "Only queued and running jobs can be stopped",
     "viewDetails": "View details",
-    "stopManyTitle": "Stop {{count}} backup jobs?",
     "stopManyMessage": "{{count}} queued or running backup jobs will be stopped. Jobs that already finished are left as they are.",
     "jobDetailsTitle": "Backup job on {{device}}",
     "bulkCode": {
@@ -188,7 +188,27 @@
     "failedCount_other": "{{count}} failed",
     "failedFilesTooltip": "Files that failed during this backup",
     "filesNotBackedUp_one": "{{count}} file not backed up",
-    "filesNotBackedUp_other": "{{count}} files not backed up"
+    "filesNotBackedUp_other": "{{count}} files not backed up",
+    "kind": {
+      "file": "Files",
+      "system_image": "System image",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "System state"
+    },
+    "trigger": {
+      "scheduled": "Scheduled",
+      "manual": "Started by hand",
+      "incremental": "Incremental"
+    },
+    "stopTitle_one": "Stop {{count}} backup job?",
+    "stopTitle_other": "Stop {{count}} backup jobs?",
+    "stopOneMessage": "The queued or running backup of {{device}} will be stopped.",
+    "stopped_one": "{{formatted}} stopped",
+    "stopped_other": "{{formatted}} stopped",
+    "stoppedOf": "{{stopped}} of {{total}} stopped",
+    "alreadyStopped": "Already stopped",
+    "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",
@@ -213,6 +233,16 @@
     "allDevicesAreOnScheduleNothingOverdue": "All devices are on schedule. Nothing overdue.",
     "lastBackup": "Last backup",
     "runOverdueBackups": "Run overdue backups",
+    "runOverdueTitle": "Start a backup on {{count}} overdue devices that are online?",
+    "runOverdueTitle_one": "Start a backup on {{count}} overdue device that is online?",
+    "runOverdueTitle_other": "Start a backup on {{count}} overdue devices that are online?",
+    "runOverdueTitleFirst": "Start a backup on {{shown}} of the {{total}} overdue devices that are online?",
+    "runOverdueMessage": "Breeze tries to start a backup now on each of these devices, those overdue the longest first. A device that goes offline before its turn is skipped.",
+    "runOverdueApart": "Not part of this run: {{offline}} offline, {{running}} already running a backup.",
+    "runOverdueBlocked": "{{count}} overdue devices have no usable backup configuration.",
+    "runOverdueBlocked_one": "{{count}} overdue device has no usable backup configuration.",
+    "runOverdueBlocked_other": "{{count}} overdue devices have no usable backup configuration.",
+    "runOverdueChanged": "The number of devices that can start changed after the question was opened. No backup has been started yet.",
     "attentionNeeded": "Attention Needed",
     "alertsForBackupPerformanceAndCoverage": "Alerts for backup performance and coverage.",
     "noActiveAlertsBackupHealthLooksGood": "No active alerts. Backup health looks good.",
@@ -236,13 +266,11 @@
     "cancel": "Cancel",
     "runBackups": "Run backups",
     "overdueShown": "Showing {{shown}} of {{total}} overdue devices.",
+    "overdueSeeAll": "See all",
+    "overdueAllTitle": "Overdue devices",
     "attentionShown": "Showing {{shown}} of {{total}} alerts.",
     "attentionShownAtLeast": "Showing {{shown}} of at least {{total}} alerts.",
-    "runOverdueTitle": "Run overdue backups?",
-    "runOverdueMessage": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
-    "runOverdueMessage_one": "Breeze tries to start a backup now on {{count}} device. It is skipped if it is offline or already running a backup.",
-    "runOverdueMessage_other": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
-    "runOverdueCut": "{{total}} devices are overdue. Only the ones listed on this page are started.",
+    "runOverdueUnread": "Breeze could not read which devices are overdue. No backup was started.",
     "overdueUnknown": "Breeze could not check which devices are overdue. This does not mean that nothing is overdue.",
     "attentionUnknown": "Breeze could not check for backup problems. This does not mean that there are none.",
     "attentionPartial": "Some checks could not be made. There may be more problems than this list shows.",
@@ -252,6 +280,31 @@
       "started_one": "{{count}} backup job started.",
       "started_other": "{{count}} backup jobs started.",
       "noneStarted": "No backup job was started.",
+      "noneOverdue": "No device is overdue any more.",
+      "noneReady": "No overdue device can start a backup now: each is offline, already runs a backup, or has no usable backup configuration.",
+      "overdueDevices": "Overdue devices: {{started}} started, {{refused}} refused, {{unknown}} not known.",
+      "overdueDevicesEnded": "Overdue devices: {{started}} started, {{refused}} refused, {{unknown}} not known, {{notSent}} not sent.",
+      "overdueLeft": "{{count}} more overdue devices were not part of this run.",
+      "overdueLeft_one": "{{count}} more overdue device was not part of this run.",
+      "overdueLeft_other": "{{count}} more overdue devices were not part of this run.",
+      "partly": "{{count}} devices started only in part:",
+      "partly_one": "{{count}} device started only in part:",
+      "partly_other": "{{count}} devices started only in part:",
+      "progress": "Starting backups: {{done}} of {{total}} devices.",
+      "keepOpen": "Keep this browser tab open and in view until the run has ended.",
+      "stop": "Stop",
+      "stopping": "Stopping…",
+      "ended": {
+        "stopped": "The run was stopped.",
+        "timeUp": "The run ended after ten minutes.",
+        "outage": "The run ended because the server did not answer several times in a row.",
+        "signedOut": "The run ended early because your session could not be confirmed. Sign in again to start the rest.",
+        "sessionPending": "The run ended early because your session could not be renewed just now. Try again shortly to start the rest.",
+        "mfa": "The run ended early because starting backups needs multi-factor authentication (MFA) in this session."
+      },
+      "unknown": "{{count}} devices gave no answer, so their backups may have started:",
+      "unknown_one": "{{count}} device gave no answer, so its backup may have started:",
+      "unknown_other": "{{count}} devices gave no answer, so their backups may have started:",
       "notStartedHeading": "Not started:",
       "group": "{{reason}} ({{count}})",
       "more": "and {{count}} more",
@@ -265,11 +318,22 @@
         "request_failed": "The request failed",
         "seed_not_due": "The next part of the first backup is not due yet"
       },
-      "leftOutHeading": "Left out:",
-      "overdueNotStarted": "{{count}} overdue devices were not started.",
-      "overdueNotStarted_one": "{{count}} overdue device was not started.",
-      "overdueNotStarted_other": "{{count}} overdue devices were not started.",
-      "overdueNotListed": "{{count}} of them are not in the list on this page. You can start their backup from the device page."
+      "leftOutHeading": "Left out:"
+    },
+    "showRecent": "Show recent",
+    "viewAll": "View all",
+    "nothingBackedUpYet": "Nothing is backed up yet.",
+    "setUpBackup": "Set up backup",
+    "success": "Success",
+    "failing": {
+      "partial": "Last backup only partially completed",
+      "fileErrors": "Last backup completed with file errors",
+      "failures_one": "{{count}} backup failure",
+      "failures_other": "{{count}} backup failures in a row",
+      "unsuccessful_one": "{{count}} unsuccessful backup",
+      "unsuccessful_other": "{{count}} unsuccessful backups in a row",
+      "lastUnsuccessful": "Last unsuccessful: {{date}}",
+      "completedAt": "Completed: {{date}}"
     }
   },
   "backupVerificationOverview": {
@@ -328,6 +392,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
     "noBackupConfigured": "No backup configured",
+    "statusLoadFailed": "The backup status of this device could not be read.",
+    "seedingLoadFailed": "The seeding progress of this device could not be read.",
+    "statusUnknownRunBackup": "The backup status is unknown. Read it again before you start a backup.",
     "assignABackupPolicyToProtectThisDevice": "Assign a backup policy to protect this device.",
     "lastBackup": "Last backup",
     "lastBackupEnded": "ended {{time}}",
@@ -346,6 +413,7 @@
     "fullLog": "Full log",
     "refresh": "Refresh",
     "jobHistory": "Job History",
+    "jobsLoadFailed": "The job history could not be read.",
     "type": "Type",
     "status": "Status",
     "started": "Started",
@@ -361,10 +429,10 @@
     "lastBackupCompletedWithWarnings": "Last backup completed with warnings",
     "warningLabel": "Warning",
     "lastBackupCompletedWithErrors": "Last backup completed with errors",
-    "writer": "Writer",
     "state": "State",
     "noVssWriterDetailsWereReportedForThe": "No VSS writer details were reported for the latest backup.",
     "restorePoints": "Restore Points",
+    "restorePointsLoadFailed": "The restore points could not be read.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Manage snapshot protection for this device without leaving the device record.",
     "restorePoint": "restore point",
     "legalHold": "Legal hold",
@@ -405,13 +473,15 @@
     "filesScanned": "Files scanned: {{files}}",
     "filesChecked": "Files checked: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Sent to the device, waiting for it to start",
+      "waiting_for_device": "Waiting for the device to connect",
       "queued_on_device": "Waiting for another backup on this device to finish",
       "waiting_for_previous_run": "Waiting for an interrupted run to be released",
       "checking": "Checking data already uploaded",
       "resuming": "Resuming an interrupted backup",
       "scanning": "Scanning files",
-      "backing_up": "Backing up"
+      "backing_up": "Backing up",
+      "waiting_for_turn": "Waiting for its turn",
+      "sent": "Sent to the device, waiting for it to start"
     },
     "activeJobs": {
       "title": "Backup in progress",
@@ -427,7 +497,37 @@
         "mssql": "SQL Server backup",
         "hyperv": "Hyper-V backup"
       }
-    }
+    },
+    "protectionWords": {
+      "legalHoldProvider": "Legal hold + provider immutability",
+      "legalHoldApp": "Legal hold + app immutability",
+      "provider": "Provider immutability",
+      "app": "App immutability",
+      "application": "Application immutability",
+      "standard": "Standard retention",
+      "fromPolicy": "Inherited from backup policy",
+      "manually": "Applied manually",
+      "worm": "Provider-enforced WORM",
+      "appCleanup": "Application-level cleanup protection",
+      "providerLock": "Provider lock",
+      "appLock": "App lock",
+      "working": "Working...",
+      "applyHold": "Apply legal hold",
+      "extend": "Extend immutability",
+      "apply": "Apply immutability",
+      "holdApplied": "Legal hold applied to the selected restore point.",
+      "holdReleased": "Legal hold released from the selected restore point.",
+      "immutabilityApplied": "Immutability applied to the selected restore point: {{kind}}.",
+      "immutabilityExtended": "Immutability extended for the selected restore point: {{kind}}.",
+      "immutabilityReleased": "Application immutability released from the selected restore point.",
+      "updateFailed": "Failed to update snapshot protection"
+    },
+    "cancelJobFailed": "Failed to cancel job",
+    "noJobsYet": "No jobs yet. The first backup will run at the next scheduled time.",
+    "noJobs": "No jobs recorded.",
+    "writer": "Writer",
+    "lastBackupCancelled": "Last backup was cancelled",
+    "lastBackupSkipped": "The last scheduled backup was skipped"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Loading vault status...",
@@ -445,7 +545,12 @@
     "snapshot": "snapshot",
     "stored": "stored",
     "snapshotCount_one": "{{count}} snapshot stored",
-    "snapshotCount_other": "{{count}} snapshots stored"
+    "snapshotCount_other": "{{count}} snapshots stored",
+    "types": {
+      "local": "Local disk",
+      "usb": "USB",
+      "smb": "Network share (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Loading encryption keys...",
@@ -459,7 +564,8 @@
     "unavailableNotice": "Client-side encryption keys are not available yet. Keys listed here are not used to encrypt any backup.",
     "providerEncryptionNote": "Backups are encrypted at rest by the storage provider today, where the storage destination supports it (Amazon S3 server-side encryption).",
     "statusActive": "Active",
-    "statusInactive": "Inactive"
+    "statusInactive": "Inactive",
+    "loadFailed": "The encryption keys could not be loaded"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Loading Hyper-V VMs...",
@@ -508,7 +614,12 @@
     "stateNotRefreshed": "After an action, the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
     "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
     "discoveryFailed": "The discovery failed. Please try again.",
-    "discoveryNoAnswer": "The host did not answer in time. The table was not updated."
+    "discoveryNoAnswer": "The host did not answer in time. The table was not updated.",
+    "earlyAccess": "Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations.",
+    "vmState": {
+      "starting": "Starting",
+      "stopping": "Stopping"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -560,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Migration completion controls are hidden until the backend supports them end to end.",
     "host": "Host:",
     "backgroundSync": "Background sync",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Migration completion controls remain hidden until the backend supports a real completion command."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Migration completion controls remain hidden until the backend supports a real completion command.",
+    "booting": "Booting"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Loading SQL Server instances...",
@@ -587,6 +699,29 @@
     "actions": "Actions",
     "noInstancesMatchYourSearch": "No instances match your search.",
     "backupChains": "Backup Chains",
+    "chains": {
+      "noneYet": "No backup chain yet. The first full backup of a database starts one.",
+      "unknownDatabase": "Database not known",
+      "health": {
+        "active": "No break recorded",
+        "broken": "Broken"
+      },
+      "continuity": {
+        "missing_full_backup": "There is no full backup for the later backups to build on. Run a full backup to start again.",
+        "database_backup_lsn_mismatch": "A differential backup does not match the chain’s full backup, so later differentials do not build on it. Log backups are not affected. Run a full backup to start a new chain."
+      },
+      "fullBackupKept": "Its full backup is kept until the next full backup.",
+      "activeMeaning": "“No break recorded” means only that Breeze has not recorded a break. It does not check that every backup since the full one is still stored.",
+      "inUse": "Active",
+      "notInUse": "Not active",
+      "lastBackup": "Last backup",
+      "lastFullBackup": "Last full backup",
+      "noFullBackup": "No full backup is stored",
+      "notKnown": "Not known",
+      "latestBackups": "Latest backups",
+      "latestBackupsLimit": "Latest backups, at most {{limit}}",
+      "noBackups": "No stored backups were found for this chain."
+    },
     "discover": "Discover",
     "database": "Database",
     "recoveryModel": "Recovery Model",
@@ -601,6 +736,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "No answer came for {{name}}, so whether the backup started is not known. The list was read again.",
     "backupUnknownUnread": "No answer came for {{name}}, so whether the backup started is not known. The list could not be read again.",
+    "backupNotSent": "The backup was never sent to the device, so it did not run.",
+    "backupJobNamed": "The backup job is {{job}}.",
+    "viewBackupJobs": "View backup jobs",
     "discoveryFailed": "SQL Server discovery failed. Please try again.",
     "discoveryUnreadable": "Discovery ran, but Breeze could not read the result from the device. The list was not updated.",
     "discoveryNotStored": "Discovery ran, but Breeze could not save the result. The list was not updated.",
@@ -610,7 +748,8 @@
     "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryNoAnswer": "The device did not answer in time. The list was not updated.",
     "discoveryUnknown": "No answer came, so the result is not known. The list was read again.",
-    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again."
+    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again.",
+    "earlyAccess": "SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -838,7 +977,22 @@
     "cancelRestoreMessage": "The restore stops. Files that were already written stay on the device, so what was restored can be incomplete.",
     "keepRestoreRunning": "Keep it running",
     "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
-    "filesLoadFailed": "The files in this folder could not be read."
+    "filesLoadFailed": "The files in this folder could not be read.",
+    "noSnapshotSelected": "No snapshot selected",
+    "earlyAccess": "File restore with staging and selective paths is in early access. Resume support for interrupted restores is available but has not been extensively tested.",
+    "steps": {
+      "snapshot": "Select snapshot",
+      "files": "Select files",
+      "review": "Review"
+    },
+    "up": "Up",
+    "loadMore": "Load more",
+    "loadingContents": "Loading snapshot contents...",
+    "noFiles": "No files available for this snapshot.",
+    "alternatePathReview": "Alternate path: {{path}}",
+    "noPathEntered": "(none entered)",
+    "startRestore": "Start restore",
+    "startFailed": "Failed to start restore"
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -899,7 +1053,8 @@
     "figuresFailed": "The SLA figures could not be loaded.",
     "configsFailed": "The SLA configurations could not be loaded.",
     "eventsFailed": "The breach events could not be loaded.",
-    "updateFailed": "Could not change the SLA configuration. Please try again."
+    "updateFailed": "Could not change the SLA configuration. Please try again.",
+    "earlyAccess": "Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -986,7 +1141,9 @@
     "rebuildEngine": "Rebuild engine",
     "manualAttachNote": "Attach the VHDX to a Hyper-V VM manually. Breeze creates the VM for you only when a Windows snapshot is rebuilt on a Windows host with a VM name set.",
     "hypervVmNote": "Breeze creates the Hyper-V VM \"{{vmName}}\" on the rebuild host once the image validates.",
-    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity."
+    "newIdentityNote": "The rebuilt image always receives a new machine identity and never resumes the original device's identity.",
+    "noneSelected": "None selected",
+    "noOutputPath": "None"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "VM specifications",
@@ -1055,7 +1212,21 @@
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
     "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
     "snapshotsLoadFailed": "The snapshots could not be loaded.",
-    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read.",
+    "snapshotNotVmRestorable": "This backup cannot become a virtual machine. Choose a file or system image backup.",
+    "noSuitableBackup": "No backup here can be restored as a virtual machine.",
+    "unsuitableBackups_one": "{{formatted}} backup is not listed because it cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "unsuitableBackups_other": "{{formatted}} backups are not listed because they cannot become a virtual machine here. SQL Server and Hyper-V backups are restored on their own tabs.",
+    "chooseASnapshotToContinue": "Choose a snapshot to continue.",
+    "chooseATargetHostToContinue": "Choose a target host to continue.",
+    "chooseARebuildHostToContinue": "Choose a rebuild host to continue.",
+    "enterAnOutputPathToContinue": "Enter the output path to continue.",
+    "allDevices": "All devices",
+    "earlyAccess": "Restoring backups as Hyper-V VMs and Instant Boot are in early access. These features create new VMs from file-level backups and may require manual driver installation for some hardware configurations.",
+    "startFullRestore": "Start Full Restore",
+    "startInstantBoot": "Start Instant Boot",
+    "fullRestoreStarted": "VM restore started successfully.",
+    "instantBootStarted": "Instant boot initiated. The VM will be available shortly."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1100,7 +1271,15 @@
     "deactivated": "Vault deactivated. The device stops copying to it when it receives the change.",
     "activate": "Activate",
     "activated": "Vault activated. A device uses one vault at a time: its most recently added active one.",
-    "failedToActivate": "Couldn't activate the vault. Please try again."
+    "failedToActivate": "Couldn't activate the vault. Please try again.",
+    "earlyAccess": "Local vault (local disk/USB) caching is in early access. Vault sync, retention, and fallback restore are functional but have not been tested across all storage configurations. Network shares are not supported as vaults.",
+    "state": {
+      "syncing": "Syncing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "never": "Never synced"
+    },
+    "smbUnsupported": "SMB (unsupported)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",
@@ -1672,7 +1851,8 @@
     "legalHold": "Retention cleanup is blocked by this snapshot's legal hold.",
     "policyLegalHold": "Retention cleanup is blocked by a legal hold set in a policy that applies to this device. Releasing the hold on this snapshot alone does not lift it.",
     "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
-    "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
+    "lastRestorePoint": "Retention keeps this snapshot past its expiry so that this device and configuration always have a restore point.",
+    "lastComplete": "Retention keeps this snapshot past its expiry until a newer complete backup made by a backup policy can take its place, or until no backup policy covers this data.",
     "unknown": "Retention cleanup is currently blocked for this snapshot."
   },
   "restoreStartUnknown": {
@@ -1686,5 +1866,45 @@
     "confirmVm": "The first restore may already have run, or may still be running. A second one creates the virtual machine or its disk file once more, and can overwrite what the first one wrote.",
     "confirm": "Allow another restore",
     "waiting": "Waiting for the answer to the restore from {{device}} that was started on {{time}}. Until then no other restore can be started here."
+  },
+  "recordStatus": {
+    "checkpointed": "Checkpointed",
+    "completed": "Completed",
+    "running": "Running",
+    "failed": "Failed",
+    "partial": "Partial",
+    "completed_with_errors": "Completed with errors",
+    "pending": "Pending",
+    "cancelled": "Cancelled",
+    "passed": "Passed",
+    "syncing": "Syncing",
+    "never": "Never synced",
+    "stable": "Stable",
+    "waiting": "Waiting",
+    "unknown": "Unknown"
+  },
+  "stats": {
+    "total_backups": "Total jobs",
+    "snapshots": "Snapshots",
+    "success_rate": "Success rate (24h)",
+    "devices_covered": "Devices with a restore point",
+    "storage_used": "Storage used"
+  },
+  "snapshotCards": {
+    "shown": "Showing {{shown}} of {{total}}",
+    "showMore": "Show more"
+  },
+  "backupTabs": {
+    "overview": "Overview",
+    "verification": "Verification",
+    "profiles": "Profiles",
+    "restore": "Restore",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Encryption"
+  },
+  "verificationTypes": {
+    "integrity": "Integrity check",
+    "test_restore": "Test restore"
   }
 }

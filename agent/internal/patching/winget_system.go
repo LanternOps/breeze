@@ -1,6 +1,7 @@
 package patching
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -152,7 +153,11 @@ func (p *SystemWingetProvider) Scan() ([]AvailablePatch, error) {
 		// and the unparsable stdout head is the only clue a tech has for why
 		// this device keeps reporting a skipped winget scan.
 		p.recordUserScanStatus(UserScanStatus{Reason: machinePassFailedReason})
-		p.recordMachineScanFailure(machineScanUnreadable(code))
+		if errors.Is(parseErr, errWingetSourceFailed) {
+			p.recordMachineScanFailure(machineScanSourceFailure())
+		} else {
+			p.recordMachineScanFailure(machineScanUnreadable(code))
+		}
 		return nil, fmt.Errorf("%w: %v (exit %d, stdout: %q, stderr: %q)",
 			ErrScanSkipped, parseErr, code,
 			truncatePatchField(stdout), truncatePatchField(stderr))

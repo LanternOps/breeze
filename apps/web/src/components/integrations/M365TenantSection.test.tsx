@@ -29,6 +29,7 @@ vi.mock("../../stores/orgStore", () => ({
 
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(() => ({ scope: "partner", orgId: null, partnerId: null })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: null } }),
 }));
 
 vi.mock("../../lib/permissions", () => ({

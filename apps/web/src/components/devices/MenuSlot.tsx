@@ -8,8 +8,10 @@ const TRIGGER = '[aria-haspopup="menu"]';
  * on the trigger opens nothing; it stays the same button, keeps focus and says
  * that it is disabled (and why). `onOpenChange` follows its `aria-expanded`.
  */
-export function MenuSlot({ busy, unavailable, onOpenChange, children }: {
+export function MenuSlot({ busy, pending = false, unavailable, onOpenChange, children }: {
   busy: boolean;
+  /** Something chosen here is still to start. The menu opens all the same. */
+  pending?: boolean;
   /** Why the menu cannot open, and the id of an element that says so. */
   unavailable?: { reason: string; describedBy: string };
   onOpenChange?: (open: boolean) => void;
@@ -56,8 +58,8 @@ export function MenuSlot({ busy, unavailable, onOpenChange, children }: {
   return (
     <div
       ref={root}
-      aria-busy={busy || undefined}
-      className={busy ? "opacity-60" : undefined}
+      aria-busy={busy || pending || undefined}
+      className={busy || pending ? "opacity-60" : undefined}
       onClickCapture={hold}
       onKeyDownCapture={(event) => { if (event.key === "ArrowDown") hold(event); }}
     >

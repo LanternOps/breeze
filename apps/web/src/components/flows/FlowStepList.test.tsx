@@ -150,15 +150,15 @@ describe('FlowStepList step badges and defaults (#9937)', () => {
   it('shows the schema defaults when a stored step omits onFailure and timeoutSec', () => {
     const bare = { id: 'clean', tool: 'run_script', input: {}, approval: 'default' } as never;
     render(<FlowStepList steps={[bare]} summaries={[summary('clean', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('stop');
-    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('300s');
+    expect(screen.getByTestId('flow-step-clean-on-failure').textContent).toBe('Stop');
+    expect(screen.getByTestId('flow-step-clean-timeout').textContent).toBe('5 minutes');
   });
 
   it('shows the stored onFailure and timeoutSec when present', () => {
     const custom = { id: 'go', tool: 'run_script', input: {}, approval: 'default', onFailure: 'continue', timeoutSec: 900 } as never;
     render(<FlowStepList steps={[custom]} summaries={[summary('go', 'run_script', 3)]} />);
-    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('continue');
-    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('900s');
+    expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('Continue');
+    expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('15 minutes');
   });
 });
 
@@ -181,6 +181,53 @@ describe('FlowStepList names instead of ids', () => {
     await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Clear temp files'));
     expect(screen.getByTestId('flow-step-builtin-run').textContent).not.toContain(SCRIPT_ID);
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
+  });
+
+  it('links the script that the viewer can read and the page of the channels, and leaves the others as text', async () => {
+    lists();
+    const other = '99999999-2222-4222-8222-222222222222';
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } }),
+          step('gone', 'run_script_on_targets', { scriptId: other, target: { type: 'all' } }),
+          step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' }),
+        ]}
+        summaries={[summary('run', 'run_script_on_targets', 3), summary('gone', 'run_script_on_targets', 3), summary('tell', 'notify', 3)]}
+      />,
+    );
+    const script = await screen.findByTestId('script-record-link');
+    expect(script).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(script.textContent).toBe('Clear temp files');
+    const channel = await screen.findByTestId('notificationChannel-record-link');
+    expect(channel).toHaveAttribute('href', '/alerts/delivery');
+    // The page lists channels; it has no address for this one, so the link does not carry its name.
+    expect(channel.textContent).toBe('Open delivery settings');
+    expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
+    expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
+    expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
+  });
+
+  it('links the script of a run_script step, and leaves a value from the run as text', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script', { scriptId: SCRIPT_ID, deviceIds: ['d'] }),
+          step('dyn', 'run_script', { scriptId: '{{ inputs.script }}', deviceIds: ['d'] }),
+        ]}
+        summaries={[summary('run', 'run_script', 3), summary('dyn', 'run_script', 3)]}
+      />,
+    );
+    expect(await screen.findByTestId('script-record-link')).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(screen.getByTestId('flow-step-script-run').textContent).toBe('Script Clear temp files');
+    expect(screen.getByTestId('flow-step-script-dyn').textContent).toBe('Script {{ inputs.script }}');
+  });
+
+  it('links nothing when the lists are refused', async () => {
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    expect(screen.queryByTestId('notificationChannel-record-link')).toBeNull();
   });
 
   it('resolves a built-in script name by asking for system scripts', async () => {
@@ -235,12 +282,12 @@ describe('FlowStepList names instead of ids', () => {
     warn.mockRestore();
   });
 
-  it('falls back to the id when the list loads but does not contain it', async () => {
+  it('says that the script is not there when the list loads but does not contain it, with the id on hover', async () => {
     fetchWithAuth.mockResolvedValue(json({ data: [{ id: 'other', name: 'Other' }] }));
     render(runStep());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('A script that was deleted or that you cannot see'));
+    expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
   it('follows pagination so a script beyond the first page still resolves', async () => {

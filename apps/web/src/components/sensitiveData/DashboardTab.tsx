@@ -1,9 +1,8 @@
 import '@/lib/i18n';
-import { useState, useEffect } from 'react';
 import { ShieldAlert, AlertTriangle, CheckCircle, Activity } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { ReadRegion, readBody, useRead } from '../shared/states';
 import { RISK_CHART_COLORS, DATA_TYPE_CHART_COLORS } from './constants';
 import { useSensitiveDataLabels, sortByRisk } from './useSensitiveDataLabels';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
@@ -118,77 +117,24 @@ function PieChart({ data, colorMap, title, labelFor, order }: { data: Record<str
 
 export default function DashboardTab() {
   const { t } = useTranslation('security');
-  // Effects use the stable translator so a locale change does not re-run them
-  // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
-  const stableT = useStableT(t);
   const { riskLabel, dataTypeLabel } = useSensitiveDataLabels();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [forbidden, setForbidden] = useState(false);
+  const read = useRead('/sensitive-data/dashboard', async (url, signal) => {
+    const json = await readBody<{ data?: DashboardData }>(await fetchWithAuth(url, { signal }));
+    if (!json.data) throw new Error('[DashboardTab] the answer holds no data');
+    return json.data;
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetch() {
-      try {
-        setLoading(true);
-        setError(undefined);
-        setForbidden(false);
-        const res = await fetchWithAuth('/sensitive-data/dashboard');
-        if (res.status === 403) {
-          if (!cancelled) {
-            setData(null);
-            setForbidden(true);
-          }
-          return;
-        }
-        if (!res.ok) {
-          throw new Error(
-            stableT('sensitiveDataDashboardTab.errors.fetchDashboard', {
-              defaultValue: 'Failed to fetch dashboard',
-            }),
-          );
-        }
-        const json = await res.json();
-        if (!cancelled) setData(json.data);
-      } catch (err) {
-        if (!cancelled) {
-          setData(null);
-          setError(
-            err instanceof Error
-              ? err.message
-              : stableT('sensitiveDataDashboardTab.errors.generic', { defaultValue: 'An error occurred' }),
-          );
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    fetch();
-    return () => { cancelled = true; };
-  }, [stableT]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
-  if (forbidden) return <SensitiveDataAccessDenied />;
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-        {error}
-      </div>
-    );
-  }
-
-  if (!data) return null;
+  if (read.error?.kind === 'forbidden') return <SensitiveDataAccessDenied />;
 
   return (
+    <ReadRegion
+      read={read}
+      label={t('sensitiveDataDashboardTab.stats.totalFindings', { defaultValue: 'Total Findings' })}
+      errorTitle={t('sensitiveDataDashboardTab.errors.fetchDashboard', { defaultValue: 'Failed to fetch dashboard' })}
+      layout="cards"
+      testId="sensitive-dashboard"
+    >
+      {(data) => (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={t('sensitiveDataDashboardTab.stats.totalFindings', { defaultValue: 'Total Findings' })} value={data.totals.findings} icon={<ShieldAlert className="h-5 w-5" />} />
@@ -202,5 +148,7 @@ export default function DashboardTab() {
         <PieChart labelFor={riskLabel} order={sortByRisk} data={data.byRisk} colorMap={RISK_CHART_COLORS} title={t('sensitiveDataDashboardTab.charts.riskDistribution', { defaultValue: 'Risk Distribution' })} />
       </div>
     </div>
+      )}
+    </ReadRegion>
   );
 }

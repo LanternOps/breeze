@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +21,8 @@ type GaugeWidgetProps = {
   empty?: boolean;
   /** The figure could not be read: say so, and draw no gauge. */
   failed?: boolean;
+  /** Drawn in place of the gauge when the read itself failed. */
+  failure?: ReactNode;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -34,9 +37,18 @@ export default function GaugeWidget({
   lowerIsWorse = false,
   description,
   empty = false,
-  failed = false
+  failed = false,
+  failure
 }: GaugeWidgetProps) {
   const { t } = useTranslation('reports');
+  if (failure) {
+    return (
+      <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-xs">
+        <p className="text-sm font-semibold">{title}</p>
+        <div className="mt-4">{failure}</div>
+      </div>
+    );
+  }
   if (empty || failed) {
     return (
       <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-xs">

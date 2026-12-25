@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import EncryptionKeyList from './EncryptionKeyList';
@@ -65,6 +65,16 @@ describe('EncryptionKeyList', () => {
 
     await screen.findByText('boom');
     expect(screen.getByText('Encryption Keys')).toBeTruthy();
+  });
+
+  it('says nothing about configured keys when they could not be read, and can read again', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'down' }, false, 500));
+    render(<EncryptionKeyList />);
+    const error = await screen.findByTestId('encryption-keys-error');
+    expect(screen.queryByText('No encryption keys configured.')).toBeNull();
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ data: [] }));
+    fireEvent.click(within(error).getByRole('button'));
+    expect(await screen.findByText('No encryption keys configured.')).toBeTruthy();
   });
 
   it('offers no create, rotate or deactivate control', async () => {

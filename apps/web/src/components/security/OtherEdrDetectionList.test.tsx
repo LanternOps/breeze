@@ -10,7 +10,11 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
+import { useAuthStore } from '../../stores/auth';
 import OtherEdrDetectionList from './OtherEdrDetectionList';
+
+const signIn = (...permissions: Array<[string, string]>) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
 
 const provider = (over: Record<string, unknown> = {}) => ({
   provider: 'bitdefender', label: 'Bitdefender GravityZone', endpoints: 10, linkedEndpoints: 8,
@@ -46,6 +50,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
   showToast.mockReset();
+  signIn(['*', '*']);
 });
 
 describe('OtherEdrDetectionList', () => {
@@ -131,7 +136,7 @@ describe('OtherEdrDetectionList', () => {
     await waitFor(() => expect(new URL(detUrls().at(-1)!, 'http://x').searchParams.get('offset')).toBe('50'));
   });
 
-  it('promotes a detection to an incident and navigates', async () => {
+  it('asks before it promotes a detection, then links to the incident', async () => {
     let body: any;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
       if (url.startsWith('/edr/detections')) return Promise.resolve(page([det()]));
@@ -143,12 +148,17 @@ describe('OtherEdrDetectionList', () => {
     });
     render(<OtherEdrDetectionList status={status()} />);
     fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/incidents/inc-9'));
+    expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('PC-1');
+    expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('Trojan.Gen');
+    expect(body).toBeUndefined();
+    fireEvent.click(screen.getByTestId('promotion-confirm'));
+    expect(await screen.findByTestId('other-edr-promoted-d1')).toHaveAttribute('href', '/incidents/inc-9');
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(body.sourceType).toBe('edr_detection');
     expect(body.sourceRef).toBe('d1');
   });
 
-  it('shows a Promoted link instead of the button when already promoted', async () => {
+  it('shows a link to the incident instead of the button when already promoted', async () => {
     route(page([det({ promotedIncidentId: 'inc-1' })]));
     render(<OtherEdrDetectionList status={status()} />);
     const link = await screen.findByTestId('other-edr-promoted-d1');
@@ -163,6 +173,7 @@ describe('OtherEdrDetectionList', () => {
     );
     render(<OtherEdrDetectionList status={status()} />);
     fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
+    fireEvent.click(screen.getByTestId('promotion-confirm'));
     expect(await screen.findByTestId('other-edr-already-promoted-d1')).toBeInTheDocument();
     expect(screen.queryByTestId('other-edr-promote-d1')).not.toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalled();
@@ -176,6 +187,7 @@ describe('OtherEdrDetectionList', () => {
     );
     render(<OtherEdrDetectionList status={status()} />);
     fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
+    fireEvent.click(screen.getByTestId('promotion-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId('other-edr-promote-d1')).toBeInTheDocument();
   });
@@ -209,6 +221,17 @@ describe('OtherEdrDetectionList device display name (#14589)', () => {
     expect(screen.getByTestId('other-edr-row-d2').querySelector('a[href="/devices/dev-2"]')).toHaveTextContent('PC-2');
     const gone = screen.getByTestId('other-edr-row-d3');
     expect(gone.querySelector('a[href^="/devices/"]')).toBeNull();
-    expect(gone).toHaveTextContent('-');
+    expect(within(gone).getByText('Not reported')).toBeInTheDocument();
+  });
+});
+
+describe('OtherEdrDetectionList promotion permission', () => {
+  it('hides Promote without alerts:write, and keeps the link to an incident that exists', async () => {
+    signIn(['alerts', 'read']);
+    route(page([det(), det({ id: 'd2', promotedIncidentId: 'inc-1' })]));
+    render(<OtherEdrDetectionList status={status()} />);
+    await screen.findByTestId('other-edr-row-d1');
+    expect(screen.queryByTestId('other-edr-promote-d1')).toBeNull();
+    expect(screen.getByTestId('other-edr-promoted-d2')).toHaveAttribute('href', '/incidents/inc-1');
   });
 });

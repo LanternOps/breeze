@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -11,6 +11,7 @@ vi.mock('@/lib/api/heldVersions', async (orig) => ({
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
+vi.mock('../../stores/orgStore', () => ({ useOrgStore: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }),
@@ -122,6 +123,30 @@ describe('HeldVersionsTab', () => {
       render(<HeldVersionsTab />);
       await screen.findByTestId(`held-version-row-${key}`);
       expect(screen.queryByTestId(`held-version-release-${key}`)).toBeNull();
+    });
+  });
+
+  describe('an automatic hold for one organization', () => {
+    const limited = () => row({ limitedToOrg: { id: 'o1', name: 'Contoso' } });
+
+    it('names the organization, and holds the version for all on request', async () => {
+      api.list.mockResolvedValue([limited(), row({ id: 'h2', packageId: 'Foo.Bar', limitedToOrg: null })]);
+      api.set.mockResolvedValue(ok());
+      render(<HeldVersionsTab />);
+      expect((await screen.findByTestId('held-version-reach-h1')).textContent).toContain('Only for Contoso');
+      expect(screen.queryByTestId('held-version-reach-h2')).toBeNull();
+      expect(screen.queryByTestId('held-version-hold-all-h2')).toBeNull();
+      const { provider, packageId, version } = limited();
+      fireEvent.click(screen.getByTestId('held-version-hold-all-h1'));
+      await waitFor(() => expect(api.set).toHaveBeenCalledWith({ provider, packageId, version }, 'held'));
+    });
+
+    it('offers no action to a user who cannot manage partner-wide state', async () => {
+      h.canManagePartnerWide = false;
+      api.list.mockResolvedValue([limited()]);
+      render(<HeldVersionsTab />);
+      expect((await screen.findByTestId('held-version-reach-h1')).textContent).toContain('Contoso');
+      expect(screen.queryByTestId('held-version-hold-all-h1')).toBeNull();
     });
   });
 
@@ -268,7 +293,29 @@ describe('HeldVersionsTab', () => {
     api.list.mockRejectedValueOnce(new Error('boom'));
     render(<HeldVersionsTab />);
     expect(await screen.findByTestId('held-versions-load-failed')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('held-versions-retry'));
+    fireEvent.click(screen.getByTestId('held-versions-load-failed-retry'));
     await screen.findByTestId('held-version-row-h1');
+  });
+
+  // /patches F16
+  it('a failed refresh keeps the rows under a notice, and Retry reads them again and keeps focus', async () => {
+    api.set.mockResolvedValue(ok());
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    api.list.mockRejectedValueOnce(new Error('held versions: 500'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    const retry = await screen.findByTestId('held-versions-refresh-retry');
+    expect(screen.getByTestId('held-version-row-h1')).toBeTruthy();
+
+    let answer!: (rows: unknown[]) => void;
+    api.list.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(api.list).toHaveBeenCalledTimes(3);
+    await act(async () => answer([row({ id: 'h2' })]));
+    expect(await screen.findByTestId('held-version-row-h2')).toBeTruthy();
+    expect(screen.queryByTestId('held-versions-refresh-failed')).toBeNull();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
 });

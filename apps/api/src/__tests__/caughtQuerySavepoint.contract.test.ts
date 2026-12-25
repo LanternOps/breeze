@@ -7,11 +7,15 @@
  * (docs/agents/tenancy-rls.md).
  *
  * This sweep flags the shape it can see with confidence: a catch that inspects a
- * constraint SQLSTATE, can continue, and whose try body issues an ambient `db`
- * statement outside anything that isolates it.
+ * constraint SQLSTATE (itself or through a function of the same file), answers it
+ * with a value or with another error, and whose try body issues an ambient `db`
+ * statement, or a write of a `* as repo` module, outside anything that isolates
+ * it. A catch that only throws is fine inside an isolating callback: the throw
+ * leaves the savepoint and rolls it back.
  *
- * Known limits. It follows no calls, so a try body that reaches the statement
- * through a helper is invisible. It does not flag a generic `catch (err)`
+ * Known limits. It follows no other calls, so a try body that reaches the statement
+ * through a service function is invisible (a route that maps what its service
+ * throws). It does not flag a generic `catch (err)`
  * fallback: most of those guard redis, network or agent calls, which an AST
  * cannot tell apart from a catch meant for the query. The degraded-read shape is
  * covered by caughtQueryRequestTransaction.integration.test.ts and the doc rule.
@@ -43,6 +47,30 @@ const ALLOWLIST: Record<string, string> = {
     'An isolationLevel forces a new top-level transaction, and the 40001/40P01 retry runs after that whole transaction aborted.',
   'src/services/topology/monitoringScheduler.ts::claimPolicySlot':
     'The 23505 comes from the db.transaction(tx) inside acceptTopologyDiagnosticRun. The bare continuityKey update touches no unique index.',
+  'src/services/accounting/accountingConnectionService.ts::upsertConnection':
+    "Runs in its caller's own short context, never inside a request transaction; the mapped error crosses that transaction's end.",
+  'src/services/accounting/accountingInvoicePush.ts::upsertInvoiceMappingPending':
+    'Worker path: the mapped error leaves the short context of this one claim, which rolls back with it.',
+  'src/services/accounting/accountingMappingService.ts::upsertMappingRow':
+    "Runs in its caller's own short context, never inside a request transaction; the mapped error crosses that transaction's end.",
+  'src/services/aiBudgetReservations.ts::lockOrganizationRow':
+    'A 55P03 ends the whole reservation: nothing may continue on that transaction, and callers run it in one of their own.',
+  'src/services/configurationPolicy.ts::deleteConfigPolicy':
+    'Not isolated: the read before the delete answers a policy with children, and only one added between the two reaches this catch. Remove this entry with the savepoint.',
+  'src/services/edrProviders/actions.ts::dispatchEdrAction':
+    'The routes hold no context, so the insert has a top-level transaction of its own and the catch is outside it.',
+  'src/services/fleetDeploymentRequests.ts::createUnderLock':
+    'commitThenDeliverWithAuth opens one top-level transaction per organization, and the catch is outside it.',
+  'src/services/flows/runLease.ts::checkpoint':
+    'CheckpointConflict leaves inSystemTx, which rolls the checkpoint back; the outer catch reads only that error.',
+  'src/services/m365ControlPlane/connectionService.ts::applyConsentFinalizationResult':
+    'Only throws, from inside runOutsideDbContext + withSystemDbAccessContext, so the binding rolls back with it.',
+  'src/services/ticketImport/runStore.ts::startRun':
+    'The route holds no context: the mapped error crosses the end of the transaction withAuthDbAccessContext opened.',
+  'src/services/ticketImport/sourceStore.ts::insertSource':
+    'The route holds no context: the mapped error crosses the end of the transaction withAuthDbAccessContext opened.',
+  'src/services/wisp/grants.ts::refreshGrant':
+    'Its context is a top-level transaction of its own, and the mapped error leaves it.',
 };
 
 /** Reads cannot raise a constraint violation, so a read beside the catch is not the statement it is for. */
@@ -54,6 +82,7 @@ const ISOLATING_CALLS = new Set([
   'withSystemDbAccessContext',
   'withSystemDbAccessContextIsolated',
   'withAuthDbAccessContext',
+  'storeAfterDeviceWait', // routes/backup/deviceWait.ts: runs its callback in withAuthDbAccessContext
   'runOutsideDbContext',
 ]);
 const CONSTRAINT_CHECK = /\b(isPgUniqueViolation|isPgForeignKeyViolation|pgErrorCode|customFieldWriteConflict|isAssignedContactFkViolation)\b|['"]235(05|03|14)['"]/;
@@ -70,17 +99,50 @@ function isAmbientDbCall(node: ts.CallExpression, name: (text: string) => boolea
     && name(callee.name.text);
 }
 
-function tryBodyHasBareStatement(tryBlock: ts.Block): boolean {
+/** `(tx) => tx.insert(...)` is a real savepoint; a callback that ignores its tx leaves the ambient db on the outer scope. */
+function isolates(node: ts.CallExpression): boolean {
+  if (ts.isIdentifier(node.expression)) return ISOLATING_CALLS.has(node.expression.text);
+  if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== 'transaction') return false;
+  const callback = node.arguments[0];
+  return isCallback(callback) && callback.parameters.length > 0;
+}
+
+/** `import * as repo from './repository'` and the like: modules whose functions run on the ambient db. */
+function repositoryNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of sf.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings) && /(repository|repo|store)$/i.test(statement.moduleSpecifier.text)) {
+      names.add(bindings.name.text);
+    }
+  }
+  return names;
+}
+
+/** Functions of this file that inspect a constraint SQLSTATE, so a catch that calls one does too. */
+function constraintCheckers(sf: ts.SourceFile): RegExp {
+  const names: string[] = [];
+  for (const statement of sf.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body
+      && statement.parameters.some((parameter) => /^e(rr(or)?)?$/.test(parameter.name.getText(sf)))
+      && CONSTRAINT_CHECK.test(statement.body.getText(sf))) {
+      names.push(statement.name.text);
+    }
+  }
+  return new RegExp([CONSTRAINT_CHECK.source, ...names.map((name) => `\\b${name}\\(`)].join('|'));
+}
+
+function tryBodyHasBareStatement(tryBlock: ts.Block, repositories: Set<string>): boolean {
   let found = false;
   const visit = (node: ts.Node): void => {
     if (found || ts.isFunctionDeclaration(node)) return;
     if (ts.isCallExpression(node)) {
-      if (ts.isIdentifier(node.expression) && ISOLATING_CALLS.has(node.expression.text)) return;
-      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'transaction') {
-        // `(tx) => tx.insert(...)` is a real savepoint; a callback that ignores
-        // its tx leaves the ambient db on the outer scope.
-        const callback = node.arguments[0];
-        if (isCallback(callback) && callback.parameters.length > 0) return;
+      if (isolates(node)) return;
+      if (ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression)
+        && repositories.has(node.expression.expression.text) && /^(insert|update|delete|create)/.test(node.expression.name.text)) {
+        found = true;
+        return;
       }
       if (isAmbientDbCall(node, (text) => WRITES.has(text) || text === 'transaction')) {
         found = true;
@@ -93,17 +155,30 @@ function tryBodyHasBareStatement(tryBlock: ts.Block): boolean {
   return found;
 }
 
-function catchCanContinue(clause: ts.CatchClause): boolean {
+/** 'value': the catch can carry on. 'error': it only throws, but another error than the one it caught. */
+function catchAnswers(clause: ts.CatchClause): 'value' | 'error' | null {
+  const caught = clause.variableDeclaration?.name.getText();
   const last = clause.block.statements[clause.block.statements.length - 1];
-  if (!last || !ts.isThrowStatement(last)) return true;
-  let returns = false;
+  let returns = !last || !ts.isThrowStatement(last);
+  let mapped = false;
   const visit = (node: ts.Node): void => {
     if (isCallback(node) || ts.isFunctionDeclaration(node)) return;
     if (ts.isReturnStatement(node)) returns = true;
+    if (ts.isThrowStatement(node) && node.expression.getText() !== caught) mapped = true;
     ts.forEachChild(node, visit);
   };
   visit(clause.block);
-  return returns;
+  // A lone call of a mapper such as `mapUniqueViolation(err)` never returns.
+  if (last && clause.block.statements.length === 1 && ts.isExpressionStatement(last)) return 'error';
+  if (returns) return 'value';
+  return mapped ? 'error' : null;
+}
+
+function insideIsolatingCallback(node: ts.Node): boolean {
+  for (let cur = node.parent; cur && !ts.isFunctionDeclaration(cur); cur = cur.parent) {
+    if (isCallback(cur) && ts.isCallExpression(cur.parent) && isolates(cur.parent)) return true;
+  }
+  return false;
 }
 
 function enclosingName(node: ts.Node): string {
@@ -122,12 +197,14 @@ function enclosingName(node: ts.Node): string {
 export function findUnisolatedConstraintCatches(path: string, text: string): string[] {
   const sf = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const hits: string[] = [];
+  const checks = constraintCheckers(sf);
+  const repositories = repositoryNames(sf);
   const visit = (node: ts.Node): void => {
-    if (ts.isTryStatement(node) && node.catchClause
-      && CONSTRAINT_CHECK.test(node.catchClause.getText(sf))
-      && catchCanContinue(node.catchClause)
-      && tryBodyHasBareStatement(node.tryBlock)) {
-      hits.push(`${path}::${enclosingName(node)}`);
+    if (ts.isTryStatement(node) && node.catchClause && checks.test(node.catchClause.getText(sf))) {
+      const answer = catchAnswers(node.catchClause);
+      if (answer && !(answer === 'error' && insideIsolatingCallback(node)) && tryBodyHasBareStatement(node.tryBlock, repositories)) {
+        hits.push(`${path}::${enclosingName(node)}`);
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -175,6 +252,29 @@ describe('the sweep sees the shapes it claims to', () => {
   });
   it('passes a catch that only rethrows', () => {
     expect(check(`try { await db.insert(t).values({}); } catch (err) { if (isPgUniqueViolation(err)) log(err); throw err; }`)).toEqual([]);
+  });
+  it('flags a catch that throws another error for it', () => {
+    expect(check(`try { await db.insert(t).values({}); } catch (err) { if (isPgUniqueViolation(err)) throw new NameTaken(); throw err; }`)).toEqual(['x.ts::route']);
+  });
+  it('passes that catch inside an isolating callback: its throw rolls the savepoint back', () => {
+    const inner = `try { await db.insert(t).values({}); } catch (err) { if (isPgUniqueViolation(err)) throw new NameTaken(); throw err; }`;
+    expect(check(`await withDbTransaction(async () => { ${inner} });`)).toEqual([]);
+    expect(check(`await db.transaction(async (tx) => { ${inner} });`)).toEqual([]);
+  });
+  it('flags a catch that returns inside an isolating callback: the savepoint then ends as if it succeeded', () => {
+    expect(check(`await withDbTransaction(async () => { try { await db.insert(t).values({}); } ${MAPPED} });`)).toEqual(['x.ts::route']);
+  });
+  it('sees the check through a function of the same file', () => {
+    expect(findUnisolatedConstraintCatches('x.ts', `
+      function mapTaken(err) { if (isPgUniqueViolation(err)) throw new NameTaken(); throw err; }
+      async function save() { try { await db.update(t).set({}); } catch (err) { mapTaken(err); } }`)).toEqual(['x.ts::save']);
+  });
+  it('flags a write of a repository module, and passes it in a savepoint', () => {
+    const text = (statement: string) => `import * as repo from './repository';
+      async function save() { try { ${statement} } catch (err) { if (isPgUniqueViolation(err)) throw new NameTaken(); throw err; } }`;
+    expect(findUnisolatedConstraintCatches('x.ts', text('await repo.insertRow(1);'))).toEqual(['x.ts::save']);
+    expect(findUnisolatedConstraintCatches('x.ts', text('await withDbTransaction(() => repo.insertRow(1));'))).toEqual([]);
+    expect(findUnisolatedConstraintCatches('x.ts', text('await repo.findRow(1);'))).toEqual([]);
   });
   it('passes a catch that inspects no constraint', () => {
     expect(check(`try { await db.insert(t).values({}); } catch (err) { return c.json({}, 500); }`)).toEqual([]);

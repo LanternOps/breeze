@@ -175,6 +175,36 @@ describe('AutomationTriggerList', () => {
     expect(screen.getByTestId('t-trigger-0-error')).toHaveTextContent(/choose an event/i);
   });
 
+  it('shows no rate-limit note without a quiet period: the limit is for items that have one', () => {
+    const { unmount } = render(<Harness initial={[event(ID_A, 'device.offline')]} quiet={0} />);
+    expect(screen.queryByTestId('event-rate-limit-note')).toBeNull();
+    fireEvent.change(screen.getByTestId('t-quiet-period'), { target: { value: '15' } });
+    expect(screen.getByTestId('event-rate-limit-note')).toBeInTheDocument();
+    unmount();
+  });
+
+  it.each(['config_policy', 'flow'] as const)('%s: says when the quiet period skips runs of the schedule, and sets it to 0', (host) => {
+    const onChange = vi.fn();
+    render(<Harness host={host} initial={[schedule(ID_A, '*/5 * * * *')]} quiet={60} onChange={onChange} />);
+    expect(screen.getByTestId('t-quiet-skips')).toHaveTextContent('only 5 minutes apart');
+    fireEvent.click(screen.getByTestId('t-quiet-skips-fix'));
+    expect(onChange).toHaveBeenLastCalledWith([schedule(ID_A, '*/5 * * * *')], 0);
+    expect(screen.queryByTestId('t-quiet-skips')).toBeNull();
+  });
+
+  it('says nothing about skipped runs when none is skipped', () => {
+    render(<Harness initial={[schedule(ID_A, '0 * * * *')]} quiet={60} />);
+    expect(screen.queryByTestId('t-quiet-skips')).toBeNull();
+    fireEvent.change(screen.getByTestId('t-quiet-period'), { target: { value: '61' } });
+    expect(screen.getByTestId('t-quiet-skips')).toHaveTextContent('60 minutes');
+  });
+
+  it('a reader is told, but not offered the change', () => {
+    render(<Harness disabled initial={[schedule(ID_A, '*/5 * * * *')]} quiet={60} />);
+    expect(screen.getByTestId('t-quiet-skips')).toBeInTheDocument();
+    expect(screen.queryByTestId('t-quiet-skips-fix')).toBeNull();
+  });
+
   it('edits the quiet period and reports an out-of-range value in plain words', () => {
     const onChange = vi.fn();
     render(<Harness initial={[]} onChange={onChange} />);
@@ -192,6 +222,33 @@ describe('AutomationTriggerList', () => {
     expect(screen.queryByTestId('t-quiet-error')).toBeNull();
     fireEvent.change(input, { target: { value: '-1' } });
     expect(screen.getByTestId('t-quiet-error')).toBeInTheDocument();
+  });
+
+  it('says from when the quiet period counts and what 0 does, in every language', () => {
+    const catalogs = import.meta.glob<{ configurationPolicies: { featureTabs: { automationTab: { quietPeriodHelp: string } } } }>(
+      '../../../locales/*/policies.json', { eager: true, import: 'default' },
+    );
+    const texts = new Set<string>();
+    for (const [locale, zero] of [
+      ['en', '0: every trigger runs.'],
+      ['de-DE', '0: Jeder Auslöser startet einen Lauf.'],
+      ['es-419', '0: se ejecuta con cada desencadenador.'],
+      ['fr-CA', '0 : chaque déclencheur lance une exécution.'],
+      ['fr-FR', '0 : chaque déclencheur lance une exécution.'],
+      ['it-IT', '0: ogni trigger avvia un’esecuzione.'],
+      ['pt-BR', '0: todo gatilho inicia uma execução.'],
+      ['tr-TR', '0: her tetikleyici çalıştırır.'],
+    ] as const) {
+      const help = catalogs[`../../../locales/${locale}/policies.json`]!.configurationPolicies.featureTabs.automationTab.quietPeriodHelp;
+      expect(help.endsWith(zero), `${locale}: ${help}`).toBe(true);
+      texts.add(help);
+    }
+    expect(Object.keys(catalogs)).toHaveLength(8);
+    // Every language has its own text; the two French ones share theirs.
+    expect(texts.size).toBe(7);
+    render(<Harness initial={[]} quiet={0} />);
+    expect(screen.getByTestId('t-quiet-period')).toHaveValue(0);
+    expect(document.getElementById('t-quiet-help')).toHaveTextContent('counted from the scheduled time or the event');
   });
 
   it('offers a webhook trigger once, and only on a flow', () => {

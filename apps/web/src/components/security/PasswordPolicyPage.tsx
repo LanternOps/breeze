@@ -8,6 +8,7 @@ import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
 import AccessDenied from "../shared/AccessDenied";
+import { ErrorState, StateRegion } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import type { ListColumn } from "../shared/list/types";
 import PasswordPolicyDetailsDrawer from "./PasswordPolicyDetailsDrawer";
@@ -18,6 +19,7 @@ import {
   NotReported,
   Pill,
   SecurityDeviceList,
+  SummaryTiles,
   osQuickFilters,
   quickFilter,
   securityFilterField,
@@ -139,8 +141,9 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
 
 export default function PasswordPolicyPage() {
   const { t } = useTranslation("security");
-  const { summary, errorKind, error, loading, reload: reloadTiles } = useSecurityTiles(PASSWORD_POLICY_TILES, "PasswordPolicyPage");
-  // The panel is tolerated apart from the tiles: without it there is no panel.
+  const tiles = useSecurityTiles(PASSWORD_POLICY_TILES, "PasswordPolicyPage");
+  const { summary, errorKind, loading, reload: reloadTiles } = tiles;
+  // The panel is read apart from the tiles, and says its own failure.
   const failures = useSecuritySummary(FAILURES_PATH, parseFailures, "PasswordPolicyPage.failures");
   const reloadFailures = failures.reload;
   const reload = useCallback(() => {
@@ -244,6 +247,7 @@ export default function PasswordPolicyPage() {
     <div className="space-y-6" data-testid="password-policy-page">
       {header(true)}
 
+      <SummaryTiles label={t("securityPasswordPolicyPage.passwordPolicy")} read={tiles} testId="password-summary-error">
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={KeyRound}
@@ -285,30 +289,36 @@ export default function PasswordPolicyPage() {
           variant={compliancePercent !== null ? (compliancePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
+      </SummaryTiles>
 
-      {commonFailures.length > 0 && (
+      {/* No failures: no panel. A read that failed is not that. */}
+      <StateRegion label={t("securityPasswordPolicyPage.commonFailures")} className="empty:hidden">
+      {failures.errorKind === "denied" ? (
+        <AccessDenied testId="password-common-failures-denied" message={t("securityPasswordPolicyPage.commonFailuresDenied")} />
+      ) : failures.errorKind === "other" ? (
+        <div className="rounded-lg border bg-card p-4 shadow-xs">
+          <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
+          <ErrorState
+            size="sm"
+            title={t("securityPasswordPolicyPage.commonFailuresFailed")}
+            onRetry={failures.loading ? () => {} : reloadFailures}
+            testId="password-common-failures-error"
+          />
+        </div>
+      ) : commonFailures.length > 0 && (
         <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="password-common-failures">
           <p className="text-sm font-semibold mb-3">{t("securityPasswordPolicyPage.commonFailures")}</p>
           <div className="space-y-2">
             {commonFailures.map((f) => (
               <div key={f.rule} className="flex items-center justify-between text-sm">
                 <span>{f.rule}</span>
-                <span className="font-medium text-red-600">{f.count} devices</span>
+                <span className="font-medium text-destructive-ink">{f.count} devices</span>
               </div>
             ))}
           </div>
         </div>
       )}
-
-      {error && (
-        <div
-          role="alert"
-          data-testid="password-summary-error"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center"
-        >
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
-      )}
+      </StateRegion>
 
       <SecurityDeviceList
         listId={PASSWORD_POLICY_LIST_ID}

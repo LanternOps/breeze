@@ -17,6 +17,7 @@
     "description": "Watch a condition, respond on the device, notify, and escalate when it keeps happening.",
     "new": "New monitor",
     "empty": "No monitors yet.",
+    "emptyDescription": "Create a monitor to watch a condition on your devices and raise an alert when it is met.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -43,14 +44,25 @@
       "codeValidationFailed": "The saved settings are no longer valid",
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
-      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too."
+      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
+      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_other": "Disable {{formatted}} monitors?",
+      "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
+      "attached_one": "{{formatted}} of them is attached to policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies.",
+      "disableTitle": "Disable {{formatted}} monitors?",
+      "attached": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies."
     },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
       "description": "Attach the built-in monitors to a policy."
-    }
+    },
+    "attachedOne_one": "It is attached to {{formatted}} policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies.",
+    "readOnly": "You do not have permission to change monitors.",
+    "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
   },
   "lifecycle": {
     "autoResolveOn": "On",
@@ -87,7 +99,8 @@
     "errors": {
       "load": "Could not load the lifecycle defaults.",
       "save": "Could not save the lifecycle defaults."
-    }
+    },
+    "readOnlyOrg": "You do not have permission to change these defaults."
   },
   "editor": {
     "attachedToPolicy": "Monitor created and attached to the policy",
@@ -257,6 +270,7 @@
       "scriptsFailed": "The scripts could not be loaded.",
       "softwareFailed": "The software titles could not be loaded.",
       "aiAgentsFailed": "The AI agents could not be loaded.",
+      "testDevicesFailed": "The devices could not be loaded.",
       "truncated": "Only the first {{shown}} entries are listed.",
       "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
@@ -323,6 +337,7 @@
     "intervalMinutes": "Run every (minutes)",
     "timeoutSeconds": "Timeout (seconds)",
     "breachOnNonZeroExit": "Breach on non-zero exit code",
+    "scriptDurationHint": "Optional. Alerts only once the script has kept failing this long, from its first to its latest failing run. A duration shorter than the run interval means two failures in a row.",
     "checkType": "Check type",
     "target": "Target",
     "port": "Port",
@@ -432,6 +447,7 @@
     "detachConfirm": "Detach from {{policy}}?",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
+      "loadSites": "Couldn't load sites.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
@@ -547,8 +563,11 @@
       "title": "No activity yet",
       "body": "This monitor hasn't evaluated any device yet."
     },
+    "loadFailed": "The activity of this monitor could not be loaded.",
     "episodes": {
       "title": "Episodes",
+      "empty": "No episodes on this device yet.",
+      "loadFailed": "The episodes of this device could not be loaded.",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
@@ -583,7 +602,7 @@
       "title": "Policies with legacy rules",
       "loading": "Loading policies…",
       "empty": "No policy carries inline alert rules, watches or alert-triggered automations.",
-      "error": "Couldn't load the policies with legacy rules. Refresh to try again."
+      "error": "The policies with legacy rules could not be loaded."
     },
     "title": "Needs conversion",
     "description": "Inline alert rules, service/process watches and alert-triggered automations on this policy have not been converted to monitors yet. Converting retires the source row in place; nothing is deleted.",
@@ -643,6 +662,7 @@
       "undo": "Undo",
       "more": "Load more",
       "empty": "No conversion history.",
+      "loadFailed": "The conversion history could not be loaded.",
       "system": "System",
       "unknownUser": "Unknown user",
       "reverted": "Reverted",

@@ -2113,13 +2113,23 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       viewOnly,
     }));
     const onChange = () => sync();
-    const onBlur = () => sync(false);
+    const onBlur = () => {
+      sync(false);
+      keyboardLock.noteModifiers(null);
+    };
+    const onInput = (event: KeyboardEvent | PointerEvent) => keyboardLock.noteModifiers(event);
     sync();
     const unsubscribe = fullscreen.subscribe(onChange);
+    window.addEventListener('keydown', onInput, true);
+    window.addEventListener('keyup', onInput, true);
+    window.addEventListener('pointerdown', onInput, true);
     window.addEventListener('focus', onChange);
     window.addEventListener('blur', onBlur);
     return () => {
       unsubscribe();
+      window.removeEventListener('keydown', onInput, true);
+      window.removeEventListener('keyup', onInput, true);
+      window.removeEventListener('pointerdown', onInput, true);
       window.removeEventListener('focus', onChange);
       window.removeEventListener('blur', onBlur);
     };

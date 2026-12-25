@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth';
 import { useJwtClaims } from '../../lib/authScope';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const createWebhookSchema = (t: (key: string) => string) => z
   .object({
@@ -210,11 +211,11 @@ export default function WebhookForm({
           className={cn(
             'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition',
             enabled
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-slate-200 bg-slate-50 text-slate-600'
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           )}
         >
-          <span className={cn('h-2 w-2 rounded-full', enabled ? 'bg-emerald-500' : 'bg-slate-400')} />
+          <span className={cn('h-2 w-2 rounded-full', enabled ? 'bg-success' : 'bg-muted-foreground')} />
           {enabled ? t('common:states.enabled') : t('common:states.disabled')}
         </button>
       </div>

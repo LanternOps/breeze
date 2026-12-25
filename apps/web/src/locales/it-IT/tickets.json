@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Contatti dell'organizzazione",
+    "contactsFailed": "Impossibile caricare i contatti dell’organizzazione.",
+    "portalUsersFailed": "Impossibile caricare gli utenti del portale.",
     "saveContact": "Salva il richiedente come contatto dell'organizzazione",
     "saveContactHint": "Richiede un indirizzo email. Non viene creato un account del portale né inviato un invito. Se collegato a un account del portale esistente, quell'account può vedere questo ticket.",
     "limitHint": "Sono elencati fino a 100 contatti dell'organizzazione. Per un altro contatto, inserisci manualmente nome ed email.",
@@ -381,6 +383,7 @@
     "unknownSender": "(mittente sconosciuto)",
     "noSubject": "(nessun oggetto)",
     "selectOrganization": "Seleziona organizzazione...",
+    "orgsFailed": "Impossibile caricare le organizzazioni.",
     "createTicket": "Crea ticket",
     "convertToTicket": "Converti in ticket",
     "dismiss": "Scarta",
@@ -421,12 +424,14 @@
     "requesterEmail": "Email richiedente",
     "deviceOptional": "Dispositivo (facoltativo)",
     "category": "Categoria",
+    "categoriesFailed": "Impossibile caricare le categorie.",
     "priority": "Priorità",
     "creating": "Creazione",
     "createTicket": "Crea ticket",
     "creationFailed": "Creazione del ticket non riuscita. Riprova.",
     "createdToast": "Ticket {{number}} creato",
     "startFromForm": "Inizia da un modulo (facoltativo)",
+    "formsFailed": "Impossibile caricare i moduli di raccolta.",
     "blankTicketOption": "Ticket vuoto",
     "priorityOptions": {
       "low": "Bassa",
@@ -439,6 +444,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seleziona..."
   },
+  "ticketFilters": {
+    "assignee": "Assegnatario",
+    "assigneeHeld": {
+      "title": "Questa scheda determina già l’assegnatario",
+      "description": "Anche il tuo filtro indica un assegnatario, quindi non è stato caricato nulla. Rimuovi questa condizione per caricare l’elenco. Gli altri filtri e la ricerca restano.",
+      "remove": "Rimuovi filtro assegnatario"
+    },
+    "nameNotKnown": "{{field}}: nome sconosciuto",
+    "refused": {
+      "nested": "Le condizioni sui ticket possono essere unite solo con E, fuori da un gruppo",
+      "twice": "L’elenco accetta una sola condizione su questo campo",
+      "notHere": "L’elenco dei ticket non può essere filtrato in base a questo"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Risposte non lette",
     "waitingForTechnician": "In attesa di un tecnico",
@@ -448,13 +467,7 @@
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
     "searchPlaceholder": "Cerca ticket",
-    "filterByPriority": "Filtra per priorità",
-    "allPriorities": "Tutte le priorità",
-    "filterByCategory": "Filtra per categoria",
-    "allCategories": "Tutte le categorie",
     "assigneeLockedTitle": "La scheda filtra già per assegnatario",
-    "filterByAssignee": "Filtra per assegnatario",
-    "allAssignees": "Tutti gli assegnatari",
     "sortTickets": "Ordina ticket",
     "loadFailed": "Impossibile caricare i ticket.",
     "selectAll": "Seleziona i {{count}} mostrati",
@@ -469,6 +482,7 @@
     "clearSelection": "Cancella",
     "noSelection": "Seleziona un ticket. Usa j/k per spostarti, Invio per espandere.",
     "ticketNotInView": "Il ticket {{number}} non è in questa vista.",
+    "ticketNotLoaded": "Impossibile caricare il ticket {{number}}.",
     "ticketNotOnPage": "Il ticket {{number}} non è in questa pagina.",
     "movedToClosed": {
       "message": "{{status}} — ora in {{tab}}",
@@ -476,7 +490,7 @@
     },
     "ticketingSettings": "Impostazioni ticketing",
     "assignFailed": "Assegnazione non riuscita. Riprova.",
-    "assignedToYou": "Assegnato a te",
+    "assignedToYou": "Ticket {{number}} assegnato a te",
     "restoreFailed": "Ripristino non riuscito. Riprova.",
     "ticketRestored": "Ticket ripristinato",
     "tabs": {
@@ -508,8 +522,9 @@
       "closed": "Chiuso"
     },
     "empty": {
-      "title": "Ancora nessun ticket",
-      "description": "I ticket arrivano dal portale clienti, dalle regole di avviso e dai tecnici. Crea il primo ticket oppure collega una regola di avviso per aprire ticket automaticamente."
+      "title": "Nessun ticket aperto",
+      "description": "I ticket risolti e chiusi si trovano in Chiusi. I nuovi arrivano dal portale clienti, dalle regole di avviso e dai tecnici.",
+      "viewClosed": "Visualizza i ticket chiusi"
     },
     "bulk": {
       "assignToAria": "Assegna in blocco a",
@@ -557,8 +572,6 @@
       "message": "Li nasconde da tutte le code; un amministratore può ripristinarli da Archiviati.",
       "confirm": "Elimina ticket"
     },
-    "filterByType": "Filtra per tipo",
-    "allTypes": "Tutti i tipi",
     "showMerged": "Mostra uniti",
     "shortcutsButton": "Scorciatoie",
     "announce": {
@@ -661,11 +674,11 @@
       "reopened": "{{number}} è stato riaperto.",
       "reopenFailed": "Impossibile riaprire il ticket.",
       "loading": "Caricamento dei ticket…",
-      "candidatesFailed": "Impossibile caricare i ticket. Chiudi la finestra e riprova.",
+      "candidatesFailed": "Impossibile caricare i ticket.",
       "noCandidates": "Nessun altro ticket aperto in questa organizzazione.",
       "noCandidatesAll": "Nessun altro ticket in questa organizzazione.",
       "previewLoading": "Verifica dell’unione…",
-      "previewFailed": "Impossibile verificare questa unione. Seleziona di nuovo il ticket per riprovare.",
+      "previewFailed": "Impossibile verificare questa unione.",
       "side": {
         "source": "Questo ticket",
         "survivor": "La destinazione",
@@ -1167,11 +1180,13 @@
       "os": "Sistema operativo",
       "signedIn": "Connesso",
       "nobodySignedIn": "Nessuno connesso",
+      "sessionFailed": "Impossibile caricare chi è connesso.",
       "lastUser": "Ultimo utente {{user}}",
       "activeAlerts": "Avvisi attivi",
       "noAlerts": "Nessun avviso attivo",
       "alertsFailed": "Impossibile caricare gli avvisi.",
       "untitledAlert": "Avviso senza titolo",
+      "alertMenu": "Altre azioni: {{title}}",
       "userSignedIn": "{{user}} connesso",
       "alertCount": "{{count}} avvisi",
       "alertCount_one": "{{count}} avviso",

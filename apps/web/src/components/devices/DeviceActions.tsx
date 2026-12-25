@@ -4,6 +4,7 @@ import { usePermissions } from "../../lib/permissions";
 import { ChevronDown, MoreHorizontal, Power, Wrench } from "lucide-react";
 import type { OemLane } from "@breeze/shared";
 import type { Device } from "./deviceTypes";
+import { connectionStatus, useRedrawAtMaintenanceEnd, withConnection } from "./deviceConnection";
 import ConnectDesktopButton, { type ConnectDesktopItem } from "../remote/ConnectDesktopButton";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -34,6 +35,8 @@ import { isInMaintenance } from "../../lib/maintenanceResource";
 import { useCanMoveDeviceOrg } from "@/lib/moveOrgCapability";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { deviceLabelWithHostname } from "@/lib/deviceDisplayLabel";
+import { watchForNextStep, type NextStepWatch } from "./nextStep";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -92,7 +95,8 @@ import "../../lib/i18n";
 // (`deviceLiveSessionReason`) is the one the list's Connect gives.
 //
 // The `!online` gates on Connect Desktop and Remote Tools are correct — those
-// are live sessions.
+// are live sessions. "Online" is the connection state (`connectionStatus`):
+// maintenance is shown beside it and takes no action away.
 // Do not copy the queued-command gates to new surfaces, and do not "fix" a
 // missing gate by adding one; gate queued commands on `decommissioned`
 // (see DeviceList.tsx). Wake (Wake-on-LAN) targets offline devices by design
@@ -104,10 +108,6 @@ const HEADER_BUTTON =
 const FILLED_BUTTON = `${HEADER_BUTTON} bg-primary text-primary-foreground hover:opacity-90 aria-disabled:cursor-progress`;
 const OUTLINE_BUTTON = `${HEADER_BUTTON} border bg-background hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-background`;
 
-function isDeviceOnline(device: Device): boolean {
-  return device.status === "online";
-}
-
 type DeviceTranslation = ReturnType<typeof useTranslation<"devices">>["t"];
 
 /** The name `DeviceDetailPage` runs an action under, where it differs from the registry's. */
@@ -118,6 +118,21 @@ const PAGE_ACTIONS: Partial<Record<DeviceRegistryActionId, string>> = {
   "reboot-safe-mode": "reboot_safe_mode",
   "refresh-inventory": "refresh",
 };
+/** The menu entry behind a question asked here, where its name differs. */
+const ASKED_ENTRY: Partial<Record<ModalType, DeviceRegistryActionId>> = {
+  reboot_safe_mode: "reboot-safe-mode",
+  maintenance: "maintenance-off",
+};
+/** What the server refuses with "not online" until a device in maintenance has reported again. */
+const NEEDS_STORED_ONLINE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
+  "connect-desktop", "force-reboot", "vendor-updates",
+]);
+/** Actions whose question is asked here and waits for the device's state itself. */
+const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
+  "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
+  "restart-agent", "force-reboot",
+]);
+
 const RECORD_HANDLERS = {
   ...DEVICE_MENU_HANDLERS,
   ...Object.fromEntries(DEVICE_RECORD_ONLY_ACTION_IDS.map((id) => [id, async () => {}])),
@@ -169,7 +184,23 @@ export type DeviceActionsProps = {
    *  wrapping row as the device actions, so they never sit in a separate column
    *  that squeezes into a two-line button. */
   extraActions?: ReactNode;
+  /** The menu alone, for a device that another record shows (`DeviceMenu`). */
+  menuOnly?: DeviceMenuOnly;
+  /** A dialog that is asked here sent its request; every other action goes through `onAction`. */
+  onActed?: () => void;
 };
+
+export interface DeviceMenuOnly {
+  label: string;
+  testId: string;
+  triggerClassName?: string;
+  /** Entries that need the record's own page, or that the place offers beside the menu. */
+  leaveOut?: readonly DeviceRegistryActionId[];
+  defaultOpen?: boolean;
+  /** The device is being read again: nothing is sent before its state is known. */
+  checking?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
 
 type ModalType =
   | "none"
@@ -200,31 +231,26 @@ function getModalConfig(
   device: Device,
   t: DeviceTranslation,
 ): ModalConfigEntry {
+  const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
     case "reboot":
       return {
         title: t("deviceActions.confirm.reboot.title"),
-        message: t("deviceActions.confirm.reboot.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.reboot.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.reboot.confirm"),
         variant: "warning",
       };
     case "reboot_safe_mode":
       return {
         title: t("deviceActions.confirm.rebootSafeMode.title"),
-        message: t("deviceActions.confirm.rebootSafeMode.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.rebootSafeMode.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.rebootSafeMode.confirm"),
         variant: "warning",
       };
     case "shutdown":
       return {
         title: t("deviceActions.confirm.shutdown.title"),
-        message: t("deviceActions.confirm.shutdown.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.shutdown.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
       };
@@ -238,16 +264,14 @@ function getModalConfig(
     case "maintenance":
       return {
         title: t("deviceActions.confirm.exitMaintenance.title"),
-        message: t("deviceActions.confirm.exitMaintenance.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.exitMaintenance.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.exitMaintenance.confirm"),
         variant: "warning",
       };
     case "install-homebrew":
       return {
         title: t("deviceActions.confirm.installHomebrew.title"),
-        message: t("deviceActions.confirm.installHomebrew.message"),
+        message: t("deviceActions.confirm.installHomebrew.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.installHomebrew.confirm"),
         variant: "warning",
       };
@@ -256,22 +280,26 @@ function getModalConfig(
       // tech knows before confirming whether anything is there to take it.
       return {
         title: t("deviceActions.confirm.restartAgent.title"),
-        message: `${t("deviceActions.confirm.restartAgent.message", {
-          hostname: device.hostname,
-        })} ${watchdogStateSentence(device, t)}`,
+        message: `${t("deviceActions.confirm.restartAgent.message", { hostname })} ${watchdogStateSentence(device, t)}`,
         confirmLabel: t("deviceActions.confirm.restartAgent.confirm"),
         variant: "warning",
       };
     case "clear-sessions":
       return {
         title: t("deviceActions.confirm.clearSessions.title"),
-        message: t("deviceActions.confirm.clearSessions.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.clearSessions.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.clearSessions.confirm"),
         variant: "warning",
       };
   }
+}
+
+/** Whether this person may run any action of a device's menu but the ones left out; for a menu whose device is not read yet. */
+export function useMayActOnDevices(leaveOut: readonly DeviceRegistryActionId[]): boolean {
+  const { t } = useTranslation("devices");
+  const { can } = usePermissions();
+  return buildDeviceActions({ t, can, handlers: RECORD_HANDLERS, messagingEnabled: ENABLE_ENDPOINT_MESSAGING })
+    .some(({ id, surfaces }) => surfaces.includes("record") && !leaveOut.includes(id));
 }
 
 const MORE_TRIGGER =
@@ -286,6 +314,8 @@ function DeviceRecordActions({
   device,
   onAction,
   extraActions,
+  menuOnly,
+  onActed,
 }: DeviceActionsProps) {
   const { t } = useTranslation("devices");
   const { can, permissions } = usePermissions();
@@ -302,14 +332,21 @@ function DeviceRecordActions({
   const [forceRebootOpen, setForceRebootOpen] = useState(false);
   // #11065 W04: offered only when the status route names a lane, so with the
   // feature off this action shows nowhere. Windows only in v1.
-  const asksForVendorLane = can("devices", "execute") && device.os === "windows";
+  const vendorLanePossible = can("devices", "execute") && device.os === "windows";
   const [vendorLane, setVendorLane] = useState<OemLane | null>(null);
   // #11281: every category gate closed means the run can only come back 409 lane_closed.
   const [vendorLaneClosed, setVendorLaneClosed] = useState(false);
   // #12227: observe mode runs a read-only check with its own, higher agent minimum.
   const [vendorObserve, setVendorObserve] = useState(false);
   const [vendorUpdatesOpen, setVendorUpdatesOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(menuOnly?.defaultOpen ?? false);
+  // Beside another record nothing is asked about the device before its menu is wanted.
+  const [menuWanted, setMenuWanted] = useState(!menuOnly || menuOpen);
+  const onMenuOpenChange = (open: boolean) => {
+    setMenuOpen(open);
+    if (open) setMenuWanted(true);
+  };
+  const leftOut = (id: DeviceRegistryActionId) => menuOnly?.leaveOut?.includes(id) ?? false;
   const [modalType, setModalType] = useState<ModalType>("none");
   // #13204: the restart confirm's "Don't suspend BitLocker this time" box.
   // Cleared whenever a confirm opens or closes, so it never reaches another
@@ -323,23 +360,52 @@ function DeviceRecordActions({
   // #9028: at phone width the header keeps one primary; everything else is in More actions.
   const isPhone = useMediaQuery("(max-width: 767px)");
 
-  const online = isDeviceOnline(device);
-  const offlineTitle = deviceLiveSessionReason(device.status, t);
+  const asksForVendorLane = vendorLanePossible && menuWanted;
+  useRedrawAtMaintenanceEnd(device);
+  // Maintenance refuses no queued command. The connection state decides, as it does once the device reports again.
+  const connection = connectionStatus(device);
+  const online = connection === "online";
+  const offlineTitle = deviceLiveSessionReason(connection, t);
+  // `NEEDS_STORED_ONLINE` are the exception: the server takes them only while the stored status is `online`.
+  // Remote tools open; one that needs such a session says so itself until the next heartbeat.
+  const sessionTitle = deviceLiveSessionReason(device.status, t);
   const facts: DeviceRecordFacts = {
     os: device.os,
     agentVersion: device.agentVersion,
     remoteAccessPolicy: device.remoteAccessPolicy,
     vendorUpdates: vendorLane && { lane: vendorLane, closed: vendorLaneClosed, observe: vendorObserve },
   };
-  const isolationMenu = useIsolationMenu(device, can("devices", "execute"), menuOpen);
-  const entries = deviceMenuEntries(actions, { ...deviceMenuFacts(device), record: facts }, "record")
+  // Beside another record, an action without a question of its own here waits
+  // until the device is read. `isolation`: which of Isolate and Release it is.
+  const [waiting, setWaiting] = useState<{ id: DeviceRegistryActionId; label: string; press: NextStepWatch; isolation?: string } | null>(null);
+  const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen || waiting?.isolation !== undefined, onActed);
+  const entries = deviceMenuEntries(actions, { ...withConnection(deviceMenuFacts(device), device), record: facts }, "record")
     // The server's refusals of Start chat are stated in its dialog; who may start one is this page's to ask (#14316).
     .filter(({ id }) => (id !== START_CHAT_ACTION_ID || canStartChat) && (id !== "reboot-safe-mode" || device.os === "windows"))
+    .filter(({ id }) => !leftOut(id))
     // Isolation is an item only with its dialog behind it.
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // See "Left online-only on purpose" above.
-    .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry));
+    .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
+    .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
+  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
+  const checking = menuOnly?.checking ?? false;
+  /** Why the device's present state does not allow an action, if it does not. */
+  const refusal = (id: DeviceRegistryActionId): string | undefined => {
+    const entry = record.get(id);
+    return entry ? entry.disabledReason : t("deviceRecord.notPossibleNow");
+  };
+  // Beside another record the state may have changed under an open question.
+  const asked: DeviceRegistryActionId | null = forceRebootOpen ? "force-reboot"
+    : modalType === "none" ? null : ASKED_ENTRY[modalType] ?? (modalType as DeviceRegistryActionId);
+  const askedRefusal = menuOnly && asked && !loading ? refusal(asked) : undefined;
+  const askedBlocked = askedRefusal !== undefined || (asked !== null && checking);
+  const askedNote = askedRefusal !== undefined ? (
+    <p role="alert" className="mt-3 text-sm text-warning-ink">{askedRefusal}</p>
+  ) : askedBlocked ? (
+    <p role="status" className="mt-3 text-sm text-muted-foreground">{t("deviceRecord.checkingState")}</p>
+  ) : null;
   // #13116: Run Script is a queued command, gated like the list row menu and
   // grid card: disabled only when the API would refuse it (decommissioned).
   // Not online but queueable means the run waits for the next check-in, and
@@ -405,7 +471,36 @@ function DeviceRecordActions({
     }
   };
 
+  const notStarted = (action: string) => t("deviceRecord.notStarted", { action, hostname: deviceName });
+  useEffect(() => () => waiting?.press.stop(), [waiting]);
+  useEffect(() => {
+    if (!waiting || checking || (waiting.isolation && !isolationMenu.fresh)) return;
+    const { id, label, press, isolation } = waiting;
+    const reason = refusal(id) ?? (isolation === undefined ? undefined
+      : isolationMenu.item?.testId === isolation ? isolationMenu.item.reason : t("deviceRecord.notPossibleNow"));
+    setWaiting(null);
+    if (reason !== undefined) showToast({ type: "warning", message: `${label}: ${reason}` });
+    else if (press.wentOn()) showToast({ type: "warning", message: notStarted(label) });
+    else if (isolation !== undefined) isolationMenu.item?.open();
+    else choose(id);
+    // Runs once the read is over, with the entries of that render.
+  }, [waiting, checking, isolationMenu.fresh]);
+  const wait = (id: DeviceRegistryActionId, label: string, isolation?: string) =>
+    setWaiting({ id, label, isolation, press: watchForNextStep(document.activeElement) });
+  // Opened again, the menu takes another choice: also when no answer comes.
+  const onOpened = (open: boolean) => {
+    if (open && waiting) {
+      setWaiting(null);
+      showToast({ type: "warning", message: notStarted(waiting.label) });
+    }
+    menuOnly?.onOpenChange?.(open);
+  };
+
   const choose = (id: DeviceRegistryActionId) => {
+    if (checking && !ASKS_HERE.has(id)) {
+      wait(id, record.get(id)?.label ?? "");
+      return;
+    }
     // Owned here, not by the page: each dialog collects its own answers and sends the request (#8729, #11065).
     if (id === "force-reboot") setForceRebootOpen(true);
     else if (id === "vendor-updates") setVendorUpdatesOpen(true);
@@ -441,24 +536,30 @@ function DeviceRecordActions({
   const forceRebootDialog = forceRebootOpen && (
     <ForceRebootDialog
       open
-      device={{ id: device.id, hostname: device.hostname, os: device.os }}
+      device={{ id: device.id, hostname: device.hostname, name: deviceName, os: device.os }}
+      blocked={askedBlocked}
+      note={askedNote}
       onClose={() => setForceRebootOpen(false)}
-      onCompleted={() =>
+      onCompleted={() => {
         showToast({
           type: "success",
-          message: t("deviceActions.forceRebootQueued", { hostname: device.hostname }),
-        })
-      }
+          message: t("deviceActions.forceRebootQueued", { hostname: deviceName }),
+        });
+        onActed?.();
+      }}
     />
   );
 
   const runVendorUpdatesDialog = vendorUpdatesOpen && vendorLane && (
     <RunVendorUpdatesDialog
       open
-      device={{ id: device.id, hostname: device.hostname }}
+      device={{ id: device.id, hostname: deviceName }}
       lane={vendorLane}
       onClose={() => setVendorUpdatesOpen(false)}
-      onCompleted={() => announceOemRunQueued(device.id)}
+      onCompleted={() => {
+        announceOemRunQueued(device.id);
+        onActed?.();
+      }}
     />
   );
 
@@ -488,24 +589,33 @@ function DeviceRecordActions({
   // More actions. Its Power menu does not open for a device that is not online,
   // and Reboot, the one of them the list offers too, is then in More.
   const inHeader = (id: DeviceRegistryActionId): boolean => {
+    if (menuOnly) return false;
     if (id === "wake") return true;
     if (isPhone) return id === "run-script" && !wake;
     if (id === "reboot") return online;
     return id === "run-script" || id === "connect-desktop" || id === "remote-tools" || POWER_IDS.includes(id);
   };
   const powerItems = deviceMenuItems(entries.filter(({ id }) => POWER_IDS.includes(id)), choose);
+  const chooseIsolation = () => {
+    const item = isolationMenu.item;
+    // Its last answer may be as old as the page.
+    if (menuOnly && item && (checking || !isolationMenu.fresh)) wait("isolation", item.label, item.testId);
+    else item?.open();
+  };
   const moreMenu = (connect?: ConnectDesktopItem) => (
-    <MenuSlot busy={loading} onOpenChange={setMenuOpen}>
+    <MenuSlot busy={loading} pending={waiting !== null} onOpenChange={onMenuOpenChange}>
       <ActionMenu
         // The name of the button is the word on it, which a phone shows.
-        label={isPhone ? t("common:labels.actions") : t("deviceActions.moreActions")}
-        testId="device-actions-menu"
+        label={menuOnly?.label ?? (isPhone ? t("common:labels.actions") : t("deviceActions.moreActions"))}
+        testId={menuOnly?.testId ?? "device-actions-menu"}
+        defaultOpen={menuOnly?.defaultOpen}
+        onOpenChange={onOpened}
         items={deviceMenuItems(entries.filter(({ id }) => !inHeader(id)), choose, {
-          isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: isolationMenu.item.open } : undefined,
+          isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: chooseIsolation } : undefined,
           "connect-desktop": connect && { ...connect, onSelect: connect.start },
         })}
-        triggerClassName={isPhone ? OUTLINE_BUTTON : MORE_TRIGGER}
-        trigger={isPhone ? (
+        triggerClassName={menuOnly?.triggerClassName ?? (isPhone && !menuOnly ? OUTLINE_BUTTON : MORE_TRIGGER)}
+        trigger={isPhone && !menuOnly ? (
           <>
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             {t("common:labels.actions")}
@@ -549,8 +659,8 @@ function DeviceRecordActions({
   );
   const connect = {
     deviceId: device.id,
-    disabled: !online,
-    disabledTitle: offlineTitle,
+    disabled: sessionTitle !== undefined,
+    disabledTitle: sessionTitle,
     isHeadless: device.isHeadless,
     desktopAccess: device.desktopAccess,
     remoteAccessPolicy: device.remoteAccessPolicy,
@@ -630,10 +740,8 @@ function DeviceRecordActions({
 
   return (
     <>
-      {/* Desktop row is right-aligned so a second row of buttons ends flush
-          with the first instead of leaving a ragged right edge beside the title. */}
-      {isPhone ? phoneRow : (
-      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2 2xl:justify-end">
+      {menuOnly ? moreMenu() : isPhone ? phoneRow : (
+      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2">
         {reasonSpans}
         {extraActions}
         {/* When the device is offline, Wake is the one action that matters —
@@ -692,10 +800,12 @@ function DeviceRecordActions({
       {modalType === "decommission" ? (
         <RemoveDeviceDialog
           open
-          targets={[{ hostname: device.hostname, status: device.status }]}
+          targets={[{ hostname: deviceName, status: device.status }]}
           onClose={closeModal}
           onConfirm={(choice) => void handleConfirm(choice)}
           isLoading={loading}
+          confirmDisabled={askedBlocked}
+          note={askedNote}
           confirmTestId="device-actions-remove-confirm"
         />
       ) : modalCfg && (
@@ -708,8 +818,9 @@ function DeviceRecordActions({
           confirmLabel={modalCfg.confirmLabel}
           variant={modalCfg.variant}
           isLoading={loading}
+          confirmDisabled={askedBlocked}
         >
-          {restartBitLockerBox}
+          {restartBitLockerBox || askedNote ? <>{restartBitLockerBox}{askedNote}</> : null}
         </ConfirmDialog>
       )}
     </>

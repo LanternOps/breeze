@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorEditor from './MonitorEditor';
 import { fetchWithAuth } from '../../stores/auth';
 
-const authUser: { canManagePartnerWide?: boolean } = {};
+const authUser: { canManagePartnerWide?: boolean; permissions: Array<{ resource: string; action: string }> } = {
+  permissions: [{ resource: 'alerts', action: 'write' }],
+};
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),

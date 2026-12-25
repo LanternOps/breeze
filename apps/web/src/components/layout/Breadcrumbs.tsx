@@ -1,13 +1,13 @@
 import type { MouseEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 
-export interface BreadcrumbItem {
-  label: string;
+interface BreadcrumbBase {
   href?: string;
   /** Accessible name of the link, when it says more than the label ("Back to sites"); it must contain the label. */
   linkLabel?: string;
@@ -23,6 +23,9 @@ export interface BreadcrumbItem {
   onClick?: () => void;
 }
 
+/** A name as it stands, or for a page that has no translator (an Astro page) the key of one. */
+export type BreadcrumbItem = BreadcrumbBase & ({ label: string; labelKey?: never } | { labelKey: string; label?: never });
+
 function isPlainLeftClick(e: MouseEvent<HTMLAnchorElement>): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
@@ -34,6 +37,7 @@ interface BreadcrumbsProps {
 export default function Breadcrumbs({ items }: BreadcrumbsProps) {
   const { t } = useTranslation('common');
   if (items.length <= 1) return null;
+  const labelOf = (item: BreadcrumbItem) => item.label ?? t(/* i18n-dynamic */ item.labelKey);
 
   return (
     <nav aria-label={t('layout.breadcrumb')} className="mb-4 min-w-0">
@@ -61,18 +65,18 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
                         e.preventDefault();
                         item.onClick?.();
                       }
-                    : undefined
+                    : (e) => claimSamePageHashClick(e)
                 }
                 className="truncate transition-colors hover:text-foreground max-md:min-h-[32px] max-md:leading-8"
               >
-                {item.label}
+                {labelOf(item)}
               </a>
             ) : (
               <span
                 title={item.title}
                 className={index === items.length - 1 ? 'truncate text-foreground font-medium max-w-[200px]' : 'truncate'}
               >
-                {item.label}
+                {labelOf(item)}
               </span>
             )}
           </li>

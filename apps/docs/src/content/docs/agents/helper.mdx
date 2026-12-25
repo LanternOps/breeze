@@ -91,16 +91,10 @@ C:\Program Files\Breeze Helper\Breeze Helper.exe
   <TabItem label="Linux">
 
 <Aside type="caution" title="Assist on Linux does not connect to the agent yet">
-  On Linux, Assist starts but does not connect to the agent, so the device page can show Assist as not deployed while its process runs, and the company name on Home and the **Requests** tab, which depend on that connection, are missing. With the 0.132.1 agent, Assist can read its settings, so the policy's first-run notice, custom links and switches apply. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233). The steps below are kept for people working on that problem.
+  On Linux, Assist starts but does not connect to the agent, so the device page can show Assist as not deployed while its process runs, and the company name on Home and the **Requests** tab, which depend on that connection, are missing. With the 0.132.1 agent, Assist can read its settings, so the policy's first-run notice, custom links and switches apply. Windows and macOS are the supported platforms for now. Progress is tracked in [#13233](https://github.com/LanternOps/breeze/issues/13233).
 </Aside>
 
-Install the user helper and enable it as a user-level systemd service:
-
-```bash
-sudo make install-user-helper
-systemctl --user enable breeze-agent-user
-systemctl --user start breeze-agent-user
-```
+The agent's own [user helper](/agents/commands/#user-mode-helper) is a separate program, and it does work on Linux: it runs scripts as the signed-in user and shows notifications. From agent 0.134.0 the agent installs and starts it, so no manual step is needed on most desktops. See [User-Mode Helper](/agents/commands/#user-mode-helper) for how to check it and when a manual step is still needed.
 
 Assist connects to the agent service via a Unix domain socket at `/var/run/breeze/agent.sock`.
 

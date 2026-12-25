@@ -11,6 +11,7 @@ import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../se
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
   dismissBrokenInstall,
+  findUnfinishedAppCommand,
   listBrokenInstallsForDevice,
   loadBrokenInstallForDevice,
   type BrokenInstallRecord,
@@ -84,8 +85,10 @@ async function authorizeRecord(
   return { device, record };
 }
 
-/** Repair and Re-check act on an open record of an agent that can verify. */
-function refuseAction(c: Context, device: AuthorizedDevice, record: BrokenInstallRecord): Response | null {
+/** Repair and Re-check act on an open record of an agent that can verify, once at a time per app. */
+async function refuseAction(
+  c: Context, device: AuthorizedDevice, record: BrokenInstallRecord, action: 'repair' | 'recheck',
+): Promise<Response | null> {
   if (record.status !== 'open') {
     return c.json({ error: 'This broken install is already closed', code: 'not_open', status: record.status }, 409);
   }
@@ -95,6 +98,14 @@ function refuseAction(c: Context, device: AuthorizedDevice, record: BrokenInstal
       code: 'agent_too_old',
       agentVersion: device.agentVersion ?? null,
       minAgentVersion: PATCH_OUTCOME_MIN_AGENT_VERSION,
+    }, 409);
+  }
+  const unfinished = await findUnfinishedAppCommand(device.id, { provider: record.source, packageId: record.packageId }, action);
+  if (unfinished) {
+    return c.json({
+      error: 'An earlier reinstall or re-check of this app has not finished on this device yet.',
+      code: 'already_queued',
+      commandId: unfinished,
     }, 409);
   }
   return null;
@@ -125,7 +136,7 @@ brokenInstallsRoutes.post(
     const found = await authorizeRecord(c, c.req.valid('param'));
     if (found instanceof Response) return found;
     const { device, record } = found;
-    const refused = refuseAction(c, device, record);
+    const refused = await refuseAction(c, device, record, 'repair');
     if (refused) return refused;
 
     const { target } = c.req.valid('json');
@@ -153,9 +164,11 @@ brokenInstallsRoutes.post(
       userId: auth.user.id,
       preferHeartbeat: false,
     });
-    if (!queued.command) {
+    if (!queued.command || queued.refusal) {
       if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
-      return c.json({ error: queued.error || 'Failed to queue the repair' }, 503);
+      // Nothing will run (not queued, or cancelled before delivery): the code tells it from a 503 that may
+      // have come after the command was queued.
+      return c.json({ error: queued.error || 'Failed to queue the repair', code: queued.refusal ?? 'not_queued' }, 503);
     }
 
     writeRouteAudit(c, {
@@ -189,7 +202,7 @@ brokenInstallsRoutes.post(
     const found = await authorizeRecord(c, c.req.valid('param'));
     if (found instanceof Response) return found;
     const { device, record } = found;
-    const refused = refuseAction(c, device, record);
+    const refused = await refuseAction(c, device, record, 'recheck');
     if (refused) return refused;
 
     const queued = await queueCommandForExecution(device.id, 'verify_packages', {
@@ -199,9 +212,11 @@ brokenInstallsRoutes.post(
       userId: auth.user.id,
       preferHeartbeat: false,
     });
-    if (!queued.command) {
+    if (!queued.command || queued.refusal) {
       if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
-      return c.json({ error: queued.error || 'Failed to queue the re-check' }, 503);
+      // Nothing will run (not queued, or cancelled before delivery): the code tells it from a 503 that may
+      // have come after the command was queued.
+      return c.json({ error: queued.error || 'Failed to queue the re-check', code: queued.refusal ?? 'not_queued' }, 503);
     }
 
     writeRouteAudit(c, {

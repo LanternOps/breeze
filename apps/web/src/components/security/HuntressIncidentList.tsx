@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
@@ -8,28 +8,32 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { fetchHuntressIncidents, type HuntressIncident } from "../../lib/edr";
-import {
-  promoteToIncident,
-  huntressIncidentToIncident,
-} from "../../lib/incidents";
-import { handleActionError } from "../../lib/runAction";
+import { huntressIncidentToIncident } from "../../lib/incidents";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
   ResponsiveTable,
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
-import { DeviceCell } from "../shared/list";
+import { DeviceCell, ListPager } from "../shared/list";
+import { ErrorState, MissingValue, StateRegion } from "../shared/states";
+import EdrListEmpty from "./EdrListEmpty";
+import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
+import type { ListPageSize } from "@breeze/shared";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
+const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<string, string> = {
-  open: "bg-red-500/15 text-red-700 border-red-500/30",
-  in_progress: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  resolved: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  open: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  in_progress: "bg-primary/15 text-primary-ink border-primary/30",
+  resolved: "bg-success/15 text-success-ink border-success/40",
   dismissed: "bg-muted text-muted-foreground border-border",
 };
 function badgeClass(
@@ -41,67 +45,64 @@ function badgeClass(
     "bg-muted text-muted-foreground border-border"
   );
 }
-function formatReported(value: string | null): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
-}
 export default function HuntressIncidentList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
   const [severityFilter, setSeverityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [incidents, setIncidents] = useState<HuntressIncident[]>([]);
-  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(100);
+  // What the server counted for these filters; null until it has answered.
+  const [total, setTotal] = useState<number | null>(null);
+  /** Another filter is another list: it starts at page 1, and its count is not known yet. */
+  const changeFilter = (set: (value: string) => void, value: string) => {
+    set(value);
+    setPage(1);
+    setTotal(null);
+  };
   const [loading, setLoading] = useState(true);
+  const [readPage, setReadPage] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const promotion = usePromotion("huntress");
+  const readSeq = useRef(0);
   const load = useCallback(async () => {
+    // Only the newest read may write: an older answer can come later.
+    const seq = ++readSeq.current;
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
     try {
       const result = await fetchHuntressIncidents({
-        limit: 100,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
         search: query.trim() || undefined,
         severity: severityFilter === "all" ? undefined : severityFilter,
         status: statusFilter === "all" ? undefined : statusFilter,
       });
+      if (seq !== readSeq.current) return;
       setIncidents(result.rows);
       setTotal(result.total);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       const kind = errorKindOf(err);
       setErrorKind(kind);
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
       setIncidents([]);
-      setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        setReadPage(page);
+      }
     }
-  }, [query, severityFilter, statusFilter]);
+  }, [page, pageSize, query, severityFilter, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
   const openDevice = (incident: HuntressIncident) => {
     if (incident.deviceId) navigateTo(`/devices/${incident.deviceId}`);
-  };
-  const promote = async (incident: HuntressIncident) => {
-    setPromotingId(incident.id);
-    try {
-      const { id } = await promoteToIncident(
-        huntressIncidentToIncident(incident),
-      );
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      handleActionError(
-        err,
-        t("securityHuntressIncidentList.failedToCreateIncident"),
-      );
-    } finally {
-      setPromotingId(null);
-    }
   };
   const renderDisconnectedBadge = (incident: HuntressIncident) =>
     incident.integrationDisconnected ? (
@@ -121,7 +122,7 @@ export default function HuntressIncidentList() {
         badgeClass(incident.severity, severityBadge),
       )}
     >
-      {incident.severity ?? "unknown"}
+      {severityLabel(incident.severity, t)}
     </span>
   );
   const renderStatusBadge = (incident: HuntressIncident) => (
@@ -131,11 +132,11 @@ export default function HuntressIncidentList() {
         badgeClass(incident.status, statusBadge),
       )}
     >
-      {incident.status}
+      {threatStatusLabel(incident.status, t)}
     </span>
   );
   const deviceLabel = (incident: HuntressIncident) =>
-    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "-");
+    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "");
   const renderDevice = (incident: HuntressIncident, className?: string) =>
     incident.deviceId ? (
       <DeviceCell
@@ -144,25 +145,34 @@ export default function HuntressIncidentList() {
         className={className}
       />
     ) : (
-      deviceLabel(incident)
+      deviceLabel(incident) || <MissingValue reason="notReported" />
     );
-  const renderActions = (incident: HuntressIncident) => (
-    <button
-      type="button"
-      data-testid={`huntress-promote-${incident.id}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        void promote(incident);
-      }}
-      disabled={promotingId === incident.id}
-      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-    >
-      {promotingId === incident.id && (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      )}
-      {t("securityHuntressIncidentList.promoteToIncident")}
-    </button>
-  );
+  const renderCategory = (incident: HuntressIncident) =>
+    incident.category ? threatCategoryLabel(incident.category, t) : <MissingValue reason="notReported" />;
+  const renderReported = (incident: HuntressIncident) =>
+    formatDateTime(incident.reportedAt, { fallback: "" }) || <MissingValue reason="notReported" />;
+  const renderActions = (incident: HuntressIncident) =>
+    promotion.renderAction({
+      id: incident.id,
+      request: () => ({
+        id: incident.id,
+        threat: incident.title,
+        device: deviceLabel(incident),
+        input: huntressIncidentToIncident(incident),
+      }),
+    });
+  // The rows are of another page until its read begins; or the page on screen is
+  // gone, and the pager steps back to the last one; or another filter has no count yet.
+  const waiting = loading || total === null || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  const filtered =
+    query.trim() !== "" || severityFilter !== "all" || statusFilter !== "all";
+  const clearFilters = () => {
+    setQuery("");
+    setSeverityFilter("all");
+    setStatusFilter("all");
+    setPage(1);
+    setTotal(null);
+  };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `incidents` was reset to [] on failure, so falling through
   // would show a confident "no incidents" all-clear to someone who simply is not
@@ -182,15 +192,6 @@ export default function HuntressIncidentList() {
       className="rounded-lg border bg-card p-6 shadow-xs"
       data-testid="huntress-list"
     >
-      {error && (
-        <div
-          className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="huntress-error"
-        >
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -199,7 +200,9 @@ export default function HuntressIncidentList() {
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityHuntressIncidentList.loadingFleetIncidents")
-              : t("securityHuntressIncidentList.incidentsMatchYourFilters", {
+              : error || total === null
+                ? null
+                : t("securityHuntressIncidentList.incidentsMatchYourFilters", {
                   count: total,
                 })}
           </p>
@@ -212,7 +215,7 @@ export default function HuntressIncidentList() {
               data-testid="huntress-filter-search"
               placeholder={t("securityHuntressIncidentList.searchIncidents")}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeFilter(setQuery, event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -220,7 +223,7 @@ export default function HuntressIncidentList() {
             <select
               data-testid="huntress-filter-severity"
               value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              onChange={(event) => changeFilter(setSeverityFilter, event.target.value)}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">
@@ -242,7 +245,7 @@ export default function HuntressIncidentList() {
             <select
               data-testid="huntress-filter-status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => changeFilter(setStatusFilter, event.target.value)}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">
@@ -273,6 +276,24 @@ export default function HuntressIncidentList() {
         </div>
       </div>
 
+      <StateRegion label={t("securityHuntressIncidentList.huntressIncidents")}>
+      {error ? (
+        <div className="mt-6">
+          <ErrorState message={error} onRetry={() => void load()} testId="huntress-error" />
+        </div>
+      ) : !waiting && incidents.length === 0 ? (
+        <div className="mt-6">
+          <EdrListEmpty
+            id="huntress"
+            provider="Huntress"
+            statusUrl="/huntress/status"
+            integrationHref="/integrations#huntress"
+            noneText={t("securityHuntressIncidentList.noHuntressIncidentsFound")}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+          />
+        </div>
+      ) : (
       <ResponsiveTable
         className="mt-6"
         table={
@@ -303,7 +324,7 @@ export default function HuntressIncidentList() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
+              {waiting ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -315,15 +336,6 @@ export default function HuntressIncidentList() {
                         "securityHuntressIncidentList.loadingHuntressIncidents",
                       )}
                     </span>
-                  </td>
-                </tr>
-              ) : incidents.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityHuntressIncidentList.noHuntressIncidentsFound")}
                   </td>
                 </tr>
               ) : (
@@ -344,13 +356,13 @@ export default function HuntressIncidentList() {
                       {incident.title}
                       {renderDisconnectedBadge(incident)}
                     </td>
-                    <td className="px-4 py-3">{incident.category ?? "-"}</td>
+                    <td className="px-4 py-3">{renderCategory(incident)}</td>
                     <td className="px-4 py-3">
                       {renderSeverityBadge(incident)}
                     </td>
                     <td className="px-4 py-3">{renderStatusBadge(incident)}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatReported(incident.reportedAt)}
+                      {renderReported(incident)}
                     </td>
                     <td
                       className="px-4 py-3"
@@ -365,17 +377,11 @@ export default function HuntressIncidentList() {
           </table>
         }
         cards={
-          loading ? (
+          waiting ? (
             <DataCard>
               <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("securityHuntressIncidentList.loadingHuntressIncidents")}
-              </p>
-            </DataCard>
-          ) : incidents.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityHuntressIncidentList.noHuntressIncidentsFound")}
               </p>
             </DataCard>
           ) : (
@@ -402,14 +408,14 @@ export default function HuntressIncidentList() {
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <CardField label={t("securityHuntressIncidentList.category")}>
-                    <span>{incident.category ?? "-"}</span>
+                    <span>{renderCategory(incident)}</span>
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.status")}>
                     {renderStatusBadge(incident)}
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.reported")}>
                     <span className="text-xs text-muted-foreground">
-                      {formatReported(incident.reportedAt)}
+                      {renderReported(incident)}
                     </span>
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.actions")}>
@@ -423,6 +429,22 @@ export default function HuntressIncidentList() {
           )
         }
       />
+      )}
+      </StateRegion>
+      <ListPager
+        page={page}
+        pageSize={pageSize}
+        pageSizes={PAGE_SIZES}
+        total={total}
+        pageRowCount={incidents.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        testId="huntress-pages"
+      />
+      {promotion.dialog}
     </div>
   );
 }

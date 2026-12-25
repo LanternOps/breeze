@@ -335,13 +335,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // ticket, unmounting the composer so its mode can't leak across tickets
   // (its unsent text is kept per ticket, see TicketComposer draftKey).
   // The status select shows the picked status while the form is open, so
-  // leaving the form unsaved says so instead of silently reverting.
+  // leaving the form unsaved (another ticket, All open, Back) says so instead
+  // of silently reverting.
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
-    if (formOpenWhenLeavingRef.current) {
-      showToast({ type: 'warning', message: t('ticketWorkbench.toast.statusChangeNotSaved') });
-    }
     setTicket(null);
     setResolveOpen(false);
     setResolutionNote('');
@@ -356,7 +354,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     setChecklistConfirm(null);
     setComposerFocus(null);
     setFocusTab('conversation');
-  }, [ticketId]);
+    return () => {
+      if (!formOpenWhenLeavingRef.current) return;
+      showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') });
+    };
+  }, [ticketId, stableT]);
 
   // Opens the resolve form and, when an active `resolution_note` AI draft
   // exists, prefills the note field from it and remembers its id so
@@ -545,6 +547,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
       setDeleteOpen(false);
+      formOpenWhenLeavingRef.current = false; // the ticket is gone, there is no status to save
       onDeleted?.(ticketId);
       onChanged?.();
       if (expanded) void navigateTo('/tickets');
@@ -667,6 +670,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     // "now under Closed" banner reads `statusName`, and omitting it left the
     // previous status name ("Open — now under Closed"). A plain core resolve
     // has no custom name (null falls back to the translated core label).
+    formOpenWhenLeavingRef.current = false; // saved: the host may close this view before the next render
     const resolvedRow = pendingStatusId ? config?.statuses.find((s) => s.id === pendingStatusId) : undefined;
     afterMutation({
       status: 'resolved',
@@ -951,6 +955,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
+            onAlertLinksChange={(alertLinks) => {
+              // The answer can come when the next ticket is on screen: these are not its alerts.
+              if (currentTicketIdRef.current === ticket.id) afterMutation(alertLinks && { alertLinks });
+            }}
           />
           <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
         </aside>

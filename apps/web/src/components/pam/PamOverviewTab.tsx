@@ -1,11 +1,12 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, ShieldCheck, Timer, Inbox } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import {
   type ElevationRequest,
+  type ElevationStatus,
   FLOW_LABELS,
   decisionAttribution,
   requestTarget,
@@ -26,18 +27,55 @@ import {
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { DeviceCell } from '../shared/list';
+import { ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 interface OverviewData {
   active: ElevationRequest[];
   pendingTotal: number;
-  /** The decided ones among the newest requests: the list endpoint has no "decided" filter. */
-  recent: ElevationRequest[];
-  /** How many of the newest requests `recent` was picked from. */
-  lookedAt: number;
-  /** Those were all the requests there are. */
-  lookedAtAll: boolean;
+  decided: DecidedRows;
+  /** At least one decided status could not be read. */
+  decidedFailed: boolean;
+}
+
+/** Every status but `pending`. The list route takes one status at a time. */
+const DECIDED_STATUSES = [
+  'approved', 'auto_approved', 'actuating', 'denied', 'expired', 'revoked', 'withdrawn',
+] as const satisfies readonly ElevationStatus[];
+type DecidedRows = Partial<Record<(typeof DECIDED_STATUSES)[number], ElevationRequest[]>>;
+const RECENT_MAX = 10;
+
+/** When the status that a decided request shows was decided. A denial has no time of its own: it is the last change. */
+function decidedAt(r: ElevationRequest): number {
+  const time = r.status === 'revoked' ? r.revokedAt
+    : r.status === 'withdrawn' ? r.withdrawnAt
+      : r.status === 'denied' ? r.updatedAt
+        : r.approvedAt ?? r.expiredAt; // an approval that ran out was decided when it was approved
+  return new Date(time ?? r.updatedAt ?? r.requestedAt).getTime();
+}
+
+/** The newest requests of one status. `failed` never hides the other statuses; it is said beside them. */
+async function readDecided(status: ElevationStatus, signal?: AbortSignal): Promise<ElevationRequest[] | 'failed' | 'signed-out'> {
+  try {
+    const res = await fetchWithAuth(`/pam/elevation-requests?status=${status}&limit=${RECENT_MAX}`, { signal });
+    if (res.status === 401) return 'signed-out';
+    const requests: unknown = res.ok ? (await res.json()).requests : null;
+    if (Array.isArray(requests)) return requests as ElevationRequest[];
+    console.warn(`[PamOverviewTab] the ${status} requests answered ${res.status}`);
+  } catch (err) {
+    if (!signal?.aborted) console.warn(`[PamOverviewTab] could not read the ${status} requests`, err);
+  }
+  return 'failed';
+}
+
+function newestDecided(decided: DecidedRows): ElevationRequest[] {
+  // A request whose status changes between two reads arrives twice: its latest state counts.
+  const changed = (r: ElevationRequest) => new Date(r.updatedAt ?? r.requestedAt).getTime();
+  const unique = new Map(
+    Object.values(decided).flat().sort((a, b) => changed(a) - changed(b)).map((r) => [r.id, r]),
+  );
+  return [...unique.values()].sort((a, b) => decidedAt(b) - decidedAt(a)).slice(0, RECENT_MAX);
 }
 
 export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
@@ -47,15 +85,22 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const readSeq = useRef(0);
   const fetchOverview = useCallback(async (signal?: AbortSignal) => {
+    const mine = ++readSeq.current;
     setError(null);
     try {
-      const [activeRes, pendingRes, recentRes] = await Promise.all([
+      const [activeRes, pendingRes, ...decidedReads] = await Promise.all([
         fetchWithAuth('/pam/active', { signal }),
         fetchWithAuth('/pam/elevation-requests?status=pending&limit=1', { signal }),
-        fetchWithAuth('/pam/elevation-requests?limit=10', { signal }),
+        ...DECIDED_STATUSES.map((status) => readDecided(status, signal)),
       ]);
-      for (const res of [activeRes, pendingRes, recentRes]) {
+      if (mine !== readSeq.current) return;
+      if (decidedReads.includes('signed-out')) {
+        void navigateTo('/login', { replace: true });
+        return;
+      }
+      for (const res of [activeRes, pendingRes]) {
         if (!res.ok) {
           if (res.status === 401) {
             void navigateTo('/login', { replace: true });
@@ -71,18 +116,21 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
       }
       const activeBody = await activeRes.json();
       const pendingBody = await pendingRes.json();
-      const recentBody = await recentRes.json();
-      const newest = (recentBody.requests ?? []) as ElevationRequest[];
-      const total: unknown = recentBody.pagination?.total;
-      setData({
+      if (mine !== readSeq.current) return;
+      setData((prev) => ({
         active: (activeBody.active ?? []) as ElevationRequest[],
         pendingTotal: Number(pendingBody.pagination?.total ?? 0),
-        recent: newest.filter((r) => r.status !== 'pending'),
-        lookedAt: newest.length,
-        lookedAtAll: newest.length === 0 || (typeof total === 'number' && total <= newest.length),
-      });
+        // What was read before stays for a status that could not be read again.
+        decided: Object.fromEntries(
+          DECIDED_STATUSES.map((status, i) => {
+            const rows = decidedReads[i];
+            return [status, Array.isArray(rows) ? rows : prev?.decided[status] ?? []];
+          }),
+        ),
+        decidedFailed: decidedReads.includes('failed'),
+      }));
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
+      if (mine !== readSeq.current || (err instanceof Error && err.name === 'AbortError')) return;
       setError(
         err instanceof Error
           ? err.message
@@ -118,13 +166,10 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
     );
   }
 
-  const isFirstRun =
-    !!data && data.active.length === 0 && data.pendingTotal === 0 && data.recent.length === 0;
-
-  const lookedAtText =
-    data && data.lookedAt > 0
-      ? t('pamPamOverviewTab.recent.amongNewest', { count: data.lookedAt })
-      : null;
+  const recent = data ? newestDecided(data.decided) : [];
+  // With a failed read, "none" would only be known of the other statuses.
+  const noneDecided = !!data && recent.length === 0 && !data.decidedFailed;
+  const isFirstRun = noneDecided && data.active.length === 0 && data.pendingTotal === 0;
 
   return (
     <div className="space-y-6">
@@ -192,8 +237,8 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
           icon={Timer}
           iconClass="bg-blue-500/10 text-blue-600 dark:text-blue-400"
           label={t('pamPamOverviewTab.stats.recentDecisions', { defaultValue: 'Recent decisions' })}
-          value={data?.recent.length}
-          hint={lookedAtText}
+          value={noneDecided || recent.length > 0 ? recent.length : undefined}
+          hint={recent.length === RECENT_MAX ? t('pamPamOverviewTab.recent.newest', { count: RECENT_MAX }) : null}
           testId="pam-stat-recent"
         />
       </div>
@@ -253,26 +298,33 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
           </section>
 
           <section data-testid="pam-recent-decisions">
-            <h2 className="text-sm font-semibold">
+            <h2 className="mb-2 text-sm font-semibold">
               {t('pamPamOverviewTab.recent.title', { defaultValue: 'Recent decisions' })}
             </h2>
-            <p className="mb-2 text-xs text-muted-foreground">{lookedAtText}</p>
-            {data.recent.length === 0 ? (
+            {data.decidedFailed && (
+              <div className="mb-2">
+                <ErrorState
+                  size="sm"
+                  title={t('pamPamOverviewTab.recent.partFailed')}
+                  onRetry={() => void fetchOverview()}
+                  testId="pam-recent-failed"
+                />
+              </div>
+            )}
+            {noneDecided && (
               <EmptyState
                 icon={History}
-                title={
-                  data.lookedAtAll
-                    ? t('pamPamOverviewTab.recent.empty', { defaultValue: 'No decided requests yet.' })
-                    : t('pamPamOverviewTab.recent.noneAmongNewest', { count: data.lookedAt })
-                }
+                title={t('pamPamOverviewTab.recent.empty', { defaultValue: 'No decided requests yet.' })}
               />
-            ) : (
+            )}
+            {recent.length > 0 && (
               <ul className="divide-y rounded-lg border bg-card shadow-xs">
-                {data.recent.map((r) => {
+                {recent.map((r) => {
                   const attribution = decisionAttribution(r);
                   return (
                     <li
                       key={r.id}
+                      data-testid={`pam-decision-${r.id}`}
                       className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-muted/40"
                     >
                       <span className="min-w-0 flex-1 truncate" title={requestTarget(r)}>

@@ -204,6 +204,8 @@ export function usePolicyDraft({ enabled, onCreated }: Options) {
     partnerId,
     checkOwner,
     draft,
+    /** Something was typed or chosen that no created policy holds yet. */
+    dirty: enabled && createdId === null && (name.trim() !== '' || description.trim() !== '' || parent !== null),
     setName,
     setDescription,
     setOwner,

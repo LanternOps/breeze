@@ -44,6 +44,7 @@ import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { buildGroupSQLForClass } from './classes';
 import { DeviceListQueryError, invalidListQuery } from './errors';
 import { allOf, compileDeviceListFilterParts, validateDeviceListFilter, withScalarOperands } from './filter';
+import { listFilterFields } from './listFields';
 import { groupIdsInFilter } from './groups';
 import type { CompiledDeviceListProjections } from './projections/compile';
 import {
@@ -189,15 +190,17 @@ function underCount(error: unknown, index: number): unknown {
 function compileCounts(
   counts: readonly DeviceListCountRequest[],
   projections: Pick<CompiledDeviceListProjections, 'filterFields' | 'filterReads'>,
+  permissions: DeviceListPermissions,
 ): CountConditions[] {
   const fieldNames = new Set(projections.filterFields.keys());
+  const fields = listFilterFields(projections.filterFields, permissions);
   return counts.map((count, index) => {
     if (!count.filter) return null;
     // As the list reads its own filter: a one-item list where one value is expected is that value.
     try {
       // Compiled in the form the check returns (#14387).
       const filter = validateDeviceListFilter(withScalarOperands(count.filter), fieldNames);
-      const { condition, own, reads } = compileDeviceListFilterParts(filter, projections.filterFields, projections.filterReads);
+      const { condition, own, reads } = compileDeviceListFilterParts(filter, fields, projections.filterReads);
       return {
         agent: allOf([...own, condition]),
         agentReads: reads,
@@ -256,7 +259,7 @@ export async function readDeviceListCounts(
   } catch (error) {
     throw underQuery(error);
   }
-  compileCounts(counts, checked.projections);
+  compileCounts(counts, checked.projections, permissions);
 
   const namedGroupIds = counts.flatMap((count) => groupIdsInFilter(count.filter));
   let row: Record<string, unknown> | undefined;
@@ -264,7 +267,7 @@ export async function readDeviceListCounts(
   try {
     const compiled = await prepareDeviceListQuery(auth, permissions, query, deadline, clock, namedGroupIds);
     // Compiled again with the projections the list reads with (a projection whose args were read first has them now).
-    conditions = compileCounts(counts, compiled.projections);
+    conditions = compileCounts(counts, compiled.projections, permissions);
     const statement = countsStatement(compiled, conditions);
     [row] = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement));
   } catch (error) {

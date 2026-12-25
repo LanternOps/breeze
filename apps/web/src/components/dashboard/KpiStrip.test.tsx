@@ -240,12 +240,27 @@ describe('KpiStrip devices links (#6721)', () => {
         devices={loaded(deviceStats)}
         alerts={loaded(alertsSummary)}
         tickets={loaded(ticketStats)}
-        patch={loaded({ ...patchData, compliancePercent: 100, totalDevices: 0, compliantDevices: 0, devicePercent: 0 })}
+        patch={loaded({ ...patchData, compliancePercent: 100, totalDevices: 0, compliantDevices: 0, devicePercent: null })}
         onRetry={() => {}}
       />
     );
     const tile = screen.getByTestId('dashboard-patch-card');
     expect(tile).not.toHaveTextContent('%');
     expect(tile).toHaveTextContent('—');
+  });
+
+  it('a fleet that was never scanned shows no percentage on the patch tile', () => {
+    render(
+      <KpiStrip
+        devices={loaded(deviceStats)}
+        alerts={loaded(alertsSummary)}
+        tickets={loaded(ticketStats)}
+        patch={loaded({ ...patchData, compliancePercent: null, totalDevices: 9, compliantDevices: 0, notScannedDevices: 9, devicePercent: null })}
+        onRetry={() => {}}
+      />
+    );
+    const tile = screen.getByTestId('dashboard-patch-card');
+    expect(tile).not.toHaveTextContent('%');
+    expect(tile).toHaveTextContent('dashboard.patch.noneScanned');
   });
 });

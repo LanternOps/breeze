@@ -1,4 +1,5 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
 import { useCallback, useMemo, useState, useEffect } from 'react';
@@ -6,10 +7,10 @@ import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
+import { parseSimpleCron } from '@/lib/simpleCron';
 import DiscoveryProfileForm, { type DiscoveryProfileFormValues, type ScanAgentOption } from './DiscoveryProfileForm';
 import {
   newProfileBody,
-  parseSimpleCron,
   profilePatch,
   profileToForm,
   storedProfileFacts,
@@ -150,6 +151,7 @@ function getTabFromHash(): DiscoveryTab {
 }
 
 export default function DiscoveryPage() {
+  usePageHistory();
   const { t } = useTranslation('discovery');
   const [pendingDeleteProfile, setPendingDeleteProfile] = useState<DiscoveryProfile | null>(null);
   const [deletingProfile, setDeletingProfile] = useState(false);
@@ -208,6 +210,7 @@ export default function DiscoveryPage() {
   const [profiles, setProfiles] = useState<ApiDiscoveryProfile[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
+  const [profilesDenied, setProfilesDenied] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string>();
   const [savingProfile, setSavingProfile] = useState(false);
   const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
@@ -300,6 +303,8 @@ export default function DiscoveryPage() {
       setProfilesLoading(true);
       setProfilesError(undefined);
       const response = await fetchWithAuth('/discovery/profiles');
+      setProfilesDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
       }
@@ -644,6 +649,7 @@ export default function DiscoveryPage() {
           profiles={displayProfiles}
           loading={profilesLoading}
           error={profilesError}
+          denied={profilesDenied}
           onRetry={fetchProfiles}
           onEdit={handleEditProfile}
           onDelete={handleDeleteProfile}

@@ -6,16 +6,9 @@ import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
 import { formatTimeAgo } from "@/lib/formatTime";
 import type { DeviceStatus } from "./deviceTypes";
+import { SEVERITY_CHIP } from '../shared/chipTones';
 
 type OpenAlert = { id: string; title: string; severity: string };
-
-const severityStyles: Record<string, string> = {
-  critical: "bg-destructive/15 text-destructive border-destructive/30",
-  high: "bg-warning/15 text-warning-strong border-warning/30",
-  medium: "bg-warning/10 text-warning-strong border-warning/20",
-  low: "bg-info/15 text-info border-info/30",
-  info: "bg-muted text-muted-foreground border-border",
-};
 
 const OPEN_ALERT_PREVIEW = 3;
 
@@ -168,11 +161,11 @@ export default function DeviceOverviewState({
               {/* Severity leads and stays beside the title; pushed to the far
                   edge it floated a metre from what it described on wide screens. */}
               <span
-                className={`inline-flex w-16 shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${
-                  severityStyles[alert.severity] ?? severityStyles.info
+                className={`inline-flex min-w-16 shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium ${
+                  SEVERITY_CHIP[alert.severity as keyof typeof SEVERITY_CHIP] ?? SEVERITY_CHIP.info
                 }`}
               >
-                {alert.severity}
+                {t(/* i18n-dynamic */ `recordWords.severity.${alert.severity}`, { defaultValue: alert.severity })}
               </span>
               <a href={`/alerts/${alert.id}`} className="min-w-0 truncate text-sm hover:underline">
                 {alert.title}

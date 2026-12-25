@@ -24,12 +24,14 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ErrorState, StateRegion } from '../shared/states';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { listField, numberField } from './aiAgents/agentFields';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ModelDefaultsLink from './aiModels/ModelDefaultsLink';
 import McpProposalCeilingCard from './McpProposalCeilingCard';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
  * Classes the unattended lane only executes on Windows (a restore checkpoint
@@ -178,6 +180,16 @@ function draftValues(draft: OrgDraft | PartnerDraft): ScriptLaneEnableSaveBody {
       deviceTags: fromLines(draft.protectedResources.deviceTags),
     },
   };
+}
+
+/** What a save of this draft would store, so that the order of the classes and blank lines do not count as edits. */
+function savedForm(draft: OrgDraft | PartnerDraft): string {
+  const { unattendedAllowedClasses: _classes, ...values } = draftValues(draft);
+  return JSON.stringify([
+    values,
+    [...draft.unattendedAllowedClasses].sort(),
+    'unattendedEnabled' in draft ? draft.unattendedEnabled : draft.unattendedAllowed,
+  ]);
 }
 
 /** The strongest available step-up factor (lib/reauthTier.ts, the same read
@@ -415,7 +427,7 @@ export default function ScriptAuthoringPage() {
           stepUpGrant = await mintLaneGrant(resource, reauthCode);
         } catch (err) {
           if (currentOrg.current !== orgId) return;
-          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
           setOrgError(message);
           showToast({ message, type: 'error' });
           setReauthCode('');
@@ -498,7 +510,7 @@ export default function ScriptAuthoringPage() {
         try {
           stepUpGrant = await mintLaneGrant(resource, partnerCode, 'ai_partner_script_ceiling_grant');
         } catch (err) {
-          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
           setPartnerError(message);
           showToast({ message, type: 'error' });
           setPartnerCode('');
@@ -559,7 +571,7 @@ export default function ScriptAuthoringPage() {
         stepUpGrant = await mintLaneGrant({ orgId, unattendedEnabled: true, reset: true }, resetCode);
       } catch (err) {
         if (currentOrg.current !== orgId) return;
-        setError(err instanceof Error ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
+        setError(stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.lane.resetFailed')));
         return;
       }
       if (currentOrg.current !== orgId) return;
@@ -580,7 +592,13 @@ export default function ScriptAuthoringPage() {
     } finally {
       setResetting(false);
     }
-  }, [orgId, mintLaneGrant, ensureReauthTier, resetCode, t]);
+  }, [orgId, reauthTier, mintLaneGrant, ensureReauthTier, resetCode, t]);
+
+  const { register } = useUnsavedForms({
+    dirty:
+      (!!orgDraft && !!effective && savedForm(orgDraft) !== savedForm(orgDraftFromPolicy(orgPolicy, effective)))
+      || (partnerCanManage && !!partnerDraft && savedForm(partnerDraft) !== savedForm(partnerDraftFromPolicy(partnerPolicy))),
+  });
 
   if (loading) {
     return (
@@ -631,6 +649,7 @@ export default function ScriptAuthoringPage() {
                     reauthValue={resetCode}
                     onChange={setResetCode}
                     disabled={resetting}
+                    onSubmit={() => void handleReset()}
                   />
                 </div>
               )}
@@ -693,6 +712,7 @@ export default function ScriptAuthoringPage() {
               reauthValue={partnerCode}
               onChange={setPartnerCode}
               disabled={partnerSaving}
+              onSubmit={() => void handlePartnerSave()}
             />
           </div>
         )}
@@ -717,6 +737,7 @@ export default function ScriptAuthoringPage() {
       </div>
 
       {partnerDraft && (
+        <UnsavedFormsContext.Provider value={register}>
         <McpProposalCeilingCard
           value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
           canManage={partnerCanManage}
@@ -726,6 +747,7 @@ export default function ScriptAuthoringPage() {
           revealStepUp={revealStepUp}
           onSaved={() => newestLoad.current()}
         />
+        </UnsavedFormsContext.Provider>
       )}
 
       <div className="rounded-lg border bg-card p-6 space-y-4" data-testid="script-authoring-org-card">
@@ -775,6 +797,7 @@ export default function ScriptAuthoringPage() {
                   reauthValue={reauthCode}
                   onChange={setReauthCode}
                   disabled={orgSaving}
+                  onSubmit={() => void handleOrgSave()}
                 />
               </div>
             )}
