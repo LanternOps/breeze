@@ -129,7 +129,7 @@ func TestAFailedSoundNoticeIsTriedAgain(t *testing.T) {
 
 func TestBannerSoundSentenceIsWholeWithALongName(t *testing.T) {
 	prompt := bannerTestPrompt()
-	prompt.TechnicianName = mustString(strings.Repeat("Ä", 300))
+	prompt.TechnicianName = new(strings.Repeat("Ä", 300))
 	for _, hearing := range []bool{false, true} {
 		want := " is connected"
 		if hearing {

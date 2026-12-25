@@ -19,7 +19,7 @@ func TestSessionTitleSaysThatTheComputerCanBeHeard(t *testing.T) {
 		t.Fatalf("title = %q", p.Show.Copy.Title)
 	}
 	long := cfg
-	long.TechnicianName, long.OrgName = strp(strings.Repeat("Ä", 110)), strp(strings.Repeat("田", 110))
+	long.TechnicianName, long.OrgName = new(strings.Repeat("Ä", 110)), new(strings.Repeat("田", 110))
 	longPill := RemoteSession("s-long", long, time.Now(), SessionHooks{Hearing: func() bool { return hearing }})
 
 	for _, loc := range promptcatalog.Locales {
