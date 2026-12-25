@@ -1,6 +1,6 @@
 ---
 title: Stale alerts for offline devices, and a bulk resolve for them
-status: Draft for review
+status: Approved
 date: 2026-12-24
 issues: "#13532 (this spec)"
 related: "#13081, #13411, #12662"
@@ -64,7 +64,7 @@ Organization and site access are those of the existing routes.
 ## 5. Web
 
 - A "Device offline" badge with the time, on the alert row and in the detail.
-- A "Stale" filter on the Alerts page, kept in the URL, and "N on offline devices" in the summary, which sets that filter.
+- A "Not checked while offline" filter on the Alerts page, kept in the URL, and "N on offline devices" in the summary, which sets that filter.
 - With the filter on, Resolve asks first and sends `onlyIfStale`. The result says how many alerts were no longer stale.
 
 **What the confirmation has to say.** Resolving does not hide a problem that is still there. `evaluateDeviceAlerts` calls `createAlert` on every evaluation that breaches, so a condition that is still true alerts again on the first sweep after the rule's cooldown. Event-based monitors differ: they do not alert twice for the same past events, only when it happens again. The text covers both cases.
@@ -80,9 +80,11 @@ Organization and site access are those of the existing routes.
 
 Two PRs and no migration: the API, then the web page and the docs.
 
-## 8. Open questions
+## 8. Decisions on the open questions
 
-1. Is it right to leave notifications, escalations and SLA timers unchanged in the first version?
-2. Should only the `offline` status count? This draft leaves out devices in maintenance and decommissioned ones.
-3. Should alerts with no monitor behind them really never be stale, as proposed in section 2?
-4. Is "Stale" the right name for the filter, when the badge says "Device offline"?
+Answered in the review of this spec (#15268).
+
+1. **Notifications, escalations and SLA timers** stay unchanged in the first version.
+2. **Only the `offline` status counts.** The sweep also skips devices in maintenance, but that is a state someone chose. Decommissioned devices are left out too.
+3. **Alerts with no monitor behind them** are never stale.
+4. **The filter is called "Not checked while offline".** "Stale" does not say why, and "Device offline" would suggest that the offline alert itself is included. The API keeps `stale`.
