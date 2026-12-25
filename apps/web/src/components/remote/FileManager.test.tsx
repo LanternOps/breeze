@@ -158,6 +158,21 @@ describe('FileManager address bar', () => {
   });
 });
 
+describe('FileManager drop hint', () => {
+  it('is no part of what scrolls, and does not take the drop', async () => {
+    mockFetchWithAuth.mockReset();
+    mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => ({ data: [] }) });
+    render(<FileManager deviceId="device-1" deviceHostname="workstation-1" initialPath="/home" />);
+    await screen.findByText('Empty Directory');
+
+    fireEvent.dragOver(screen.getByRole('table'));
+    const hint = screen.getByText('Drop Files').closest('.absolute');
+    expect(hint).toHaveClass('pointer-events-none');
+    expect(hint?.closest('[class*="overflow-auto"]')).toBeNull();
+    expect(hint?.parentElement).toHaveClass('relative');
+  });
+});
+
 describe('FileManager downloads', () => {
   beforeEach(() => {
     mockFetchWithAuth.mockReset();

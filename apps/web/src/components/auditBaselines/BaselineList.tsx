@@ -9,13 +9,14 @@ import { runAction, handleActionError } from '@/lib/runAction';
 import { EmptyState, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const profileLabelKey: Record<string, string> = { cis_l1: 'cisL1', cis_l2: 'cisL2', custom: 'custom' };
 const osBadge: Record<string, string> = {
-  windows: 'bg-blue-500/15 text-blue-700 border-blue-500/30',
-  macos: 'bg-purple-500/15 text-purple-700 border-purple-500/30',
-  linux: 'bg-orange-500/15 text-orange-700 border-orange-500/30',
+  windows: CHIP_TONE.neutral,
+  macos: CHIP_TONE.neutral,
+  linux: CHIP_TONE.neutral,
 };
 
 async function loadBaselines(url: string): Promise<{ baselines: Baseline[]; canManage: boolean }> {
@@ -171,8 +172,8 @@ export default function BaselineList() {
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
                         bl.isActive
-                          ? 'bg-green-500/15 text-green-700 border-green-500/30'
-                          : 'bg-gray-500/15 text-gray-600 border-gray-500/30'
+                          ? 'bg-success/15 text-success-ink border-success/30'
+                          : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
                       )}
                     >
                       <span

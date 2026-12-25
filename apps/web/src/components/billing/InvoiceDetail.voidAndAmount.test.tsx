@@ -89,6 +89,26 @@ describe('InvoiceDetail: what the void dialog promises', () => {
   });
 });
 
+describe('InvoiceDetail: the void window after a refusal', () => {
+  it('closes on Escape after the server refused (409)', async () => {
+    fetchMock.mockImplementation(async (input: string) => (input.endsWith('/void')
+      ? json({ error: 'Invoice has payments' }, false, 409)
+      : json({ data: [] })));
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-void-open'));
+    fireEvent.change(await screen.findByTestId('invoice-void-reason'), { target: { value: 'wrong customer' } });
+    const submit = screen.getByTestId('invoice-void-submit');
+    // A browser takes the focus from a button that gets disabled; jsdom does not.
+    submit.focus();
+    submit.blur();
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('invoice-void-dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('InvoiceDetail: a payment amount the server would refuse', () => {
   it.each(['0', '-5', '0.00', '10.005'])('refuses %s in the form', async (amount) => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);

@@ -19,6 +19,8 @@ export default function CatalogDefaultsCard() {
   const { t } = useTranslation(['settings', 'billing']);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  // 403: these defaults are not this person's to read or change, so no card and no Retry.
+  const [denied, setDenied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [base, setBase] = useState<{ currencyCode: string; invoiceNumberPrefix: string; invoiceTermsDays: number } | null>(null);
   const [markupPercent, setMarkupPercent] = useState('');
@@ -33,6 +35,10 @@ export default function CatalogDefaultsCard() {
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/orgs/partners/me');
+      if (res.status === 403) {
+        setDenied(true);
+        return;
+      }
       if (!res.ok) throw new Error('load failed');
       const p = (await res.json()) as PartnerCatalogDefaults;
       setBase({ currencyCode: p.currencyCode, invoiceNumberPrefix: p.invoiceNumberPrefix, invoiceTermsDays: p.invoiceTermsDays });
@@ -80,6 +86,7 @@ export default function CatalogDefaultsCard() {
     }
   }, [saving, base, markupPercent, autoTaxHardware, aiStyle, load, t]);
 
+  if (denied) return null;
   if (loading) return <p className="text-sm text-muted-foreground">{t('catalogDefaultsCard.loading')}</p>;
   if (loadError) {
     return (

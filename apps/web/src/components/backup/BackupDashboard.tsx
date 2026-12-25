@@ -96,6 +96,17 @@ function HypervRestorePanel({ orgId }: { orgId: string }) {
   );
 }
 
+/** What the full job list keeps in the address. */
+const JOB_LIST_KEYS = ['job', 'q', 'class', 'config', 'filters', 'group', 'sort', 'page', 'size'];
+
+/** That part of the overview's address as one text; undefined when it holds none of it. */
+function jobListOfHash(hash: string): string | undefined {
+  const { tab, params } = parseHashGrammar(hash, ALL_TABS);
+  if (tab !== null && tab !== 'overview') return undefined;
+  const kept = JOB_LIST_KEYS.filter((key) => params[key]).map((key) => `${key}=${params[key]!.join(',')}`);
+  return kept.length > 0 ? kept.join('&') : undefined;
+}
+
 /** Unknown permissions (still loading) refuse nothing: the server's answer decides. */
 function useMayReadTab(): (tab: BackupTab) => boolean {
   const { permissions, can } = usePermissions();
@@ -122,11 +133,11 @@ function BackupDashboardInner() {
   const [overdueUnknown, setOverdueUnknown] = useState(false);
   const [attentionUnknown, setAttentionUnknown] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
-  // A link that names a job (`#overview&job=<id>`) needs the full list, which opens it.
-  const [linkedJob, setLinkedJob] = useHashState<string | null>(null, (h) => parseHashGrammar(h, ALL_TABS).params.job?.[0]);
+  // A job, a filter or a page of the full list in the address (`#overview&class=failed`) opens that list.
+  const [linkedList, setLinkedList] = useHashState<string | null>(null, jobListOfHash);
   useEffect(() => {
-    if (linkedJob) setShowAllJobs(true);
-  }, [linkedJob]);
+    if (linkedList) setShowAllJobs(true);
+  }, [linkedList]);
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
   const mayReadOrg = !permissions || can('organizations', 'read');
@@ -136,9 +147,9 @@ function BackupDashboardInner() {
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
     if (show) return;
-    // Without the full list no job is open, so the address names none.
-    setLinkedJob(null);
-    replaceUrl(`${window.location.pathname}${window.location.search}${writeHashKeys(window.location.hash, { job: null }, ALL_TABS)}`);
+    // The address keeps nothing of a list that is closed, so a reload does not open it again.
+    setLinkedList(null);
+    replaceUrl(`${window.location.pathname}${window.location.search}${writeHashKeys(window.location.hash, Object.fromEntries(JOB_LIST_KEYS.map((key) => [key, null])), ALL_TABS)}`);
   };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();

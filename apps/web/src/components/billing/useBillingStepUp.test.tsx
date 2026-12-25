@@ -31,6 +31,21 @@ function factors(mfaMethod: string | null, passkeys: unknown[] = []) {
 beforeEach(() => { outcome = undefined; factors('totp'); h.mint.mockResolvedValue('grant-1'); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+it('Enter in the code field submits, and a wrong code is said in words', async () => {
+  h.mint.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+  const submit = vi.fn(async (grant?: string) => { if (!grant) throw stepUpError(); return 'done'; });
+  render(<Harness submit={submit} />);
+  fireEvent.click(screen.getByTestId('go'));
+  const code = await screen.findByTestId('billing-stepup-code');
+  fireEvent.change(code, { target: { value: '12345' } });
+  fireEvent.keyDown(code, { key: 'Enter' });
+  expect(h.mint).not.toHaveBeenCalled();
+  fireEvent.change(code, { target: { value: '123456' } });
+  fireEvent.keyDown(code, { key: 'Enter' });
+  expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
+  expect(h.mint).toHaveBeenCalledTimes(1);
+});
+
 it('succeeds on the first submit when no step-up is asked for', async () => {
   const submit = vi.fn(async () => 'done');
   render(<Harness submit={submit} />);

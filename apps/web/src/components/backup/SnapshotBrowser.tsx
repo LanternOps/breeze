@@ -672,12 +672,12 @@ export default function SnapshotBrowser() {
 
       <div className="rounded-lg border bg-card p-5 shadow-xs space-y-4">
         {(error || actionError) && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {actionError ?? error}
           </div>
         )}
         {actionMessage && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700">
+          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {actionMessage}
           </div>
         )}
@@ -730,12 +730,12 @@ export default function SnapshotBrowser() {
                   </span>
                 )}
                 {selectedSnapshot.backupType && selectedSnapshot.backupType !== 'file' && (
-                  <span className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700">
+                  <span className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-800 dark:text-violet-300">
                     {BACKUP_TYPE_LABELS[selectedSnapshot.backupType]}
                   </span>
                 )}
                 {!partial && selectedSnapshot.bareMetalRestorable === true && (
-                  <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                     {t('snapshotBrowser.bareMetalRestorable')}
                   </span>
                 )}
@@ -743,17 +743,17 @@ export default function SnapshotBrowser() {
                   <span
                     data-testid="snapshot-bare-metal-no"
                     title={(selectedSnapshot.bareMetalReasons ?? []).join('; ')}
-                    className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700"
+                    className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                   >
                     {t('snapshotBrowser.bareMetalNotRestorable')}
                   </span>
                 )}
                 {selectedSnapshot.legalHold && (
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700">
+                  <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                     {t('snapshotBrowser.legalHold')} </span>
                 )}
                 {selectedSnapshot.isImmutable && (
-                  <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
+                  <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
                     {selectedSnapshot.immutabilityEnforcement === 'provider' ? 'Provider immutability' : 'Application immutability'}
                   </span>
                 )}
@@ -818,9 +818,9 @@ export default function SnapshotBrowser() {
 
               {selectedSnapshot.requestedImmutabilityEnforcement === 'provider' &&
                 selectedSnapshot.immutabilityEnforcement === 'application' && (
-                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+                  <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
                     {t('snapshotBrowser.providerImmutabilityWasRequestedByPolicyButBreeze')} {selectedSnapshot.immutabilityFallbackReason && (
-                      <div className="mt-1 text-xs text-amber-900/80">
+                      <div className="mt-1 text-xs text-warning-ink">
                         {t('snapshotBrowser.reason')} {selectedSnapshot.immutabilityFallbackReason}
                       </div>
                     )}
@@ -917,7 +917,7 @@ export default function SnapshotBrowser() {
                   type="button"
                   disabled={actionLoading || selectedSnapshot.legalHold}
                   onClick={() => requestProtectionAction('apply-hold')}
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50"
                 >
                   {actionLoading ? 'Working...' : 'Apply legal hold'}
                 </button>
@@ -932,7 +932,7 @@ export default function SnapshotBrowser() {
                   type="button"
                   disabled={actionLoading}
                   onClick={() => requestProtectionAction('apply-immutability')}
-                  className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
+                  className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50"
                 >
                   {selectedSnapshot.isImmutable ? 'Extend immutability' : 'Apply immutability'}
                 </button>
@@ -957,7 +957,7 @@ export default function SnapshotBrowser() {
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">
               {browseProblem?.kind === 'timeout' && (
-                <div data-testid="snapshot-browse-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
+                <div data-testid="snapshot-browse-timeout" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                   <p>{t('snapshotBrowser.browseTimeout')}</p>
                   <button
                     type="button"
@@ -1004,7 +1004,7 @@ export default function SnapshotBrowser() {
                   <p className="text-xs text-muted-foreground">{t('snapshotBrowser.searchLoading')}</p>
                 )}
                 {searchStatus === 'timeout' && (
-                  <div data-testid="snapshot-search-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+                  <div data-testid="snapshot-search-timeout" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
                     <p>{t('snapshotBrowser.searchTimeout')}</p>
                     <button
                       type="button"

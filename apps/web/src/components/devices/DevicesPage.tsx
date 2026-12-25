@@ -70,6 +70,7 @@ import {
 import ChangeSiteModal from './ChangeSiteModal';
 import { useDeviceConnect } from '../remote/useDeviceConnect';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
+import { purgeSkipReason } from './purgeSkipReason';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -1737,7 +1738,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         .map(([code, count]) =>
           code === 'UNINSTALL_NOT_CONFIRMED'
             ? t('devicesPage.toasts.bulkPurgeSkipUninstallNotConfirmed', { count })
-            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, code }),
+            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, reason: purgeSkipReason(code) }),
         )
         .join(' '),
     [t],

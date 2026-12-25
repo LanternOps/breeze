@@ -143,6 +143,8 @@ export default function PatchesPage() {
         : 'denied';
   // Fail closed for everything that only HIDES or DISABLES ui.
   const canManageRings = ringAccess === 'allowed';
+  // Creating, changing and deleting a ring need devices.write (UX gate; the API checks it).
+  const canWriteRings = can('devices', 'write');
   const RING_SCOPE_HINT = t('patchesPage.ringScopeHint');
   // #14047: approvals and ring writes are partner-wide, which the API allows only
   // for system scope or partner scope with org access "all"
@@ -1046,7 +1048,7 @@ export default function PatchesPage() {
               {scanLoading ? t('patchesPage.actions.scanning') : t('patchesPage.actions.runScan')}
             </button>
           )}
-          {activeTab === 'rings' && (
+          {activeTab === 'rings' && canWriteRings && (
             <button
               type="button"
               onClick={() => {
@@ -1148,11 +1150,11 @@ export default function PatchesPage() {
             ) : null}
             <UpdateRingList
               rings={ringRows}
-              onEdit={(ring) => {
+              onEdit={canWriteRings ? (ring) => {
                 setEditingRing(ring);
                 setRingModalOpen(true);
-              }}
-              onDelete={handleRingDelete}
+              } : undefined}
+              onDelete={canWriteRings ? handleRingDelete : undefined}
               manageDisabledReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               onSelect={(ring) => {
                 setHashRingId(ring.id);

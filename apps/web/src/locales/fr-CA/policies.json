@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "« Gérée par » et « Basée sur » sont fixés au premier enregistrement de la politique.",
       "fixedNote": "« Gérée par » et « Basée sur » ont été fixés au premier enregistrement de cette politique.",
       "firstSaveFailed": "La politique a été enregistrée comme Inactive et ne s’applique à aucun appareil, mais {{feature}} n’a pas été enregistré. Corrigez le problème ci-dessous et enregistrez de nouveau.",
-      "savedInactiveToast": "Enregistrée comme Inactive. Elle ne s’applique encore à aucun appareil."
+      "savedInactiveToast": "Enregistrée comme Inactive. Elle ne s’applique encore à aucun appareil.",
+      "noPermission": "Votre rôle permet de consulter les politiques de configuration, mais pas d’en créer."
     },
     "activation": {
       "drawerTitle": "Activer cette politique",

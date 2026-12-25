@@ -375,7 +375,7 @@ describe('MssqlDashboard', () => {
       expect(first).toHaveTextContent('SQLEXPRESS');
       expect(within(first!).getByRole('link', { name: 'sql-02' })).toHaveAttribute('href', `/devices/${broken!.deviceId}`);
       expect(within(first!).getByText('Broken')).toHaveAttribute('data-code', 'broken');
-      expect(within(first!).getByText('Broken')).toHaveClass('text-destructive');
+      expect(within(first!).getByText('Broken')).toHaveClass('text-destructive-ink');
       expect(within(first!).getByText('Broken').className).not.toContain('success');
       expect(within(first!).getByText('Not active')).toBeTruthy();
       expect(within(first!).getByText(/^There is no full backup/)).toHaveAttribute('data-code', 'missing_full_backup');
@@ -500,7 +500,7 @@ describe('MssqlDashboard', () => {
       for (const answer of [makeJsonResponse({ error: 'x' }, false, 500), makeJsonResponse({ data: 'x' }), makeJsonResponse(null)]) {
         chainsAnswer = () => answer;
         const view = render(<MssqlDashboard orgId="org-1" />);
-        await screen.findByText(/backup chains/, { selector: '.text-destructive' });
+        await screen.findByText(/backup chains/, { selector: '.text-destructive-ink' });
         expect(screen.queryByText(/No backup chain yet/)).toBeNull();
         view.unmount();
       }

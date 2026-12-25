@@ -25,6 +25,7 @@ import { ErrorState } from '../shared/states';
 import { formatNumber } from '@/lib/i18n/format';
 import { FilterSelect } from '../shared/FilterSelect';
 import { FidelityBadge } from './conversion/FidelityBadge';
+import { CHIP_TONE } from '../shared/chipTones';
 
 export type TriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 
@@ -104,22 +105,22 @@ const triggerConfig: Record<TriggerType, { label: string; icon: typeof Clock; co
   schedule: {
     label: 'trigger.schedule',
     icon: Clock,
-    color: 'bg-blue-500/20 text-blue-700 border-blue-500/40'
+    color: CHIP_TONE.neutral
   },
   event: {
     label: 'trigger.event',
     icon: Zap,
-    color: 'bg-purple-500/20 text-purple-700 border-purple-500/40'
+    color: CHIP_TONE.neutral
   },
   webhook: {
     label: 'trigger.webhook',
     icon: Webhook,
-    color: 'bg-green-500/20 text-green-700 border-green-500/40'
+    color: CHIP_TONE.neutral
   },
   manual: {
     label: 'trigger.manual',
     icon: Hand,
-    color: 'bg-gray-500/20 text-gray-700 border-gray-500/40'
+    color: CHIP_TONE.neutral
   }
 };
 
@@ -342,7 +343,7 @@ export default function AutomationList({
                           <p className="text-sm font-medium">{automation.name}</p>
                           {automation.orgId === null && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink"
                               title={t('automationList.partnerWideTitle')}
                               data-testid="automation-partner-wide-badge"
                             >
@@ -352,7 +353,7 @@ export default function AutomationList({
                           )}
                           {automation.actions?.some(action => action.type === 'run_script' && action.runAs === 'elevated') && (
                             <span
-                              className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                              className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium bg-warning/15 text-warning-ink"
                               data-testid="automation-elevated-badge"
                             >
                               {t('automationList.elevated')}

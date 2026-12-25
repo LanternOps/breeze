@@ -400,9 +400,9 @@ export default function DeviceManagementTab({
                           )}
                         </div>
                         <span
-                          className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_BADGE[det.status]}`}
+                          className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[det.status]}`}
                         >
-                          {det.status}
+                          {t(/* i18n-dynamic */ `deviceManagementTab.toolStatus.${det.status}`, { defaultValue: det.status })}
                         </span>
                       </div>
                     ))}

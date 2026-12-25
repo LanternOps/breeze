@@ -294,13 +294,22 @@ afterEach(async () => {
 });
 
 describe.each(KINDS)('a $name backup', (kind) => {
-  runDb('by hand gets the same restore point over HTTP as over the websocket', async () => {
-    await same(async (transport) => {
-      const fx = await seed();
-      const answer = await byHand(fx, kind, transport, done(kind.details(`snap-${randomUUID()}`)));
-      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-      return expectRestorePoints(fx, kind, 1);
-    });
+  runDb('by hand gets the same restore point over HTTP as over the websocket, and no warning about a lost one', async () => {
+    const errors = vi.spyOn(console, 'error');
+    try {
+      await same(async (transport) => {
+        const fx = await seed();
+        const answer = await byHand(fx, kind, transport, done(kind.details(`snap-${randomUUID()}`)));
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        // The result arrives by its own way and again through the request that waited for it.
+        const [snapshot] = await getTestDb().select({ id: backupSnapshots.id }).from(backupSnapshots).where(eq(backupSnapshots.deviceId, fx.deviceId));
+        expect(JSON.stringify(answer.body)).toContain(snapshot!.id);
+        expect(errors.mock.calls.filter(([text]) => String(text).includes('orphaned in storage'))).toEqual([]);
+        return expectRestorePoints(fx, kind, 1);
+      });
+    } finally {
+      errors.mockRestore();
+    }
   }, TIMEOUT);
 
   runDb('by hand is read the same from an older agent that encodes its output twice', async () => {

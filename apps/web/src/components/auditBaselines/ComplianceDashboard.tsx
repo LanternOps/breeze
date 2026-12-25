@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { EmptyState, readBody, ReadRegion, useRead } from '../shared/states';
 import HashLink from '../shared/HashLink';
 import { useOrgStore } from '../../stores/orgStore';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type BaselineSummary = {
   baselineId: string;
@@ -27,15 +28,15 @@ type ComplianceData = {
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const osBadge: Record<string, string> = {
-  windows: 'bg-blue-500/15 text-blue-700 border-blue-500/30',
-  macos: 'bg-purple-500/15 text-purple-700 border-purple-500/30',
-  linux: 'bg-orange-500/15 text-orange-700 border-orange-500/30',
+  windows: CHIP_TONE.neutral,
+  macos: CHIP_TONE.neutral,
+  linux: CHIP_TONE.neutral,
 };
 
 function scoreColor(score: number): string {
-  if (score >= 90) return 'text-green-600';
-  if (score >= 70) return 'text-yellow-600';
-  return 'text-red-600';
+  if (score >= 90) return 'text-success-ink';
+  if (score >= 70) return 'text-warning-ink';
+  return 'text-destructive-ink';
 }
 
 function scoreBarColor(score: number): string {

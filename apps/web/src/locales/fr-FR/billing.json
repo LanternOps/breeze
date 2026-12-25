@@ -1217,7 +1217,8 @@
         "sectionAddedListStale": "Section ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "lineAddedListStale": "Ligne ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "saveExpiry": "Impossible d'enregistrer la date d'expiration.",
-        "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction."
+        "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction.",
+        "atMostTwoDecimals": "Utilisez au plus 2 décimales."
       },
       "image": {
         "alt": "Image du devis",

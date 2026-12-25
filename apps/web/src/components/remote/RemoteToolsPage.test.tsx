@@ -70,6 +70,16 @@ afterEach(() => {
 const renderPage = () =>
   render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="windows" />);
 
+describe('RemoteToolsPage on a narrow screen', () => {
+  it('wraps the header and scrolls the tabs in their own strip, so the page is not wider than the window', async () => {
+    renderPage();
+    const tab = await screen.findByRole('button', { name: 'Terminal' });
+    expect(tab.parentElement).toHaveClass('overflow-x-auto');
+    expect(tab).toHaveClass('shrink-0');
+    expect(screen.getByTestId('remote-tools-header')).toHaveClass('flex-wrap');
+  });
+});
+
 describe('RemoteToolsPage tab hash persistence (#4512)', () => {
   it('activates the Terminal tab on mount when the URL hash is #terminal', async () => {
     window.location.hash = '#terminal';

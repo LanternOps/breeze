@@ -41,6 +41,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
 import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Threat = {
   id: string;
   deviceId: string;
@@ -65,15 +67,15 @@ type ThreatAction = "quarantine" | "remove";
 const isSettled = (action: ThreatAction, status: string): boolean =>
   status === "removed" || (action === "quarantine" && status === "quarantined");
 const severityBadge: Record<string, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const statusBadge: Record<string, string> = {
-  active: "bg-red-500/15 text-red-700 border-red-500/30",
-  quarantined: "bg-amber-500/15 text-amber-800 border-amber-500/30",
-  removed: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
+  active: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  quarantined: "bg-warning/15 text-warning-ink border-warning/30",
+  removed: "bg-success/15 text-success-ink border-success/30",
 };
 const threatId = (threat: Threat) => threat.id;
 export default function VulnerabilitiesPage() {

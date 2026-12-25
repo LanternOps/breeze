@@ -134,7 +134,7 @@
         "performance": "Performans"
       },
       "runQuery": "Sorguyu Çalıştır",
-      "running": "Koşuyor...",
+      "running": "Çalışıyor...",
       "timeRanges": {
         "customRange": "Özel aralık",
         "last1Hour": "Son 1 saat",

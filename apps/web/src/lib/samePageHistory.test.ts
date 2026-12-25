@@ -62,6 +62,22 @@ describe('same-page history claims', () => {
     expect(router).toHaveBeenCalledTimes(1);
   });
 
+  it('a claim made first runs before the older ones, which do not see a step it handled', () => {
+    installHook();
+    installRouter();
+    const older = vi.fn(() => true);
+    cleanups.push(claimSamePageHistory(older));
+    const first = vi.fn(() => true);
+    cleanups.push(claimSamePageHistory(first, { first: true }));
+
+    popstate();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(older).not.toHaveBeenCalled();
+    first.mockReturnValue(false);
+    popstate();
+    expect(older).toHaveBeenCalledTimes(1);
+  });
+
   it('an unregistered claim is no longer asked', () => {
     installHook();
     installRouter();

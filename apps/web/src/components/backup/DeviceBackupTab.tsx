@@ -168,20 +168,20 @@ const IDLE_SERIES_POLL_MS = 60_000;
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 const jobStatusConfig: Record<BackupJobStatus, { icon: typeof CheckCircle2; className: string }> = {
-  checkpointed: { icon: Database, className: 'text-primary bg-primary/10' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10' },
-  running: { icon: Clock, className: 'text-primary bg-primary/10' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10' },
-  partial: { icon: AlertTriangle, className: 'text-warning bg-warning/10' },
-  completed_with_errors: { icon: AlertTriangle, className: 'text-warning bg-warning/10' },
+  checkpointed: { icon: Database, className: 'text-primary-ink bg-primary/10' },
+  completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10' },
+  running: { icon: Clock, className: 'text-primary-ink bg-primary/10' },
+  failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10' },
+  partial: { icon: AlertTriangle, className: 'text-warning-ink bg-warning/10' },
+  completed_with_errors: { icon: AlertTriangle, className: 'text-warning-ink bg-warning/10' },
   pending: { icon: Clock, className: 'text-muted-foreground bg-muted' },
   cancelled: { icon: XCircle, className: 'text-muted-foreground bg-muted' },
 };
 
 const vssStateConfig: Record<string, { className: string }> = {
-  stable: { className: 'text-success bg-success/10' },
-  failed: { className: 'text-destructive bg-destructive/10' },
-  waiting: { className: 'text-warning bg-warning/10' },
+  stable: { className: 'text-success-ink bg-success/10' },
+  failed: { className: 'text-destructive-ink bg-destructive/10' },
+  waiting: { className: 'text-warning-ink bg-warning/10' },
   unknown: { className: 'text-muted-foreground bg-muted' },
 };
 
@@ -743,14 +743,14 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           {drawFailedAbove('status', t('deviceBackupTab.statusLoadFailed'))}
           {drawFailedAbove('series', t('deviceBackupTab.seedingLoadFailed'))}
           {actionError && (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
               {actionError}
             </div>
           )}
         </div>
       )}
       {actionMessage && (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-700">
+        <div className="rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-success-ink">
           {actionMessage}
         </div>
       )}
@@ -795,7 +795,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               </div>
             ) : status?.protected && !hasLaterBackup ? (
               <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary-ink">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   {t('deviceBackupTab.policyAssigned')} </span>
                 <span className="text-xs text-muted-foreground">{t('deviceBackupTab.awaitingFirstBackupRun')}</span>
@@ -914,8 +914,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   const jobChecked = checkPassBytes(job);
                   return (
                     <tr key={job.id} data-job-id={job.id} className="border-b last:border-0">
-                      <td className="py-2 pr-4 capitalize text-foreground">
-                        {job.type}
+                      <td className="py-2 pr-4 text-foreground">
+                        {t(/* i18n-dynamic */ `backupJobList.trigger.${job.type}`, { defaultValue: job.type })}
                       </td>
                       <td className="py-2 pr-4">
                         <span
@@ -972,7 +972,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                           {jobRowText && (
                             <>
                               {jobDiagnosticSeverity === 'warning' && (
-                                <span data-testid="backup-job-warning-label" className="text-xs font-semibold text-warning">
+                                <span data-testid="backup-job-warning-label" className="text-xs font-semibold text-warning-ink">
                                   {t('deviceBackupTab.warningLabel')}:
                                 </span>
                               )}
@@ -982,7 +982,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                                 title={jobRowText}
                                 className={cn(
                                   'text-xs',
-                                  jobDiagnosticSeverity === 'warning' ? 'text-warning' : 'text-muted-foreground',
+                                  jobDiagnosticSeverity === 'warning' ? 'text-warning-ink' : 'text-muted-foreground',
                                   // The API's reason line (capped at 200 characters
                                   // there) is shown as sent; only legacy raw log
                                   // text is cut to a cell's width.
@@ -1024,10 +1024,10 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           className={cn(
             'flex items-start gap-2 rounded-lg border p-4 text-sm',
             lastJobFailed
-              ? 'border-destructive/40 bg-destructive/10 text-destructive'
+              ? 'border-destructive/40 bg-destructive/10 text-destructive-ink'
               : lastJobCancelled
                 ? 'border-border bg-muted text-foreground'
-                : 'border-warning/40 bg-warning/10 text-warning'
+                : 'border-warning/40 bg-warning/10 text-warning-ink'
           )}
           data-testid="backup-last-job-diagnostic"
         >
@@ -1073,7 +1073,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               no shadow copy definitely was read live. Show it first and loudest. */}
           {unprotectedVolumes.length > 0 && (
             <div
-              className="mt-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="mt-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
               data-testid="backup-vss-unprotected-volumes"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1084,7 +1084,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           )}
 
           {hasVssWarnings && (
-            <div className="mt-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div className="mt-4 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{t('deviceBackupTab.oneOrMoreVssWritersAreNotStable')}</span>
             </div>
@@ -1092,7 +1092,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
 
           {vssWarnings.length > 0 && (
             <ul
-              className="mt-4 space-y-1 text-sm text-warning"
+              className="mt-4 space-y-1 text-sm text-warning-ink"
               data-testid="backup-vss-warnings"
             >
               {vssWarnings.map((warning, index) => (
@@ -1176,11 +1176,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     {selectedSnapshot.label ?? selectedSnapshot.id}
                   </span>
                   {selectedSnapshot.legalHold && (
-                    <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                       {t('deviceBackupTab.legalHold')} </span>
                   )}
                   {selectedSnapshot.isImmutable && (
-                    <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
+                    <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
                       {selectedSnapshot.immutabilityEnforcement === 'provider'
                         ? t('deviceBackupTab.protectionWords.provider')
                         : t('deviceBackupTab.protectionWords.application')}
@@ -1248,9 +1248,9 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
 
                 {selectedSnapshot.requestedImmutabilityEnforcement === 'provider' &&
                   selectedSnapshot.immutabilityEnforcement === 'application' && (
-                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
+                    <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink">
                       {t('deviceBackupTab.providerImmutabilityWasRequestedByPolicyButBreeze')} {selectedSnapshot.immutabilityFallbackReason && (
-                        <div className="mt-1 text-xs text-amber-900/80">
+                        <div className="mt-1 text-xs text-warning-ink">
                           {t('deviceBackupTab.reason')} {selectedSnapshot.immutabilityFallbackReason}
                         </div>
                       )}
@@ -1304,7 +1304,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     type="button"
                     disabled={actionLoading || selectedSnapshot.legalHold}
                     onClick={() => void handleProtectionAction('apply-hold')}
-                    className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
+                    className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning-ink disabled:opacity-50"
                   >
                     {actionLoading ? t('deviceBackupTab.protectionWords.working') : t('deviceBackupTab.protectionWords.applyHold')}
                   </button>
@@ -1319,7 +1319,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     type="button"
                     disabled={actionLoading}
                     onClick={() => void handleProtectionAction('apply-immutability')}
-                    className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
+                    className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink disabled:opacity-50"
                   >
                     {selectedSnapshot.isImmutable ? t('deviceBackupTab.protectionWords.extend') : t('deviceBackupTab.protectionWords.apply')}
                   </button>
@@ -1390,11 +1390,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     <td className="py-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {snap.legalHold && (
-                          <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700">
+                          <span className="inline-flex items-center rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                             {t('deviceBackupTab.hold')} </span>
                         )}
                         {snap.isImmutable && (
-                          <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
+                          <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
                             {snap.immutabilityEnforcement === 'provider' ? t('deviceBackupTab.protectionWords.providerLock') : t('deviceBackupTab.protectionWords.appLock')}
                           </span>
                         )}

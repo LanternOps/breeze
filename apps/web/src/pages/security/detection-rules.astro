@@ -2,9 +2,12 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import DetectionRulesPage from '../../components/security/detectionRules/DetectionRulesPage';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
 ---
 
 <DashboardLayout titleKey="titles.securityDetectionRules">
-  <Breadcrumbs client:load items={[{ label: 'Security', href: '/security' }, { label: 'Detection Rules' }]} />
+  <Breadcrumbs client:load items={[{ label: tServer(locale, 'titles.security'), href: '/security' }, { label: tServer(locale, 'titles.securityDetectionRules') }]} />
   <DetectionRulesPage client:load />
 </DashboardLayout>

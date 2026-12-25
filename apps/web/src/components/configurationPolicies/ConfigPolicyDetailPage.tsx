@@ -698,6 +698,21 @@ export default function ConfigPolicyDetailPage({
     <PolicyRereadNotice refusal={rereadRefusal} busy={rereading} onRetry={() => void retryReread()} />
   );
 
+  // /new opened by address: every way to it is hidden from a role that may not
+  // write policies, so the page says why instead of offering a form it cannot save.
+  if (createMode && permissions && !can("devices", "write")) {
+    return (
+      <RecordState
+        id=""
+        object={objectName}
+        home={{ href: POLICIES_HREF, label: i18n.t("policies:configurationPolicies.configPolicyDetailPage.backToList") }}
+        copy={{ forbidden: i18n.t("policies:configurationPolicies.policyCreate.noPermission") }}
+        status={{ kind: "forbidden" }}
+        testId="config-policy-record"
+      />
+    );
+  }
+
   // The page composes the shared record parts itself, where a record normally
   // mounts RecordPage: /new becomes the created policy's page in place, and the
   // open editor has to stay mounted across that change of header.

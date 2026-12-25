@@ -24,6 +24,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ErrorState, StateRegion } from '../shared/states';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { listField, numberField } from './aiAgents/agentFields';
@@ -426,7 +427,7 @@ export default function ScriptAuthoringPage() {
           stepUpGrant = await mintLaneGrant(resource, reauthCode);
         } catch (err) {
           if (currentOrg.current !== orgId) return;
-          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
           setOrgError(message);
           showToast({ message, type: 'error' });
           setReauthCode('');
@@ -509,7 +510,7 @@ export default function ScriptAuthoringPage() {
         try {
           stepUpGrant = await mintLaneGrant(resource, partnerCode, 'ai_partner_script_ceiling_grant');
         } catch (err) {
-          const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
+          const message = stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.saveFailed'));
           setPartnerError(message);
           showToast({ message, type: 'error' });
           setPartnerCode('');
@@ -570,7 +571,7 @@ export default function ScriptAuthoringPage() {
         stepUpGrant = await mintLaneGrant({ orgId, unattendedEnabled: true, reset: true }, resetCode);
       } catch (err) {
         if (currentOrg.current !== orgId) return;
-        setError(err instanceof Error ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
+        setError(stepUpErrorMessage(t, err, reauthTier === 'totp', t('scriptAuthoringPage.lane.resetFailed')));
         return;
       }
       if (currentOrg.current !== orgId) return;
@@ -591,7 +592,7 @@ export default function ScriptAuthoringPage() {
     } finally {
       setResetting(false);
     }
-  }, [orgId, mintLaneGrant, ensureReauthTier, resetCode, t]);
+  }, [orgId, reauthTier, mintLaneGrant, ensureReauthTier, resetCode, t]);
 
   const { register } = useUnsavedForms({
     dirty:
@@ -648,6 +649,7 @@ export default function ScriptAuthoringPage() {
                     reauthValue={resetCode}
                     onChange={setResetCode}
                     disabled={resetting}
+                    onSubmit={() => void handleReset()}
                   />
                 </div>
               )}
@@ -710,6 +712,7 @@ export default function ScriptAuthoringPage() {
               reauthValue={partnerCode}
               onChange={setPartnerCode}
               disabled={partnerSaving}
+              onSubmit={() => void handlePartnerSave()}
             />
           </div>
         )}
@@ -794,6 +797,7 @@ export default function ScriptAuthoringPage() {
                   reauthValue={reauthCode}
                   onChange={setReauthCode}
                   disabled={orgSaving}
+                  onSubmit={() => void handleOrgSave()}
                 />
               </div>
             )}

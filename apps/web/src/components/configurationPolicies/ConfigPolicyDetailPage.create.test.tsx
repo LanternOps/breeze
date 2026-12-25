@@ -185,6 +185,16 @@ afterEach(() => {
 });
 
 describe('create mode on the page shell (C1)', () => {
+  it('a person who may not write policies is told so, with a way back, and gets no form', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'read' }], canManagePartnerWide: true };
+    render(<ConfigPolicyDetailPage />);
+    expect(await screen.findByTestId('config-policy-record-forbidden')).toHaveTextContent(
+      'Your role can read configuration policies but not create them.',
+    );
+    expect(screen.getByTestId('config-policy-record-forbidden-action')).toHaveAttribute('href', '/configuration-policies');
+    expect(screen.queryByTestId('config-policy-feature-panel')).toBeNull();
+  });
+
   it('nothing is created until the first feature save', async () => {
     await renderCreate();
     fireEvent.change(screen.getByTestId('config-policy-create-name'), { target: { value: 'Workstations' } });

@@ -382,5 +382,8 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Esta función está en beta. Funciona, pero puede cambiar y no se ha probado en todas las configuraciones."
+  },
+  "breadcrumbs": {
+    "alertsDelivery": "Entrega"
   }
 }

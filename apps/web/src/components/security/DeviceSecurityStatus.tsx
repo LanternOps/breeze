@@ -247,7 +247,7 @@ function SecurityStatusDetails({
     return (
       <div>
         {error && (
-          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -319,7 +319,7 @@ function SecurityStatusDetails({
   return (
     <div>
       {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -341,7 +341,7 @@ function SecurityStatusDetails({
           </div>
         </div>
         <span
-          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${data.threatsDetected > 0 ? "bg-red-500/10 text-red-700" : "bg-emerald-500/10 text-emerald-700"}`}
+          className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${data.threatsDetected > 0 ? "bg-destructive/10 text-destructive-ink" : "bg-success/10 text-success-ink"}`}
         >
           {t("securityDeviceSecurityStatus.threatsDetectedCount", {
             count: data.threatsDetected,

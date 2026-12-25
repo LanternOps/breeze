@@ -18,6 +18,7 @@ import TimeTrackingSettingsCard from './TimeTrackingSettingsCard';
 import { useJwtClaims } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { useHashState } from '../../lib/useHashState';
+import { useAuthStore } from '../../stores/auth';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 export const TICKETING_HUB_TABS = [
@@ -46,6 +47,10 @@ const PARTNER_ONLY_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'timeTracking', labelKey: 'ticketingSettingsTabs.timeCapture' },
 ];
 const PARTNER_ONLY_TAB_IDS: readonly TicketingHubTab[] = PARTNER_ONLY_TABS.map((tab) => tab.id);
+
+// One set for all organizations of the partner: the server refuses these, reading
+// included, to a partner user who is limited to some organizations.
+const PARTNER_WIDE_TAB_IDS: readonly TicketingHubTab[] = ['statuses', 'priorities', 'categories'];
 
 const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'statuses', labelKey: 'ticketingSettingsTabs.statuses' },
@@ -84,6 +89,7 @@ export default function TicketingSettingsTabs() {
   const inboundAccess: 'unresolved' | 'allowed' | 'denied' =
     jwt.status === 'unresolved' ? 'unresolved' : jwt.claims.scope === 'partner' ? 'allowed' : 'denied';
   const canManagePartnerTicketing = inboundAccess === 'allowed';
+  const limitedPartnerUser = useAuthStore((s) => s.user?.canManagePartnerWide) === false && canManagePartnerTicketing;
 
   // A `?ticketMailbox=` query param on mount (M365 OAuth consent return) seeds
   // the Email tab even before scope resolves — the replacement for the old
@@ -95,16 +101,19 @@ export default function TicketingSettingsTabs() {
   // The hash is `<tab>` or `<tab>/<detail>` (e.g. `priorities/<calendarId>`, the selected
   // business-hours calendar) — only the head segment picks the tab.
   const defaultTab: TicketingHubTab = deepLinkMailbox ? 'email' : 'statuses';
-  const [activeTab, setActiveTab] = useHashState<TicketingHubTab>(defaultTab, tabFromHash);
+  const [hashTab, setActiveTab] = useHashState<TicketingHubTab>(defaultTab, tabFromHash);
+  const offered = (tab: TicketingHubTab) =>
+    limitedPartnerUser && PARTNER_WIDE_TAB_IDS.includes(tab) ? 'routing' : tab;
+  const activeTab = offered(hashTab);
   const { register, leaveView, leaveViewDialog } = useUnsavedForms({
     view: activeTab,
-    viewOf: (hash) => tabFromHash(hash) ?? defaultTab,
+    viewOf: (hash) => offered(tabFromHash(hash) ?? defaultTab),
   });
 
-  const TABS = [...BASE_TABS, ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : [])].map((tab) => ({
-    ...tab,
-    label: t(/* i18n-dynamic */ tab.labelKey),
-  }));
+  const TABS = [
+    ...BASE_TABS.filter(({ id }) => offered(id) === id),
+    ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : []),
+  ].map((tab) => ({ ...tab, label: t(/* i18n-dynamic */ tab.labelKey) }));
 
   const switchTab = (tab: TicketingHubTab) => {
     const show = () => {
@@ -167,7 +176,7 @@ export default function TicketingSettingsTabs() {
       )}
       {activeTab === 'templates' && (
         <div data-testid="ticketing-tab-panel-templates" className="space-y-6">
-          {canManagePartnerTicketing && <CannedResponsesCard />}
+          {canManagePartnerTicketing && !limitedPartnerUser && <CannedResponsesCard />}
           <TicketChecklistTemplatesPage />
         </div>
       )}

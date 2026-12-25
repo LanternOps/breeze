@@ -347,7 +347,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                     className={cn(
                       "ml-2 inline-flex rounded-full border px-2 py-0.5 text-xs",
                       k.status === "active"
-                        ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
+                        ? "bg-success/15 text-success-ink border-success/30"
                         : "bg-muted text-muted-foreground",
                     )}
                   >

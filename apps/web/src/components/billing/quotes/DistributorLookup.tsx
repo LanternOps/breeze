@@ -10,6 +10,7 @@ import {
   type SftpProduct,
 } from '../../../lib/api/distributors';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency } from '../../settings/marginMath';
+import { moneyError } from './QuoteLineRows';
 import { formatNumber } from '@/lib/i18n/format';
 import {
   freshnessOf,
@@ -35,8 +36,7 @@ const NIGHTLY_LIMIT = 25;
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Number(parsed.toFixed(2)) : null;
+  return moneyError(value, 'invalid', 'invalid') ? null : Number(value);
 }
 
 /** One rendered row: the EC-shaped product every consumer imports, plus the
@@ -275,6 +275,9 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
       {results.map(({ product: p, nightly: row }) => {
         const priceVal = prices[p.synnexSku] ?? '';
         const parsed = toMoney(priceVal);
+        const priceProblem = priceVal.trim()
+          ? moneyError(priceVal, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'))
+          : null;
         const sameCurrency = feedMatchesCurrency(p.currency, currencyCode);
         const margin = sameCurrency ? computeMarginBreakdown(p.cost ?? null, parsed) : null;
         const feedCurrency = feedCurrencyCode(p.currency);
@@ -335,6 +338,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
                 value={priceVal}
                 onChange={(e) => setPrices((s) => ({ ...s, [p.synnexSku]: e.target.value }))}
                 data-testid={`quote-distributor-price-${p.synnexSku}`}
+                aria-invalid={priceProblem ? true : undefined}
                 className="h-9 w-28 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <button
@@ -347,6 +351,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
                 {t('quotes.distributorLookup.importAndAdd')}
               </button>
             </div>
+            {priceProblem && <p role="alert" className="mt-1.5 text-xs text-destructive">{priceProblem}</p>}
             {!sameCurrency && (
               <p className="mt-1.5 text-xs text-muted-foreground" data-testid={`quote-distributor-currency-note-${p.synnexSku}`}>
                 {feedCurrency

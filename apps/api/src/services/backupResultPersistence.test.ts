@@ -242,6 +242,8 @@ describe('backup result persistence', () => {
     // (the overwhelming majority) do not have to know it exists. Tests that
     // DO care push their own mockReturnValueOnce ahead of this default.
     vi.mocked(txSelect).mockReturnValue(chainMock([]) as any);
+    // No restore point is recorded yet, unless a test says so.
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
     afterContextExitWork.length = 0;
     // The diagnostic-failure capture is one-shot per process (#3036); without
     // this the "captures once" assertion would depend on test ordering.
@@ -1758,6 +1760,26 @@ describe('backup result persistence', () => {
     expect(capturedErr.message).toContain('job-cancelled');
     errorSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+
+  it('takes a result that arrives again for a recorded backup as done: its restore point is returned, nothing is reported', async () => {
+    vi.mocked(db.update).mockReturnValue(chainMock([]) as any);
+    vi.mocked(db.select).mockReturnValueOnce(chainMock([{ id: 'snapshot-db-1' }]) as any);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const outcome = await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 4 },
+      });
+      expect(outcome).toEqual({ applied: false, snapshotDbId: 'snapshot-db-1', providerSnapshotId: 'provider-snap-1' });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   // D12: Windows VSS snapshots upload via the transient

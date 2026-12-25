@@ -102,7 +102,7 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} olağanüstü",
+      "outstanding": "{{count}} bekleyen",
       "imagesBehind_one": "{{count}} güncel olmayan imaj",
       "imagesBehind_other": "{{count}} güncel olmayan imaj",
       "notScanned": "Taranmadı"
@@ -218,8 +218,9 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "pending": "Beklemede",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "timeout": "Zaman Aşımı",
+      "cancelled": "İptal edildi",
       "unknown": "Bilinmiyor"
     },
     "table": {

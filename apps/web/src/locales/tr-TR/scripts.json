@@ -352,7 +352,7 @@
       "success": "Başarılı",
       "failed": "Başarısız",
       "partial": "Kısmi",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "pending": "Beklemede",
       "skipped": "Atlandı",
       "cancelled": "İptal Edildi"
@@ -540,7 +540,7 @@
       "runAs": "Çalıştırma Bağlamı"
     },
     "status": {
-      "running": "Koşuyor...",
+      "running": "Çalışıyor...",
       "pending": "Beklemede",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
@@ -573,7 +573,7 @@
     },
     "status": {
       "pending": "Beklemede",
-      "running": "Koşuyor...",
+      "running": "Çalışıyor...",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "timeout": "Zaman Aşımı",

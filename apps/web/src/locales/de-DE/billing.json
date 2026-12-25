@@ -1217,7 +1217,8 @@
         "sectionAddedListStale": "Abschnitt hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um ihn zu sehen.",
         "lineAddedListStale": "Position hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um sie zu sehen.",
         "saveExpiry": "Das Ablaufdatum konnte nicht gespeichert werden.",
-        "saveIntroNotes": "Die Einleitung konnte nicht gespeichert werden."
+        "saveIntroNotes": "Die Einleitung konnte nicht gespeichert werden.",
+        "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen."
       },
       "image": {
         "alt": "Angebotsbild",
@@ -2550,12 +2551,12 @@
       "needsFollowUp": "muss weiterverfolgt werden",
       "notYetIssued": "noch nicht ausgestellt",
       "open": "{{count}} geöffnet",
-      "outstanding": "Hervorragend",
+      "outstanding": "Offen",
       "overdue": "Überfällig"
     },
     "subtitle": "Kundenrechnungen erstellen, ausstellen und nachverfolgen.",
     "table": {
-      "balance": "Gleichgewicht",
+      "balance": "Restbetrag",
       "draftInvoice": "Rechnungsentwurf",
       "due": "Fällig",
       "issued": "Ausgestellt",

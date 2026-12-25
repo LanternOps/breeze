@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { FLOW_LIMIT_KEYS, type FlowLimitKey, type FlowLimitsUpdate, type FlowLimitsViewDto } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
@@ -39,6 +40,7 @@ function draftsFrom(view: FlowLimitsViewDto): Drafts {
  * The server re-checks the ceiling (`limit_above_partner_ceiling`).
  */
 export default function FlowLimitsSettings() {
+  usePageHistory();
   const { t, i18n } = useTranslation('flows');
   const { enabled } = useFlowsGate();
   const orgs = useOrgStore((s) => s.organizations) as Array<{ id: string; name: string }>;

@@ -46,9 +46,9 @@ function pickDeviceVault(list: unknown[]): DeviceVault | null {
 }
 
 const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string }> = {
-  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10' },
+  syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10' },
+  completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10' },
+  failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10' },
   never: { icon: Clock, className: 'text-muted-foreground bg-muted' },
 };
 
@@ -262,7 +262,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
         </div>
         <div>
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.type')}</p>
-          <p className="mt-0.5 text-xs capitalize text-foreground">{vault.vaultType}</p>
+          <p className="mt-0.5 text-xs text-foreground">{t(/* i18n-dynamic */ `deviceVaultStatus.types.${vault.vaultType}`, { defaultValue: vault.vaultType })}</p>
         </div>
         <div>
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.lastSync')}</p>

@@ -391,8 +391,8 @@ export default function ConfigurationPoliciesPage() {
           !state.notApplied &&
           state.org === undefined
         }
-        onEdit={handleEdit}
-        onDelete={handleDelete}
+        onEdit={canWrite ? handleEdit : undefined}
+        onDelete={canWrite ? handleDelete : undefined}
         canCreate={canWrite}
         onCopy={canWrite ? setCopySource : undefined}
       />

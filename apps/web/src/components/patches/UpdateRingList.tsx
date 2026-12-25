@@ -340,27 +340,31 @@ export default function UpdateRingList({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        data-testid={`ring-edit-${ring.id}`}
-                        onClick={() => onEdit?.(ring)}
-                        disabled={manageDisabledReason !== undefined}
-                        title={manageDisabledReason}
-                        aria-label={t('updateRingList.editRing', { name: ring.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDelete?.(ring)}
-                        disabled={manageDisabledReason !== undefined}
-                        title={manageDisabledReason}
-                        aria-label={t('updateRingList.deleteRing', { name: ring.name })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {onEdit && (
+                        <button
+                          type="button"
+                          data-testid={`ring-edit-${ring.id}`}
+                          onClick={() => onEdit(ring)}
+                          disabled={manageDisabledReason !== undefined}
+                          title={manageDisabledReason}
+                          aria-label={t('updateRingList.editRing', { name: ring.name })}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      )}
+                      {onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(ring)}
+                          disabled={manageDisabledReason !== undefined}
+                          title={manageDisabledReason}
+                          aria-label={t('updateRingList.deleteRing', { name: ring.name })}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

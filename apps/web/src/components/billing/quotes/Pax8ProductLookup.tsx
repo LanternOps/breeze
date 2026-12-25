@@ -4,11 +4,11 @@ import '../../../lib/i18n';
 import ReadFailed from '../../shared/ReadFailed';
 import { pax8Search, pax8Pricing, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency, startPrice } from '../../settings/marginMath';
+import { moneyError } from './QuoteLineRows';
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Number(parsed.toFixed(2)) : null;
+  return moneyError(value, 'invalid', 'invalid') ? null : Number(value);
 }
 
 interface Props {
@@ -159,6 +159,9 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
         const cost = term?.partnerBuyRate != null ? Number(term.partnerBuyRate) : null;
         const priceVal = prices[p.pax8ProductId] ?? '';
         const parsed = toMoney(priceVal);
+        const priceProblem = priceVal.trim()
+          ? moneyError(priceVal, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'))
+          : null;
         const sameCurrency = term ? feedMatchesCurrency(term.currencyCode, currencyCode) : true;
         const margin = sameCurrency ? computeMarginBreakdown(cost, parsed) : null;
         const feedCurrency = feedCurrencyCode(term?.currencyCode);
@@ -210,6 +213,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
                 value={priceVal}
                 onChange={(e) => setPrices((s) => ({ ...s, [p.pax8ProductId]: e.target.value }))}
                 data-testid={`pax8-product-price-${p.pax8ProductId}`}
+                aria-invalid={priceProblem ? true : undefined}
                 className="h-9 w-28 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <button
@@ -222,6 +226,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
                 {t('quotes.pax8ProductLookup.importAndAdd')}
               </button>
             </div>
+            {priceProblem && <p role="alert" className="mt-1.5 text-xs text-destructive">{priceProblem}</p>}
             {term && !sameCurrency && (
               <p className="mt-1.5 text-xs text-muted-foreground" data-testid={`pax8-product-currency-note-${p.pax8ProductId}`}>
                 {feedCurrency

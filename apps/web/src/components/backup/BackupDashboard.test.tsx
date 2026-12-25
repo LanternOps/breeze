@@ -5,6 +5,7 @@ import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
+import { i18n, loadLocale } from '../../lib/i18n';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
@@ -452,6 +453,35 @@ describe('BackupDashboard usage history chart', () => {
     expect(window.location.hash).not.toContain('job=');
     act(() => { window.location.hash = 'overview&job=job-7'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
+  });
+
+  it.each(['class=failed', 'q=Server', 'config=cfg-1', 'page=2'])('opens the full list when the address holds %s', async (key) => {
+    fetchWithAuthMock.mockImplementation(async (input) => (
+      String(input) === '/backup/jobs'
+        ? makeJsonResponse({ data: [{ id: 'job-7', deviceName: 'Server 01', configName: 'Primary', status: 'failed', createdAt: '2026-02-01T00:00:00.000Z' }] })
+        : makeJsonResponse({ data: {} })
+    ));
+    window.location.hash = `overview&${key}`;
+    render(<BackupDashboard />);
+    // Closing it takes the filters out of the address, so a reload does not open it again.
+    fireEvent.click(await screen.findByText('Show recent'));
+    expect(screen.getByText('View all')).toBeTruthy();
+    expect(window.location.hash).toBe('#overview');
+  });
+
+  it('a device whose backups fail is named in the language of the person', async () => {
+    const item = { id: 'backup-failing-d1', title: 'Server 01: latest backup failed', description: 'disk full · Last unsuccessful 2026-02-01T00:00:00.000Z',
+      severity: 'warning', kind: 'backup_failing', deviceName: 'Server 01', problem: 'failed', failures: 1, reason: 'disk full', at: '2026-02-01T00:00:00.000Z' };
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: [item] } }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<BackupDashboard />);
+      expect(await screen.findByText('Server 01: Letzte Sicherung fehlgeschlagen')).toBeTruthy();
+      expect(screen.getByText(/^disk full · Zuletzt nicht erfolgreich: /)).toBeTruthy();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('mounts VM restore and instant boot status within the Hyper-V tab', async () => {

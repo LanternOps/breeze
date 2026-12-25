@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { flowTriggerViews, type FlowDetailDto, type FlowValidationResult } from '@breeze/shared';
+import { flowTriggerViews, type FlowDetailDto, type FlowIssue, type FlowValidationResult } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { enableFlow, type EnableFlowResult } from './api';
+import { dropShadowedIssues, useDescribeFlowIssue } from './flowIssueMessage';
 import { FlowTargetCount } from './FlowTargetCount';
 import { FleetMaxTargetsField, parseFleetMaxTargets } from './FleetMaxTargetsField';
 
 interface EnableErrorBody {
   error?: string;
-  validation?: { issues?: Array<{ code: string; message: string; severity?: string }> };
+  validation?: { issues?: FlowIssue[] };
   missing?: Array<{ stepId: string; permission: string }>;
   stepId?: string;
   reason?: string;
@@ -65,6 +66,7 @@ export function FlowEnableDialog({
   onStale?: () => void;
 }) {
   const { t } = useTranslation('flows');
+  const describeIssue = useDescribeFlowIssue();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [maxTargets, setMaxTargets] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -230,9 +232,10 @@ export function FlowEnableDialog({
               <div data-testid="flow-enable-validation">
                 <p>{t('enable.validationFailed')}</p>
                 <ul className="list-disc pl-5">
-                  {(error.validation?.issues ?? []).map((issue, i) => (
-                    <li key={`${issue.code}:${i}`}>{issue.message}</li>
-                  ))}
+                  {dropShadowedIssues(error.validation?.issues ?? []).map((issue, i) => {
+                    const { text, detail } = describeIssue(issue);
+                    return <li key={`${issue.code}:${i}`}>{text}{detail && ` (${detail})`}</li>;
+                  })}
                 </ul>
               </div>
             )}

@@ -12,6 +12,7 @@ const input = (security: Partial<AvInput['security']>, activeThreats = 0, osType
     encryptionDetails: null, localAdminSummary: null, passwordPolicySummary: null, ...security,
   },
   patchStats: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 },
+  patchScanned: true,
   activeThreats, portStats: { listeningPortCount: 0, riskyPortCount: 0 },
 });
 const old = new Date(Date.now() - 30 * 24 * 3600 * 1000);

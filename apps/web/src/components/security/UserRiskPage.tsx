@@ -80,10 +80,10 @@ type Evaluation = {
   repeatSignalRate: number | null;
 };
 const scoreTextClass = (score: number): string => {
-  if (score >= 85) return "text-red-700";
-  if (score >= 70) return "text-orange-700";
-  if (score >= 50) return "text-amber-700";
-  return "text-emerald-700";
+  if (score >= 85) return "text-destructive-ink";
+  if (score >= 70) return "text-orange-800 dark:text-orange-300";
+  if (score >= 50) return "text-warning-ink";
+  return "text-success-ink";
 };
 const scoreBarClass = (score: number): string => {
   if (score >= 85) return "bg-red-500";
@@ -101,12 +101,12 @@ const driverBarClass = (value: number): string => {
 };
 const severityClass = (severity: string | null): string => {
   if (severity === "critical")
-    return "border-red-500/40 bg-red-500/10 text-red-700";
+    return "border-destructive/40 bg-destructive/10 text-destructive-ink";
   if (severity === "high")
-    return "border-orange-500/40 bg-orange-500/10 text-orange-700";
+    return "border-orange-500/40 bg-orange-500/10 text-orange-800 dark:text-orange-300";
   if (severity === "medium")
-    return "border-amber-500/40 bg-amber-500/10 text-amber-700";
-  return "border-blue-500/40 bg-blue-500/10 text-blue-700";
+    return "border-warning/40 bg-warning/10 text-warning-ink";
+  return "border-primary/40 bg-primary/10 text-primary-ink";
 };
 const formatPercent = (value: number | null): string =>
   value === null ? "n/a" : `${Math.round(value * 100)}%`;
@@ -395,7 +395,7 @@ export default function UserRiskPage() {
   }
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-5 text-sm text-destructive">
+      <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-5 text-sm text-destructive-ink">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4" />
           <span>{error}</span>
@@ -540,7 +540,7 @@ export default function UserRiskPage() {
                 <AccessDenied testId="user-risk-detail-denied" />
               ) : detailError ? (
                 <div
-                  className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-ink"
                   data-testid="user-risk-detail-error"
                 >
                   <div className="flex items-center gap-2">
@@ -563,7 +563,7 @@ export default function UserRiskPage() {
                   type="button"
                   onClick={() => void submitLabel("true_positive")}
                   disabled={!detail || labeling !== null}
-                  className="inline-flex items-center gap-2 rounded-md border border-emerald-500/40 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-md border border-success/40 px-3 py-2 text-sm font-medium text-success-ink hover:bg-success/10 disabled:opacity-60"
                 >
                   {labeling === "true_positive" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

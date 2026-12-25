@@ -121,7 +121,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     fetchScript();
   }, [fetchScript]);
 
-  const handleSubmit = async (values: ScriptSubmitValues, options?: { navigate?: boolean }) => {
+  const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
 
@@ -182,9 +182,6 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       if (!isNew && payload.availability !== undefined) {
         setScriptScope(prev => prev ? { ...prev, orgId: payload.orgId ?? null } : prev);
       }
-      // Test-run saves stay in the editor (navigate: false); the explicit Save
-      // button keeps its return-to-list behavior.
-      if (options?.navigate !== false) void navigateTo('/scripts');
     } catch (err) {
       setError(err instanceof Error ? err.message : t('scriptEditPage.errors.generic'));
       throw err; // re-throw so ScriptForm knows the save failed
@@ -298,6 +295,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
 
       <ScriptForm
         onSubmit={handleSubmit}
+        onSaved={() => void navigateTo('/scripts')}
         onCancel={handleCancel}
         defaultValues={script || (draft ? {
           name: draft.title,

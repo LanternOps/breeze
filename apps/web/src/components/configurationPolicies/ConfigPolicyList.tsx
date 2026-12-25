@@ -520,7 +520,10 @@ export default function ConfigPolicyList({
                   data-policy-id={policy.id}
                 >
                   <td className="px-4 py-3 font-medium text-foreground">
-                    <span>{policy.name}</span>
+                    {/* The way into a policy for everyone, also without the right to edit it. */}
+                    <a href={`/configuration-policies/${policy.id}`} className="hover:underline">
+                      {policy.name}
+                    </a>
                     {/* Only an org-managed row names its manager; an
                         MSP-managed row is the default and says nothing. */}
                     {policy.orgId !== null && (
@@ -613,16 +616,18 @@ export default function ConfigPolicyList({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onEdit?.(policy)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-                        title={editLabel}
-                        aria-label={`${editLabel}: ${policy.name}`}
-                        data-testid="config-policy-edit-button"
-                      >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      {onEdit && (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(policy)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
+                          title={editLabel}
+                          aria-label={`${editLabel}: ${policy.name}`}
+                          data-testid="config-policy-edit-button"
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
                       {onCopy && (
                         <button
                           type="button"
@@ -635,16 +640,18 @@ export default function ConfigPolicyList({
                           <Copy className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onDelete?.(policy)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
-                        title={deleteLabel}
-                        aria-label={`${deleteLabel}: ${policy.name}`}
-                        data-testid="config-policy-delete-button"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      {onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(policy)}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border text-destructive hover:bg-destructive/10"
+                          title={deleteLabel}
+                          aria-label={`${deleteLabel}: ${policy.name}`}
+                          data-testid="config-policy-delete-button"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
