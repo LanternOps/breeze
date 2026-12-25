@@ -23,15 +23,16 @@ func useSoftwareUpdates(t *testing.T, outputs ...string) func() int {
 	}
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
-	script := "#!/bin/sh\necho run >> '" + runs + "'\nn=0\nwhile read -r _; do n=$((n+1)); done < '" + runs + "'\ncase $n in\n"
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\necho run >> '" + runs + "'\nn=0\nwhile read -r _; do n=$((n+1)); done < '" + runs + "'\ncase $n in\n")
 	for i, output := range outputs {
 		pattern := fmt.Sprint(i + 1)
 		if i == len(outputs)-1 {
 			pattern = "*"
 		}
-		script += fmt.Sprintf("%s) printf '%%s' '%s' ;;\n", pattern, output)
+		fmt.Fprintf(&script, "%s) printf '%%s' '%s' ;;\n", pattern, output)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "softwareupdate"), []byte(script+"esac\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "softwareupdate"), []byte(script.String()+"esac\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
