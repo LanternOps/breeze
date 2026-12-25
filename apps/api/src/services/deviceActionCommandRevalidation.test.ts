@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEVICE_ACTION_REVALIDATED_TYPES,
   revalidateDeviceActionAuthority,
+  revalidateSoftwareUninstall,
 } from './deviceActionCommandRevalidation';
 import {
   commandRevalidations,
@@ -58,7 +59,8 @@ describe('claim-time authority for device actions and software installs', () => 
       ],
     );
     for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
-      expect(commandRevalidations[type]).toBe(revalidateDeviceActionAuthority);
+      // An uninstall is also judged by its policy when nobody asked for it (softwareUninstallClaimRecheck.integration.test.ts).
+      expect(commandRevalidations[type]).toBe(type === 'software_uninstall' ? revalidateSoftwareUninstall : revalidateDeviceActionAuthority);
       // A lost registration cancels the row instead of delivering it unchecked.
       expect(REVALIDATION_REQUIRED_TYPES.has(type)).toBe(true);
     }

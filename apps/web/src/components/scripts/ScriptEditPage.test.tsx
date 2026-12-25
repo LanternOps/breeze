@@ -68,6 +68,8 @@ describe('ScriptEditPage save', () => {
     fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
     render(<ScriptEditPage scriptId="script-1" />);
     await screen.findByText('script form');
+    // The version panel sends its own request; the save is the last one only after it.
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/scripts/script-1/versions'));
     const form = () => scriptFormPropsSpy.mock.lastCall![0] as { onSubmit: (values: unknown) => Promise<void>; onSaved: () => void };
 
     await act(() => form().onSubmit({ name: 'Edited' }));

@@ -19,7 +19,7 @@ import { anyAutomationSuppressingWindowOpen, checkDeviceMaintenanceWindow } from
 import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 
 /** The automatic-policy-uninstall predicate, without the window lookup. */
-function isAutomaticPolicyUninstall(row: TypeHoldRow): boolean {
+export function isAutomaticPolicyUninstall(row: Pick<TypeHoldRow, 'type' | 'payload'> & { createdBy?: string | null }): boolean {
   if (row.type !== 'software_uninstall' || row.createdBy != null) return false;
   const payload = row.payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
