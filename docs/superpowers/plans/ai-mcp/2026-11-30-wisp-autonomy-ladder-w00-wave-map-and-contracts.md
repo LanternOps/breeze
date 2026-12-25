@@ -754,4 +754,4 @@ All of it sits behind `BREEZE_WISP_FULL_AUTO_ENABLED` (default off), first on ou
 | W03a | `2026-12-02-wisp-autonomy-ladder-w03a-evidence-and-promotion.md` |
 | W03b | `2026-12-02-wisp-autonomy-ladder-w03b-acting.md` |
 | W04 | written when W04 starts |
-| W05 | written when W05 starts |
+| W05 | `2026-12-03-wisp-autonomy-ladder-w05-full-auto.md` |
