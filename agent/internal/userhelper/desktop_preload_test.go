@@ -1,6 +1,8 @@
 package userhelper
 
 import (
+	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -30,8 +32,24 @@ func TestHelperPreloadsOpenH264(t *testing.T) {
 	}
 }
 
-// The client must hand its own role to the decision, including the default
-// role an empty one resolves to.
+// The test below replaces these, so pin what production starts with.
+func TestOpenH264PreloadDefaults(t *testing.T) {
+	if openH264PreloadGOOS != runtime.GOOS {
+		t.Errorf("openH264PreloadGOOS = %q, want %q", openH264PreloadGOOS, runtime.GOOS)
+	}
+	same := func(a, b func() *desktop.SessionManager) bool {
+		return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+	}
+	if !same(newSessionManager, desktop.NewSessionManager) {
+		t.Error("newSessionManager is not desktop.NewSessionManager")
+	}
+	if !same(newSessionManagerWithoutPreload, desktop.NewSessionManagerWithoutPreload) {
+		t.Error("newSessionManagerWithoutPreload is not desktop.NewSessionManagerWithoutPreload")
+	}
+}
+
+// The client must hand its own role to the decision. An empty role means the
+// system role, so it keeps the preload.
 func TestNewWithOptionsChoosesOpenH264PreloadByRole(t *testing.T) {
 	cases := append(openH264PreloadCases[:len(openH264PreloadCases):len(openH264PreloadCases)], struct {
 		goos string
