@@ -900,7 +900,10 @@ type Heartbeat struct {
 	bannerHideRetryDelays []time.Duration
 	// sound: which viewers can hear this computer (desktop_session_audio.go).
 	// indicators: the prompt host pills that name it (sound_notice.go).
+	// soundResultFn replaces the websocket client in tests. A held report can go out
+	// after the test that made it, so it belongs to one Heartbeat.
 	sound         sessionSound
+	soundResultFn func(websocket.CommandResult) error
 	indicators    soundIndicators
 	desktopOwners sync.Map // desktop session ID -> helper session ID
 	// desktopLogout keeps the helpers of a user who logged out of a Mac open

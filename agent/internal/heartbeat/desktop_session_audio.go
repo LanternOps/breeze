@@ -202,9 +202,11 @@ func (h *Heartbeat) endHelperSound(session *sessionbroker.Session) {
 	go h.refreshSoundNotice()
 }
 
-// sendSessionAudioResult hands a report to the websocket client (a var so tests
-// can observe it).
-var sendSessionAudioResult = func(h *Heartbeat, result websocket.CommandResult) error {
+// sendSessionAudioResult hands a report to the websocket client.
+func (h *Heartbeat) sendSessionAudioResult(result websocket.CommandResult) error {
+	if h.soundResultFn != nil {
+		return h.soundResultFn(result)
+	}
 	if h.wsClient == nil {
 		return nil
 	}
@@ -219,7 +221,7 @@ func (h *Heartbeat) reportSessionAudio(sessionID, segmentID string, n int, enabl
 		log.Warn("refusing to send desktop sound state with invalid session ID", "sessionId", sessionID)
 		return
 	}
-	err := sendSessionAudioResult(h, websocket.CommandResult{
+	err := h.sendSessionAudioResult(websocket.CommandResult{
 		Type:      "command_result",
 		CommandID: "desk-audio-" + sessionID + "-" + segmentID + "-" + strconv.Itoa(n),
 		Status:    "completed",

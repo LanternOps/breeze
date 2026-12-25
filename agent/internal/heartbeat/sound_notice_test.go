@@ -38,11 +38,12 @@ func (c *consentHelper) wantBanner(t *testing.T, sessionID, label string) ipc.Ba
 
 func soundBannerTest(t *testing.T) (*Heartbeat, *consentHelper, *atomic.Pointer[sessionbroker.Session]) {
 	t.Helper()
-	recordSoundResults(t)
 	helper := newConsentHelper(t, []string{ipc.ScopeConsentUI})
 	cur := &atomic.Pointer[sessionbroker.Session]{}
 	cur.Store(helper.session)
-	return bannerTestHeartbeat(t, cur), helper, cur
+	h := bannerTestHeartbeat(t, cur)
+	recordSoundResults(h)
+	return h, helper, cur
 }
 
 func TestBannerSaysThatTheComputerCanBeHeard(t *testing.T) {
@@ -143,9 +144,9 @@ func TestBannerSoundSentenceIsWholeWithALongName(t *testing.T) {
 
 // The clickable pill is updated in place: same prompt, no new show, no close.
 func TestSessionIndicatorSaysThatTheComputerCanBeHeard(t *testing.T) {
-	recordSoundResults(t)
 	native := remoteProbe(t, ipc.HelperRoleUser, 501, []string{"notify", ipc.ScopeConsentUIFallback}, []string{"remote.session@1"})
 	h := noticeHeartbeat(t, []string{"remote.session"}, native)
+	recordSoundResults(h)
 	prompt := consentPrompt("block", 30_000)
 	prompt.Mode, prompt.ShowIndicator = "notify", true
 	t.Cleanup(func() { takeDesktopPrompt(remoteTestSession) })
@@ -199,9 +200,9 @@ func TestSoundNoticeGoesToTheHelperThatDrawsThePill(t *testing.T) {
 
 // A start waits for no notice: its answer is due.
 func TestShowingAnIndicatorDoesNotWaitForAFailedNotice(t *testing.T) {
-	recordSoundResults(t)
 	native := remoteProbe(t, ipc.HelperRoleUser, 501, []string{"notify", ipc.ScopeConsentUIFallback}, []string{"remote.session@1"})
 	h := noticeHeartbeat(t, []string{"remote.session"}, native)
+	recordSoundResults(h)
 	h.bannerHideRetryDelays = []time.Duration{3 * time.Second}
 	h.bannerUISessionFn = func(string) *sessionbroker.Session { return nil }
 	h.banners.shown = map[string]*shownBanner{bannerTestSession: {prompt: bannerTestPrompt(), label: heardBanner}}

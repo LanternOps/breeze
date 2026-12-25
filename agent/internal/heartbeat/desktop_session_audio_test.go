@@ -251,19 +251,16 @@ func TestSoundEndsWithItsSegmentOrItsHelper(t *testing.T) {
 	})
 }
 
-// recordSoundResults records what goes to the API.
-func recordSoundResults(t *testing.T) func() []websocket.CommandResult {
-	t.Helper()
+// recordSoundResults records what h sends to the API. Call it before the first sound.
+func recordSoundResults(h *Heartbeat) func() []websocket.CommandResult {
 	var mu sync.Mutex
 	var got []websocket.CommandResult
-	old := sendSessionAudioResult
-	sendSessionAudioResult = func(_ *Heartbeat, r websocket.CommandResult) error {
+	h.soundResultFn = func(r websocket.CommandResult) error {
 		mu.Lock()
 		defer mu.Unlock()
 		got = append(got, r)
 		return nil
 	}
-	t.Cleanup(func() { sendSessionAudioResult = old })
 	return func() []websocket.CommandResult {
 		mu.Lock()
 		defer mu.Unlock()
@@ -272,8 +269,8 @@ func recordSoundResults(t *testing.T) func() []websocket.CommandResult {
 }
 
 func TestSoundReportOnTheWire(t *testing.T) {
-	results := recordSoundResults(t)
 	h := &Heartbeat{}
+	results := recordSoundResults(h)
 	const session = "6f1c2d9e-0a4b-4c3d-9e8f-123456789abc"
 	h.recordSessionAudio(session, "", ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true})
 	h.recordSessionAudio("bad id!", "", ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true})
@@ -296,12 +293,12 @@ func TestSoundReportOnTheWire(t *testing.T) {
 }
 
 func TestSoundStateIsTakenOnlyFromTheOwningHelper(t *testing.T) {
-	results := recordSoundResults(t)
 	owner := newConsentHelper(t, []string{"desktop"}).session
 	serverConn, clientConn := createTestSocketPair(t)
 	t.Cleanup(func() { _ = clientConn.Close() })
 	other := sessionbroker.NewSession(ipc.NewConn(serverConn), 1001, "1001", "bob", "quartz", "helper-other", []string{"desktop"})
 	h := &Heartbeat{}
+	results := recordSoundResults(h)
 	h.rememberDesktopOwner("desk-live", owner.SessionID)
 	h.rememberDesktopOwner("desk-ended", owner.SessionID)
 	h.forgetDesktopOwner("desk-ended")
@@ -334,9 +331,9 @@ func TestSoundStateIsTakenOnlyFromTheOwningHelper(t *testing.T) {
 // does not stay on.
 func TestAClosedHelperSendsNoSound(t *testing.T) {
 	for _, closeFirst := range []bool{true, false} {
-		results := recordSoundResults(t)
 		helper := newConsentHelper(t, []string{"desktop"}).session
 		h := &Heartbeat{}
+		results := recordSoundResults(h)
 		h.principalTokens = h.newHeartbeatPrincipalTokens()
 		h.rememberDesktopOwner("desk-live", helper.SessionID)
 		payload, _ := json.Marshal(ipc.DesktopSessionAudioNotice{SessionID: "desk-live", Audio: ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true}})
@@ -362,7 +359,6 @@ func TestAClosedHelperSendsNoSound(t *testing.T) {
 
 // The broker of a real heartbeat ends the sound of a helper it dropped.
 func TestTheBrokerEndsTheSoundOfAHelperItDropped(t *testing.T) {
-	recordSoundResults(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -370,6 +366,7 @@ func TestTheBrokerEndsTheSoundOfAHelperItDropped(t *testing.T) {
 		AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t",
 		UserHelperEnabled: true, IPCSocketPath: filepath.Join(home, "ipc.sock"),
 	}, "test", nil, nil)
+	recordSoundResults(h)
 	helper := newConsentHelper(t, []string{"desktop"}).session
 	h.rememberDesktopOwner("desk-live", helper.SessionID)
 	payload, _ := json.Marshal(ipc.DesktopSessionAudioNotice{SessionID: "desk-live", Audio: ipc.SessionAudio{SegmentID: soundSegmentA, Enabled: true}})
@@ -391,8 +388,8 @@ func TestTheBrokerEndsTheSoundOfAHelperItDropped(t *testing.T) {
 // A Quick Support client hears of the sound through the observer it already
 // has, and the heartbeat's own hook keeps running.
 func TestSupportViewingObserverIsPokedBySound(t *testing.T) {
-	recordSoundResults(t)
 	h := &Heartbeat{supportMode: true, desktopMgr: desktop.NewSessionManager()}
+	recordSoundResults(h)
 	h.wireDirectDesktopHooks()
 	var states []bool
 	h.SetSupportViewingObserver(func() { states = append(states, h.SupportSoundOn()) })

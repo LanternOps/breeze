@@ -11,6 +11,7 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // audioState is the capture of one session. It is started on the peer
@@ -170,7 +171,7 @@ func (s *Session) updateSounding() {
 	a.sounding.Store(on)
 	if s.onSessionAudio != nil {
 		// Not here: in helper mode a report is an IPC write that can block.
-		go s.sendAudioReports()
+		go rtcguard.Func("audio report", s.sendAudioReports)()
 	}
 }
 
