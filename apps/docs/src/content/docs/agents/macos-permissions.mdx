@@ -216,7 +216,7 @@ After sign-in the Mac asks for what is missing:
 2. **Accessibility** -- the macOS dialog, about two minutes later, because macOS shows only one of these dialogs at a time. While the permission is missing the helper asks up to three times in the first half hour, then at most once every 24 hours per user. It never asks once the permission is granted.
 3. **A Breeze message** that lists every missing permission and the programs that need it, with an **Open Settings** button. macOS has no dialog for Full Disk Access, so this message is the only one that names it. Screen Recording and Accessibility join the list about five minutes after macOS was first asked, so that the macOS dialogs come first. How it appears depends on whether the server has the agent's notices switched on. With them on, a notice about Full Disk Access can appear at once and is replaced by the full list. With them off, the helper waits and shows one dialog with the full list: once per user, closing after 60 seconds, followed by notifications for as long as anything is missing. The helper cannot see whether `breeze-agent` has Full Disk Access, so with the notices off check the console for that one.
 
-Right after a first install the helper shows its own message, even when the server has the notices switched on.
+Right after a first install the first Breeze message can take about six minutes to appear. With the notices switched on, the full list can take about twelve minutes.
 
 After you switch a permission on, Breeze can need a few minutes to see it.
 
