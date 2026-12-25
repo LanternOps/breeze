@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -299,8 +300,14 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort, seen
 				return nil, errIncomplete
 			}
 			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}, failed: failed, seen: seen}
-			if lookup != nil && len(servers) > 1 {
-				c.most = serverTime
+			if lookup != nil {
+				c.every = repeatAfter
+				if end, ok := lookup.Deadline(); ok {
+					c.every = min(c.every, max(time.Until(end)/2, 100*time.Millisecond))
+				}
+				if len(servers) > 1 {
+					c.most = serverTime
+				}
 			}
 			// The resolver does not look at ctx while it waits for the answer.
 			c.forget = context.AfterFunc(ctx, func() { _ = udp.Close() })
@@ -368,15 +375,58 @@ func (g *gate) write(p []byte, set func(time.Time) error, write func([]byte) (in
 type gatedUDP struct {
 	*net.UDPConn
 	gate
-	forget func() bool
+	// every is how long an answer may take before the question is sent again; 0 is
+	// never. Windows keeps only one datagram for a server whose hardware address it does
+	// not know yet, and Go asks two questions at once.
+	every    time.Duration
+	question []byte // used by the one goroutine of the exchange
+	forget   func() bool
 	// failed is told at the close unless the server gave an answer that counts.
 	failed   func()
 	answered atomic.Bool
 	seen     *Answers
 }
 
+// repeatAfter is how long an answer may take before the question is sent again, or half
+// of the time the lookup has left, if that is less.
+const repeatAfter = time.Second
+
+func (c *gatedUDP) read(p []byte) (int, error) {
+	for c.every > 0 && len(c.question) > 0 {
+		c.mu.Lock()
+		end := c.deadline
+		if !end.IsZero() {
+			end = end.Add(c.held)
+		}
+		c.mu.Unlock()
+		wait := time.Now().Add(c.every)
+		if !end.IsZero() && !wait.Before(end) {
+			if err := c.SetReadDeadline(end); err != nil {
+				return 0, err
+			}
+			break
+		}
+		if err := c.SetReadDeadline(wait); err != nil {
+			return 0, err
+		}
+		n, err := c.UDPConn.Read(p)
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+		// What the guard says ends the exchange. An error of the socket does not: the
+		// answer to the first question may still come.
+		if _, err := c.write(c.question, c.UDPConn.SetDeadline, func(p []byte) (int, error) {
+			_, _ = c.UDPConn.Write(p)
+			return len(p), nil
+		}); err != nil {
+			return 0, err
+		}
+	}
+	return c.UDPConn.Read(p)
+}
+
 func (c *gatedUDP) Read(p []byte) (int, error) {
-	n, err := c.UDPConn.Read(p)
+	n, err := c.read(p)
 	// The answer code of a DNS header: no error, or no such name.
 	if err == nil && n > 3 && (p[3]&0xf == 0 || p[3]&0xf == 3) {
 		c.answered.Store(true)
@@ -387,6 +437,7 @@ func (c *gatedUDP) Read(p []byte) (int, error) {
 
 func (c *gatedUDP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.UDPConn.SetDeadline) }
 func (c *gatedUDP) Write(p []byte) (int, error) {
+	c.question = append(c.question[:0], p...)
 	return c.write(p, c.UDPConn.SetDeadline, c.UDPConn.Write)
 }
 func (c *gatedUDP) Close() error {

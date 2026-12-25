@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -412,6 +413,94 @@ func TestLookupResolver_ASilentServerGetsALimitedTime(t *testing.T) {
 		}
 		if len(servers) > 1 && (set.Before(before.Add(serverTime)) || set.After(time.Now().Add(serverTime))) {
 			t.Fatal(set.Sub(before))
+		}
+	}
+}
+
+// Windows drops one of two questions sent at once while it looks for the hardware
+// address of the server. A lost question is asked again, each time behind the guard.
+func TestLookupResolver_ALostQuestionIsAskedAgain(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	var questions, proofs atomic.Int32
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, peer, err := conn.ReadFromUDPAddrPort(buf)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if questions.Add(1) == 1 || m.Unpack(buf[:n]) != nil {
+				continue // lost
+			}
+			m.Response, m.RecursionAvailable, m.Additionals = true, true, nil
+			if m.Questions[0].Type == dnsmessage.TypeA {
+				m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: m.Questions[0].Name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 1},
+					Body: &dnsmessage.AResource{A: [4]byte{192, 168, 1, 20}}}}
+			}
+			if raw, err := m.Pack(); err == nil {
+				_, _ = conn.WriteToUDPAddrPort(raw, peer)
+			}
+		}
+	}()
+	b := loopbackBinding(t)
+	b.Proven = func(context.Context, time.Duration) error { proofs.Add(1); return nil }
+	b.Nameservers = []netip.AddrPort{conn.LocalAddr().(*net.UDPAddr).AddrPort()}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	ips, err := b.LookupResolver(ctx, b.Nameservers, nil).LookupNetIP(ctx, "ip", "nas.example.")
+	if err != nil || len(ips) != 1 || questions.Load() != 3 {
+		t.Fatal(ips, err, questions.Load())
+	}
+	if n := proofs.Load(); n != 5 { // two dials, three writes
+		t.Fatalf("%d proofs", n)
+	}
+
+	// Also when the lookup has one second in all.
+	questions.Store(0)
+	second, over := context.WithTimeout(t.Context(), time.Second)
+	defer over()
+	if ips, err := b.LookupResolver(second, b.Nameservers, nil).LookupNetIP(second, "ip4", "nas.example."); err != nil || len(ips) != 1 || questions.Load() != 2 {
+		t.Fatal(ips, err, questions.Load())
+	}
+
+	// A scan asks about many addresses and does not repeat.
+	questions.Store(0)
+	short, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	defer stop()
+	if _, err := b.Resolver().LookupNetIP(short, "ip4", "nas.example."); err == nil || questions.Load() != 1 {
+		t.Fatal(err, questions.Load())
+	}
+}
+
+// A repeat does not give a server more time.
+func TestLookupResolver_ARepeatKeepsTheLimit(t *testing.T) {
+	silent, questions := dnsAnswers(t, dnsmessage.RCodeSuccess, true)
+	for _, c := range []struct {
+		servers    []netip.AddrPort
+		held, want time.Duration // what the guard held back comes on top
+	}{{[]netip.AddrPort{silent}, 0, 2500 * time.Millisecond}, {[]netip.AddrPort{silent}, 700 * time.Millisecond, 3200 * time.Millisecond}, {[]netip.AddrPort{silent, silent}, 0, serverTime}} {
+		questions.Store(0)
+		conn, err := loopbackBinding(t).LookupResolver(t.Context(), c.servers, nil).Dial(t.Context(), "udp", "203.0.113.20:53")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.(*gatedUDP).held = c.held
+		began := time.Now()
+		_ = conn.SetDeadline(began.Add(2500 * time.Millisecond))
+		raw, _ := (&dnsmessage.Message{Questions: []dnsmessage.Question{{Name: dnsmessage.MustNewName("nas.example."), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}}}).Pack()
+		if _, err := conn.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		_, err = conn.Read(make([]byte, 512))
+		took := time.Since(began)
+		_ = conn.Close()
+		if !errors.Is(err, os.ErrDeadlineExceeded) || took < c.want-50*time.Millisecond || took > c.want+400*time.Millisecond || questions.Load() < 2 {
+			t.Fatal(err, took, questions.Load())
 		}
 	}
 }
