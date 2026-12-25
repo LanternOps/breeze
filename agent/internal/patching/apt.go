@@ -39,7 +39,7 @@ const (
 	// the scan is reported degraded, never clean.
 	aptUpdateLockWaitSeconds = 60
 
-	// aptSourceLookupTimeout bounds the lookup that follows an empty list. It
+	// aptSourceLookupTimeout bounds the lookup that follows the list. It
 	// reads the index that the list has just read.
 	aptSourceLookupTimeout = 45 * time.Second
 
@@ -131,8 +131,9 @@ func (a *AptProvider) Name() string {
 // missing updates), and returns the error, so the scan is never a clean "up to
 // date" (#13263). A failed listing is a hard error, as before.
 //
-// An empty list is the server's proof that the machine is up to date, so it is
-// tested once more (sourceProblem).
+// A complete scan is the server's proof that an update it does not list is gone,
+// so the sources are tested once more (sourceProblem), also when there are updates:
+// Docker's source can have one.
 func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	refreshErr := a.refreshIndex()
 
@@ -186,25 +187,24 @@ func (a *AptProvider) Scan() ([]AvailablePatch, error) {
 	if refreshErr != nil {
 		return patches, &ScanDegradedError{Err: refreshErr}
 	}
-	if len(patches) == 0 {
-		if problem := a.sourceProblem(); problem != "" {
-			return patches, &ScanDegradedError{Err: errors.New(problem)}
-		}
+	if problem := a.sourceProblem(); problem != "" {
+		return patches, &ScanDegradedError{Err: errors.New(problem)}
 	}
 	return patches, nil
 }
 
-// aptSystemPackage is in the main source of every Debian, Ubuntu and system made
-// from them, and installed on all of them.
-const aptSystemPackage = "base-files"
+// aptSystemPackages are the packages of which a source of the system has at least
+// one. base-files is in the main source of every Debian, Ubuntu and system made
+// from them. A machine with only the security source gets libc6 from it.
+var aptSystemPackages = []string{"base-files", "libc6"}
 
-// sourceProblem returns why an empty list does not show that the machine is up
-// to date, or "" when it does: no source carries the operating system itself.
+// sourceProblem returns why a scan does not show that the machine is up to date,
+// or "" when it does: no source carries the operating system itself.
 // With no source at all, or only one like Docker's, `apt-get update` succeeds and
 // nothing of the system can be upgraded. The same question as for dnf
-// (YumProvider.emptyListProblem); a mirror of the system answers it too.
+// (YumProvider.sourceProblem); a mirror of the system answers it too.
 func (a *AptProvider) sourceProblem() string {
-	policy, err := a.run(aptExec{Timeout: aptSourceLookupTimeout, Env: aptParseEnv, Name: "apt-cache", Args: []string{"policy", aptSystemPackage}})
+	policy, err := a.run(aptExec{Timeout: aptSourceLookupTimeout, Env: aptParseEnv, Name: "apt-cache", Args: append([]string{"policy"}, aptSystemPackages...)})
 	if err != nil {
 		return fmt.Sprintf("could not tell whether a package source carries the operating system, updates may be missing: %v", err)
 	}
@@ -214,8 +214,8 @@ func (a *AptProvider) sourceProblem() string {
 	return ""
 }
 
-// aptHasPackageIndex reports whether the output of `apt-cache policy` for a
-// package names an index of a source that has it, whatever the version. Each is a
+// aptHasPackageIndex reports whether the output of `apt-cache policy` for some
+// packages names an index of a source that has one, whatever the version. Each is a
 // line with its priority and address, such as
 // "500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages". The list of
 // the installed packages has a path only, and a line with a version two fields.

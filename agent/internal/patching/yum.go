@@ -26,6 +26,19 @@ const (
 	// says nothing about a repository that is away (yumOldListsProblem).
 	yumFreshIndex = "--setopt=*.metadata_expire=0"
 
+	// yumNoExpireFilter overrules metadata_expire_filter=read-only:future of a
+	// repository, with which yumFreshIndex has no effect.
+	yumNoExpireFilter = "--setopt=*.metadata_expire_filter=never"
+
+	// yumNoForcedSkip stops yum 3 from setting skip_if_unavailable itself, after
+	// yumEveryRepository, for a repository whose certificate file is missing.
+	yumNoForcedSkip = "--setopt=*.ssl_check_cert_permissions=0"
+
+	// dnfExcludedToo also finds a package that the configuration excludes, such as
+	// the release package of a machine that is to stay on its minor release. dnf 4
+	// knows "all", dnf 5 "*"; each ignores the other one.
+	dnfExcludedToo = "--setopt=disable_excludes=all,*"
+
 	// yumKeepMessages overrules an errorlevel of 0 in yum.conf, with which yum 3
 	// does not say what it could not read.
 	yumKeepMessages = "--errorlevel=2"
@@ -89,9 +102,10 @@ func (y *YumProvider) Name() string {
 
 // Scan lists the available updates.
 //
-// An empty list is the server's proof that the machine is up to date: it marks
-// the pending updates as gone. So the check must have read every enabled
-// repository, and an empty result is tested once more (emptyListProblem).
+// A complete scan is the server's proof that an update it does not list is gone.
+// So the check must have read every enabled repository, and the repositories are
+// tested once more (sourceProblem), also when there are updates: a third-party
+// repository can have one.
 // When a repository could not be read, the updates of the others are listed all
 // the same and returned with a *ScanDegradedError, as apt does (#13263).
 func (y *YumProvider) Scan() ([]AvailablePatch, error) {
@@ -103,7 +117,10 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 	var problem string
 	check := []string{"check-update", "-q", yumEveryRepository}
 	if mgr == "yum" {
-		check = append(check, yumFreshIndex, yumKeepMessages)
+		check = append(check, yumFreshIndex, yumNoExpireFilter, yumNoForcedSkip, yumKeepMessages)
+		// Before the check: one after it could find an address that the check did
+		// not have yet. yum keeps the mirror list that it finds here.
+		problem = y.noAddressProblem()
 	}
 	output, stderr, runErr := y.run(patchScanTimeout, mgr, check...)
 	updates, err := yumCheckResult(runErr)
@@ -126,9 +143,6 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 				}
 			}
 		}
-		if problem == "" {
-			problem = y.noAddressProblem()
-		}
 	}
 
 	patches, err := parseYumUpdates(output)
@@ -139,8 +153,9 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 		markYumSecurity(patches, y.securityPackages(mgr))
 	} else if updates {
 		return nil, fmt.Errorf("%s check-update reported updates, but none could be read", mgr)
-	} else if problem == "" {
-		problem = y.emptyListProblem(mgr)
+	}
+	if problem == "" {
+		problem = y.sourceProblem(mgr, len(patches) == 0)
 	}
 
 	if problem != "" {
@@ -158,31 +173,32 @@ func yumCheckResult(err error) (updates bool, _ error) {
 	return false, err
 }
 
-// emptyListProblem returns why an empty check does not show that the machine is
-// up to date, or "" when it does:
+// sourceProblem returns why a check that read every repository does not show that
+// the updates it leaves out are gone, or "" when it does:
 //
 //   - no enabled repository carries the operating system itself. An unregistered
 //     RHEL with only EPEL enabled finds nothing for the system, and dnf 5 exits 0
 //     even with no repository at all. Every distribution of the family has the
 //     package that provides "system-release" in its base repository; or
-//   - Amazon Linux 2023 is pinned to the release it was installed from. Its
-//     repositories never offer anything newer, so the newest release is asked.
+//   - the list is empty and Amazon Linux 2023 is pinned to the release it was
+//     installed from. Its repositories never offer anything newer, so the newest
+//     release is asked.
 //
 // yum 3 is not tested here: it has no repoquery command, and it refuses to run
 // without a repository. Whether it read them is the question of
 // yumOldListsProblem and noAddressProblem.
-func (y *YumProvider) emptyListProblem(mgr string) string {
+func (y *YumProvider) sourceProblem(mgr string, empty bool) string {
 	if mgr != "dnf" {
 		return ""
 	}
-	release, stderr, err := y.run(yumReleaseLookupTimeout, mgr, "-q", "repoquery", "--whatprovides", "system-release")
+	release, stderr, err := y.run(yumReleaseLookupTimeout, mgr, "-q", dnfExcludedToo, "repoquery", "--whatprovides", "system-release")
 	if err != nil {
 		return "could not tell whether an enabled repository carries the operating system: " + yumRepositoryProblem(stderr, err)
 	}
 	if strings.TrimSpace(string(release)) == "" {
 		return "no enabled repository carries the operating system, so its updates are not known"
 	}
-	if !strings.Contains(string(release), ".amzn2023.") {
+	if !empty || !strings.Contains(string(release), ".amzn2023.") {
 		return ""
 	}
 	_, stderr, err = y.run(patchScanTimeout, mgr, "check-update", "-q", "--releasever=latest")
@@ -224,17 +240,17 @@ func yumOldListsProblem(stderr, stdout []byte) string {
 		yumRepositoryProblem([]byte(strings.Join(failed, "")), nil)
 }
 
-// noAddressProblem returns why yum 3 did not ask a repository at all, or "" when
-// it asked every one. A repository without an address for its index is an error in
-// CentOS 7, but check-update of Amazon Linux 2 leaves it out and ends well. That
+// noAddressProblem returns why yum 3 cannot ask a repository at all, or "" when it
+// has an address for every one. Without one check-update uses the lists it has and
+// ends well; only the plugin fastestmirror, which CentOS 7 has, makes it fail. That
 // happens when the mirror list cannot be read and none is kept: yum deletes the
 // one it has whenever it ends with an error, such as the check with
 // yumNoOldIndex. With a sign-in page for a list it does not even print a message.
 //
-// repolist fails in both. It only needs the full output (-v) to look at the
-// repositories, and reads what the check has just stored.
+// repolist fails in every case. It needs the full output (-v, which also overrules
+// errorlevel) to look at the addresses, and does not ask for an index that is stored.
 func (y *YumProvider) noAddressProblem() string {
-	stdout, stderr, err := y.run(patchScanTimeout, "yum", "repolist", "-v", yumEveryRepository, yumKeepMessages)
+	stdout, stderr, err := y.run(patchScanTimeout, "yum", "repolist", "-v", yumEveryRepository, yumNoForcedSkip)
 	if err == nil {
 		return ""
 	}

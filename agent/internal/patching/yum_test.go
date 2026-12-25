@@ -81,7 +81,8 @@ func patchIDs(patches []AvailablePatch) []string {
 
 func TestYumScanListsUpdatesWithOneCheck(t *testing.T) {
 	f := &fakeYum{responses: map[string]fakeYumResponse{
-		"strict": {out: yumTwoUpdates, err: fakeYumExit(100)},
+		"strict":  {out: yumTwoUpdates, err: fakeYumExit(100)},
+		"release": {out: yumOSRelease},
 	}}
 	patches, err := newTestYum("dnf", f).Scan()
 	if err != nil {
@@ -90,9 +91,14 @@ func TestYumScanListsUpdatesWithOneCheck(t *testing.T) {
 	if got := patchIDs(patches); !slices.Equal(got, []string{"bash", "openssl-libs"}) {
 		t.Fatalf("patches = %v", got)
 	}
-	// A healthy machine with updates costs no command it did not cost before.
-	if want := []string{"strict", "security"}; !slices.Equal(f.calls, want) {
+	if want := []string{"strict", "security", "release"}; !slices.Equal(f.calls, want) {
 		t.Fatalf("commands = %v, want %v", f.calls, want)
+	}
+	// dnf 4 knows "all" and dnf 5 "*". Without it a machine that excludes the
+	// release package, to stay on its minor release, would seem to have no
+	// source for the system.
+	if !slices.Contains(f.argv[2], "--setopt=disable_excludes=all,*") {
+		t.Fatalf("argv = %v, want the excluded packages too", f.argv[2])
 	}
 	if want := []string{"dnf", "check-update", "-q", "--setopt=*.skip_if_unavailable=0"}; !slices.Equal(f.argv[0], want) {
 		t.Fatalf("argv = %v, want %v", f.argv[0], want)
@@ -108,7 +114,7 @@ func TestYumScanNothingToUpdate(t *testing.T) {
 	}{
 		{name: "dnf", mgr: "dnf", calls: []string{"strict", "release"},
 			responses: map[string]fakeYumResponse{"release": {out: yumOSRelease}}},
-		{name: "yum 3 has no repoquery", mgr: "yum", calls: []string{"strict", "addresses"}},
+		{name: "yum 3 has no repoquery", mgr: "yum", calls: []string{"addresses", "strict"}},
 		{name: "Amazon Linux 2023 on its newest release", mgr: "dnf", calls: []string{"strict", "release", "latest"},
 			responses: map[string]fakeYumResponse{"release": {out: "system-release-0:2023.12.20261217-0.amzn2023.noarch\n"}}},
 	} {
@@ -167,6 +173,28 @@ func TestYumScanUnprovenEmptyListIsNotClean(t *testing.T) {
 				t.Fatalf("error = %q, want it to name %q", err, tc.reason)
 			}
 		})
+	}
+}
+
+// A third-party repository can have an update when it is the only one left. A
+// complete scan with this one update would clear those of the system.
+func TestYumScanUpdatesOfOtherRepositoriesOnlyAreNotComplete(t *testing.T) {
+	f := &fakeYum{responses: map[string]fakeYumResponse{"strict": {out: yumTwoUpdates, err: fakeYumExit(100)}}}
+	patches, covered, err := NewPatchManager(newTestYum("dnf", f)).ScanWithCoverage()
+	if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 2 {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want both updates and a degraded scan", patches, covered, err)
+	}
+}
+
+// With updates listed, the newest Amazon Linux release is not asked.
+func TestYumScanAmazonLinux2023WithUpdates(t *testing.T) {
+	f := &fakeYum{responses: map[string]fakeYumResponse{
+		"strict":  {out: yumTwoUpdates, err: fakeYumExit(100)},
+		"release": {out: "system-release-0:2023.5.20240722-0.amzn2023.noarch\n"},
+	}}
+	patches, err := newTestYum("dnf", f).Scan()
+	if want := []string{"strict", "security", "release"}; err != nil || len(patches) != 2 || !slices.Equal(f.calls, want) {
+		t.Fatalf("patches = %v, error = %v, commands = %v, want %v", patches, err, f.calls, want)
 	}
 }
 
@@ -256,22 +284,30 @@ func TestYum3ScanFromOldListsIsNotClean(t *testing.T) {
 		{name: "nothing found, every index read", stderr: noise},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			check := fakeYumResponse{out: tc.out, stderr: tc.stderr}
+			answer := fakeYumResponse{out: tc.out, stderr: tc.stderr}
 			if len(tc.want) > 0 {
-				check.err = fakeYumExit(100)
+				answer.err = fakeYumExit(100)
 			}
-			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": check, "no old index": {stderr: tc.stderr, err: fakeYumExit(1)}}}
+			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": answer, "no old index": {stderr: tc.stderr, err: fakeYumExit(1)}}}
 			patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
 			if got := patchIDs(patches); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
 				t.Fatalf("patches = %v, want %v", got, tc.want)
 			}
 			// Without this yum reads its lists of the last hours and says nothing.
-			if !slices.Contains(f.argv[0], "--setopt=*.metadata_expire=0") {
-				t.Fatalf("argv = %v, want every index to be read again", f.argv[0])
+			// With metadata_expire_filter=read-only:future in its configuration it
+			// does so all the same.
+			check := f.argv[1]
+			if !slices.Contains(check, "--setopt=*.metadata_expire=0") || !slices.Contains(check, "--setopt=*.metadata_expire_filter=never") {
+				t.Fatalf("argv = %v, want every index to be read again", check)
+			}
+			// Without this yum leaves out a repository whose certificate file is
+			// missing, whatever skip_if_unavailable says.
+			if !slices.Contains(check, "--setopt=*.ssl_check_cert_permissions=0") {
+				t.Fatalf("argv = %v, want no repository to be left out", check)
 			}
 			// errorlevel=0 in yum.conf would hide the messages.
-			if !slices.Contains(f.argv[0], "--errorlevel=2") {
-				t.Fatalf("argv = %v, want the messages of yum", f.argv[0])
+			if !slices.Contains(check, "--errorlevel=2") {
+				t.Fatalf("argv = %v, want the messages of yum", check)
 			}
 			if tc.reason == "" {
 				if err != nil || len(covered) != 1 {
@@ -306,17 +342,17 @@ func TestYum3DeadMirrorIsNotAnUnreadRepository(t *testing.T) {
 		calls         []string
 	}{
 		{name: "another mirror answered", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index},
-			complete: true, calls: []string{"strict", "no old index", "addresses"}},
+			complete: true, calls: []string{"addresses", "strict", "no old index"}},
 		// The list that counts is the one that was read for certain.
 		{name: "the repository came back", first: fakeYumResponse{stderr: index}, second: updates,
-			complete: true, patches: 2, calls: []string{"strict", "no old index", "addresses", "security"}},
+			complete: true, patches: 2, calls: []string{"addresses", "strict", "no old index", "security"}},
 		{name: "the repository is away", first: updates, second: fakeYumResponse{stderr: index, err: fakeYumExit(1)},
-			patches: 2, calls: []string{"strict", "no old index", "security"}},
+			patches: 2, calls: []string{"addresses", "strict", "no old index", "security"}},
 		{name: "a sign-in page the second time", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index + page},
-			calls: []string{"strict", "no old index"}},
+			calls: []string{"addresses", "strict", "no old index"}},
 		// Here yum would throw its lists away.
-		{name: "a sign-in page", first: fakeYumResponse{stderr: index + page}, calls: []string{"strict"}},
-		{name: "a missing list", first: fakeYumResponse{stderr: index + primary}, calls: []string{"strict"}},
+		{name: "a sign-in page", first: fakeYumResponse{stderr: index + page}, calls: []string{"addresses", "strict"}},
+		{name: "a missing list", first: fakeYumResponse{stderr: index + primary}, calls: []string{"addresses", "strict"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": tc.first, "no old index": tc.second}}
@@ -368,8 +404,13 @@ func TestYum3RepositoryWithoutAnAddressIsNotClean(t *testing.T) {
 				t.Fatalf("patches = %v, want %d", patches, tc.patches)
 			}
 			// A repository with skip_if_unavailable would be left out in silence.
-			if argv := f.argv[1]; !slices.Contains(argv, yumEveryRepository) || !slices.Contains(argv, "-v") {
+			if argv := f.argv[0]; !slices.Contains(argv, yumEveryRepository) || !slices.Contains(argv, yumNoForcedSkip) || !slices.Contains(argv, "-v") {
 				t.Fatalf("argv = %v, want every repository in full", argv)
+			}
+			// After the check it would find the address that came back in between,
+			// and the check without one would count.
+			if !slices.Equal(f.calls[:2], []string{"addresses", "strict"}) {
+				t.Fatalf("commands = %v, want the addresses before the check", f.calls)
 			}
 			if tc.want == "" {
 				if err != nil || len(covered) != 1 {

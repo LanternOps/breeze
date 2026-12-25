@@ -39,7 +39,10 @@ func (f *fakeApt) key(e aptExec) string {
 
 func (f *fakeApt) run(e aptExec) ([]byte, error) {
 	f.calls = append(f.calls, e)
-	r := f.responses[f.key(e)]
+	r, ok := f.responses[f.key(e)]
+	if !ok && f.key(e) == "policy" {
+		r.out = []byte(aptPolicyWith("500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages"))
+	}
 	return r.out, r.err
 }
 
@@ -84,8 +87,8 @@ func TestAptScanRefreshesIndexBeforeListing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Scan() error = %v", err)
 	}
-	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
-		t.Fatalf("calls = %v, want [update list]", got)
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
+		t.Fatalf("calls = %v, want [update list policy]", got)
 	}
 	update := f.calls[0]
 	if !containsSeq(update.Args, "-o", fmt.Sprintf("DPkg::Lock::Timeout=%d", aptUpdateLockWaitSeconds)) {
@@ -197,7 +200,7 @@ func TestAptScanReusesOwnRecentRefresh(t *testing.T) {
 			t.Fatalf("Scan() #%d error = %v", i, err)
 		}
 	}
-	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "list"}) {
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy", "list", "policy"}) {
 		t.Fatalf("calls = %v, want one refresh across two scans", got)
 	}
 }
@@ -402,6 +405,8 @@ func TestAptScanNothingToUpgrade(t *testing.T) {
 			policy: aptPolicyWith("500 file:/repo ./ Packages")},
 		{name: "mirror in a directory, apt 1.0", update: "Reading package lists...\n",
 			policy: aptPolicyWith("500 file:/repo/ ./ Packages")},
+		{name: "mirror in a directory without a component", update: "Reading package lists...\n",
+			policy: aptPolicyWith("500 file:/repo  Packages")},
 		{name: "copied mirror", update: "Reading package lists...\n",
 			policy: aptPolicyWith("500 copy:/repo local/main arm64 Packages")},
 		{name: "pinned to a negative priority", update: ubuntuUpdate,
@@ -426,8 +431,8 @@ func TestAptScanNothingToUpgrade(t *testing.T) {
 			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
 				t.Fatalf("calls = %v", got)
 			}
-			// The package that every system of the family has.
-			if policy := f.calls[2]; !slices.Equal(policy.Args, []string{"policy", "base-files"}) {
+			// The security source does not have base-files.
+			if policy := f.calls[2]; !slices.Equal(policy.Args, []string{"policy", "base-files", "libc6"}) {
 				t.Fatalf("policy arguments = %v", policy.Args)
 			}
 			if policy := f.calls[2]; !envHas(policy.Env, "LC_ALL=C") || policy.Combined || policy.Timeout <= 0 {
@@ -473,20 +478,27 @@ func TestAptScanWithoutASourceIsNotClean(t *testing.T) {
 	}
 }
 
-// A machine with updates costs no command it did not cost before, and neither
-// does one whose refresh failed: that scan is degraded already.
+// Docker's source can have an update when it is the only one left. A complete
+// scan with this one update would clear those of the system.
+func TestAptScanUpdatesOfOtherSourcesOnlyAreNotComplete(t *testing.T) {
+	f := &fakeApt{responses: map[string]fakeAptResponse{
+		"list":   {out: []byte("Listing...\ndocker-ce/noble 5:29.1.0 amd64 [upgradable from: 5:29.0.0]\n")},
+		"policy": {out: []byte(aptPolicyWith())},
+	}}
+	patches, covered, err := NewPatchManager(newTestApt(f, nil)).ScanWithCoverage()
+	if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 || len(patches) != 1 {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want one update and a degraded scan", patches, covered, err)
+	}
+}
+
+// A scan whose refresh failed is degraded already.
 func TestAptScanLooksForASourceOnlyWhenNeeded(t *testing.T) {
-	for name, responses := range map[string]map[string]fakeAptResponse{
-		"updates":        {"list": {out: []byte(aptUpgradableOutput)}},
-		"refresh failed": {"update": {err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := &fakeApt{responses: responses}
-			_, _ = newTestApt(f, nil).Scan()
-			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
-				t.Fatalf("calls = %v, want [update list]", got)
-			}
-		})
+	f := &fakeApt{responses: map[string]fakeAptResponse{
+		"update": {err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)},
+	}}
+	_, _ = newTestApt(f, nil).Scan()
+	if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
+		t.Fatalf("calls = %v, want [update list]", got)
 	}
 }
 
