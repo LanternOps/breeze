@@ -251,7 +251,7 @@ const {
   resolveBackupGcGraceMs,
   resolveBackupManifestlessPrefixMaxAgeMs,
   normalizeStorageIdentity,
-  orphanManifestSnapshotIds,
+  unrecordedManifestSnapshotIds,
   backupGcResumeCursorFor,
   BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
   listedKeysProvablyAllLive,
@@ -260,6 +260,7 @@ const {
   versionPassCandidates,
 } = await import('./backupRetention');
 const { BackupObjectTooLargeError, MANIFEST_FETCH_MAX_BYTES, MANIFEST_STREAM_MAX_BYTES } = await import('../services/backupSnapshotStorage');
+const { loadReservationGcState } = await import('../services/backupSnapshotIdReservations');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AGENT_JOURNAL_MAX_AGE_MS = 7 * DAY_MS;
@@ -1169,31 +1170,34 @@ describe('resolveBackupManifestlessPrefixMaxAgeMs (per-run)', () => {
   });
 });
 
-describe('orphanManifestSnapshotIds (pure)', () => {
-  it('returns only young, unretained, unretired manifest-bearing ids', () => {
+describe('unrecordedManifestSnapshotIds (pure)', () => {
+  it('returns finished backups without a row or retirement, whatever their age; an ended one only while young', () => {
     const groups = new Map([
       ['young', { items: [], manifestItem: { key: 'snapshots/young/manifest.json', lastModified: new Date(Date.now() - DAY_MS) } }],
       ['old', { items: [], manifestItem: { key: 'snapshots/old/manifest.json', lastModified: new Date(Date.now() - 20 * DAY_MS) } }],
       ['retained', { items: [], manifestItem: { key: 'snapshots/retained/manifest.json', lastModified: new Date(Date.now() - 20 * DAY_MS) } }],
       ['retired', { items: [], manifestItem: { key: 'snapshots/retired/manifest.json', lastModified: new Date(Date.now() - DAY_MS) } }],
+      ['ended-young', { items: [], manifestItem: { key: 'snapshots/ended-young/manifest.json', lastModified: new Date(Date.now() - DAY_MS) } }],
+      ['ended-old', { items: [], manifestItem: { key: 'snapshots/ended-old/manifest.json', lastModified: new Date(Date.now() - 20 * DAY_MS) } }],
       ['nomanifest', { items: [{ key: 'snapshots/nomanifest/files/a', lastModified: new Date() }], manifestItem: null }],
     ]);
 
-    const ids = orphanManifestSnapshotIds(
+    const ids = unrecordedManifestSnapshotIds(
       groups as any,
       new Set(['retained']),
       new Map([['retired', 'retirement-row-id']]),
+      new Set(['ended-young', 'ended-old']),
       Date.now(),
       9 * DAY_MS,
     );
-    expect(ids.sort()).toEqual(['young']);
+    expect(ids.sort()).toEqual(['ended-young', 'old', 'young']);
   });
 
-  it('treats a manifest object with unknown last-modified as young (fail-closed protect)', () => {
+  it('treats an ended manifest object with unknown last-modified as young (fail-closed protect)', () => {
     const groups = new Map([
       ['unknownage', { items: [], manifestItem: { key: 'snapshots/unknownage/manifest.json', lastModified: null } }],
     ]);
-    const ids = orphanManifestSnapshotIds(groups as any, new Set(), new Map(), Date.now(), 9 * DAY_MS);
+    const ids = unrecordedManifestSnapshotIds(groups as any, new Set(), new Map(), new Set(['unknownage']), Date.now(), 9 * DAY_MS);
     expect(ids).toEqual(['unknownage']);
   });
 });
@@ -1262,6 +1266,18 @@ describe('sweepUnreferencedBackupObjects', () => {
       selectQueue.push(owners.retired ?? []);
       selectQueue.push(owners.unsupportedLayouts ?? []);
     }
+  }
+
+  /** The next run finds this id given up by this server long ago. */
+  function giveUp(snapshotId: string) {
+    vi.mocked(loadReservationGcState).mockResolvedValueOnce({
+      protectedIds: new Set<string>(),
+      reclaimable: [{ snapshotId, orgId: 'org-1', configId: null, storageIdentity: 'any', root: null }],
+    });
+  }
+  /** What the unit then reads about it: no retirement elsewhere, until when it issued uploads, no live row. */
+  function pushIssuedUntil(snapshotId: string, until = new Date()) {
+    selectQueue.push([], [{ snapshotId, until }], []);
   }
 
   // Convenience: pushes the 4 per-identity reads, in the finalized order
@@ -3085,16 +3101,20 @@ describe('sweepUnreferencedBackupObjects', () => {
     it('deferred mode (every listed manifest is a root) skips a fully-live group too, and still sweeps its non-live sibling', async () => {
       pushRunLevel([destination]);
       // An unresolved NULL-identity row defers the identity to the pre-D18 algorithm.
-      pushIdentity({ nullRows: [{ id: 'row-null', snapshotId: 'NEVER-WRITTEN' }] });
+      pushIdentity({ retained: [{ snapshotId: 'L' }, { snapshotId: 'M' }], nullRows: [{ id: 'row-null', snapshotId: 'NEVER-WRITTEN' }] });
       manifestsByKey({
         'snapshots/L/manifest.json': manifestJson([{ backupPath: 'snapshots/L/files/a' }]),
         'snapshots/M/manifest.json': manifestJson([]),
+        'snapshots/N/manifest.json': manifestJson([]),
       });
       rootListingMock.mockResolvedValueOnce([
         { key: 'snapshots/L/files/a', lastModified: old() },
         { key: 'snapshots/L/manifest.json', lastModified: old() },
         { key: 'snapshots/M/files/junk', lastModified: old() },
         { key: 'snapshots/M/manifest.json', lastModified: old() },
+        // Not in the database: kept whole, its unused file too.
+        { key: 'snapshots/N/files/junk', lastModified: old() },
+        { key: 'snapshots/N/manifest.json', lastModified: old() },
       ]);
       deleteAll();
 
@@ -3102,7 +3122,7 @@ describe('sweepUnreferencedBackupObjects', () => {
 
       expect(relistPrefixes()).toEqual(['snapshots/M']);
       expect(deletedKeys()).toEqual(['snapshots/M/files/junk']);
-      expect(result.deleted).toBe(1);
+      expect(result).toMatchObject({ deleted: 1, unrecordedKept: 1 });
     });
   });
 
@@ -3353,11 +3373,13 @@ describe('sweepUnreferencedBackupObjects', () => {
       const configB = { id: 'cfg-b', orgId: 'org-b', provider: 's3', providerConfig: { bucket: 'shared-bucket-2', region: 'us-east-1' } };
       const key = normalizeStorageIdentity('s3', configA.providerConfig);
 
+      giveUp('a-orphan');
       pushRunLevel([configA, configB], [], {
         live: [{ storageIdentity: key, snapshotId: 'b-live', orgId: 'org-b' }],
       });
       // org A's group: nothing retained/retired of its own, no legacy helper.
       pushIdentity();
+      pushIssuedUntil('a-orphan');
       // org B's group: a legacy-helper device/job defers B's OWN identity only.
       pushIdentity({ capability: [{ deviceId: 'dev-b', backupVersion: '0.1.0' }] });
 
@@ -3485,9 +3507,32 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(result.deleted).toBe(0);
     });
 
-    it('reclaims an orphan manifest once it clears the orphan window (default 9 days), with no retirement row', async () => {
+    it('keeps a finished backup that no record names, whatever its age, and reports it', async () => {
       pushRunLevel([destination]);
       pushIdentity();
+      const old = new Date(Date.now() - 400 * DAY_MS);
+      rootListingMock.mockResolvedValueOnce([
+        { key: 'snapshots/UNKNOWN/manifest.json', lastModified: old },
+        { key: 'snapshots/UNKNOWN/files/x.dat', lastModified: old },
+        { key: 'snapshots/UNKNOWN/files/not-in-its-manifest.dat', lastModified: old },
+      ]);
+      fetchBackupObjectTextMock.mockResolvedValueOnce(manifestJson([{ backupPath: 'snapshots/UNKNOWN/files/x.dat' }]));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const result = await sweepUnreferencedBackupObjects();
+        expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ deleted: 0, orphansSwept: 0, unrecordedKept: 1, blockedIdentities: 0, deferredIdentities: 0 });
+        expect(warn.mock.calls.some(([m]) => String(m).includes('1 finished backup(s) have no record') && String(m).includes('UNKNOWN'))).toBe(true);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('reclaims a manifest this server gave up once it clears the window (default 9 days), with no retirement row', async () => {
+      giveUp('ABANDONED');
+      pushRunLevel([destination]);
+      pushIdentity();
+      pushIssuedUntil('ABANDONED');
 
       const pastWindow = new Date(Date.now() - 10 * DAY_MS);
       rootListingMock.mockResolvedValueOnce([
@@ -4220,8 +4265,10 @@ describe('sweepUnreferencedBackupObjects', () => {
   describe('Redis-backed skip set (delete-cap fairness) and cap accounting', () => {
     it('excludes a previously-failed key from candidates on a later run without re-attempting it', async () => {
       redisSmembersMock.mockResolvedValueOnce(['snapshots/ABANDONED/files/locked.dat']);
+      giveUp('ABANDONED');
       pushRunLevel([destination]);
       pushIdentity();
+      pushIssuedUntil('ABANDONED');
 
       const pastWindow = new Date(Date.now() - 10 * DAY_MS);
       rootListingMock.mockResolvedValueOnce([
@@ -4231,7 +4278,7 @@ describe('sweepUnreferencedBackupObjects', () => {
       ]);
       deleteBackupObjectKeysMock.mockResolvedValueOnce({ deletedKeys: ['snapshots/ABANDONED/files/free.dat'], failedKeys: [] });
 
-      await sweepUnreferencedBackupObjects();
+      expect((await sweepUnreferencedBackupObjects()).deleted).toBe(1);
 
       expect(deleteBackupObjectKeysMock).not.toHaveBeenCalledWith(
         expect.objectContaining({ keys: expect.arrayContaining(['snapshots/ABANDONED/files/locked.dat']) }),
@@ -4239,8 +4286,10 @@ describe('sweepUnreferencedBackupObjects', () => {
     });
 
     it('records a failed key with a 7-day TTL after deleteBackupObjectKeys reports it', async () => {
+      giveUp('ABANDONED');
       pushRunLevel([destination]);
       pushIdentity();
+      pushIssuedUntil('ABANDONED');
 
       const pastWindow = new Date(Date.now() - 10 * DAY_MS);
       rootListingMock.mockResolvedValueOnce([
@@ -4565,8 +4614,11 @@ describe('sweepUnreferencedBackupObjects', () => {
     async function arrangeLocalIdentityWithReclaimableOrphan(storedPath: string) {
       const localDestination = { id: 'cfg-local', provider: 'local', providerConfig: { path: storedPath } };
       const key = normalizeStorageIdentity('local', localDestination.providerConfig);
+      giveUp('OLDORPHAN');
       pushRunLevel([localDestination]);
       pushIdentity();
+      selectQueue.push([], [], []); // no other destination's claims
+      pushIssuedUntil('OLDORPHAN');
       fetchBackupObjectTextMock.mockResolvedValueOnce(manifestJson([]));
       rootListingMock.mockResolvedValueOnce([
         { key: 'snapshots/OLDORPHAN/manifest.json', lastModified: new Date(Date.now() - 30 * DAY_MS) },

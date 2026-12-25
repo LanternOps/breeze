@@ -777,7 +777,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 2, blockedIdentities: 1,
-      retiredSwept: 1, orphansSwept: 2, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 1, orphansSwept: 2, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -798,6 +798,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 1,
       gcRetiredSwept: 1,
       gcOrphansSwept: 2,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -838,7 +839,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -855,6 +856,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 0,
       gcRetiredSwept: 0,
       gcOrphansSwept: 0,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -881,7 +883,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     await expect(processCleanupExpiredSnapshots()).rejects.toThrow(/1 snapshot row delete\(s\) failed/);
@@ -899,7 +901,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     };
     const okSweep = {
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     };
 
     it('walks orgs in id order starting at the retention cursor, wrapping around to the ones before it', async () => {

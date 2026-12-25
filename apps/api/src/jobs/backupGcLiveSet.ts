@@ -171,6 +171,20 @@ export class HashedLiveKeySet implements LiveKeyBuilder {
   }
 }
 
+/** Adds to `target` only what a backup references outside its own folder. */
+export class ExternalRefBuilder implements LiveKeyBuilder {
+  constructor(private readonly target: LiveKeyBuilder, private readonly bareKey: string) {}
+  get size() { return this.target.size; }
+  get chargedBytes() { return this.target.chargedBytes; }
+  has(key: string) { return this.target.has(key); }
+  add(key: string) {
+    if (key !== this.bareKey && !key.startsWith(this.bareKey + '/')) this.target.add(key, null);
+  }
+  addExtra(key: string) { this.add(key); }
+  /** The owner of `target` seals it once, after the last backup. */
+  seal() {}
+}
+
 /** A fenced prefix is already protected in full. Persist only exact external keys in insertion order. */
 export class ExternalRefCollector extends ExactLiveKeySet {
   private readonly prefix: string;
