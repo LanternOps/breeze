@@ -1,5 +1,3 @@
-//go:build darwin
-
 package patching
 
 import (
@@ -7,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -16,11 +13,12 @@ import (
 )
 
 // swVersTimeout bounds `sw_vers -productVersion`, which answers at once.
-// It lives here, not in command_limits.go, because this file is its only
-// user and builds only on darwin.
 const swVersTimeout = 10 * time.Second
 
 // AppleSoftwareUpdateProvider integrates with macOS softwareupdate.
+//
+// Like apt.go, its files carry no build tag, so that their tests run on every CI
+// platform. Only defaults_darwin.go registers it.
 type AppleSoftwareUpdateProvider struct{}
 
 // NewAppleSoftwareUpdateProvider creates a new AppleSoftwareUpdateProvider.
@@ -36,22 +34,14 @@ func (p *AppleSoftwareUpdateProvider) Name() string {
 	return "Apple Software Update"
 }
 
+// Scan lists the available updates (softwareUpdateListResult).
 func (p *AppleSoftwareUpdateProvider) Scan() ([]AvailablePatch, error) {
-	cmd := procspawn.Command("softwareupdate", "-l")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
-			return []AvailablePatch{}, nil
-		}
-		if strings.Contains(strings.ToLower(string(output)), "no new software") {
-			return []AvailablePatch{}, nil
-		}
-		return nil, fmt.Errorf("softwareupdate list failed: %w", err)
+	output, runErr := procspawn.Command("softwareupdate", "-l").CombinedOutput()
+	patches, err := softwareUpdateListResult(output, runErr)
+	if len(patches) > 0 {
+		markAppleMajorUpgrades(patches, installedMacOSVersion())
 	}
-
-	patches := parseSoftwareUpdateList(output)
-	markAppleMajorUpgrades(patches, installedMacOSVersion())
-	return patches, nil
+	return patches, err
 }
 
 // installedMacOSVersion is the running macOS version ("15.7.1"), or "" when
@@ -120,8 +110,10 @@ func looksLikeSoftwareUpdateLabel(id string) bool {
 // resolveLabel runs a fresh `softwareupdate -l` and attempts to match the
 // given title or partial name to an available update's label.
 func (p *AppleSoftwareUpdateProvider) resolveLabel(titleOrName string) string {
-	available, err := p.Scan()
-	if err != nil || len(available) == 0 {
+	// A list that may not be the whole one can still have the label, so only
+	// what was found counts here. A failed scan has found nothing.
+	available, _ := p.Scan()
+	if len(available) == 0 {
 		return ""
 	}
 

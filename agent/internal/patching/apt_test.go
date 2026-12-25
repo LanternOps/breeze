@@ -31,6 +31,8 @@ func (f *fakeApt) key(e aptExec) string {
 		return "install"
 	case e.Name == "apt-get" && slices.Contains(e.Args, "remove"):
 		return "remove"
+	case e.Name == "apt-cache" && slices.Contains(e.Args, "policy"):
+		return "policy"
 	}
 	return e.Name
 }
@@ -366,6 +368,171 @@ func TestAptScanClassifiesSecurityPocket(t *testing.T) {
 	for _, p := range patches {
 		if p.Category != want[p.ID] {
 			t.Errorf("%s category = %q, want %q", p.ID, p.Category, want[p.ID])
+		}
+	}
+}
+
+// The outputs below were taken from apt 1.0 (Ubuntu 14.04), 1.2 (16.04), 2.4
+// (22.04), 2.6 (Debian 12), 2.8 (Ubuntu 24.04) and 3.0 (Debian 13).
+const (
+	aptNothingToUpgrade = "Listing...\n"
+
+	// Without a source apt-get update succeeds, and there is only the list of
+	// the installed packages.
+	aptPolicyNoSource = "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\nPinned packages:\n"
+)
+
+// aptPolicyWith is the answer of apt-cache policy with these indexes.
+func aptPolicyWith(indexes ...string) string {
+	return "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\n" + strings.Join(indexes, "") + "Pinned packages:\n"
+}
+
+// A machine with nothing to upgrade stays a clean scan with every kind of
+// source: only then does the server clear its pending updates.
+func TestAptScanNothingToUpgrade(t *testing.T) {
+	const ubuntuUpdate = "Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease\nHit:2 http://security.ubuntu.com/ubuntu noble-security InRelease\nReading package lists...\n"
+	for _, tc := range []struct {
+		name, update, policy string
+	}{
+		// The same with sources in sources.list and in deb822 files.
+		{name: "Ubuntu", update: ubuntuUpdate, policy: aptPolicyWith(
+			" 500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\n     release v=24.04,o=Ubuntu,a=noble-security,n=noble,l=Ubuntu,c=main,b=amd64\n     origin security.ubuntu.com\n",
+			" 500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n     release v=24.04,o=Ubuntu,a=noble,n=noble,l=Ubuntu,c=main,b=amd64\n     origin archive.ubuntu.com\n")},
+		{name: "Debian", update: "Hit:1 http://deb.debian.org/debian stable InRelease\nReading package lists...\n", policy: aptPolicyWith(
+			" 500 http://deb.debian.org/debian stable/main amd64 Packages\n     release v=13.8,o=Debian,a=stable,n=trixie,l=Debian,c=main,b=amd64\n     origin deb.debian.org\n")},
+		{name: "mirror in a directory", update: "Get:1 file:/repo ./ InRelease\nIgn:1 file:/repo ./ InRelease\nGet:3 file:/repo ./ Packages [156 B]\nReading package lists...\n",
+			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+		{name: "mirror in a directory, apt 1.0", update: "Reading package lists...\n",
+			policy: aptPolicyWith(" 500 file:/repo/ ./ Packages\n")},
+		{name: "copied mirror", update: "Reading package lists...\n",
+			policy: aptPolicyWith(" 500 copy:/repo local/main arm64 Packages\n     release c=main,b=arm64\n")},
+		// A preference changes the priorities and pins one package.
+		{name: "pinned to a negative priority", update: ubuntuUpdate,
+			policy: "Package files:\n  -1 /var/lib/dpkg/status\n     release a=now\n  -1 copy:/repo local/main arm64 Packages\n     release c=main,b=arm64\nPinned packages:\n     demo -> 1.0 with priority 1001\n"},
+		// apt tries every compression of an index in a directory, gives an error
+		// for each it does not find, and then reads the one that is there.
+		{name: "mirror in a directory with one Packages.gz, apt 3.0",
+			update: "Ign:1 file:/repo ./ InRelease\nIgn:2 file:/repo ./ Release\nGet:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages [156 B]\nReading package lists...\nW: Symlinking file  to /var/lib/apt/lists/partial/_repo_._Packages.xz failed - pkgAcqIndex::StageDownloadDone (2: No such file or directory)\n",
+			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+		{name: "the same with an unchanged index",
+			update: "Get:3 file:/repo ./ Packages\nHit:3 file:/repo ./ Packages\nErr:3 file:/repo ./ Packages\n  Read error - read (21: Is a directory)\nGet:3 file:/repo ./ Packages [156 B]\nHit:3 file:/repo ./ Packages\nReading package lists...\n",
+			policy: aptPolicyWith(" 500 file:/repo ./ Packages\n     release c=\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeApt{responses: map[string]fakeAptResponse{
+				"update": {out: []byte(tc.update)}, "list": {out: []byte(aptNothingToUpgrade)}, "policy": {out: []byte(tc.policy)},
+			}}
+			patches, covered, err := NewPatchManager(newTestApt(f, nil)).ScanWithCoverage()
+			if err != nil || len(patches) != 0 || !slices.Equal(covered, []string{"apt"}) {
+				t.Fatalf("patches = %v, covered = %v, error = %v, want a covered empty list", patches, covered, err)
+			}
+			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list", "policy"}) {
+				t.Fatalf("calls = %v", got)
+			}
+			if policy := f.calls[2]; !envHas(policy.Env, "LC_ALL=C") || policy.Combined || policy.Timeout <= 0 {
+				t.Fatalf("policy exec = %+v, want stdout only, in English, with a timeout", policy)
+			}
+		})
+	}
+}
+
+// With no source there is nothing that could offer an update, and apt reports
+// neither an error nor a warning.
+func TestAptScanWithoutASourceIsNotClean(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		policy  fakeAptResponse
+		message string
+	}{
+		// The same for no sources at all, every line commented out, "Enabled: no"
+		// in a deb822 file, and only deb-src lines.
+		{name: "no source", policy: fakeAptResponse{out: []byte(aptPolicyNoSource)}, message: "no package source"},
+		{name: "no source, with a preference", message: "no package source",
+			policy: fakeAptResponse{out: []byte("Package files:\n  -1 /var/lib/dpkg/status\n     release a=now\nPinned packages:\n     demo -> 1.0 with priority 1001\n")}},
+		{name: "lookup failed", policy: fakeAptResponse{err: errors.New("exit status 100")}, message: "exit status 100"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeApt{responses: map[string]fakeAptResponse{
+				"update": {out: []byte("Reading package lists...\n")}, "list": {out: []byte(aptNothingToUpgrade)}, "policy": tc.policy,
+			}}
+			patches, covered, err := NewPatchManager(newTestApt(f, nil)).ScanWithCoverage()
+			if len(patches) != 0 || len(covered) != 0 {
+				t.Fatalf("patches = %v, covered = %v, want neither", patches, covered)
+			}
+			if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded {
+				t.Fatalf("error = %v, want a degraded scan", err)
+			}
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("error = %q, want it to contain %q", err, tc.message)
+			}
+		})
+	}
+}
+
+// A machine with updates costs no command it did not cost before, and neither
+// does one whose refresh failed: that scan is degraded already.
+func TestAptScanLooksForASourceOnlyWhenNeeded(t *testing.T) {
+	for name, responses := range map[string]map[string]fakeAptResponse{
+		"updates":        {"list": {out: []byte(aptUpgradableOutput)}},
+		"refresh failed": {"update": {err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeApt{responses: responses}
+			_, _ = newTestApt(f, nil).Scan()
+			if got := f.callKeys(); !slices.Equal(got, []string{"update", "list"}) {
+				t.Fatalf("calls = %v, want [update list]", got)
+			}
+		})
+	}
+}
+
+// An index that failed for good stays a problem: it has no later line with its
+// number, or that line belongs to another index.
+func TestAptUpdateProblemKeepsTheLastWordOfAnIndex(t *testing.T) {
+	for name, output := range map[string]string{
+		"failed after others":  "Hit:4 http://a.example noble InRelease\nGet:5 http://a.example ./ Packages [1 MB]\nErr:5 http://a.example ./ Packages\n  Hash Sum mismatch\n",
+		"failed after a start": "Get:5 http://a.example ./ Packages [1 MB]\nErr:5 http://a.example ./ Packages\n  Hash Sum mismatch\n",
+		"another one worked":   "Err:1 http://a.example noble InRelease\n  Could not resolve\nGet:11 http://b.example noble InRelease [1 kB]\nHit:2 http://c.example noble InRelease\n",
+		"ignored afterwards":   "Err:1 http://a.example noble InRelease\nIgn:1 http://a.example noble InRelease\n",
+	} {
+		if aptUpdateProblem([]byte(output)) == "" {
+			t.Errorf("%s: no problem found in %q", name, output)
+		}
+	}
+}
+
+func TestAptUpdateProblemEndsWithAnUnchangedIndex(t *testing.T) {
+	if got := aptUpdateProblem([]byte("Err:3 file:/repo ./ Packages\n  File not found\nHit:3 file:/repo ./ Packages\n")); got != "" {
+		t.Errorf("problem = %q, want none", got)
+	}
+}
+
+func TestAptUpdateErrorHidesCredentials(t *testing.T) {
+	const failed = "E: Failed to fetch http://user:secret@mirror.example/dists/x/InRelease  401  Unauthorized\n"
+	for name, update := range map[string]fakeAptResponse{
+		"exit 0":   {out: []byte(failed)},
+		"exit 100": {out: []byte(failed), err: errors.New("exit status 100")},
+		"@ in it":  {out: []byte(strings.Replace(failed, "secret", "p@secret", 1))},
+	} {
+		f := &fakeApt{responses: map[string]fakeAptResponse{"update": update, "list": {out: []byte(aptNothingToUpgrade)}}}
+		_, err := newTestApt(f, nil).Scan()
+		if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "http://mirror.example/") {
+			t.Errorf("%s: error = %v, want the address without its credentials", name, err)
+		}
+	}
+}
+
+// The message is cut to a length, and a cut inside the credentials would leave
+// the password without the address in front of it.
+func TestAptUpdateErrorHidesCredentialsAtTheCut(t *testing.T) {
+	const mirror = "https://user:secret@mirror.example/debian"
+	for cut := range 8 {
+		output := "Reading " + mirror + " " + strings.Repeat("x", patchOutputLimit-len("secret@mirror.example/debian")-cut)
+		f := &fakeApt{responses: map[string]fakeAptResponse{
+			"update": {out: []byte(output), err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)},
+		}}
+		if _, err := newTestApt(f, nil).Scan(); err == nil || strings.Contains(err.Error(), "cret@") {
+			t.Errorf("cut %d: the message starts with %.60v", cut, err)
 		}
 	}
 }

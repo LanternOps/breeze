@@ -4,12 +4,8 @@ package patching
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 )
-
-// validChocoPkgName matches valid Chocolatey package names (alphanumeric, dots, hyphens).
-var validChocoPkgName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.\-]{0,127}$`)
 
 // ChocolateyProvider integrates with Chocolatey on Windows.
 type ChocolateyProvider struct{}
@@ -35,37 +31,7 @@ func (c *ChocolateyProvider) Scan() ([]AvailablePatch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("choco outdated failed: %w", err)
 	}
-
-	scanner := newPatchScanner(output)
-	patches := []AvailablePatch{}
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		parts := strings.Split(line, "|")
-		if len(parts) < 3 {
-			continue
-		}
-		if !validChocoPkgName.MatchString(parts[0]) {
-			continue
-		}
-
-		patches = append(patches, AvailablePatch{
-			ID:          truncatePatchField(parts[0]),
-			Title:       truncatePatchField(parts[0]),
-			Version:     truncatePatchField(parts[2]),
-			Description: truncatePatchDescription("current: " + parts[1]),
-		})
-		if len(patches) >= patchResultItemLimit {
-			break
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("choco outdated parse failed: %w", err)
-	}
-
-	return patches, nil
+	return parseChocoOutdated(output)
 }
 
 // Install upgrades a Chocolatey package.
