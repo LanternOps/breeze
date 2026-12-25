@@ -1520,6 +1520,10 @@
     "keepUnmapped": "Sin asignar",
     "suggested": "Sugerencia: {{org}}",
     "missingSince": "Ausente desde {{date}}",
+    "inactiveStatus": {
+      "suspended": "Suspendido en el proveedor. No se sincroniza; se conservan los datos existentes.",
+      "cancelled": "Cancelado en el proveedor. No se sincroniza; se conservan los datos existentes."
+    },
     "mappingSource": {
       "manual": "Manual",
       "auto_external_code": "Automática",

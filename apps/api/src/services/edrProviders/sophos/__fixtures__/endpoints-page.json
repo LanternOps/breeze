@@ -1,0 +1,126 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "type": "computer",
+      "tenant": {
+        "id": "00000000-0000-4000-8000-0000000000a1"
+      },
+      "hostname": "ws-01.example.test",
+      "health": {
+        "overall": "good",
+        "threats": {
+          "status": "good"
+        },
+        "services": {
+          "status": "good",
+          "serviceDetails": []
+        }
+      },
+      "os": {
+        "isServer": false,
+        "platform": "windows",
+        "name": "Windows 11 Pro",
+        "majorVersion": 10,
+        "minorVersion": 0,
+        "build": 22631
+      },
+      "ipv4Addresses": [
+        "192.0.2.10"
+      ],
+      "ipv6Addresses": [
+        "2001:db8::10"
+      ],
+      "macAddresses": [
+        "00:00:5E:00:53:01"
+      ],
+      "group": {
+        "name": "Workstations"
+      },
+      "associatedPerson": {
+        "name": "PERSON-NOT-STORED",
+        "viaLogin": "EXAMPLE\\user",
+        "id": "00000000-0000-4000-8000-000000000099"
+      },
+      "tamperProtectionEnabled": true,
+      "tamperProtectionSupported": true,
+      "assignedProducts": [
+        {
+          "code": "coreAgent",
+          "version": "2026.1.0.1",
+          "status": "installed"
+        },
+        {
+          "code": "interceptX",
+          "version": "2026.1.0.2",
+          "status": "installed"
+        }
+      ],
+      "lastSeenAt": "2026-12-20T08:00:00.000Z",
+      "isolation": {
+        "status": "notIsolated",
+        "adminIsolated": false,
+        "selfIsolated": false
+      },
+      "online": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "type": "server",
+      "tenant": {
+        "id": "00000000-0000-4000-8000-0000000000a1"
+      },
+      "hostname": "srv-01",
+      "health": {
+        "overall": "bad"
+      },
+      "os": {
+        "isServer": true,
+        "platform": "windows",
+        "name": "Windows Server 2022"
+      },
+      "ipv4Addresses": [
+        "198.51.100.5"
+      ],
+      "ipv6Addresses": [],
+      "macAddresses": [
+        "00:00:5E:00:53:02"
+      ],
+      "group": {
+        "name": "Workstations"
+      },
+      "associatedPerson": {
+        "name": "PERSON-NOT-STORED",
+        "viaLogin": "EXAMPLE\\user",
+        "id": "00000000-0000-4000-8000-000000000099"
+      },
+      "tamperProtectionEnabled": true,
+      "tamperProtectionSupported": true,
+      "assignedProducts": [
+        {
+          "code": "coreAgent",
+          "version": "2026.1.0.1",
+          "status": "installed"
+        },
+        {
+          "code": "interceptX",
+          "version": "2026.1.0.2",
+          "status": "installed"
+        }
+      ],
+      "lastSeenAt": "2026-12-20T08:00:00.000Z",
+      "isolation": {
+        "status": "isolated",
+        "adminIsolated": true,
+        "selfIsolated": false
+      },
+      "online": false
+    }
+  ],
+  "pages": {
+    "size": 2,
+    "maxSize": 500,
+    "items": 2,
+    "total": 1
+  }
+}

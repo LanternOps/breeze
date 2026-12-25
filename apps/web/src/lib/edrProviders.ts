@@ -16,6 +16,7 @@ import type {
   EdrEndpointHealth,
   EdrIsolationState,
   EdrMappingSource,
+  EdrTenantInactiveStatus,
   EdrSeverity,
   EdrStatusProviderSummary,
   EdrStatusSummary,
@@ -111,6 +112,8 @@ export interface EdrTenant {
   openDetectionCount: number | null;
   lastSeenAt: string | null;
   vendorMissingSince: string | null;
+  /** Listed by the vendor but not served there any more: Breeze keeps its data and does not sync it. */
+  vendorInactiveStatus?: EdrTenantInactiveStatus | null;
   lastInventorySyncAt: string | null;
   lastInventorySyncStatus: EdrSyncStatus | null;
   lastInventorySyncError: string | null;
@@ -433,6 +436,7 @@ export function sendEdrPushTest(id: string, opts: EdrActionOptions) {
 export const EDR_PROVIDER_LABELS: Readonly<Record<string, string>> = {
   bitdefender: 'Bitdefender GravityZone',
   emsisoft: 'Emsisoft',
+  sophos: 'Sophos Central',
 };
 
 /** The known label for a provider key, or null so callers render a translated generic fallback. */

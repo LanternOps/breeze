@@ -195,7 +195,7 @@ function s1Online(status: string | null): boolean | null {
  * sync links `breeze_device_id` only inside that org, so `mismatched_org` is
  * never claimed (security-agents spec 2.9).
  *
- * Tombstoned tenants are ignored, as the installer selection ignores them: they
+ * Tombstoned tenants, and ones suspended or cancelled at the vendor, are ignored, as the installer selection ignores them: they
  * no longer sync, so counting one would hold the view unavailable forever, and
  * its old endpoints must not read as covered. Any other mapped tenant that is
  * stale, or whose connection is inactive or needs reauth, makes the whole view
@@ -227,6 +227,7 @@ function edrFrameworkEndpointSource(vendor: VendorKey): VendorEndpointSource {
           eq(edrTenants.partnerId, org.partnerId),
           eq(edrConnections.provider, vendor),
           isNull(edrTenants.vendorMissingSince),
+          isNull(edrTenants.vendorInactiveStatus),
         ));
       if (viewIsUnavailable(tenants.map((tenant) => ({ lastSyncAt: tenant.lastInventorySyncAt })))) return null;
       if (tenants.some((tenant) => !tenant.connectionActive || tenant.connectionStatus === 'reauth_required')) return null;

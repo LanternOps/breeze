@@ -6,7 +6,7 @@
  * filter) can name the provider keys without pulling the adapters' import
  * closure. `registry.ts` re-exports it and maps each key to its adapter.
  */
-export const EDR_PROVIDER_KEYS = ['bitdefender', 'emsisoft'] as const;
+export const EDR_PROVIDER_KEYS = ['bitdefender', 'emsisoft', 'sophos'] as const;
 
 export type EdrProviderKey = (typeof EDR_PROVIDER_KEYS)[number];
 
@@ -44,6 +44,7 @@ export const EDR_DETAIL_OWNED_STATE_PROVIDER_KEYS: readonly EdrProviderKey[] = [
 export const EDR_PROVIDER_LABELS: Record<EdrProviderKey, string> = {
   bitdefender: 'Bitdefender GravityZone',
   emsisoft: 'Emsisoft',
+  sophos: 'Sophos Central',
 };
 
 export function edrProviderLabel(key: string): string {

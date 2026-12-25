@@ -34,6 +34,14 @@ describe('log redaction', () => {
     });
   });
 
+  it('redacts OAuth client credentials and bearer tokens by field name (#8169)', () => {
+    expect(redactLogFields({
+      clientSecret: 'fake-client-secret', client_secret: 'fake-client-secret', access_token: 'eyJ.fake.token', authorization: 'Bearer x', status: 401,
+    })).toEqual({
+      clientSecret: '[REDACTED]', client_secret: '[REDACTED]', access_token: '[REDACTED]', authorization: '[REDACTED]', status: 401,
+    });
+  });
+
   it('redacts Pi-hole-style ?auth= URL query params (catches a real leak vector)', () => {
     // Pi-hole puts the API key in the URL query string. If a Node fetch
     // error echoes the URL, the API key ends up in dnsFilterIntegrations.

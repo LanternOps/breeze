@@ -244,6 +244,8 @@ export interface CoverageTenant {
   orgId: string | null;
   lastDetectionSyncAt: Date | null;
   lastDetectionSyncStatus: EdrSyncStatus | null;
+  /** Suspended or cancelled at the vendor: deliberately not synced. */
+  inactive?: boolean;
 }
 
 export interface CoverageEndpointAgg {
@@ -335,9 +337,11 @@ export function buildEdrStatusSummary(input: CoverageInput): EdrStatusSummary {
 
   if (input.syncHealthVisible) {
     const orgsWithTenants = new Set<string>();
-    let stale = 0, failed = 0, pending = 0, unmapped = 0, partialSync = 0, reauth = 0, errored = 0, noMapped = 0;
+    let stale = 0, failed = 0, pending = 0, unmapped = 0, partialSync = 0, reauth = 0, errored = 0, noMapped = 0, inactive = 0;
     for (const c of input.connections) {
-      const tenants = input.tenants.filter((t) => t.connectionId === c.id);
+      const listed = input.tenants.filter((t) => t.connectionId === c.id);
+      const tenants = listed.filter((t) => !t.inactive);
+      const cInactive = listed.filter((t) => t.inactive && t.orgId !== null).length;
       const mapped = tenants.filter((t) => t.orgId !== null);
       const staleCutoff = input.now.getTime()
         - 2 * (c.detectionIntervalMinutes ?? DEFAULT_DETECTION_INTERVAL_MINUTES) * 60_000;
@@ -348,7 +352,8 @@ export function buildEdrStatusSummary(input: CoverageInput): EdrStatusSummary {
       const cUnmapped = tenants.length - mapped.length;
       for (const t of mapped) orgsWithTenants.add(t.orgId!);
       stale += cStale; failed += cFailed; pending += cPending; unmapped += cUnmapped; partialSync += cPartial;
-      if (mapped.length === 0) noMapped += 1;
+      inactive += cInactive;
+      if (mapped.length + cInactive === 0) noMapped += 1;
       if (c.status === 'reauth_required') reauth += 1;
       if (c.status === 'error') errored += 1;
       const agg = endpointsByKey.get(c.id) ?? { endpoints: 0, linked: 0, unhealthy: 0 };
@@ -357,7 +362,7 @@ export function buildEdrStatusSummary(input: CoverageInput): EdrStatusSummary {
         label: edrProviderLabel(c.provider),
         connectionId: c.id,
         connectionStatus: c.status,
-        tenantsMapped: mapped.length,
+        tenantsMapped: mapped.length + cInactive,
         tenantsUnmapped: cUnmapped,
         tenantsStale: cStale,
         tenantsFailed: cFailed,
@@ -381,6 +386,7 @@ export function buildEdrStatusSummary(input: CoverageInput): EdrStatusSummary {
     if (partialSync > 0) { partial = true; notes.push(`${partialSync} mapped EDR tenant(s) completed their last detection sync only partially.`); }
     if (stale > 0) { partial = true; notes.push(`${stale} mapped EDR tenant(s) have not synced detections recently (older than twice the sync interval).`); }
     if (pending > 0) { partial = true; notes.push(`${pending} mapped EDR tenant(s) have not completed a first detection sync yet (pending).`); }
+    if (inactive > 0) { partial = true; notes.push(`${inactive} mapped EDR tenant(s) are suspended or cancelled at the vendor; their data is no longer updated.`); }
     if (noMapped > 0) { partial = true; notes.push(`${noMapped} EDR connection(s) have no vendor tenant mapped to an organization in this scope.`); }
     if (unmapped > 0) { partial = true; notes.push(`${unmapped} EDR vendor tenant(s) are not mapped to an organization; their detections are not synced.`); }
     return finish(orgsWithTenants);
@@ -579,6 +585,7 @@ export async function getEdrStatus(scope: EdrReadScope, q: { orgId?: string }): 
         orgId: edrTenants.orgId,
         lastDetectionSyncAt: edrTenants.lastDetectionSyncAt,
         lastDetectionSyncStatus: edrTenants.lastDetectionSyncStatus,
+        vendorInactiveStatus: edrTenants.vendorInactiveStatus,
       })
       .from(edrTenants)
       .where(and(
@@ -607,6 +614,7 @@ export async function getEdrStatus(scope: EdrReadScope, q: { orgId?: string }): 
         orgId: t.orgId,
         lastDetectionSyncAt: t.lastDetectionSyncAt,
         lastDetectionSyncStatus: t.lastDetectionSyncStatus as EdrSyncStatus | null,
+        inactive: !!t.vendorInactiveStatus,
       }));
   }
 

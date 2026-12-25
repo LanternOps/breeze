@@ -27,6 +27,7 @@ import type {
   EdrOsPlatform,
   EdrSeverity,
   EdrSyncStatus,
+  EdrTenantInactiveStatus,
   EdrVendorKind,
 } from '@breeze/shared';
 import { organizations, partners } from './orgs';
@@ -152,6 +153,8 @@ export const edrTenants = pgTable('edr_tenants', {
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
   /** D13: absent from the vendor's tenant list since; tombstoned, never hard-deleted. */
   vendorMissingSince: timestamp('vendor_missing_since', { withTimezone: true }),
+  /** Listed by the vendor but suspended or cancelled there: not synced, its data kept as it is. NULL = served. */
+  vendorInactiveStatus: varchar('vendor_inactive_status', { length: 20 }).$type<EdrTenantInactiveStatus>(),
   lastInventorySyncAt: timestamp('last_inventory_sync_at', { withTimezone: true }),
   lastInventorySyncStatus: varchar('last_inventory_sync_status', { length: 20 }).$type<EdrSyncStatus>(),
   lastInventorySyncError: text('last_inventory_sync_error'),

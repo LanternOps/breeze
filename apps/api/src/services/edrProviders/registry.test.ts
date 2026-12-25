@@ -44,7 +44,7 @@ describe('edr provider registry', () => {
   });
 
   it('registry keys are the pinned set and each adapter reports its own key', () => {
-    expect([...EDR_PROVIDER_KEYS]).toEqual(['bitdefender', 'emsisoft']);
+    expect([...EDR_PROVIDER_KEYS]).toEqual(['bitdefender', 'emsisoft', 'sophos']);
     for (const k of EDR_PROVIDER_KEYS) expect(getEdrProvider(k).key).toBe(k);
   });
 
@@ -58,5 +58,14 @@ describe('edr provider registry', () => {
 
   it('emsisoft declares no connection-wide incidents budget (its incidents are per workspace; scheduler.ts:22-27 assumes one call per run)', () => {
     expect(getEdrProvider('emsisoft').capabilities.operationBudgets?.incidents).toBeUndefined();
+  });
+
+  it('sophos: alerts are read per tenant (no incidents budget), and every connection shares one provider window (#8169)', () => {
+    const c = getEdrProvider('sophos').capabilities;
+    expect(c.operationBudgets?.incidents).toBeUndefined();
+    expect(c.operationBudgets?.actions).toEqual({ perMinute: 30 });
+    expect(c.providerBudget).toEqual({ perMinute: 100 });
+    expect(c.closesAbsentDetections).toBe(true);
+    expect(c.perTenantHost).toBe(true);
   });
 });

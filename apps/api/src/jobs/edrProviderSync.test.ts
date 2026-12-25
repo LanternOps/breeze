@@ -269,6 +269,12 @@ import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { emsisoftAdapter } from '../services/edrProviders/emsisoft/adapter';
+import { sophosAdapter } from '../services/edrProviders/sophos/adapter';
+import { createEdrRateLimiter } from '../services/edrProviders/rateLimiter';
+import { planCadence } from '../services/edrProviders/scheduler';
+import {
+  FAKE_CREDS, FAKE_TOKEN, GLOBAL, HOST_A, HOST_B, PARTNER_ID, TENANT_A, TENANT_B, TOKEN_ROUTE, fakeSophos, fixture, page, uid,
+} from '../services/edrProviders/sophos/__fixtures__/fakeSophos';
 
 describe('isFinalSyncAttempt', () => {
   // BullMQ 5 bumps attemptsMade only when an attempt finishes or is retried, so inside the
@@ -1278,5 +1284,325 @@ describe('Emsisoft through the real sync job (A9)', () => {
     await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/tenant fetch/);
     expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
     expect(m.applyDetectionStatusUpdates).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sophos Central through the REAL sync job (W05.2, #8169): the real adapter + client + normalizer
+// behind a fake vendor at the fetch layer; persistence is the mocked boundary (real rows:
+// edrProviderSync.integration).
+// ---------------------------------------------------------------------------
+describe('Sophos Central through the real sync job (#8169)', () => {
+  const TA = { id: 't-a', vendorTenantId: TENANT_A, orgId: 'org-1', apiHost: HOST_A, detectionCursor: null as string | null };
+  const TB = { id: 't-b', vendorTenantId: TENANT_B, orgId: 'org-2', apiHost: HOST_B, detectionCursor: null as string | null };
+  const WHOAMI = `GET ${GLOBAL}/whoami/v1`;
+  const TENANTS = `GET ${GLOBAL}/partner/v1/tenants`;
+  const eps = (host: string) => `GET ${host}/endpoint/v1/endpoints`;
+  const alerts = (host: string) => `GET ${host}/common/v1/alerts`;
+  const ep = (n: number, tenant: string) => ({ ...fixture('endpoints-page.json').items[0], id: uid(n), tenant: { id: tenant } });
+  const alertOf = (n: number, tenant: string, o: Record<string, unknown> = {}) => ({ ...fixture('alerts-page.json').items[0], id: uid(n), tenant: { id: tenant }, ...o });
+  const SECRETS = new RegExp(`${FAKE_CREDS.clientSecret}|${FAKE_TOKEN}`);
+  type Result = { vendorTenantId: string; ok: boolean; error?: string; value: Record<string, any> };
+  const inventory = () => new Map((m.persistInventory.mock.calls[0]![2] as Result[]).map((r) => [r.vendorTenantId, r]));
+  const detections = () => new Map((m.persistDetections.mock.calls[0]![2] as Result[]).map((r) => [r.vendorTenantId, r]));
+  let vendor: ReturnType<typeof fakeSophos>;
+  const depths: number[] = [];
+
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // full jitter 0: retries do not wait
+    depths.length = 0;
+    vendor = fakeSophos({
+      [WHOAMI]: { body: fixture('whoami-partner.json') },
+      [TENANTS]: { body: fixture('tenants-page.json') },
+      [eps(HOST_A)]: page([ep(11, TENANT_A)]),
+      [eps(HOST_B)]: page([ep(21, TENANT_B)]),
+      [alerts(HOST_A)]: page([]),
+      [alerts(HOST_B)]: page([]),
+    });
+    m.real = sophosAdapter;
+    connectionRow = { ...BASE_ROW, provider: 'sophos', vendorRootId: PARTNER_ID };
+    tenantRows = [TA, TB];
+    m.buildEdrAdapterContext.mockImplementation(() => ({
+      creds: FAKE_CREDS, baseUrl: null, region: null, runCache: new Map(), limiter: { acquire: async () => {} },
+      fetch: (...a: Parameters<typeof vendor.fetch>) => { depths.push(contextDepth); return vendor.fetch(...a); },
+    }));
+    return () => vi.restoreAllMocks();
+  });
+
+  it('two tenants in two regions: each is read at its own host, with its own header, outside any DB context', async () => {
+    await syncEdrInventory(CONNECTION_ID);
+    expect(inventory().get(TENANT_A)!.value.endpoints.map((e: { vendorEndpointId: string }) => e.vendorEndpointId)).toEqual([uid(11)]);
+    expect(inventory().get(TENANT_B)!.value.endpoints.map((e: { vendorEndpointId: string }) => e.vendorEndpointId)).toEqual([uid(21)]);
+    expect(vendor.to(eps(HOST_A)).map((c) => c.headers['X-Tenant-ID'])).toEqual([TENANT_A]);
+    expect(vendor.to(eps(HOST_B)).map((c) => c.headers['X-Tenant-ID'])).toEqual([TENANT_B]);
+    expect(m.upsertTenants.mock.calls[0]![2]).toEqual([
+      expect.objectContaining({ vendorTenantId: TENANT_A, apiHost: HOST_A }), expect.objectContaining({ vendorTenantId: TENANT_B, apiHost: HOST_B }),
+    ]);
+    expect(depths.length).toBeGreaterThan(0);
+    expect(depths.every((d) => d === 0)).toBe(true);
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ status: 'connected', lastInventorySyncStatus: 'success' });
+  });
+
+  it.each(['suspended', 'canceled'])('a tenant Sophos lists as %s is not asked for anything, and the run is a success', async (status) => {
+    const [a, b] = fixture('tenants-page.json').items;
+    vendor.routes[TENANTS] = { body: { items: [{ ...a, status }, b], pages: { total: 1 } } };
+    vendor.routes[eps(HOST_A)] = vendor.routes[alerts(HOST_A)] = { status: 403 };
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-a', [{ vendorDetectionId: uid(51), vendorKind: 'alert', vendorRef: null, groupKey: null }]]]));
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.upsertTenants.mock.calls[0]![2][0]).toMatchObject({ vendorTenantId: TENANT_A, inactive: status === 'suspended' ? 'suspended' : 'cancelled' });
+    expect([...inventory().keys()]).toEqual([TENANT_B]); // no result: its stored rows are not touched
+    expect(m.applyDetectionStatusUpdates).not.toHaveBeenCalled();
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ lastInventorySyncStatus: 'success', lastSyncFailedTenants: 0 });
+
+    tenantRows = [{ ...TA, vendorInactiveStatus: 'suspended' }, TB];
+    await syncEdrDetections(CONNECTION_ID);
+    expect([...detections().keys()]).toEqual([TENANT_B]);
+    expect(vendor.calls.some((c) => c.url.origin === HOST_A)).toBe(false);
+  });
+
+  describe('beside a tenant that is suspended', () => {
+    const list = (...status: string[]) => { vendor.routes[TENANTS] = { body: { items: fixture('tenants-page.json').items.map((t: object, i: number) => ({ ...t, status: status[i] })), pages: { total: 1 } } }; };
+
+    it('the status is stored even when every tenant that was asked failed', async () => {
+      list('suspended', 'active');
+      vendor.routes[eps(HOST_B)] = { status: 403 };
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 1 tenant fetch/);
+      expect(m.persistTenantHosts.mock.calls[0]![1]).toEqual([{ tenantId: 't-a', apiHost: HOST_A, vendorInactiveStatus: 'suspended' }]);
+    });
+
+    it('suspended tenants do not lengthen the intervals', async () => {
+      const [a] = fixture('tenants-page.json').items;
+      tenantRows = [TA]; // the one served tenant
+      m.upsertTenants.mockResolvedValue({ total: 10_000, unmapped: 0, newlyMissing: 0 });
+      vendor.routes[TENANTS] = { body: { items: [a, ...Array.from({ length: 9_999 }, (_, i) => ({ ...a, id: uid(5000 + i), status: 'cancelled' }))], pages: { total: 1 } } };
+      await syncEdrInventory(CONNECTION_ID);
+      expect(lastConnectionUpdate()!.payload).toMatchObject({ lastSyncTenants: 10_000, effectiveDetectionIntervalMinutes: 15, effectiveInventoryIntervalMinutes: 60 });
+    });
+
+    it('a tenant that is active again gets a detection run at once, not at the next interval', async () => {
+      list('active', 'active');
+      await syncEdrInventory(CONNECTION_ID);
+      expect(m.enqueueOrReplaceStale).not.toHaveBeenCalled();
+      tenantRows = [{ ...TA, vendorInactiveStatus: 'suspended' }, TB];
+      await syncEdrInventory(CONNECTION_ID);
+      expect(m.enqueueOrReplaceStale).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(m.enqueueOrReplaceStale.mock.calls[0])).toContain('detections');
+    });
+  });
+
+  it('access lost to one tenant (403) fails that tenant only', async () => {
+    vendor.routes[eps(HOST_A)] = { status: 403, body: fixture('error-echo.json') };
+    m.persistInventory.mockResolvedValue({ endpoints: 1, failedTenants: 1 });
+    await syncEdrInventory(CONNECTION_ID);
+    expect(inventory().get(TENANT_A)).toMatchObject({ ok: false, error: 'Sophos GET /endpoint/v1/endpoints: HTTP 403' });
+    expect(inventory().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ status: 'connected', lastInventorySyncStatus: 'partial', lastSyncFailedTenants: 1 });
+  });
+
+  it('a hostile listed host: stored as null, that tenant fails, no request to it or to the old host', async () => {
+    const [a, b] = fixture('tenants-page.json').items;
+    vendor.routes[TENANTS] = { body: { items: [{ ...a, apiHost: `${HOST_A}.evil.test` }, b], pages: { total: 1 } } };
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.upsertTenants.mock.calls[0]![2][0]).toMatchObject({ vendorTenantId: TENANT_A, apiHost: null });
+    expect(inventory().get(TENANT_A)).toMatchObject({ ok: false, error: expect.stringContaining('no valid data-region host') });
+    expect(inventory().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(vendor.calls.some((c) => c.url.hostname.endsWith('evil.test') || c.url.origin === HOST_A)).toBe(false);
+  });
+
+  it('the detection run after a rejected host (stored null) makes no request for that tenant', async () => {
+    tenantRows = [{ ...TA, apiHost: null }, TB];
+    await syncEdrDetections(CONNECTION_ID);
+    expect(detections().get(TENANT_A)).toMatchObject({ ok: false });
+    expect(detections().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(vendor.calls.some((c) => c.url.origin === HOST_A)).toBe(false);
+  });
+
+  it('one foreign item fails the whole tenant, in both streams, and nothing of it is handed on', async () => {
+    vendor.routes[eps(HOST_A)] = page([ep(11, TENANT_A), ep(12, TENANT_B)]);
+    vendor.routes[alerts(HOST_A)] = page([alertOf(51, TENANT_A), alertOf(52, TENANT_B)]);
+    await syncEdrInventory(CONNECTION_ID);
+    await syncEdrDetections(CONNECTION_ID);
+    for (const r of [inventory().get(TENANT_A)!, detections().get(TENANT_A)!]) {
+      expect(r).toMatchObject({ ok: false, error: expect.stringContaining('does not belong to the requested tenant') });
+      expect(r).not.toHaveProperty('value');
+      expect(JSON.stringify(r)).not.toContain(uid(11));
+      expect(JSON.stringify(r)).not.toContain(uid(51));
+    }
+  });
+
+  it('an alert acknowledged in Sophos reaches the writer as closed, with no severity', async () => {
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-a', [{ vendorDetectionId: uid(51), vendorKind: 'alert', vendorRef: null, groupKey: null }]]]));
+    vendor.routes[`${alerts(HOST_A)}/${uid(51)}`] = { status: 404 };
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.loadOpenDetectionRefs.mock.calls[0]![3]).toBe(50);
+    const [, written] = m.applyDetectionStatusUpdates.mock.calls[0]!;
+    expect(written).toMatchObject({ tenantId: 't-a', orgId: 'org-1' });
+    expect(written.updates).toEqual([{
+      kind: 'closed', vendorDetectionId: uid(51), vendorKind: 'alert', status: 'resolved', vendorStatus: 'no_longer_listed', resolvedAt: expect.any(Date),
+    }]);
+  });
+
+  it('a tenant credential syncs its single tenant at the host whoami reports', async () => {
+    connectionRow = { ...connectionRow, vendorRootId: TENANT_A, vendorRootType: 'tenant' };
+    tenantRows = [TA];
+    vendor.routes[WHOAMI] = { body: fixture('whoami-tenant.json') };
+    await syncEdrInventory(CONNECTION_ID);
+    expect([...inventory().keys()]).toEqual([TENANT_A]);
+    expect(vendor.to(TENANTS)).toHaveLength(0);
+  });
+
+  it('a credential that now answers for another account -> reauth_required, nothing written', async () => {
+    connectionRow = { ...connectionRow, vendorRootId: uid(9) };
+    await expect(syncEdrInventory(CONNECTION_ID, { isFinalAttempt: false })).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(true);
+    expect(m.upsertTenants).not.toHaveBeenCalled();
+  });
+
+  it('a 429 fails the run for a later retry and never asks for new credentials', async () => {
+    vendor.routes[eps(HOST_A)] = { status: 429 };
+    await expect(syncEdrInventory(CONNECTION_ID)).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
+    expect(m.persistInventory).not.toHaveBeenCalled();
+  });
+
+  it('neither the secret nor the token reaches a log line or a stored error when Sophos echoes them', async () => {
+    const logged: string[] = [];
+    for (const k of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged.push(a.map((x) => (x instanceof Error ? `${x.stack} ${JSON.stringify(x)}` : JSON.stringify(x))).join(' ')); });
+    }
+    const echo = fixture('error-echo.json');
+    for (const status of [400, 401, 403, 500]) {
+      vendor.routes[TOKEN_ROUTE] = { status, body: echo };
+      const e = await syncEdrInventory(CONNECTION_ID).then(() => null, (x) => x as Error);
+      expect(`${e!.message} ${e!.stack}`).not.toMatch(SECRETS);
+    }
+    vendor.routes[TOKEN_ROUTE] = { body: fixture('token.json') };
+    vendor.routes[eps(HOST_A)] = vendor.routes[eps(HOST_B)] = { status: 500, body: echo };
+    await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/tenant fetch/);
+    expect(updatePayloads.some((u) => typeof u.payload.lastInventorySyncError === 'string')).toBe(true);
+    expect(JSON.stringify(updatePayloads)).not.toMatch(SECRETS);
+    expect(logged.join('\n')).not.toMatch(SECRETS);
+  });
+});
+
+describe('Sophos Central: a partner with 1,500 tenants, 600 of them mapped (#8169)', () => {
+  const TENANTS = 1500;
+  const MAPPED_TENANTS = 600;
+  const LATENCY_MS = 200;
+  const tenantId = (i: number) => uid(100_000 + i);
+  const alertId = (i: number, n: number) => uid(1_000_000 + i * 10 + n);
+
+  /** The sorted-set commands the limiter uses, over arrays that are appended to in time order. */
+  function memoryRedis() {
+    const sets = new Map<string, Array<[number, string]>>();
+    const of = (k: string) => sets.get(k) ?? sets.set(k, []).get(k)!;
+    return {
+      multi() {
+        const out: Array<[null, unknown]> = [];
+        const c = {
+          zremrangebyscore(k: string, _min: string, max: number) { const z = of(k); while (z.length > 0 && z[0]![0] <= max) z.shift(); out.push([null, 0]); return c; },
+          zadd(k: string, ...a: Array<string | number>) { for (let i = 0; i < a.length; i += 2) of(k).push([a[i] as number, a[i + 1] as string]); out.push([null, 1]); return c; },
+          zcard(k: string) { out.push([null, of(k).length]); return c; },
+          zrange(k: string) { const z = of(k); out.push([null, z.length > 0 ? [z[0]![1], String(z[0]![0])] : []]); return c; },
+          expire() { out.push([null, 1]); return c; },
+          exec: async () => out,
+        };
+        return c;
+      },
+      async zrem(k: string, ...members: string[]) { sets.set(k, of(k).filter(([, x]) => !members.includes(x))); return members.length; },
+    };
+  }
+
+  /** `openAlerts` per mapped tenant; `gone` = they left the list, so each is confirmed by id. */
+  async function run(o: { openAlerts: number; gone: boolean }, sync = syncEdrInventory) {
+    const base = fixture('tenants-page.json').items[0];
+    const tenants = Array.from({ length: TENANTS }, (_, i) => ({ ...base, id: tenantId(i), name: `Example ${i}` }));
+    const sent: number[] = [];
+    const fetch = async (raw: string, init: { headers: Record<string, string> }) => {
+      const url = new URL(raw);
+      const reply = (status: number, body: unknown) => ({ status, headers: new Headers(), text: async () => JSON.stringify(body) });
+      if (url.hostname !== 'id.sophos.com') sent.push(Date.now());
+      await new Promise((r) => setTimeout(r, LATENCY_MS));
+      if (url.hostname === 'id.sophos.com') return reply(200, fixture('token.json'));
+      if (url.pathname === '/whoami/v1') return reply(200, fixture('whoami-partner.json'));
+      if (url.pathname === '/partner/v1/tenants') {
+        const n = Number(url.searchParams.get('page') ?? 1);
+        return reply(200, { items: tenants.slice((n - 1) * 100, n * 100), pages: { current: n, size: 100, total: TENANTS / 100, maxSize: 100 } });
+      }
+      const tenant = { id: init.headers['X-Tenant-ID'] };
+      const items = url.pathname === '/endpoint/v1/endpoints' ? [{ ...fixture('endpoints-page.json').items[0], tenant }]
+        : url.pathname === '/common/v1/alerts' && url.searchParams.has('ids') && !o.gone
+          ? url.searchParams.get('ids')!.split(',').map((id) => ({ ...fixture('alerts-page.json').items[0], id, tenant })) : [];
+      if (url.pathname.startsWith('/common/v1/alerts/')) return reply(404, {});
+      return reply(200, { items, pages: { size: items.length, total: 1, items: items.length, maxSize: 100 } });
+    };
+    const redis = memoryRedis();
+    m.real = sophosAdapter;
+    connectionRow = { ...BASE_ROW, provider: 'sophos', vendorRootId: PARTNER_ID };
+    tenantRows = tenants.map((t, i) => ({
+      id: `t-${i}`, vendorTenantId: t.id, orgId: i < MAPPED_TENANTS ? `org-${i}` : null, apiHost: HOST_A,
+      detectionCursor: JSON.stringify({ v: 1, from: new Date().toISOString() }),
+    }));
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map(tenantRows.slice(0, MAPPED_TENANTS).map((t, i) => [t.id, Array.from(
+      { length: o.openAlerts }, (_, n) => ({ vendorDetectionId: alertId(i, n), vendorKind: 'alert', vendorRef: null, groupKey: null }),
+    )])));
+    m.buildEdrAdapterContext.mockImplementation(() => ({
+      creds: FAKE_CREDS, baseUrl: null, region: null, runCache: new Map(), fetch,
+      limiter: createEdrRateLimiter({
+        redis: redis as never, fingerprint: 'fp', budget: sophosAdapter.capabilities.requestBudget,
+        operationBudgets: sophosAdapter.capabilities.operationBudgets,
+        providerKey: 'sophos', providerBudget: sophosAdapter.capabilities.providerBudget,
+      }),
+    }));
+
+    vi.useFakeTimers({ now: new Date('2026-12-22T12:00:00Z'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const started = Date.now();
+      let done = false;
+      const job = sync(CONNECTION_ID).then(() => null, (e: unknown) => e).finally(() => { done = true; });
+      while (!done) await vi.advanceTimersToNextTimerAsync();
+      const error = await job;
+      const busiest = Math.max(...sent.map((t, i) => { let n = 0; while (i + n < sent.length && sent[i + n]! < t + 60_000) n += 1; return n; }));
+      return { error, minutes: (Date.now() - started) / 60_000, calls: sent.length, busiest };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  const saved = () => (m.persistInventory.mock.calls[0]?.[2] ?? []) as Array<{ ok: boolean }>;
+
+  it.each([
+    ['one open alert per mapped tenant', { openAlerts: 1, gone: false }, 16 + 900 + 600 + 600, 27],
+    ['the most calls a run can make: five closures to confirm in every mapped tenant', { openAlerts: 5, gone: true }, 16 + 900 + 600 * 7, 65],
+  ] as const)('completes an inventory inside the enforced minute limit: %s', async (_l, o, calls, withinMinutes) => {
+    const r = await run(o);
+    expect(r.error).toBeNull();
+    expect(saved()).toHaveLength(TENANTS);
+    expect(saved().every((t) => t.ok)).toBe(true);
+    expect(r.calls).toBe(calls);
+    expect(r.busiest).toBeLessThanOrEqual(100);
+    expect(r.minutes).toBeLessThanOrEqual(withinMinutes);
+  }, 30_000);
+
+  it('the daily look-back doubles one detection run and stays inside the minute limit', async () => {
+    const r = await run({ openAlerts: 0, gone: false }, syncEdrDetections);
+    expect(r.error).toBeNull();
+    expect(m.persistDetections.mock.calls[0]![2]).toHaveLength(MAPPED_TENANTS);
+    expect(r.calls).toBe(2 * MAPPED_TENANTS);
+    expect(r.busiest).toBeLessThanOrEqual(100);
+    expect(r.minutes).toBeLessThanOrEqual(16);
+  }, 30_000);
+
+  it('is planned at the recommended 1,000 calls an hour, and still inside the 24 hours after which a tenant reads as stale', () => {
+    const { capabilities } = sophosAdapter;
+    const plan = planCadence({
+      tenants: TENANTS, mappedTenants: MAPPED_TENANTS, capabilities, requested: { detectionsMinutes: null, inventoryMinutes: null },
+      estimatedCalls: capabilities.estimatedCalls!,
+    });
+    expect(plan).toEqual({ detectionsMinutes: 120, inventoryMinutes: 480, lengthened: true });
+    const perHour = (MAPPED_TENANTS + 16) / (plan.detectionsMinutes / 60) + (16 + 900 + 600 * 2) / (plan.inventoryMinutes / 60);
+    expect(perHour).toBeLessThanOrEqual(1000);
+    expect(plan.inventoryMinutes * 60_000).toBeLessThan(24 * 60 * 60_000); // EDR_TENANT_STALE_MS
   });
 });

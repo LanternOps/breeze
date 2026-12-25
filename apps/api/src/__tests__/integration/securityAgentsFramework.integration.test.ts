@@ -106,7 +106,7 @@ async function addConnection(partnerId: string, provider = 'bitdefender') {
   return row!.id;
 }
 
-async function addTenant(connectionId: string, partnerId: string, orgId: string, opts: { material?: boolean; vendorMissingSince?: Date } = {}) {
+async function addTenant(connectionId: string, partnerId: string, orgId: string, opts: { material?: boolean; vendorMissingSince?: Date; vendorInactiveStatus?: 'suspended' } = {}) {
   const [row] = await db.insert(edrTenants).values({
     connectionId,
     partnerId,
@@ -117,6 +117,7 @@ async function addTenant(connectionId: string, partnerId: string, orgId: string,
     mappingSource: 'manual',
     lastInventorySyncAt: new Date(),
     vendorMissingSince: opts.vendorMissingSince ?? null,
+    vendorInactiveStatus: opts.vendorInactiveStatus ?? null,
   }).returning({ id: edrTenants.id });
   if (opts.material) {
     await persistInstallerOutcomes(db, 'bitdefender', [{ tenantId: row!.id, ok: true, data: MATERIAL, expiresAt: null }], new Date());
@@ -413,6 +414,11 @@ describe('edr_endpoints coverage source on live Postgres (#8170)', () => {
       const gone = await addTenant(f.connection, f.p.id, f.orgs.a.id, { vendorMissingSince: new Date() });
       await db.update(edrTenants).set({ lastInventorySyncAt: new Date(Date.now() - 2 * VENDOR_VIEW_STALE_MS) }).where(eq(edrTenants.id, gone));
       await addEndpoint(f.connection, f.p.id, f.orgs.a.id, gone, { hostname: 'tombstoned' });
+
+      // Same org, a tenant suspended at the vendor: it no longer syncs either.
+      const suspended = await addTenant(f.connection, f.p.id, f.orgs.a.id, { vendorInactiveStatus: 'suspended' });
+      await db.update(edrTenants).set({ lastInventorySyncAt: new Date(Date.now() - 2 * VENDOR_VIEW_STALE_MS) }).where(eq(edrTenants.id, suspended));
+      await addEndpoint(f.connection, f.p.id, f.orgs.a.id, suspended, { hostname: 'suspended' });
 
       // Another org of the partner, and another partner, sharing a hostname.
       const tenantB = (await db.select({ id: edrTenants.id }).from(edrTenants).where(eq(edrTenants.orgId, f.orgs.b.id)))[0]!.id;

@@ -52,6 +52,7 @@ describe('EDR provider framework promotion + feed source (#8166)', () => {
     for (const source of [...EDR_PROVIDER_KEYS, 'breeze', 'huntress', 's1']) {
       expect(listIncidentFeedSchema.safeParse({ source }).success).toBe(true);
     }
+    expect(listIncidentFeedSchema.safeParse({ source: 'sophos' }).success).toBe(true);
     expect(listIncidentFeedSchema.safeParse({ source: 'not-a-provider' }).success).toBe(false);
   });
 });
