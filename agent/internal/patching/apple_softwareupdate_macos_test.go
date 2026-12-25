@@ -47,10 +47,15 @@ func TestAppleScanWithoutAMacOSUpdateIsChecked(t *testing.T) {
 	const macOS, safari, tools = "macOS 27.3.1-26C91", "Safari17.6VenturaAuto-17.6", "Command Line Tools for Xcode 27.3-27.3"
 	none := []string{}
 	servers := append([]string{appleCatalogServer}, macOSUpdateServers...)
+	const (
+		noProxy   = "<dictionary> {\n  FTPPassive : 1\n  HTTPSEnable : 0\n}\n"
+		proxyFile = "<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.example.com/proxy.pac\n}\n"
+	)
 	for _, tc := range []struct {
 		name     string
 		outputs  []string
 		away     []string // servers that do not answer
+		proxy    string   // what scutil --proxy prints
 		want     []string
 		complete bool
 		runs     int
@@ -62,18 +67,25 @@ func TestAppleScanWithoutAMacOSUpdateIsChecked(t *testing.T) {
 		{name: "macOS only at the second look", outputs: []string{suNothing, suList27}, want: []string{tools, macOS}, complete: true, runs: 2},
 		{name: "Safari first, then macOS", outputs: []string{suList14, suList27}, want: []string{tools, macOS}, complete: true, runs: 2},
 		{name: "Safari only", outputs: []string{suList14}, want: []string{safari}, complete: true, runs: 2},
-		{name: "nothing, macOS servers blocked", outputs: []string{suNothing}, away: macOSUpdateServers, want: none, runs: 1, reason: "updates.cdn-apple.com"},
-		{name: "Safari, macOS servers blocked", outputs: []string{suList14}, away: macOSUpdateServers, want: []string{safari}, runs: 1, reason: "updates.cdn-apple.com"},
-		// One of the two is enough for the search.
-		{name: "one macOS server away", outputs: []string{suNothing}, away: macOSUpdateServers[:1], want: none, complete: true, runs: 2},
+		// An update that was installed meanwhile.
+		{name: "Safari first, then nothing", outputs: []string{suList14, suNothing}, want: none, complete: true, runs: 2},
+		// The search needs both servers.
+		{name: "nothing, list of macOS updates blocked", outputs: []string{suNothing}, away: []string{"https://gdmf.apple.com/"}, proxy: noProxy, want: none, runs: 1, reason: "gdmf.apple.com"},
+		{name: "Safari, files of macOS updates blocked", outputs: []string{suList14}, away: []string{"https://updates.cdn-apple.com/"}, want: []string{safari}, runs: 1, reason: "updates.cdn-apple.com"},
+		// softwareupdate uses the proxy of the system settings, the agent does not.
+		{name: "a proxy for some of the servers", outputs: []string{suNothing}, away: macOSUpdateServers, proxy: proxyFile, want: none, complete: true, runs: 2},
 		// The agent reaches no server at all, softwareupdate does: a proxy.
 		{name: "no server answers the agent", outputs: []string{suNothing}, away: servers, want: none, complete: true, runs: 2},
 		{name: "the second look fails", outputs: []string{suList14, suHead + suTimedOut}, want: []string{safari}, runs: 2, reason: "get a response"},
+		{name: "the second look gives no answer", outputs: []string{suList14, suHead}, want: []string{safari}, runs: 2, reason: "softwareupdate scan degraded: softwareupdate gave neither"},
 		{name: "nothing, and the second look fails", outputs: []string{suNothing, suHead + suTimedOut}, want: none, runs: 2, reason: "get a response"},
 		{name: "a failed first look", outputs: []string{suHead + suOffline}, want: none, runs: 1, reason: "not connected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runs := useSoftwareUpdates(t, tc.outputs...)
+			if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "scutil"), []byte("#!/bin/sh\nprintf '%s' '"+tc.proxy+"'\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			provider := &AppleSoftwareUpdateProvider{answers: func(server string) bool { return !slices.Contains(tc.away, server) }}
 			patches, covered, err := NewPatchManager(provider).ScanWithCoverage()
 
@@ -107,6 +119,10 @@ func TestAppleScanWithoutTheServerCheck(t *testing.T) {
 }
 
 func TestAppleServerAnswers(t *testing.T) {
+	if NewAppleSoftwareUpdateProvider().answers == nil {
+		t.Error("the agent does not ask the servers")
+	}
+
 	// Apple's servers refuse this address, which is an answer.
 	refuses := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodHead {

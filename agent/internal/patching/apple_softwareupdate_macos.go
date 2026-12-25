@@ -2,7 +2,9 @@ package patching
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,9 +18,10 @@ import (
 // on macOS 15.7 with these servers blocked. The dates in the settings of the
 // tool move as after a good search, and the log has no error either.
 //
-//   - The first answer after a failed search comes from that one, even when the
-//     servers are back. The second one is right, so the tool is asked twice.
-//   - While the servers are blocked every answer is wrong, so they are asked too.
+//   - The first answer after a failed search can come from that one, even when
+//     the servers are back. The next one was right in the lab, so the tool is
+//     asked twice.
+//   - While a server is blocked every new search is wrong, so they are asked too.
 
 const (
 	// appleCatalogServer has the list of everything but macOS.
@@ -27,8 +30,13 @@ const (
 	appleServerTimeout = 15 * time.Second
 )
 
-// macOSUpdateServers have the list of the macOS updates.
-var macOSUpdateServers = []string{"https://updates.cdn-apple.com/", "http://updates-http.cdn-apple.com/"}
+// macOSUpdateServers are the servers that a search for macOS needs: the first
+// has the list of the updates, the second their descriptions and files. Without
+// the first, macOS can go by the list it stored at an earlier search.
+var macOSUpdateServers = []string{"https://gdmf.apple.com/", "https://updates.cdn-apple.com/"}
+
+// systemProxyOn matches a proxy that is switched on in the output of scutil.
+var systemProxyOn = regexp.MustCompile(`(?m)^\s*(HTTPS?|SOCKS|ProxyAutoConfig|ProxyAutoDiscovery)Enable : 1$`)
 
 // offersMacOS reports whether an update of macOS itself is in the list.
 func offersMacOS(patches []AvailablePatch) bool {
@@ -40,23 +48,40 @@ func offersMacOS(patches []AvailablePatch) bool {
 // checkNoMacOSUpdate is called with a complete list that has no macOS update. It
 // returns the list that counts, with an error when it can lack one.
 func (p *AppleSoftwareUpdateProvider) checkNoMacOSUpdate(patches []AvailablePatch) ([]AvailablePatch, error) {
-	if p.macOSServersBlocked() {
-		return patches, &ScanDegradedError{Err: errors.New("softwareupdate lists no macOS update, but this Mac cannot reach the server " +
-			"with the list of them. Allow updates.cdn-apple.com in the firewall or the web filter")}
+	if server := p.blockedMacOSServer(); server != "" {
+		return patches, &ScanDegradedError{Err: fmt.Errorf("softwareupdate lists no macOS update, but this Mac cannot reach %s, "+
+			"which the search for one needs. Allow it in the firewall or the web filter", server)}
 	}
 	again, err := listSoftwareUpdates()
 	if err != nil && len(again) == 0 && len(patches) > 0 {
-		return patches, &ScanDegradedError{Err: err}
+		if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded {
+			err = &ScanDegradedError{Err: err}
+		}
+		return patches, err
 	}
 	return again, err
 }
 
-// macOSServersBlocked reports whether none of the servers for macOS answers
-// while the one for everything else does. When that one is silent too, the agent
-// has another way to the internet than softwareupdate, for example no proxy, and
-// what it cannot reach says nothing.
-func (p *AppleSoftwareUpdateProvider) macOSServersBlocked() bool {
-	return p.answers != nil && !slices.ContainsFunc(macOSUpdateServers, p.answers) && p.answers(appleCatalogServer)
+// blockedMacOSServer is a server for macOS that does not answer while the one
+// for everything else does, or "". It is "" as well when the agent can have
+// another way to the internet than softwareupdate, because then what the agent
+// cannot reach says nothing: with a proxy in the system settings, which only
+// softwareupdate uses, or when the server for everything else is silent too.
+func (p *AppleSoftwareUpdateProvider) blockedMacOSServer() string {
+	if p.answers == nil || usesSystemProxy() {
+		return ""
+	}
+	silent := slices.IndexFunc(macOSUpdateServers, func(server string) bool { return !p.answers(server) })
+	if silent < 0 || !p.answers(appleCatalogServer) {
+		return ""
+	}
+	return macOSUpdateServers[silent]
+}
+
+// usesSystemProxy reports whether a proxy is set in the system settings.
+func usesSystemProxy() bool {
+	output, err := commandOutputWithTimeout(swVersTimeout, "scutil", "--proxy")
+	return err == nil && systemProxyOn.Match(output)
 }
 
 // appleServerAnswers reports whether server gives any HTTP answer.

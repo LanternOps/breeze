@@ -21,7 +21,7 @@ const swVersTimeout = 10 * time.Second
 // platform. Only defaults_darwin.go registers it.
 type AppleSoftwareUpdateProvider struct {
 	// answers reports whether a server of Apple answers this Mac
-	// (macOSServersBlocked). Without it nothing is claimed about them.
+	// (blockedMacOSServer). Without it nothing is claimed about them.
 	answers func(server string) bool
 }
 
