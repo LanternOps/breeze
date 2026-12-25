@@ -79,7 +79,7 @@ describe('DeviceEffectiveConfigTab restrictions', () => {
           featureType: 'remote_access',
           appliedSettings: {
             webrtcDesktop: true, vncRelay: true, remoteTools: true, enableProxy: true,
-            clipboardHostToViewer: true, clipboardViewerToHost: true,
+            clipboardHostToViewer: true, clipboardViewerToHost: true, audioHostToViewer: false,
             autoEnableProxy: false, defaultAllowedPorts: [3389, 22], maxConcurrentTunnels: 2,
             idleTimeoutMinutes: 15, maxSessionDurationHours: 4,
             sessionPromptMode: 'notify', consentUnavailableBehavior: 'block',
@@ -92,6 +92,7 @@ describe('DeviceEffectiveConfigTab restrictions', () => {
     const notice = await screen.findByTestId('effective-config-restriction-remote_access');
     const line = (key: string) => within(notice).getByTestId(`effective-config-restriction-remote_access-${key}`);
     expect(line('autoEnableProxy')).toHaveTextContent('Off');
+    expect(line('audioHostToViewer')).toHaveTextContent('Sound from the device: Off');
     expect(line('defaultAllowedPorts')).toHaveTextContent('3389, 22');
     expect(line('maxConcurrentTunnels')).toHaveTextContent('2');
     expect(line('idleTimeoutMinutes')).toHaveTextContent('15');

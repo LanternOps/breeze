@@ -1083,6 +1083,7 @@
         "enableProxy": "Ağ proxy'si",
         "clipboardHostToViewer": "Cihazdan pano",
         "clipboardViewerToHost": "Cihaza pano",
+        "audioHostToViewer": "Cihazdan ses",
         "sessionPromptMode": "Oturum istemi",
         "consentUnavailableBehavior": "Kimse yanıt vermezse",
         "requireSignedReleaseToken": "İmzalı serbest bırakma belirteci gerekli",

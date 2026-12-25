@@ -10,7 +10,10 @@ vi.mock('../../stores/auth', () => ({
     json: async () => ({
       features: [
         { featureType: 'remote_access', label: 'Remote Access', applied: true,
-          inlineSettings: { webrtcDesktop: true, vncRelay: true, remoteTools: true }, behavior: 'Remote Desktop, VNC, and Remote Tools are ON by default; session limits apply.' },
+          inlineSettings: {
+            webrtcDesktop: true, vncRelay: true, remoteTools: true, clipboardHostToViewer: false,
+            clipboardViewerToHost: true, audioHostToViewer: false, enableProxy: true, maxConcurrentTunnels: 5,
+          }, behavior: 'Remote Desktop, VNC, and Remote Tools are ON by default; session limits apply.' },
         { featureType: 'patch', label: 'Patches', applied: false, inlineSettings: null, behavior: 'Not enforced — no patch deployments are created from policy.' },
       ],
     }),
@@ -52,5 +55,8 @@ describe('BreezeDefaultsPage', () => {
     // "<key>: on" — exercises the boolean→on/off + key-humanization branch.
     await waitFor(() => expect(screen.getByText('Remote Access')).toBeInTheDocument());
     expect(screen.getByText('webrtc desktop: on')).toBeInTheDocument();
+    // Every remote-access switch is shown, sound and the proxy included.
+    expect(screen.getByText('audio host to viewer: off')).toBeInTheDocument();
+    expect(screen.getByText('enable proxy: on')).toBeInTheDocument();
   });
 });

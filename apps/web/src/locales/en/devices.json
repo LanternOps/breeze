@@ -1083,6 +1083,7 @@
         "enableProxy": "Network proxy",
         "clipboardHostToViewer": "Clipboard from the device",
         "clipboardViewerToHost": "Clipboard to the device",
+        "audioHostToViewer": "Sound from the device",
         "sessionPromptMode": "Session prompt",
         "consentUnavailableBehavior": "When nobody answers",
         "requireSignedReleaseToken": "Signed release token required",

@@ -1022,6 +1022,8 @@
       "session_consent_blocked_unanswered": "Sessione remota bloccata: richiesta di consenso senza risposta",
       "session_consent_blocked_unavailable": "Sessione remota bloccata: richiesta di consenso non disponibile",
       "session_consent_bypassed": "Sessione remota avviata senza risposta alla richiesta di consenso",
+      "session_audio_enabled": "Audio attivato in una sessione remota",
+      "session_audio_disabled": "Audio disattivato in una sessione remota",
       "screen_access_consent_blocked": "Accesso allo schermo bloccato: il dispositivo richiede il consenso dell'utente",
       "device.wake_on_lan": "Wake-on-LAN inviato",
       "device.recovery_key.reveal": "Chiave di ripristino mostrata",

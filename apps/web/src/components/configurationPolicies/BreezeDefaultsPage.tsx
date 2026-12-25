@@ -27,7 +27,7 @@ function summarize(settings: Record<string, unknown> | null): string[] {
       out.push(`${label}: ${v}`);
     else if (Array.isArray(v))
       out.push(`${label}: ${v.length} item${v.length !== 1 ? "s" : ""}`);
-    if (out.length >= 6) break;
+    if (out.length >= 7) break;
   }
   return out;
 }

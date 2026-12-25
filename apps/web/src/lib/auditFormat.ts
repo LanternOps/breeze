@@ -65,6 +65,8 @@ const ACTION_DISPLAY: Record<string, string> = {
   'session_consent_blocked_unanswered': 'Remote session blocked: consent prompt not answered',
   'session_consent_blocked_unavailable': 'Remote session blocked: consent prompt unavailable',
   'session_consent_bypassed': 'Remote session started without an answer to the consent prompt',
+  'session_audio_enabled': 'Sound switched on in a remote session',
+  'session_audio_disabled': 'Sound switched off in a remote session',
   'screen_access_consent_blocked': 'Screen access blocked: device requires user consent',
 
   // Devices

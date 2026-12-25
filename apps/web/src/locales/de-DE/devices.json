@@ -1083,6 +1083,7 @@
         "enableProxy": "Netzwerk-Proxy",
         "clipboardHostToViewer": "Zwischenablage vom Gerät",
         "clipboardViewerToHost": "Zwischenablage zum Gerät",
+        "audioHostToViewer": "Ton vom Gerät",
         "sessionPromptMode": "Sitzungsabfrage",
         "consentUnavailableBehavior": "Wenn niemand antwortet",
         "requireSignedReleaseToken": "Signiertes Freigabe-Token erforderlich",

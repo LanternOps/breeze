@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { Monitor, Network, Gauge, Plus, X, UserCheck } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -8,6 +8,7 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { fetchWithAuth } from "../../../stores/auth";
 type RemoteAccessSettings = {
   webrtcDesktop: boolean;
   vncRelay: boolean;
@@ -19,6 +20,10 @@ type RemoteAccessSettings = {
   // API applies its own IS_HOSTED-keyed defaults when no policy is configured.
   clipboardHostToViewer: boolean;
   clipboardViewerToHost: boolean;
+  // Sound of the device in a desktop session. Undefined = not set in this
+  // policy: the API's baseline applies, which differs between hosted and
+  // self-hosted, so it has no default here and is only saved once set.
+  audioHostToViewer?: boolean;
   enableProxy: boolean;
   defaultAllowedPorts: number[];
   autoEnableProxy: boolean;
@@ -88,12 +93,14 @@ function clampMaxSessionDurationHours(value: unknown): number {
 function ToggleRow({
   label,
   description,
+  note,
   checked,
   onChange,
   disabled = false,
 }: {
   label: string;
   description: string;
+  note?: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -103,11 +110,13 @@ function ToggleRow({
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
+        {note}
       </div>
       <button
         type="button"
         onClick={() => onChange(!checked)}
         disabled={disabled}
+        aria-label={label}
         aria-pressed={checked}
         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${disabled ? "opacity-50 cursor-not-allowed " : ""}${checked ? "bg-emerald-500/80" : "bg-muted"}`}
       >
@@ -117,6 +126,26 @@ function ToggleRow({
       </button>
     </div>
   );
+}
+/** A stored value the API cannot read counts as off there, so it does here. */
+function storedSound(settings: unknown): boolean | undefined {
+  const value = (settings as { audioHostToViewer?: unknown } | null | undefined)?.audioHostToViewer;
+  return value === undefined ? undefined : value === true;
+}
+/** What a policy that does not set sound gets, or undefined when that could not be read. */
+async function readSoundBaseline(): Promise<boolean | undefined> {
+  try {
+    const res = await fetchWithAuth("/configuration-policies/baseline");
+    if (!res.ok) return undefined;
+    const { features } = (await res.json()) as {
+      features?: { featureType: string; inlineSettings: { audioHostToViewer?: unknown } | null }[];
+    };
+    const value = features?.find((f) => f.featureType === "remote_access")?.inlineSettings?.audioHostToViewer;
+    return typeof value === "boolean" ? value : undefined;
+  } catch {
+    // Only the shown default depends on this; the note says one applies.
+    return undefined;
+  }
 }
 export default function RemoteAccessTab({
   policyId,
@@ -143,8 +172,21 @@ export default function RemoteAccessTab({
     merged.maxSessionDurationHours = clampMaxSessionDurationHours(
       merged.maxSessionDurationHours,
     );
+    merged.audioHostToViewer = storedSound(stored);
     return merged;
   });
+  const [soundBaseline, setSoundBaseline] = useState<boolean>();
+  const soundUnset = settings.audioHostToViewer === undefined;
+  useEffect(() => {
+    if (!soundUnset) return;
+    let current = true;
+    void readSoundBaseline().then((value) => {
+      if (current) setSoundBaseline(value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [soundUnset]);
   const [newPort, setNewPort] = useState("");
   useEffect(() => {
     const link = existingLink ?? parentLink;
@@ -159,6 +201,7 @@ export default function RemoteAccessTab({
         merged.maxSessionDurationHours = clampMaxSessionDurationHours(
           merged.maxSessionDurationHours,
         );
+        merged.audioHostToViewer = storedSound(link.inlineSettings);
         return merged;
       });
     }
@@ -192,11 +235,14 @@ export default function RemoteAccessTab({
     // value nobody chose stays recorded as such.
     const storedNoAnswer = (existingLink?.inlineSettings as Partial<RemoteAccessSettings> | undefined)
       ?.consentUnavailableBehavior;
-    const { consentUnavailableBehavior, ...rest } = settings;
+    // Sound that is not set in this policy stays out of what is saved.
+    const { audioHostToViewer, ...withoutSound } = settings;
+    const toSave = audioHostToViewer === undefined ? withoutSound : settings;
+    const { consentUnavailableBehavior, ...rest } = toSave;
     const inlineSettings =
       existingLink && storedNoAnswer !== undefined && consentUnavailableBehavior === storedNoAnswer
         ? rest
-        : settings;
+        : toSave;
     const result = await save(existingLink?.id ?? null, {
       featureType: "remote_access",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -290,6 +336,28 @@ export default function RemoteAccessTab({
             )}
             checked={settings.clipboardViewerToHost}
             onChange={(v) => update("clipboardViewerToHost", v)}
+          />
+          <ToggleRow
+            label={i18n.t(
+              "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDevice",
+            )}
+            description={i18n.t(
+              "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDeviceHelp",
+            )}
+            note={
+              soundUnset && (
+                <p
+                  data-testid="remote-access-sound-default-note"
+                  className="mt-1 text-xs text-muted-foreground"
+                >
+                  {i18n.t(
+                    "policies:configurationPolicies.featureTabs.remoteAccessTab.soundFromDeviceNotSet",
+                  )}
+                </p>
+              )
+            }
+            checked={settings.audioHostToViewer ?? soundBaseline ?? false}
+            onChange={(v) => update("audioHostToViewer", v)}
           />
         </div>
 

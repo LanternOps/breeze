@@ -40,6 +40,7 @@ const REMOTE_ACCESS_TOGGLES = [
   "autoEnableProxy",
   "clipboardHostToViewer",
   "clipboardViewerToHost",
+  "audioHostToViewer",
 ] as const;
 
 const PROMPT_TOGGLES = ["notifyOnSessionEnd", "showActiveIndicator", "allowUserEndSession"] as const;

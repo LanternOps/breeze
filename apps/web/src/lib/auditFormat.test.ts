@@ -101,6 +101,19 @@ describe('formatAuditAction', () => {
     }
   });
 
+  it('labels sound switched on and off in a remote session, in English and every locale', () => {
+    expect(formatAuditAction('session_audio_enabled')).toBe('Sound switched on in a remote session');
+    expect(formatAuditAction('session_audio_disabled')).toBe('Sound switched off in a remote session');
+    const english = auditActions('en');
+    for (const code of ['session_audio_enabled', 'session_audio_disabled']) {
+      expect(english[code]).toBe(formatAuditAction(code));
+      for (const locale of ['de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR']) {
+        expect(auditActions(locale)[code], `${locale} ${code}`).toBeTruthy();
+        expect(auditActions(locale)[code], `${locale} ${code}`).not.toBe(english[code]);
+      }
+    }
+  });
+
   it('labels a refused screen capture or input control on a consent-required device', () => {
     expect(formatAuditAction('screen_access_consent_blocked')).toBe(
       'Screen access blocked: device requires user consent',

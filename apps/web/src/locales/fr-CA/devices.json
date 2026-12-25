@@ -1083,6 +1083,7 @@
         "enableProxy": "Proxy réseau",
         "clipboardHostToViewer": "Presse-papiers depuis l’appareil",
         "clipboardViewerToHost": "Presse-papiers vers l’appareil",
+        "audioHostToViewer": "Son depuis l’appareil",
         "sessionPromptMode": "Invite de session",
         "consentUnavailableBehavior": "Quand personne ne répond",
         "requireSignedReleaseToken": "Jeton de libération signé requis",

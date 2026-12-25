@@ -89,7 +89,7 @@ Every remote desktop session has a hard limit of **12 hours**, enforced both by 
   "Unlimited" is no longer a valid setting. A policy that stored `0` (formerly "no maximum") or a value above 12 hours now behaves as 12 hours, and saving a new value outside the 1–12 hour range is rejected. Existing policies keep working — they are simply capped.
 </Aside>
 
-The separate **Idle timeout** ends a desktop session after that many minutes with no mouse or keyboard input from the viewer. A device with no remote-access policy uses the Breeze Defaults value of **30 minutes**, and so does a policy that does not set an idle timeout. The policy editor offers 1, 2, 5, 10, 15 or 30 minutes. A policy written through the API or the AI tools accepts 1 to 1,440 minutes, and `0` means "no idle timeout". If the policy lookup itself fails when a session starts (for example, a database error), the session gets a restrictive fallback instead: clipboard off in both directions and a 5-minute idle timeout.
+The separate **Idle timeout** ends a desktop session after that many minutes with no mouse or keyboard input from the viewer. A device with no remote-access policy uses the Breeze Defaults value of **30 minutes**, and so does a policy that does not set an idle timeout. The policy editor offers 1, 2, 5, 10, 15 or 30 minutes. A policy written through the API or the AI tools accepts 1 to 1,440 minutes, and `0` means "no idle timeout". If the policy lookup itself fails when a session starts (for example, a database error), the session gets a restrictive fallback instead: clipboard off in both directions, sound from the device not allowed, and a 5-minute idle timeout.
 
 ### Windows Session 0 Support
 
@@ -336,6 +336,12 @@ On Windows the desktop session runs as SYSTEM, which cannot read the image forma
 <Aside type="caution" title="Known gap: bitmap-only copies on Windows">
   A copy that holds only a bitmap (a classic Print Screen capture, older versions of Paint) does not reach the viewer. The agent reads PNG and JFIF images, not plain bitmaps. When a copy holds text as well as an image only the user can read, the viewer gets the text. Images pasted *into* a Windows device are not affected.
 </Aside>
+
+### Sound Policy
+
+**Sound from the device to the technician** on the **Remote Access** feature of a configuration policy decides whether a technician may hear the device in a remote desktop session. It is off by default on hosted Breeze and on by default on self-hosted. A policy that does not set it gets that default, and the policy editor says so under the switch.
+
+Allowing it does not start any sound. The technician switches sound on in each session, and the person at the device sees a notice when that happens. It works on Windows devices only and not over VNC. The audit log holds one `session_audio_enabled` entry each time sound is switched on and one `session_audio_disabled` entry each time it is switched off (see [Security](#security)).
 
 ### Login Screen (macOS)
 
@@ -657,6 +663,8 @@ To free session capacity, close active sessions from the Active Sessions list on
 **All sessions are audit logged.** Every session creation, state transition, and termination is recorded with the actor identity, device identifier, start time, end time, duration in seconds, and bytes transferred. Audit records are immutable.
 
 **Clipboard activity is summarised, never recorded.** Each desktop session writes one `session_clipboard_summary` audit entry describing its clipboard activity. Clipboard content is never logged.
+
+**Sound is logged as on or off.** Switching sound on in a desktop session writes a `session_audio_enabled` audit entry and switching it off writes `session_audio_disabled`, both on the remote session. One session writes at most 60 of these entries. After that, one last `session_audio_disabled` is still written, marked `rowLimitReached`, and later switches are not logged. The entries never contain sound.
 
 **Consent is audit logged.** When session consent or notification is enabled by policy, each session records whether the end user granted, denied, or had consent bypassed (with the reason — for example, no user logged in), alongside the technician identity disclosed.
 

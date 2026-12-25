@@ -1083,6 +1083,7 @@
         "enableProxy": "Proxy de red",
         "clipboardHostToViewer": "Portapapeles desde el dispositivo",
         "clipboardViewerToHost": "Portapapeles hacia el dispositivo",
+        "audioHostToViewer": "Sonido desde el dispositivo",
         "sessionPromptMode": "Aviso de sesión",
         "consentUnavailableBehavior": "Cuando nadie responde",
         "requireSignedReleaseToken": "Se requiere token de liberación firmado",
