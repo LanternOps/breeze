@@ -568,10 +568,20 @@ describe.each(['exact', 'hashed'])('GC keeps uncertain objects (%s)', mode => {
     objects.push(item(key));
     await check([dead]);
   });
-  it('F27 young orphan protects layout and references', async () => {
-    objects = [item(root, new Date()), item('snapshots/R/layout.json'), item(loose), item(dead)];
+  it.each([0, Date.now()])('F27 a backup without a record is kept whole and protects its references (manifest at %s)', async at => {
+    objects = [item(root, new Date(at)), item('snapshots/R/layout.json'), item(loose), item(dead)];
     documents.set(root, body(loose));
-    await check([dead], { roots: [] });
+    expect(await check([], { roots: [] })).toMatchObject({ unrecordedKept: 1 });
     expect(units).toHaveBeenCalledWith('swept', 'none');
+  });
+
+  it('F28 a backup without a record that cannot be read stops the unit, and is still counted', async () => {
+    objects.push(item(manifest('U')));
+    expect(await check([], { blocked: 1 })).toMatchObject({ unrecordedKept: 1 });
+  });
+
+  it('F29 a storage that cannot be listed leaves the count unknown', async () => {
+    listing.mockImplementation(() => { throw new Error('listing failed'); });
+    expect(await check([], { blocked: 1 })).toMatchObject({ unrecordedKept: null });
   });
 });
