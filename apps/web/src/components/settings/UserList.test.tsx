@@ -178,3 +178,17 @@ describe('UserList — order', () => {
     expect(rows()).toEqual(sorted);
   });
 });
+
+describe('UserList — move to an organization (#12683)', () => {
+  it('is offered on a colleague where the page allows it, and never on oneself', () => {
+    const list = (currentUserId: string, onMoveToOrg?: () => void) => (
+      <UserList users={[base]} currentUserId={currentUserId} onMoveToOrg={onMoveToOrg} />
+    );
+    const { rerender } = render(list('admin-1', () => {}));
+    expect(screen.getByTestId('user-move-to-org-user-1')).toHaveTextContent('Move to organization…');
+    rerender(list('user-1', () => {}));
+    expect(screen.queryByTestId('user-move-to-org-user-1')).toBeNull();
+    rerender(list('admin-1'));
+    expect(screen.queryByTestId('user-move-to-org-user-1')).toBeNull();
+  });
+});

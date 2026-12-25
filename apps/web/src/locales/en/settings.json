@@ -8187,6 +8187,65 @@
       "confirm": "Reset MFA"
     }
   },
+  "moveUserToOrg": {
+    "action": "Move to organization…",
+    "actionFor": "Move {{name}} to this organization…",
+    "title": "Move to organization",
+    "description": "{{person}} leaves your team and becomes a member of one organization.",
+    "descriptionTo": "{{person}} leaves your team and becomes a member of {{orgName}}.",
+    "fields": {
+      "org": "Organization"
+    },
+    "placeholders": {
+      "org": "Choose an organization"
+    },
+    "noOrgs": "No active organization",
+    "orgsError": "The organizations could not be loaded.",
+    "rolesError": "The organization's roles could not be loaded.",
+    "consequences": {
+      "heading": "What changes for {{name}}",
+      "access": "They leave your team and lose access to every other organization. From then on they work only in {{orgName}}.",
+      "sessions": "They are signed out everywhere, and their live remote sessions end.",
+      "signIn": "They sign in again with the same password or passkey and the same MFA.",
+      "signInSso": "{{orgName}} enforces single sign-on, so from then on they sign in through its provider.",
+      "signInUnknown": "They sign in again with the same password or passkey, or through the provider of {{orgName}} if it enforces single sign-on.",
+      "apiKeys": "Every API key they created themselves, in any of your organizations, is revoked.",
+      "servicePrincipalKeys": "Keys of an organization's service principals that they created keep working. Rotate them after the move.",
+      "tickets": "Open tickets of other organizations are no longer assigned to them.",
+      "noUndo": "There is no single step that undoes this."
+    },
+    "keys": {
+      "heading": "Active API keys they created ({{total}})",
+      "note": "This list can't tell which keys belong to a service principal. Those keep working; the others are revoked.",
+      "error": "The active API keys they created could not be loaded, so they are not listed here."
+    },
+    "noFactor": "This move needs an authenticator app or a passkey on your own account, and it has neither. Set one up, then try again.",
+    "submit": "Move to organization",
+    "confirm": "Verify and move",
+    "moving": "Moving…",
+    "success": "{{name}} was moved to {{orgName}}",
+    "error": "This person could not be moved",
+    "outcomeUnknown": "Breeze got no clear answer, so this person may already have been moved. Check the list before you try again.",
+    "links": {
+      "servicePrincipals": "Open service principals",
+      "sso": "Open single sign-on settings"
+    },
+    "refusals": {
+      "self": "You can't move yourself. Ask another administrator of your team to do it.",
+      "platformAdmin": "This person is a platform administrator, and such an account can't belong to an organization. Contact support to have that access removed first.",
+      "otherPartner": "This person also belongs to another partner, so they can't be moved. They have to leave the other partner first, or you can invite a different email address into the organization.",
+      "partnerMismatch": "This account belongs to another partner and can't be moved. Contact support, or invite a different email address into the organization.",
+      "hasOrgMembership": "This person is on your team and already a member of an organization, so they can't be moved. Neither membership can be removed in Breeze while the other exists: contact support.",
+      "ownsServicePrincipals": "This person owns active service principals, and their keys would stop working after the move. Disable each one first. Once the owner has left the team, a disabled service principal can't be enabled again, so plan a replacement.",
+      "notActive": "Only an active account can be moved. If this person hasn't accepted the invitation yet, remove them from your team and invite them into the organization instead. A disabled account has to be enabled first.",
+      "noSignIn": "This person has no password and the organization has no active single sign-on provider, so they could not sign in after the move. Set up single sign-on for the organization first.",
+      "outranked": "This person's role on your team is above yours. Ask someone with that role or a higher one to move them.",
+      "notFound": "This person is no longer on your team, or you can't reach the organization anymore. Check the list and open this dialog again.",
+      "choiceUnavailable": "The role or one of the sites can't be used in this organization anymore. Choose them again.",
+      "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it. Choose another one.",
+      "changed": "Nobody was moved. This person or your own access changed while this was running, or the organization is suspended. Check the list and try again."
+    }
+  },
   "tenantVariablesPage": {
     "orgOwnedNote": "Organization-owned variables are listed under each organization.",
     "title": "Variables",

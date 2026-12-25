@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useForm } from 'react-hook-form';
@@ -51,6 +51,8 @@ type UserInviteFormProps = {
   onSubmit?: (values: InviteFormValues) => void | Promise<void>;
   onCancel?: () => void;
   errorMessage?: string;
+  /** What the viewer can do about `errorMessage`, shown with it. */
+  errorAction?: ReactNode;
   submitLabel?: string;
   loading?: boolean;
   title?: string;
@@ -72,6 +74,7 @@ export default function UserInviteForm({
   onSubmit,
   onCancel,
   errorMessage,
+  errorAction,
   submitLabel,
   loading,
   title,
@@ -244,6 +247,7 @@ export default function UserInviteForm({
           {errorMessage && (
             <div role="alert" data-testid="invite-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {errorMessage}
+              {errorAction}
             </div>
           )}
 

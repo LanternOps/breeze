@@ -424,6 +424,7 @@ const TARGET_GLOBS = [
   'src/components/sensitiveData/PoliciesTab.tsx',
   'src/components/settings/EnrollmentKeyManager.tsx',
   'src/components/settings/UsersPage.tsx',
+  'src/components/settings/MoveUserToOrgDialog.tsx',
   'src/components/organizations/record/OrgUsersTab.tsx',
   'src/components/webhooks/WebhooksPage.tsx',
   // Quick Support: the create/end mutations mint and revoke live remote-access

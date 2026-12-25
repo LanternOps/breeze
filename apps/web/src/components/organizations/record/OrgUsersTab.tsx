@@ -3,6 +3,8 @@ import { UserCog } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { showInviteDelivery, type InviteDelivery } from '@/components/settings/inviteDelivery';
+import MoveUserToOrgDialog from '@/components/settings/MoveUserToOrgDialog';
+import { useCanMoveToOrg } from '@/components/settings/moveToOrg';
 import UserInviteForm, { type InviteFormValues, type RoleOption } from '@/components/settings/UserInviteForm';
 import UserList, { type User } from '@/components/settings/UserList';
 import { toUserRow } from '@/components/settings/userRow';
@@ -50,11 +52,15 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const canWrite = can('users', 'write');
   const canDelete = can('users', 'delete');
   const canReadSites = can('sites', 'read');
+  const canMove = useCanMoveToOrg();
 
   const [inviting, setInviting] = useState(false);
   const [dialog, setDialog] = useState<MemberDialog | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [refusal, setRefusal] = useState<string>();
+  /** The address an invite was refused for because it is on the partner team (#12683): move that person instead. */
+  const [teamEmail, setTeamEmail] = useState<string | null>(null);
+  const [moving, setMoving] = useState<User | null>(null);
   const resendingRef = useRef(false);
 
   const membersUrl = `/orgs/${orgId}/users`;
@@ -70,6 +76,12 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, (url) =>
     fetchAllSites<{ id: string; name: string }>(url, { orgIdOverride: orgId }, { strictShape: true }),
   );
+  // The refusal names nobody, so the person is looked up in the team's list.
+  const team = useRead(teamEmail && canMove ? '/users' : null, async (url, signal) => {
+    const body = await readBody<{ data?: Record<string, unknown>[] }>(await orgFetch(url, { signal }));
+    return (body.data ?? []).map((raw) => toUserRow(raw, (at) => at ?? ''));
+  });
+  const teammate = team.data?.find((user) => user.email.toLowerCase() === teamEmail?.trim().toLowerCase());
 
   const rows = useMemo<Member[]>(
     () =>
@@ -89,6 +101,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const openInvite = () => {
     keepFocus();
     setRefusal(undefined);
+    setTeamEmail(null);
     setInviting(true);
   };
   const openDialog = (kind: MemberDialog['kind']) => (user: User) => {
@@ -104,12 +117,13 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
 
   /** One write from a dialog. The dialog closes when it is done and stays open when it was refused. */
   const submit = async <T,>(
-    options: { path: string; method: 'POST' | 'DELETE'; body?: unknown; fallback: string; inForm?: boolean },
+    options: { path: string; method: 'POST' | 'DELETE'; body?: unknown; fallback: string; inForm?: boolean; onRefused?: (code?: string) => void },
     onDone: (data: T) => void,
   ) => {
     if (submitting) return;
     setSubmitting(true);
     setRefusal(undefined);
+    setTeamEmail(null);
     try {
       const data = await runAction<T>({
         request: () =>
@@ -127,7 +141,10 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
       onDone(data);
     } catch (err) {
       handleActionError(err, options.fallback);
-      if (options.inForm && err instanceof ActionError && err.status !== 401 && isRefusal(err.status)) setRefusal(err.message);
+      if (options.inForm && err instanceof ActionError && err.status !== 401 && isRefusal(err.status)) {
+        setRefusal(err.message);
+        options.onRefused?.(err.code);
+      }
       if (err instanceof ActionError && err.status === 401) return;
     } finally {
       setSubmitting(false);
@@ -150,6 +167,9 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
         },
         fallback: t('settings:usersPage.errors.sendInvite'),
         inForm: true,
+        onRefused: (code) => {
+          if (code === 'PARTNER_MEMBER_USE_MOVE') setTeamEmail(values.email);
+        },
       },
       (delivery) => showInviteDelivery(tSettings, 'invite', values.email, delivery),
     );
@@ -258,8 +278,37 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
           onCancel={close}
           loading={submitting}
           errorMessage={refusal ?? rolesError}
+          errorAction={
+            refusal &&
+            teammate && (
+              <button
+                type="button"
+                data-testid="org-users-move-teammate"
+                onClick={() => {
+                  setInviting(false);
+                  setMoving(teammate);
+                }}
+                className="mt-2 block font-medium underline underline-offset-4"
+              >
+                {t('settings:moveUserToOrg.actionFor', { name: teammate.name || teammate.email })}
+              </button>
+            )
+          }
           title={t('orgRecord.users.invite.title', { orgName })}
           description={t('orgRecord.users.invite.description')}
+        />
+      )}
+
+      {moving && (
+        <MoveUserToOrgDialog
+          user={moving}
+          org={{ id: orgId, name: orgName }}
+          onClose={() => setMoving(null)}
+          onMoved={() => {
+            setMoving(null);
+            members.reload();
+          }}
+          onListStale={members.reload}
         />
       )}
 

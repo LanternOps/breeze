@@ -67,7 +67,7 @@
         "message": "Esto elimina todos los segundos factores de {{person}}. Se cierran todas sus sesiones, iniciará sesión solo con su contraseña y se le pedirá configurar MFA de nuevo."
       },
       "refusals": {
-        "partnerMember": "Esta persona forma parte de su equipo, y un miembro del equipo no puede ser también miembro de una organización. Para invitarla aquí, primero quítela de su equipo en Configuración > Usuarios. Si no tiene otro acceso, al quitarla también se borran su contraseña y su MFA.",
+        "partnerMember": "Esta persona forma parte de su equipo, y un miembro del equipo no puede ser también miembro de una organización. Para traerla aquí, use “Mover a organización…”, que se ofrece abajo o en la fila de la persona en Configuración > Usuarios. Se necesita acceso a todas las organizaciones y permiso para invitar y quitar usuarios.",
         "otherOrgMember": "Esta persona ya es miembro de otra de sus organizaciones. Una cuenta solo puede pertenecer a una organización: quítela primero de allí o invite otra dirección de correo electrónico.",
         "alreadyMember": "Esta persona ya es miembro de esta organización.",
         "outsideAccess": "Esta persona también tiene acceso fuera de esta organización, por ejemplo en su equipo o en otra organización. El cambio afecta a toda la cuenta, por lo que no se puede hacer aquí. Comuníquese con soporte.",

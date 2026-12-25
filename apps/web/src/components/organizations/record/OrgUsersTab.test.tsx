@@ -13,6 +13,8 @@ vi.mock('@/stores/auth', async (orig) => ({
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/shared/Toast', () => ({ showToast }));
 const granted = vi.hoisted(() => new Set<string>());
+const access = vi.hoisted(() => ({ full: true }));
+vi.mock('@/lib/fullPartnerAccess', () => ({ useFullPartnerAccess: () => access.full }));
 vi.mock('@/lib/permissions', async (orig) => ({
   ...(await orig<typeof import('@/lib/permissions')>()),
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
@@ -58,6 +60,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const orgFetch = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 const keepFocus = vi.fn();
 let members: unknown[];
+let team: unknown[];
 let answer: (path: string, init: RequestInit) => Response | Promise<Response>;
 
 const writes = () => orgFetch.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
@@ -68,8 +71,10 @@ const show = () => render(<OrgUsersTab orgId={ORG} orgName="Acme Dental" orgFetc
 
 beforeEach(() => {
   members = [DANA, IVO];
+  team = [];
   answer = () => json({ success: true });
   granted.clear();
+  access.full = true;
   for (const grant of ['users:read', 'users:invite', 'users:write', 'users:delete', 'sites:read']) granted.add(grant);
   useAuthStore.setState({ user: { id: 'me', email: 'me@msp.test' } as never });
   showToast.mockReset();
@@ -79,6 +84,7 @@ beforeEach(() => {
   orgFetch.mockImplementation(async (path, init) => {
     if (init?.method && init.method !== 'GET') return answer(path, init);
     if (path === USERS) return json({ data: members });
+    if (path === '/users') return json({ data: team });
     if (path === '/roles') return json({ data: [ROLE_PARTNER, ROLE_ADMIN, ROLE_VIEWER] });
     throw new Error(`unexpected read ${path}`);
   });
@@ -371,5 +377,65 @@ describe('OrgUsersTab — resend invite', () => {
     await userEvent.click(await screen.findByTestId('user-resend-invite-u-ivo'));
     await waitFor(() => expect(toasts()).toEqual([expect.objectContaining({ type: 'error', message: expect.stringMatching(text) })]));
     await waitFor(() => expect(listReads()).toBe(2));
+  });
+});
+
+describe('OrgUsersTab — someone who is on the partner team (#12683)', () => {
+  const NOOR = { id: 'u-noor', name: 'Noor Haddad', email: 'Noor@acme.test', status: 'active' };
+  const teamReads = () => orgFetch.mock.calls.filter(([path]) => path === '/users').length;
+
+  async function refuse(code = 'PARTNER_MEMBER_USE_MOVE') {
+    team = [{ ...NOOR, id: 'u-else', email: 'else@acme.test' }, NOOR];
+    answer = () => json({ error: 'raw', code }, 409);
+    show();
+    await userEvent.click(await screen.findByTestId('user-list-invite'));
+    await screen.findByRole('option', { name: 'Org Admin' });
+    await userEvent.type(screen.getByTestId('invite-email-input'), 'noor@acme.test');
+    await userEvent.type(screen.getByTestId('invite-name-input'), 'Noor');
+    await userEvent.selectOptions(screen.getByTestId('invite-role-select'), ROLE_ADMIN.id);
+    await userEvent.click(screen.getByTestId('invite-submit'));
+    await screen.findByTestId('invite-error');
+  }
+
+  it('leads from the refused invitation to the move into this organization, then reads the list again', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (path, init) => {
+      if (init?.method === 'POST') return json({ success: true });
+      if (String(path).startsWith('/roles')) return json({ data: [ROLE_ADMIN] });
+      return json({ data: [], pagination: { page: 1, limit: 100, total: 0 } });
+    });
+    await refuse();
+    const button = await screen.findByTestId('org-users-move-teammate');
+    expect(button).toHaveTextContent('Move Noor Haddad to this organization…');
+    await userEvent.click(button);
+    expect(screen.queryByTestId('invite-user-modal')).toBeNull();
+    expect(screen.getByTestId('move-user-dialog')).toHaveTextContent('Noor Haddad (Noor@acme.test) leaves your team and becomes a member of Acme Dental');
+    expect(screen.queryByTestId('move-user-org')).toBeNull();
+
+    await screen.findByRole('option', { name: 'Org Admin' });
+    await userEvent.selectOptions(screen.getByTestId('move-user-role'), ROLE_ADMIN.id);
+    const before = listReads();
+    await userEvent.click(screen.getByTestId('move-user-submit'));
+    await waitFor(() => expect(screen.queryByTestId('move-user-dialog')).toBeNull());
+    const move = vi.mocked(fetchWithAuth).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(move![0]).toBe('/users/u-noor/move-to-org');
+    expect(JSON.parse(String(move![1]!.body))).toEqual({ orgId: ORG, roleId: ROLE_ADMIN.id });
+    await waitFor(() => expect(listReads()).toBe(before + 1));
+  });
+
+  it.each<[string, () => void]>([
+    ['without users:delete', () => granted.delete('users:delete')],
+    ['without access to every organization', () => { access.full = false; }],
+  ])('only explains it %s', async (_case, restrict) => {
+    restrict();
+    await refuse();
+    expect(screen.getByTestId('invite-error')).toHaveTextContent('Move to organization…');
+    expect(teamReads()).toBe(0);
+    expect(screen.queryByTestId('org-users-move-teammate')).toBeNull();
+  });
+
+  it('is not offered for another refusal', async () => {
+    await refuse('MEMBER_OF_ANOTHER_ORG');
+    expect(teamReads()).toBe(0);
+    expect(screen.queryByTestId('org-users-move-teammate')).toBeNull();
   });
 });

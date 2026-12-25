@@ -67,7 +67,7 @@
         "message": "Questo rimuove tutti i secondi fattori di {{person}}. Tutte le sessioni vengono chiuse, l'accesso richiederà solo la password e l'MFA dovrà essere configurata di nuovo."
       },
       "refusals": {
-        "partnerMember": "Questa persona fa parte del tuo team, e un membro del team non può essere anche membro di un'organizzazione. Per invitarla qui, rimuovila prima dal team in Impostazioni > Utenti. Se non ha altri accessi, la rimozione cancella anche la sua password e la sua MFA.",
+        "partnerMember": "Questa persona fa parte del tuo team, e un membro del team non può essere anche membro di un'organizzazione. Per portarla qui, usa “Sposta nell'organizzazione…”, disponibile qui sotto o nella riga della persona in Impostazioni > Utenti. Servono l'accesso a tutte le organizzazioni e l'autorizzazione a invitare e rimuovere utenti.",
         "otherOrgMember": "Questa persona è già membro di un'altra delle tue organizzazioni. Un account può appartenere a una sola organizzazione: rimuovila prima da lì oppure invita un altro indirizzo email.",
         "alreadyMember": "Questa persona è già membro di questa organizzazione.",
         "outsideAccess": "Questa persona ha accesso anche al di fuori di questa organizzazione, ad esempio nel tuo team o in un'altra organizzazione. La modifica riguarda l'intero account, quindi non può essere fatta qui. Contatta l'assistenza.",

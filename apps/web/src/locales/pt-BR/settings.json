@@ -8192,6 +8192,65 @@
       "confirm": "Redefinir MFA"
     }
   },
+  "moveUserToOrg": {
+    "action": "Mover para organização…",
+    "actionFor": "Mover {{name}} para esta organização…",
+    "title": "Mover para organização",
+    "description": "{{person}} sai da sua equipe e passa a ser membro de uma organização.",
+    "descriptionTo": "{{person}} sai da sua equipe e passa a ser membro de {{orgName}}.",
+    "fields": {
+      "org": "Organização"
+    },
+    "placeholders": {
+      "org": "Escolha uma organização"
+    },
+    "noOrgs": "Nenhuma organização ativa",
+    "orgsError": "Não foi possível carregar as organizações.",
+    "rolesError": "Não foi possível carregar as funções da organização.",
+    "consequences": {
+      "heading": "O que muda para {{name}}",
+      "access": "A pessoa sai da sua equipe e perde o acesso a todas as outras organizações. A partir daí, trabalha somente em {{orgName}}.",
+      "sessions": "Todas as sessões da pessoa são encerradas, inclusive as sessões remotas em andamento.",
+      "signIn": "A pessoa entra de novo com a mesma senha ou chave de acesso e o mesmo MFA.",
+      "signInSso": "{{orgName}} exige logon único, então a partir daí a pessoa entra pelo provedor da organização.",
+      "signInUnknown": "A pessoa entra de novo com a mesma senha ou chave de acesso, ou pelo provedor de {{orgName}}, se a organização exigir logon único.",
+      "apiKeys": "Todas as chaves de API que a própria pessoa criou, em qualquer uma das suas organizações, são revogadas.",
+      "servicePrincipalKeys": "As chaves de entidades de serviço das organizações que a pessoa criou continuam funcionando. Rotacione-as depois da mudança.",
+      "tickets": "Os chamados abertos de outras organizações deixam de estar atribuídos à pessoa.",
+      "noUndo": "Não há uma ação única que desfaça isso."
+    },
+    "keys": {
+      "heading": "Chaves de API ativas que a pessoa criou ({{total}})",
+      "note": "Esta lista não distingue as chaves que pertencem a uma entidade de serviço. Essas continuam funcionando; as outras são revogadas.",
+      "error": "Não foi possível carregar as chaves de API ativas que a pessoa criou, por isso elas não aparecem aqui."
+    },
+    "noFactor": "Esta mudança exige um app autenticador ou uma chave de acesso na sua própria conta, e ela não tem nenhum dos dois. Configure um e tente novamente.",
+    "submit": "Mover para organização",
+    "confirm": "Verificar e mover",
+    "moving": "Movendo…",
+    "success": "{{name}} agora é membro de {{orgName}}",
+    "error": "Não foi possível mover esta pessoa",
+    "outcomeUnknown": "O Breeze não recebeu uma resposta clara, então esta pessoa pode já ter sido movida. Confira a lista antes de tentar novamente.",
+    "links": {
+      "servicePrincipals": "Abrir entidades de serviço",
+      "sso": "Abrir configurações de logon único"
+    },
+    "refusals": {
+      "self": "Você não pode mover a si mesmo. Peça a outro administrador da sua equipe.",
+      "platformAdmin": "Esta pessoa é administradora da plataforma, e uma conta assim não pode pertencer a uma organização. Entre em contato com o suporte para remover esse acesso primeiro.",
+      "otherPartner": "Esta pessoa também pertence a outro parceiro, por isso não pode ser movida. Ela precisa sair do outro parceiro primeiro, ou você pode convidar outro endereço de e-mail para a organização.",
+      "partnerMismatch": "Esta conta pertence a outro parceiro e não pode ser movida. Entre em contato com o suporte ou convide outro endereço de e-mail para a organização.",
+      "hasOrgMembership": "Esta pessoa está na sua equipe e já é membro de uma organização, por isso não pode ser movida. No Breeze, nenhum dos dois vínculos pode ser removido enquanto o outro existir: entre em contato com o suporte.",
+      "ownsServicePrincipals": "Esta pessoa é dona de entidades de serviço ativas, e as chaves delas deixariam de funcionar depois da mudança. Desabilite cada uma primeiro. Depois que a pessoa dona sai da equipe, uma entidade de serviço desabilitada não pode ser habilitada de novo, então planeje uma substituta.",
+      "notActive": "Só uma conta ativa pode ser movida. Se esta pessoa ainda não aceitou o convite, remova-a da sua equipe e convide-a para a organização. Uma conta desabilitada precisa ser habilitada primeiro.",
+      "noSignIn": "Esta pessoa não tem senha e a organização não tem um provedor de logon único ativo, então ela não conseguiria entrar depois da mudança. Configure primeiro o logon único da organização.",
+      "outranked": "A função desta pessoa na sua equipe está acima da sua. Peça a alguém com essa função, ou uma superior, que faça a mudança.",
+      "notFound": "Esta pessoa não está mais na sua equipe, ou você não tem mais acesso à organização. Confira a lista e abra esta janela novamente.",
+      "choiceUnavailable": "A função ou um dos locais não pode mais ser usado nesta organização. Escolha de novo.",
+      "roleAboveYours": "Esta função tem permissões que a sua não tem, por isso você não pode atribuí-la. Escolha outra.",
+      "changed": "Ninguém foi movido. Esta pessoa ou o seu próprio acesso mudou durante a operação, ou a organização está suspensa. Confira a lista e tente novamente."
+    }
+  },
   "tenantVariablesPage": {
     "orgOwnedNote": "As variáveis de cada organização são listadas na respectiva organização.",
     "title": "Variáveis",

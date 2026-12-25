@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { Fragment, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -69,6 +69,8 @@ type UserListProps = {
   onRemove?: (user: User) => void;
   onResendInvite?: (user: User) => void;
   onResetMfa?: (user: User) => void;
+  /** #12683 — partner staff only: moves the person into one of the organizations. */
+  onMoveToOrg?: (user: User) => void;
   /** What the edit action is called where it changes one thing only. Defaults to Edit. */
   editLabel?: string;
   /** Whether a row links to the user's mobile devices. Default: true */
@@ -119,6 +121,7 @@ export default function UserList({
   onRemove,
   onResendInvite,
   onResetMfa,
+  onMoveToOrg,
   editLabel,
   linkDevices = true,
   highlightedUserId,
@@ -202,6 +205,7 @@ export default function UserList({
       ...(onResetMfa && !isSelf && (user.mfaProtected ?? user.mfaEnabled)
         ? [button('reset-mfa', t('userList.actions.resetMfa'), onResetMfa)]
         : []),
+      ...(onMoveToOrg && !isSelf ? [button('move-to-org', t('moveUserToOrg.action'), onMoveToOrg)] : []),
       ...(onRemove && !isSelf ? [button('remove', t('common:actions.remove'), onRemove, 'text-destructive')] : []),
     ];
   };
@@ -316,12 +320,13 @@ export default function UserList({
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{user.lastLogin}</td>
                 <td className="px-4 py-3 text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    {rowActions(user).map(({ key, node }, index) => (
-                      <Fragment key={key}>
-                        {index > 0 && <span className="text-muted-foreground">|</span>}
+                  <div className={cn('flex items-center justify-end gap-2', onMoveToOrg && 'flex-wrap')}>
+                    {rowActions(user).map(({ key, node }, index, { length }) => (
+                      // The separator stays with the action before it when the row wraps.
+                      <span key={key} className="inline-flex items-center gap-2">
                         {node}
-                      </Fragment>
+                        {index < length - 1 && <span className="text-muted-foreground">|</span>}
+                      </span>
                     ))}
                   </div>
                 </td>

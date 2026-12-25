@@ -67,7 +67,7 @@
         "message": "Cela supprime tous les seconds facteurs de {{person}}. Toutes ses sessions sont fermées, la connexion se fera avec le seul mot de passe et la MFA devra être reconfigurée."
       },
       "refusals": {
-        "partnerMember": "Cette personne fait partie de votre équipe, et un membre de l’équipe ne peut pas être aussi membre d’une organisation. Pour l’inviter ici, retirez-la d’abord de votre équipe dans Paramètres > Utilisateurs. Si elle n’a aucun autre accès, son mot de passe et son MFA seront aussi effacés.",
+        "partnerMember": "Cette personne fait partie de votre équipe, et un membre de l’équipe ne peut pas être aussi membre d’une organisation. Pour l’amener ici, utilisez « Déplacer vers l’organisation… », proposé ci-dessous ou sur sa ligne dans Paramètres > Utilisateurs. Il faut avoir accès à toutes les organisations et l’autorisation d’inviter et de retirer des utilisateurs.",
         "otherOrgMember": "Cette personne est déjà membre d’une autre de vos organisations. Un compte ne peut appartenir qu’à une seule organisation : retirez-la d’abord de l’autre, ou invitez une autre adresse courriel.",
         "alreadyMember": "Cette personne est déjà membre de cette organisation.",
         "outsideAccess": "Cette personne a aussi accès en dehors de cette organisation, par exemple dans votre équipe ou dans une autre organisation. La modification touche tout son compte et ne peut donc pas être faite ici. Communiquez avec le soutien.",

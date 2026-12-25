@@ -8182,6 +8182,65 @@
       "confirm": "Réinitialiser MFA"
     }
   },
+  "moveUserToOrg": {
+    "action": "Déplacer vers l’organisation…",
+    "actionFor": "Déplacer {{name}} vers cette organisation…",
+    "title": "Déplacer vers l’organisation",
+    "description": "{{person}} quitte votre équipe et devient membre d’une organisation.",
+    "descriptionTo": "{{person}} quitte votre équipe et devient membre de {{orgName}}.",
+    "fields": {
+      "org": "Organisation"
+    },
+    "placeholders": {
+      "org": "Choisissez une organisation"
+    },
+    "noOrgs": "Aucune organisation active",
+    "orgsError": "Impossible de charger les organisations.",
+    "rolesError": "Impossible de charger les rôles de l’organisation.",
+    "consequences": {
+      "heading": "Ce qui change pour {{name}}",
+      "access": "Cette personne quitte votre équipe et perd l’accès à toutes les autres organisations. Elle travaille ensuite uniquement dans {{orgName}}.",
+      "sessions": "Toutes ses sessions sont fermées, y compris ses sessions à distance en cours.",
+      "signIn": "Elle se reconnecte avec le même mot de passe ou la même clé d’accès et la même MFA.",
+      "signInSso": "{{orgName}} impose la connexion unique : cette personne se connecte ensuite par le fournisseur de l’organisation.",
+      "signInUnknown": "Elle se reconnecte avec le même mot de passe ou la même clé d’accès, ou par le fournisseur de {{orgName}} si l’organisation impose la connexion unique.",
+      "apiKeys": "Toutes les clés API que cette personne a créées elle-même, dans n’importe laquelle de vos organisations, sont révoquées.",
+      "servicePrincipalKeys": "Les clés de principaux de service des organisations qu’elle a créées continuent de fonctionner. Renouvelez-les après le déplacement.",
+      "tickets": "Les billets ouverts des autres organisations ne lui sont plus attribués.",
+      "noUndo": "Aucune action unique ne permet d’annuler ce déplacement."
+    },
+    "keys": {
+      "heading": "Clés API actives créées par cette personne ({{total}})",
+      "note": "Cette liste n’indique pas quelles clés appartiennent à un principal de service. Celles-ci continuent de fonctionner ; les autres sont révoquées.",
+      "error": "Impossible de charger les clés API actives créées par cette personne : elles ne figurent donc pas ici."
+    },
+    "noFactor": "Ce déplacement exige une application d’authentification ou une clé d’accès sur votre propre compte, qui n’a ni l’une ni l’autre. Configurez-en une, puis réessayez.",
+    "submit": "Déplacer vers l’organisation",
+    "confirm": "Vérifier et déplacer",
+    "moving": "Déplacement…",
+    "success": "{{name}} est maintenant membre de {{orgName}}",
+    "error": "Impossible de déplacer cette personne",
+    "outcomeUnknown": "Breeze n’a pas reçu de réponse claire : cette personne a peut-être déjà été déplacée. Vérifiez la liste avant de réessayer.",
+    "links": {
+      "servicePrincipals": "Ouvrir les principaux de service",
+      "sso": "Ouvrir les paramètres de connexion unique"
+    },
+    "refusals": {
+      "self": "Vous ne pouvez pas vous déplacer vous-même. Demandez-le à un autre administrateur de votre équipe.",
+      "platformAdmin": "Cette personne est administrateur de la plateforme, et un tel compte ne peut pas appartenir à une organisation. Communiquez avec le soutien pour faire d’abord retirer cet accès.",
+      "otherPartner": "Cette personne appartient aussi à un autre partenaire et ne peut donc pas être déplacée. Elle doit d’abord quitter l’autre partenaire, ou vous pouvez inviter une autre adresse courriel dans l’organisation.",
+      "partnerMismatch": "Ce compte relève d’un autre partenaire et ne peut pas être déplacé. Communiquez avec le soutien, ou invitez une autre adresse courriel dans l’organisation.",
+      "hasOrgMembership": "Cette personne fait partie de votre équipe et est déjà membre d’une organisation : elle ne peut donc pas être déplacée. Dans Breeze, aucune des deux appartenances ne peut être retirée tant que l’autre existe. Communiquez avec le soutien.",
+      "ownsServicePrincipals": "Cette personne possède des principaux de service actifs, dont les clés cesseraient de fonctionner après le déplacement. Désactivez d’abord chacun d’eux. Une fois que cette personne a quitté l’équipe, un principal de service désactivé ne peut plus être réactivé : prévoyez un remplacement.",
+      "notActive": "Seul un compte actif peut être déplacé. Si cette personne n’a pas encore accepté l’invitation, retirez-la de votre équipe et invitez-la plutôt dans l’organisation. Un compte désactivé doit d’abord être réactivé.",
+      "noSignIn": "Cette personne n’a pas de mot de passe et l’organisation n’a aucun fournisseur de connexion unique actif : elle ne pourrait pas se connecter après le déplacement. Configurez d’abord la connexion unique de l’organisation.",
+      "outranked": "Le rôle de cette personne dans votre équipe est supérieur au vôtre. Demandez à quelqu’un ayant ce rôle ou un rôle supérieur de la déplacer.",
+      "notFound": "Cette personne ne fait plus partie de votre équipe, ou vous n’avez plus accès à l’organisation. Vérifiez la liste et ouvrez de nouveau cette fenêtre.",
+      "choiceUnavailable": "Le rôle ou l’un des sites ne peut plus être utilisé dans cette organisation. Faites un nouveau choix.",
+      "roleAboveYours": "Ce rôle comporte des autorisations que le vôtre n’a pas. Vous ne pouvez donc pas l’attribuer. Choisissez-en un autre.",
+      "changed": "Personne n’a été déplacé. Cette personne ou votre propre accès a changé pendant l’opération, ou l’organisation est suspendue. Vérifiez la liste et réessayez."
+    }
+  },
   "stepUpPrompt": {
     "youWillConfirmWithYourPasskey": "Vous confirmerez avec votre clé d'accès (Touch ID / Windows Hello) lors de l'enregistrement.",
     "authenticatorCode": "Code d'authentification",

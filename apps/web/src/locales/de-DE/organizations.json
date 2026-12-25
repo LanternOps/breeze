@@ -67,7 +67,7 @@
         "message": "Dies entfernt alle zweiten Faktoren von {{person}}. Die Person wird überall abgemeldet, meldet sich nur mit dem Passwort an und muss MFA erneut einrichten."
       },
       "refusals": {
-        "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Entfernen Sie die Person zuerst unter Einstellungen > Benutzer aus Ihrem Team, um sie hier einzuladen. Hat die Person keinen anderen Zugriff, werden dabei auch ihr Passwort und ihre MFA gelöscht.",
+        "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Um sie hierher zu holen, verwenden Sie „In Organisation verschieben…“, unten angeboten oder in der Zeile der Person unter Einstellungen > Benutzer. Dafür brauchen Sie Zugriff auf alle Organisationen und die Berechtigung, Benutzer einzuladen und zu entfernen.",
         "otherOrgMember": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen. Ein Konto kann nur zu einer Organisation gehören: Entfernen Sie die Person zuerst dort oder laden Sie eine andere E-Mail-Adresse ein.",
         "alreadyMember": "Diese Person ist bereits Mitglied dieser Organisation.",
         "outsideAccess": "Diese Person hat auch außerhalb dieser Organisation Zugriff, zum Beispiel in Ihrem Team oder in einer anderen Organisation. Die Änderung betrifft das gesamte Konto und ist deshalb hier nicht möglich. Wenden Sie sich an den Support.",
