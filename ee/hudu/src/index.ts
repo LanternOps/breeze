@@ -35,30 +35,18 @@ function rowsOf(res: unknown): Array<Record<string, unknown>> {
   return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
 }
 
-/** Sync one org's Hudu companies (metadata mirror). Shared by the manual
- *  route and the hourly job. Throws on missing connection. */
+function orgIdOf(c: { get: (key: string) => unknown }): string {
+  return (c.get('auth') as { orgId: string }).orgId;
+}
+
+/** One sync per org: companies (metadata mirror) + articles (KB),
+ *  password metadata, assets, procedures. Shared by the manual route
+ *  and the hourly job. Throws on missing connection. Secrets are NEVER
+ *  cached — values fetched on demand via /passwords/:id/reveal. */
 async function runHuduSync(
   context: ExtensionRuntimeContext,
   orgId: string,
-): Promise<{ ok: boolean; companies_seen: number }> {
-  const connRows = rowsOf(await context.db.execute(sql`SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = ${orgId}`));
-  const conn = connRows[0] as { base_url: string; api_key_encrypted: string | null } | undefined;
-  if (!conn) throw new Error('no connection');
-  const apiKey = conn.api_key_encrypted ? context.secrets.decryptForColumn('hudu_connections', 'api_key_encrypted', conn.api_key_encrypted) : '';
-  const companies = ((await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as { companies?: Array<Record<string, unknown>> }).companies ?? [];
-  for (const co of companies) {
-    await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()`);
-  }
-  await context.db.execute(sql`INSERT INTO hudu_sync_runs (org_id, kind, companies_seen) VALUES (${orgId}, 'companies', ${companies.length})`);
-  return { ok: true, companies_seen: companies.length };
-}
-
-/** Deep sync: Hudu articles (KB), password metadata, assets, procedures.
- *  Secrets are NEVER cached — values fetched on demand via /passwords/:id/reveal. */
-async function runHuduDeepSync(
-  context: ExtensionRuntimeContext,
-  orgId: string,
-): Promise<{ ok: boolean; articles: number; passwords: number; assets: number; procedures: number }> {
+): Promise<{ ok: boolean; companies: number; articles: number; passwords: number; assets: number; procedures: number }> {
   const connRows = rowsOf(await context.db.execute(sql`SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = ${orgId}`));
   const conn = connRows[0] as { base_url: string; api_key_encrypted: string | null } | undefined;
   if (!conn) throw new Error('no connection');
@@ -68,6 +56,11 @@ async function runHuduDeepSync(
     const data = res as { [k: string]: unknown };
     return Array.isArray(data[key]) ? (data[key] as Array<Record<string, unknown>>) : [];
   };
+
+  const companies = unwrap(await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey), 'companies');
+  for (const co of companies) {
+    await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()`);
+  }
 
   const articles = unwrap(await fetchJson(huduUrl(conn.base_url, '/articles'), apiKey), 'articles');
   for (const a of articles) {
@@ -99,23 +92,23 @@ async function runHuduDeepSync(
       ON CONFLICT (org_id, hudu_procedure_id) DO UPDATE SET name = EXCLUDED.name, company_id = EXCLUDED.company_id, archived = EXCLUDED.archived, updated_at = now()`);
   }
 
-  await context.db.execute(sql`INSERT INTO hudu_sync_runs (org_id, kind, docs_imported, passwords_imported) VALUES (${orgId}, 'full', ${articles.length}, ${passwords.length})`);
-  context.log('info', `hudu deep sync: ${articles.length} articles, ${passwords.length} passwords, ${assets.length} assets, ${procedures.length} procedures`);
-  return { ok: true, articles: articles.length, passwords: passwords.length, assets: assets.length, procedures: procedures.length };
+  await context.db.execute(sql`INSERT INTO hudu_sync_runs (org_id, kind, companies_seen, docs_imported, passwords_imported) VALUES (${orgId}, 'full', ${companies.length}, ${articles.length}, ${passwords.length})`);
+  context.log('info', `hudu sync: ${companies.length} companies, ${articles.length} articles, ${passwords.length} passwords, ${assets.length} assets, ${procedures.length} procedures`);
+  return { ok: true, companies: companies.length, articles: articles.length, passwords: passwords.length, assets: assets.length, procedures: procedures.length };
 }
 
 function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
 
   app.get('/connection', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT org_id, base_url, status FROM hudu_connections WHERE org_id = ${orgId}`));
     return c.json(rows);
   });
 
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const encrypted = context.secrets.encryptForColumn('hudu_connections', 'api_key_encrypted', body.apiKey);
     await context.db.execute(sql`INSERT INTO hudu_connections (org_id, base_url, api_key_encrypted, sync_interval_minutes)
        VALUES (${orgId}, ${body.baseUrl}, ${encrypted}, ${body.syncIntervalMinutes})
@@ -133,42 +126,37 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.get('/docs', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_doc_id, name, company_id FROM hudu_doc_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
   app.get('/passwords', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_password_id, name, username, url FROM hudu_password_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
   app.post('/sync', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     return c.json(await runHuduSync(context, orgId));
   });
 
-  app.post('/sync/deep', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
-    return c.json(await runHuduDeepSync(context, orgId));
-  });
-
   app.get('/assets', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_asset_id, name, company_id, archived, updated_at FROM hudu_asset_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
   app.get('/procedures', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_procedure_id, name, company_id, archived, updated_at FROM hudu_procedure_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
   /** Reveal one password on demand (never cached): fetch from Hudu live. */
   app.get('/passwords/:id/reveal', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const id = c.req.param('id');
     const connRows = rowsOf(await context.db.execute(sql`SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = ${orgId}`));
     const conn = connRows[0] as { base_url: string; api_key_encrypted: string | null } | undefined;
@@ -203,20 +191,6 @@ const huduExtension: BreezeExtensionV1 = {
             await runHuduSync(context, row.org_id as string);
           } catch (err) {
             context.log('warn', `hudu-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      },
-    });
-    registrar.registerJob({
-      name: 'hudu-deep-sync',
-      cron: '0 * * * *',
-      handler: async () => {
-        const rows = rowsOf(await context.db.execute(sql`SELECT org_id FROM hudu_connections WHERE status = 'active'`));
-        for (const row of rows) {
-          try {
-            await runHuduDeepSync(context, row.org_id as string);
-          } catch (err) {
-            context.log('warn', `hudu-deep-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       },

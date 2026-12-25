@@ -12,11 +12,11 @@ import { z } from 'zod';
  * CIPP-API at {base_url}/api/<Name> maps each path onto a PowerShell
  * entrypoint (case-sensitive).
  *
- * Sync reads CIPP-API tenants/users, writes them into Breeze contacts
- * (via contact_external_links, system='cipp') with rich fields,
- * filtered to licensed or privileged users (active or inactive).
- * Tech controls post to /api/<command>. Cadence: separate, definable,
- * default 1h.
+ * One sync per org: ListTenants -> per tenant ListUsers + ListMFAUsers
+ * (import licensed or privileged users into Breeze contacts, active or
+ * inactive) + deep data (groups, licenses, devices, MFA) upserted into
+ * the cipp_* tables. Tech controls post to /api/<command>.
+ * Cadence: one hourly job.
  */
 
 const connectionBody = z.object({
@@ -26,7 +26,7 @@ const connectionBody = z.object({
   tenantId: z.string().min(1),
   apiScope: z.string().min(1),
   syncIntervalMinutes: z.number().int().min(10).max(1440).default(60),
-  importFilter: z.object({ licensed: z.boolean().default(true), privileged: z.boolean().default(true) }).default({}),
+  importFilter: z.object({ licensed: z.boolean().default(true), privileged: z.boolean().default(true) }).default({ licensed: true, privileged: true }),
 });
 
 type CippConnection = {
@@ -35,7 +35,7 @@ type CippConnection = {
   client_secret_encrypted: string | null;
   tenant_id: string | null;
   api_scope: string | null;
-  import_filter: { licensed: boolean; privileged: boolean };
+  import_filter: { licensed: boolean; privileged: boolean } | null;
 };
 
 // In-memory bearer-token cache: tenant_id -> { token, expiresAt }.
@@ -83,39 +83,77 @@ function rowsOf(res: unknown): Array<Record<string, unknown>> {
   return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
 }
 
+/** Fetch a CIPP list, tolerating 500 (CIPP returns 500 on empty result sets for some tenants). */
+async function fetchCippList(conn: { base_url: string }, path: string, token: string): Promise<Array<Record<string, unknown>>> {
+  try {
+    return (await fetchJson(cippUrl(conn.base_url, path), token)) as Array<Record<string, unknown>>;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes(' -> 500')) return [];
+    throw err;
+  }
+}
+
 async function fetchConnection(context: ExtensionRuntimeContext, orgId: string): Promise<CippConnection | null> {
   const rows = rowsOf(await context.db.execute(sql`SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = ${orgId}`));
   return (rows[0] as CippConnection) ?? null;
 }
 
-/** Sync one org's CIPP tenants + users. Shared by the manual route and
- *  the hourly job. Throws on missing connection. */
+function orgIdOf(c: { get: (key: string) => unknown }): string {
+  return (c.get('auth') as { orgId: string }).orgId;
+}
+
+function tenantFilterOf(t: Record<string, unknown>): { domain: string; tenantId: string } {
+  return {
+    domain: String(t.defaultDomainName ?? t.initialDomainName ?? ''),
+    tenantId: String(t.customerId ?? t.RowKey ?? ''),
+  };
+}
+
+function toIso(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** One sync per org: users (licensed | privileged) + deep data, per tenant. */
 async function runCippSync(
   context: ExtensionRuntimeContext,
   orgId: string,
-): Promise<{ ok: boolean; tenants_seen: number; users_seen: number; users_imported: number }> {
+): Promise<{ ok: boolean; tenants_seen: number; users_seen: number; users_imported: number; groups: number; licenses: number; devices: number; mfa: number }> {
   const conn = await fetchConnection(context, orgId);
   if (!conn) throw new Error('no connection');
   const token = await getCippToken(context, conn);
+  const filter = conn.import_filter ?? { licensed: true, privileged: true };
 
   const tenants = (await fetchJson(cippUrl(conn.base_url, '/api/ListTenants'), token)) as Array<Record<string, unknown>>;
-  let usersSeen = 0;
-  let usersImported = 0;
+  let usersSeen = 0, usersImported = 0, groups = 0, licenses = 0, devices = 0, mfa = 0;
+
   for (const t of tenants) {
-    const domain = String(t.defaultDomainName ?? t.initialDomainName ?? '');
-    const tenantId = String(t.customerId ?? t.RowKey ?? '');
+    const { domain, tenantId } = tenantFilterOf(t);
     if (!domain && !tenantId) continue;
-    const filter = domain || tenantId;
-    const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
-    const mfa = (await fetchJson(cippUrl(conn.base_url, `/api/ListMFAUsers?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
+    const filterParam = domain || tenantId;
+    const q = `tenantFilter=${encodeURIComponent(filterParam)}`;
+
+    // MFA once per tenant: drives the privileged flag and the mfa table.
+    const mfaRows = await fetchCippList(conn, `/api/ListMFAUsers?${q}`, token);
     const adminUpns = new Set(
-      mfa.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
+      mfaRows.filter((m) => m.IsAdmin === true || m.isAdmin === true).map((m) => String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '').toLowerCase()),
     );
+    for (const m of mfaRows) {
+      mfa += 1;
+      await context.db.execute(sql`INSERT INTO cipp_mfa (org_id, tenant_id, upn, display_name, mfa_enabled, is_admin, methods)
+        VALUES (${orgId}, ${tenantId}, ${String(m.UPN ?? m.upn ?? m.userPrincipalName ?? '')}, ${m.DisplayName ? String(m.DisplayName) : null},
+          ${m.MFARegistration === true}, ${m.isAdmin === true || m.IsAdmin === true}, ${JSON.stringify(Array.isArray(m.MFAMethods) ? m.MFAMethods : [])})
+        ON CONFLICT (org_id, tenant_id, upn) DO UPDATE SET display_name = EXCLUDED.display_name, mfa_enabled = EXCLUDED.mfa_enabled,
+          is_admin = EXCLUDED.is_admin, methods = EXCLUDED.methods, synced_at = now()`);
+    }
+
+    const users = (await fetchJson(cippUrl(conn.base_url, `/api/ListUsers?${q}`), token)) as Array<Record<string, unknown>>;
     for (const u of users) {
       usersSeen += 1;
       const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
       const privileged = adminUpns.has(String(u.userPrincipalName ?? '').toLowerCase());
-      const keep = (conn.import_filter.licensed && licensed) || (conn.import_filter.privileged && privileged);
+      const keep = (filter.licensed && licensed) || (filter.privileged && privileged);
       if (!keep) continue;
       usersImported += 1;
       const upn = String(u.userPrincipalName ?? '');
@@ -151,50 +189,19 @@ async function runCippSync(
         }
       }
     }
-    await context.db.execute(sql`INSERT INTO cipp_tenant_links (org_id, tenant_id, tenant_domain) VALUES (${orgId}, ${tenantId}, ${domain || null}) ON CONFLICT (org_id, tenant_id) DO UPDATE SET tenant_domain = EXCLUDED.tenant_domain, updated_at = now()`);
-  }
-  await context.db.execute(sql`INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES (${orgId}, 'users', ${usersImported})`);
-  context.log('info', `cipp sync: ${tenants.length} tenants, ${usersImported}/${usersSeen} users (licensed|privileged)`);
-  return { ok: true, tenants_seen: tenants.length, users_seen: usersSeen, users_imported: usersImported };
-}
 
-/** Fetch a CIPP list, tolerating 500 (CIPP returns 500 on empty result sets for some tenants). */
-async function fetchCippList(conn: { base_url: string }, path: string, token: string): Promise<Array<Record<string, unknown>>> {
-  try {
-    return (await fetchJson(cippUrl(conn.base_url, path), token)) as Array<Record<string, unknown>>;
-  } catch (err) {
-    if (err instanceof Error && err.message.includes(' -> 500')) return [];
-    throw err;
-  }
-}
-
-/** Deep sync: per tenant, pull groups / licenses / devices / MFA and upsert.
- *  Shared by the manual route and the hourly job. */
-async function runCippDeepSync(
-  context: ExtensionRuntimeContext,
-  orgId: string,
-): Promise<{ ok: boolean; groups: number; licenses: number; devices: number; mfa: number }> {
-  const conn = await fetchConnection(context, orgId);
-  if (!conn) throw new Error('no connection');
-  const token = await getCippToken(context, conn);
-  const tenants = (await fetchJson(cippUrl(conn.base_url, '/api/ListTenants'), token)) as Array<Record<string, unknown>>;
-  let groups = 0, licenses = 0, devices = 0, mfa = 0;
-  for (const t of tenants) {
-    const domain = String(t.defaultDomainName ?? t.initialDomainName ?? '');
-    const tenantId = String(t.customerId ?? t.RowKey ?? '');
-    if (!domain && !tenantId) continue;
-    const filter = domain || tenantId;
-    const gs = await fetchCippList(conn, `/api/ListGroups?tenantFilter=${encodeURIComponent(filter)}`, token);
+    const gs = await fetchCippList(conn, `/api/ListGroups?${q}`, token);
     for (const g of gs) {
       groups += 1;
       await context.db.execute(sql`INSERT INTO cipp_groups (org_id, tenant_id, group_id, display_name, description, group_types, visibility, membership_rule, created_on, updated_on)
         VALUES (${orgId}, ${tenantId}, ${String(g.id ?? '')}, ${String(g.displayName ?? '')}, ${g.description ? String(g.description) : null},
           ${JSON.stringify(Array.isArray(g.groupTypes) ? g.groupTypes : [])}, ${g.visibility ? String(g.visibility) : null},
-          ${g.membershipRule ? String(g.membershipRule) : null}, ${g.createdDateTime ? new Date(String(g.createdDateTime)).toISOString() : null}, null)
+          ${g.membershipRule ? String(g.membershipRule) : null}, ${toIso(g.createdDateTime)}, null)
         ON CONFLICT (org_id, tenant_id, group_id) DO UPDATE SET display_name = EXCLUDED.display_name, description = EXCLUDED.description,
           group_types = EXCLUDED.group_types, visibility = EXCLUDED.visibility, membership_rule = EXCLUDED.membership_rule, synced_at = now()`);
     }
-    const ls = await fetchCippList(conn, `/api/ListLicenses?tenantFilter=${encodeURIComponent(filter)}`, token);
+
+    const ls = await fetchCippList(conn, `/api/ListLicenses?${q}`, token);
     for (const l of ls) {
       licenses += 1;
       await context.db.execute(sql`INSERT INTO cipp_licenses (org_id, tenant_id, sku, consumed, available, prepaid, state)
@@ -203,43 +210,39 @@ async function runCippDeepSync(
         ON CONFLICT (org_id, tenant_id, sku) DO UPDATE SET consumed = EXCLUDED.consumed, available = EXCLUDED.available,
           prepaid = EXCLUDED.prepaid, state = EXCLUDED.state, synced_at = now()`);
     }
-    const ds = await fetchCippList(conn, `/api/ListDevices?tenantFilter=${encodeURIComponent(filter)}`, token);
+
+    const ds = await fetchCippList(conn, `/api/ListDevices?${q}`, token);
     for (const d of ds) {
       devices += 1;
       await context.db.execute(sql`INSERT INTO cipp_devices (org_id, tenant_id, device_id, display_name, operating_system, trust_type, compliance_state, enrollment_date, azure_ad_device_id)
         VALUES (${orgId}, ${tenantId}, ${String(d.id ?? '')}, ${String(d.deviceName ?? '')}, ${d.operatingSystem ? String(d.operatingSystem) : null},
           ${d.trustType ? String(d.trustType) : null}, ${d.complianceState ? String(d.complianceState) : null},
-          ${d.enrolledDateTime ? new Date(String(d.enrolledDateTime)).toISOString() : null}, ${d.azureADDeviceId ? String(d.azureADDeviceId) : null})
+          ${toIso(d.enrolledDateTime)}, ${d.azureADDeviceId ? String(d.azureADDeviceId) : null})
         ON CONFLICT (org_id, tenant_id, device_id) DO UPDATE SET display_name = EXCLUDED.display_name,
           operating_system = EXCLUDED.operating_system, trust_type = EXCLUDED.trust_type, compliance_state = EXCLUDED.compliance_state,
           enrollment_date = EXCLUDED.enrollment_date, azure_ad_device_id = EXCLUDED.azure_ad_device_id, synced_at = now()`);
     }
-    const ms = await fetchCippList(conn, `/api/ListMFAUsers?tenantFilter=${encodeURIComponent(filter)}`, token);
-    for (const m of ms) {
-      mfa += 1;
-      await context.db.execute(sql`INSERT INTO cipp_mfa (org_id, tenant_id, upn, display_name, mfa_enabled, is_admin, methods)
-        VALUES (${orgId}, ${tenantId}, ${String(m.UPN ?? '')}, ${m.DisplayName ? String(m.DisplayName) : null},
-          ${m.MFARegistration === true}, ${m.isAdmin === true || m.IsAdmin === true}, ${JSON.stringify(Array.isArray(m.MFAMethods) ? m.MFAMethods : [])})
-        ON CONFLICT (org_id, tenant_id, upn) DO UPDATE SET display_name = EXCLUDED.display_name, mfa_enabled = EXCLUDED.mfa_enabled,
-          is_admin = EXCLUDED.is_admin, methods = EXCLUDED.methods, synced_at = now()`);
-    }
+
+    await context.db.execute(sql`INSERT INTO cipp_tenant_links (org_id, tenant_id, tenant_domain) VALUES (${orgId}, ${tenantId}, ${domain || null}) ON CONFLICT (org_id, tenant_id) DO UPDATE SET tenant_domain = EXCLUDED.tenant_domain, updated_at = now()`);
   }
-  context.log('info', `cipp deep sync: ${groups} groups, ${licenses} licenses, ${devices} devices, ${mfa} mfa`);
-  return { ok: true, groups, licenses, devices, mfa };
+
+  await context.db.execute(sql`INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES (${orgId}, 'full', ${usersImported})`);
+  context.log('info', `cipp sync: ${tenants.length} tenants, ${usersImported}/${usersSeen} users (licensed|privileged), ${groups} groups, ${licenses} licenses, ${devices} devices, ${mfa} mfa`);
+  return { ok: true, tenants_seen: tenants.length, users_seen: usersSeen, users_imported: usersImported, groups, licenses, devices, mfa };
 }
 
 function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
 
   app.get('/connection', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT org_id, base_url, status FROM cipp_connections WHERE org_id = ${orgId}`));
     return c.json(rows);
   });
 
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const encrypted = context.secrets.encryptForColumn('cipp_connections', 'client_secret_encrypted', body.clientSecret);
     await context.db.execute(sql`INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, import_filter)
        VALUES (${orgId}, ${body.baseUrl}, ${body.clientId}, ${encrypted}, ${body.tenantId}, ${body.apiScope}, ${body.syncIntervalMinutes}, ${JSON.stringify(body.importFilter)})
@@ -267,45 +270,40 @@ function createRoutes(context: ExtensionRuntimeContext) {
   });
 
   app.post('/sync', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     return c.json(await runCippSync(context, orgId));
   });
 
-  app.post('/sync/deep', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
-    return c.json(await runCippDeepSync(context, orgId));
-  });
-
   app.get('/groups', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const tenantId = c.req.query('tenant_id') ?? '';
     const rows = rowsOf(await context.db.execute(sql`SELECT tenant_id, group_id, display_name, description, group_types, visibility, membership_rule, created_on, synced_at FROM cipp_groups WHERE org_id = ${orgId} ${tenantId ? sql`AND tenant_id = ${tenantId}` : sql``} ORDER BY display_name LIMIT 500`));
     return c.json(rows);
   });
 
   app.get('/licenses', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const tenantId = c.req.query('tenant_id') ?? '';
     const rows = rowsOf(await context.db.execute(sql`SELECT tenant_id, sku, consumed, available, prepaid, state, synced_at FROM cipp_licenses WHERE org_id = ${orgId} ${tenantId ? sql`AND tenant_id = ${tenantId}` : sql``} ORDER BY sku LIMIT 500`));
     return c.json(rows);
   });
 
   app.get('/devices', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const tenantId = c.req.query('tenant_id') ?? '';
     const rows = rowsOf(await context.db.execute(sql`SELECT tenant_id, device_id, display_name, operating_system, trust_type, compliance_state, enrollment_date, azure_ad_device_id, synced_at FROM cipp_devices WHERE org_id = ${orgId} ${tenantId ? sql`AND tenant_id = ${tenantId}` : sql``} ORDER BY display_name LIMIT 500`));
     return c.json(rows);
   });
 
   app.get('/mfa', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const tenantId = c.req.query('tenant_id') ?? '';
     const rows = rowsOf(await context.db.execute(sql`SELECT tenant_id, upn, display_name, mfa_enabled, is_admin, methods, synced_at FROM cipp_mfa WHERE org_id = ${orgId} ${tenantId ? sql`AND tenant_id = ${tenantId}` : sql``} ORDER BY upn LIMIT 500`));
     return c.json(rows);
   });
 
   app.get('/controls', async (c) => {
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT id, tenant_id, command, params, status, result, created_at FROM cipp_tech_commands WHERE org_id = ${orgId} ORDER BY created_at DESC LIMIT 100`));
     return c.json(rows);
   });
@@ -316,7 +314,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
       command: z.string().min(1),
       params: z.record(z.string(), z.unknown()).default({}),
     }).parse(await c.req.json());
-    const orgId = c.get('auth' as never).orgId as string;
+    const orgId = orgIdOf(c as never);
     const conn = await fetchConnection(context, orgId);
     if (!conn) return c.json({ error: 'no connection' }, 404);
     const tenantFilter = body.tenantFilter ?? String(body.params.tenantFilter ?? '');
@@ -347,20 +345,6 @@ const cippExtension: BreezeExtensionV1 = {
             await runCippSync(context, row.org_id as string);
           } catch (err) {
             context.log('warn', `cipp-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-      },
-    });
-    registrar.registerJob({
-      name: 'cipp-deep-sync',
-      cron: '0 * * * *',
-      handler: async () => {
-        const rows = rowsOf(await context.db.execute(sql`SELECT org_id FROM cipp_connections WHERE status = 'active'`));
-        for (const row of rows) {
-          try {
-            await runCippDeepSync(context, row.org_id as string);
-          } catch (err) {
-            context.log('warn', `cipp-deep-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       },
