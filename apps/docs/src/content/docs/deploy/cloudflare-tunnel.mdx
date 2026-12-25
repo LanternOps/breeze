@@ -242,7 +242,14 @@ The key constraint: agents connect from wherever your managed machines live (roa
 </Steps>
 
 <Aside type="caution">
-  Pages and endpoints meant for people and services outside your team are blocked too, until you add a bypass for the ones you use. They include the customer portal and its quote, invoice, autopay, agreement and trust links (`/portal/*`, `/api/v1/portal/*`, `/api/v1/quotes/public/*`, `/api/v1/invoices/public/*`, `/api/v1/autopay/public/*`, `/api/v1/agreements/public/*`, `/api/v1/trust/*`), and incoming webhooks (`/api/v1/automations/webhooks/*`, `/api/v1/webhooks/flows/*`, `/api/v1/webhooks/edr/*`, `/api/v1/webhooks/stripe/connect`, `/api/v1/webhooks/quickbooks`, `/api/v1/webhooks/xero`, `/api/v1/webhooks/tickets/email-inbound`, `/api/v1/webhooks/email-provider/resend`). The Quick Support page (`/quick`, `/api/v1/support/*`) and caller verification links (`/verify/*`, `/api/v1/verify/*`) are blocked as well, and those two pages also load the dashboard's assets (`/_astro/*`).
+  Pages and endpoints meant for people and services outside your team are blocked too, until you add a bypass for the ones you use:
+
+  - **Customer portal and its quote, invoice, autopay, agreement and trust links:** `/portal`, `/portal/*`, `/api/v1/portal/*`, `/api/v1/quotes/public/*`, `/api/v1/invoices/public/*`, `/api/v1/autopay/public/*`, `/api/v1/agreements/public/*`, `/api/v1/trust/*`
+  - **Incoming webhooks:** `/api/v1/automations/webhooks/*`, `/api/v1/webhooks/flows/*`, `/api/v1/webhooks/edr/*`, `/api/v1/huntress/webhook`, `/api/v1/webhooks/stripe/connect`, `/api/v1/webhooks/quickbooks`, `/api/v1/webhooks/xero`, `/api/v1/webhooks/tickets/email-inbound`, `/api/v1/webhooks/email-provider/resend`
+  - **Other services:** `/api/v1/scim/portal/v2/*` (portal user provisioning), `/api/v1/email/unsubscribe` (unsubscribe links), `/health` (external uptime monitors and the check in step 6 of Setup)
+  - **Quick Support page and caller verification links:** `/quick`, `/api/v1/support/*`, `/verify/*`, `/api/v1/verify/*`, plus the dashboard assets that both pages load: `/_astro/*`, `/theme-bootstrap.js`, `/same-page-history.js`
+
+  The Breeze mobile app is blocked as well. It uses the same API paths as the dashboard, so no narrow bypass covers it.
 </Aside>
 
 ### Plain IP filtering in Caddy instead
