@@ -13,12 +13,13 @@ import {
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
+import JobListNotice from './JobListNotice';
 import { fetchWithAuth } from '../../stores/auth';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { nameWithOrg } from '@/lib/nameWithOrg';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { NewRecordListsFailed, NewRecordOrgField } from '../shared/NewRecordOrgField';
-import { useJobLists } from './useJobLists';
+import { useJobLists, useStoredEntries } from './useJobLists';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { DeploymentTargetConfig } from '@breeze/shared';
@@ -106,7 +107,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   useEffect(() => setMounted(true), []);
 
   // A new job belongs to the organization in view when the page opened, or to the one chosen in the form.
-  const newOrg = useNewRecordOrg(getJwtClaims().scope === 'organization');
+  const jwt = useJwtClaims();
+  const newOrg = useNewRecordOrg(jwt.status === 'resolved' && jwt.claims.scope === 'organization');
   const [partnerOwned, setPartnerOwned] = useState(false);
   const orgUnset = isNew && !partnerOwned && newOrg.asks && newOrg.orgId === null;
   // Save was held because no organization is chosen.
@@ -115,6 +117,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // Whose sites, groups, scripts, software and channels the form offers; null is every organization's.
   const listOrg = !isNew ? undefined : partnerOwned ? null : newOrg.listOrg;
   const lists = useJobLists(listOrg);
+  const stored = (field: 'scriptId' | 'catalogId') =>
+    (defaultValues?.actions ?? []).flatMap((action) => action[field] || []);
+  const storedScripts = useStoredEntries('scripts', stored('scriptId'), { rows: lists.scripts, status: lists.paged.scripts.status }, listOrg);
+  const storedSoftware = useStoredEntries(
+    'softwareCatalog', stored('catalogId'), { rows: lists.softwareCatalog, status: lists.paged.softwareCatalog.status }, listOrg,
+  );
   const orgName = listOrg === null && organizations.length > 1
     ? (id: string) => organizations.find((org) => org.id === id)?.name
     : undefined;
@@ -212,6 +220,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const listsBlocked = isNew && !partnerOwned && newOrg.elsewhere
     && (lists.failed || channels.status === 'error' || targetReadFailed);
   const channelsLoaded = channels.status === 'success' && !channels.truncated;
+  // A user of one organization is not shown the channels of all organizations, which its jobs may still name.
+  const channelsComplete = channelsLoaded && jwt.status === 'resolved' && ['partner', 'system'].includes(jwt.claims.scope ?? '');
 
   useEffect(() => { void fetchAutomation(); }, [fetchAutomation]);
 
@@ -300,7 +310,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         }),
         parseSuccess: parseGroupTargetWarnings,
         errorFallback: t('automationEditPage.errors.save'),
-        successMessage: t('common:states.saved'),
+        successMessage: t('automationEditPage.saved', { name: values.name }),
         // #8599: the API names the offending groups/devices; put that behind a
         // sentence that says what is wrong rather than a bare id list.
         // PARTNER_GROUP_TARGET_UNSUPPORTED has an `errors:` text written for
@@ -465,9 +475,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           onPartnerOwnedChange={setPartnerOwned}
           onTargetReadFailedChange={setTargetReadFailed}
           targetReadKey={targetReadKey}
-          organizationField={isNew && mounted && newOrg.asks ? (
+          organizationField={isNew && mounted && newOrg.asks ? (askThenChange) => (
             <NewRecordOrgField
-              org={newOrg}
+              org={{ ...newOrg, choose: (id) => askThenChange(() => newOrg.choose(id)) }}
               id="automation-org"
               unsetMessage={orgUnsetHeld ? t('automationForm.scope.orgUnset') : null}
               selectRef={orgRef}
@@ -485,10 +495,35 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           scripts={nameWithOrg(lists.scripts, orgName)}
           notificationChannels={nameWithOrg(channels.data, orgName)}
           channelsLoaded={channelsLoaded}
+          channelsComplete={channelsComplete}
           channelsNotice={
             <ListLoadNotice list={channels} failedText={t('automationForm.channels.loadFailed')} testId="automation-channels" />
           }
           softwareCatalog={nameWithOrg(lists.softwareCatalog, orgName)}
+          actionLists={{
+            storedScripts,
+            storedSoftware,
+            scriptsLoaded: lists.paged.scripts.status === 'success' && !lists.paged.scripts.truncated,
+            softwareLoaded: lists.paged.softwareCatalog.status === 'success' && !lists.paged.softwareCatalog.truncated,
+            scriptsNotice: (
+              <JobListNotice
+                list={lists.paged.scripts}
+                shown={lists.scripts}
+                reload={lists.reload}
+                failedText={t('monitoring:editor.pickers.scriptsFailed')}
+                testId="automation-scripts"
+              />
+            ),
+            softwareNotice: (
+              <JobListNotice
+                list={lists.paged.softwareCatalog}
+                shown={lists.softwareCatalog}
+                reload={lists.reload}
+                failedText={t('monitoring:editor.pickers.softwareFailed')}
+                testId="automation-software"
+              />
+            ),
+          }}
         />
       )}
       {listsBlocked && !savedWarnings && (

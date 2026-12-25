@@ -61,7 +61,7 @@ A patch whose source published no severity, and that the agent cannot rate, is s
 | **`pending`** | Not yet reviewed; patch will not be deployed until approved |
 | **`approved`** | Cleared for deployment; eligible for inclusion in patch jobs |
 | **`rejected`** | Explicitly declined via `POST /patches/:id/decline` — will not be installed. Non-destructive; can be reversed by approving the patch at any time. |
-| **`deferred`** | Postponed until the `deferUntil` date; returns to `pending` automatically when that date is reached |
+| **`deferred`** | Postponed until the `deferUntil` date. Until then no ring approves the patch by itself. When the date is reached, the ring's own rules count again |
 
 ### Device Patch Status
 
@@ -90,6 +90,7 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Approved** | A technician approved the patch, either for all rings or for this device's ring. |
 | **Auto-approved** | The device's update ring approves the patch, through a category rule or the ring's auto-approve settings. The next scheduled run installs it. |
 | **Auto-approves *date*** | The ring will approve the patch once its deferral window ends on that date. The window is measured from the patch's release date. A third-party app or Linux package with no release date is measured from when the device first reported it (Linux package managers never report a release date). A Windows or macOS update with no release date has no fallback. If neither date is usable, the badge reads **Deferred** and the patch stays held until you approve it by hand. |
+| **Deferred until *date*** | A technician deferred the patch. No scheduled run installs it before that date. **Deferred until somebody decides** means the deferral has no date. |
 | **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
 | **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
 
@@ -239,6 +240,8 @@ POST /patches/:id/decline
 
 Rejection creates an audit record but is not a permanent block. The stored approval status is `rejected`, though the decline endpoint's own response body echoes `"status": "declined"` rather than `rejected` — the two strings refer to the same action. A rejected patch can be approved at any time by calling the approve endpoint. No data is deleted when a patch is rejected.
 
+A rejection also counts for an install that a patch job has already queued for an offline device: when the device reconnects, it gets the install without the rejected patch (see [Offline devices](#offline-devices)).
+
 ### Deferring
 
 ```bash
@@ -249,9 +252,19 @@ POST /patches/:id/defer
 }
 ```
 
-A deferred patch returns to `pending` status automatically when the `deferUntil` date is reached. No manual action is required to reactivate it.
+A deferral makes the patch wait. Until the `deferUntil` date, an update ring does not approve the patch by itself, an older approval does not count, and a scheduled patch job skips the patch when it runs, even if the job was created before the deferral. An install that a job has already queued for an offline device follows the deferral too: when the device reconnects, it gets the install without the deferred patch (see [Offline devices](#offline-devices)). A deferral for one ring holds the patch in that ring; one made for all rings holds it everywhere. When a ring and all rings have different decisions, the newest one counts.
+
+When the date is reached, the deferral ends by itself and the ring's own rules count again. A deferral replaces an earlier decision of the same scope (the same ring, or all rings), so that decision does not come back; an older decision of the other scope counts again. To end the deferral sooner, approve or decline the patch.
+
+A deferral that was saved without a date has no end. The patch waits until somebody approves or declines it, and the list shows **Deferred until somebody decides**.
+
+A technician can still install a deferred patch on one device if it has a manual approval, as for any other patch that waits.
+
+The patch list shows **Deferred until** with the date and time.
 
 ### Bulk Approval
+
+In the patch list, tick patches and choose **Approve**. When some of them are deferred, the confirmation says how many, and until when at most: the approval ends those deferrals.
 
 ```bash
 POST /patches/bulk-approve
@@ -284,9 +297,17 @@ By default (`offlineBehavior: queue` on the policy's Patch settings), an offline
 
 A still-queued install is superseded — not stacked — by the next scheduled occurrence of the same patch policy: if the schedule fires again before an offline device ever came back to receive the earlier install, that stale install is cancelled and the newer one takes its place, so a device that was offline for a while doesn't suddenly receive a backlog of outdated install attempts when it reconnects.
 
-You can see and cancel a still-waiting install from the device's own page (**Queued actions**), or from the job's device list.
+You can see and cancel a still-waiting install from the device's own page (**Queued actions**), or from the job's device list. To keep a single patch out of it you do not have to cancel the install: decline or defer the patch. The decision counts for every device of the ring, or of all rings, that you make it for.
 
-An install the AI assistant created for specific updates (after you approved it) is checked again when the device comes back online. If any of those updates is no longer eligible on that device, the whole queued install is cancelled. This happens when, for example, the update was declined, the device's update ring now blocks it, the device moved to a stricter ring, or the update was installed or superseded in the meantime. Breeze does not install only part of the approved set. The job's device row shows "Cancelled before delivery", and the cancelled command lists the IDs of the updates that are no longer eligible. To install the updates that are still eligible, ask the assistant to run the install again. That creates a new approval for the current set. Scheduled and policy-driven patch jobs, and installs a technician starts from the device page, are not re-checked this way: their queued install is delivered as it was queued.
+When an install from a scheduled or policy-driven job, or from an update ring, reaches the device, Breeze looks up what your team has decided about its patches since it was queued:
+
+- A patch that is **declined**, or **deferred** with a deferral that still runs or has no end date, is left out. The decision counts when it was made for all rings or for the update ring the device is in now, and the newest decision wins.
+- The device still gets the other patches of the install.
+- The job lists each patch that was left out as **skipped**, with the reason. If every patch was declined or deferred, the queued install is cancelled and the job says so.
+
+These decisions take single patches out of an install that is already queued. A new approval adds no patch to it, and new ring rules count from the next run of the job. A new version hold, or disabling or deleting the ring, cancels the whole install. A patch that was left out is installed by the next run after you approve it. A device that has already received its install is not stopped.
+
+An install the AI assistant created for specific updates (after you approved it) is checked again when the device comes back online. If any of those updates is no longer eligible on that device, the whole queued install is cancelled. This happens when, for example, the update was declined, the device's update ring now blocks it, the device moved to a stricter ring, or the update was installed or superseded in the meantime. Breeze does not install only part of the approved set. The job's device row shows "Cancelled before delivery", and the cancelled command lists the IDs of the updates that are no longer eligible. To install the updates that are still eligible, ask the assistant to run the install again. That creates a new approval for the current set. Scheduled and policy-driven patch jobs are not re-checked this way: they only leave out patches that were declined or deferred, as described above. An install a technician starts from the device page is delivered as it was queued.
 
 #### When the requester loses access
 
@@ -298,6 +319,10 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 From v0.133.0, **Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
+To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one, and it leaves that patch out if it is not approved.
+
+On **Patches → Missing apps**, **Reinstall**, **Re-check** and **Dismiss** work on one row or on up to 100 ticked rows. They are the same actions as on the device's own **Patches** tab. A second **Reinstall** or **Re-check** of the same app is refused until the device has finished the first.
+
 | Action | Devices at a time | What it does |
 |---|---|---|
 | **Scan for patches** | Up to 500 | Queues a patch scan on each device, as `POST /patches/scan` does. |
@@ -305,7 +330,7 @@ From v0.133.0, **Patches → Compliance** lists devices with the same list contr
 
 When the selection is over the limit, the action is disabled and says why: narrow the filter or select fewer devices. Both actions need `devices:execute` and an MFA-verified session. **Install patches** is unavailable on a row with no approved patches to install.
 
-**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
+**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. Approved patches that are deferred for a device are named in the same way, and the job records them as **skipped** with the reason `deferred_by_decision`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
 
 Skipped devices join no job:
 
@@ -458,9 +483,9 @@ For a live overview without generating a file, use the compliance summary endpoi
 GET /patches/compliance
 ```
 
-This returns `compliancePercent` (a value from 0 to 100) and aggregated counts broken down by device patch status. Results are computed in real time from the current state of the fleet and are not cached.
+This returns `compliancePercent` (a value from 0 to 100, or `null` when no device was scanned) and aggregated counts broken down by device patch status. Results are computed in real time from the current state of the fleet and are not cached.
 
-The response also includes `devicePercent` (the share of devices with nothing outstanding; `0` when there are no devices), which is the figure the dashboard and the Patches page show, and `failedDevices` (devices with an outstanding patch whose latest install failed), plus a paginated `devices` list selected by `status` (`all`, `compliant`, `needs-patches`, `failed`, `critical`, `reboot` or `third-party`), `search`, `limit` (up to 200, default 50) and `offset`. `compliancePercent` counts individual patches and is unchanged.
+The response also includes `devicePercent` (the share of scanned devices with nothing outstanding; `null` when no device was scanned), which is the figure the dashboard and the Patches page show, `notScannedDevices` (devices that never sent a patch scan: they count neither as compliant nor as needing patches, and the pages name them beside the percentage; a device whose scan finds nothing to update counts as scanned as soon as an up-to-date agent reports that scan, but not when the scan could not read the update source of the operating system), and `failedDevices` (devices with an outstanding patch whose latest install failed), plus a paginated `devices` list selected by `status` (`all`, `compliant`, `needs-patches`, `not-scanned`, `failed`, `critical`, `reboot` or `third-party`), `search`, `limit` (up to 200, default 50) and `offset`. `compliancePercent` counts individual patches and is unchanged.
 
 The response also carries an `unratedSummary` breakdown (`total`, `patched`, `pending`) so you can see how much of the backlog carries no severity rating. The dashboard's patch compliance card surfaces the same number as **"N unrated patches pending (won't auto-approve)"** — a prompt to review them by hand, because nothing will approve them for you unless a ring opts in.
 

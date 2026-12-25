@@ -24,6 +24,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -76,11 +77,12 @@ function catalogPage(url: string, all: CatalogItem[]): Response {
       const [x, y] = [eur(a), eur(b)];
       return x == null ? 1 : y == null ? -1 : (Number(x) - Number(y)) * dir;
     });
-  if (!q.get('page')) return jsonResponse({ data: rows, nextCursor: null });
+  if (!q.get('page')) return jsonResponse({ data: rows, nextCursor: null, partnerCurrencyCode: PARTNER_CURRENCY });
   const [page, limit] = [Number(q.get('page')), Number(q.get('limit'))];
   return jsonResponse({
     data: rows.slice((page - 1) * limit, page * limit),
     nextCursor: null,
+    partnerCurrencyCode: PARTNER_CURRENCY,
     pagination: { page, limit, total: rows.length },
   });
 }
@@ -91,7 +93,8 @@ function seed(active: CatalogItem[] = [WIDGET, LAPTOP, BUNDLE], economics: Recor
   fetchMock.mockImplementation(async (url, opts) => {
     const u = String(url);
     const method = (opts as RequestInit | undefined)?.method ?? 'GET';
-    if (u === '/orgs/partners/me') return jsonResponse({ id: 'p1', currencyCode: PARTNER_CURRENCY });
+    // The role Partner Billing may not read the partner; the catalog's own answer names the currency.
+    if (u === '/orgs/partners/me') return jsonResponse({ error: 'Forbidden' }, 403);
     if (u.startsWith('/catalog?')) return catalogPage(u, active);
     if (u === '/catalog' && method === 'POST') return jsonResponse({ data: { ...baseItem, id: 'new-1', itemType: 'service', name: 'New', sku: null, unitPrice: '500.00', costBasis: null, isBundle: true, prices: [{ currencyCode: 'EUR', unitPrice: '500.00' }] } });
     if (/\/economics(\?|$)/.test(u)) return jsonResponse({ data: economics });
@@ -113,6 +116,15 @@ describe('CatalogItemsTab', () => {
     expect(screen.getByTestId('catalog-view-archived')).toHaveTextContent(/^Archived$/);
     expect(screen.getByTestId('catalog-filter-type-hardware')).toHaveTextContent(/^Hardware$/);
     expect(screen.getByTestId('catalog-filter-type-service')).toHaveTextContent(/^Service$/);
+  });
+
+  it('never asks for the partner record, which a billing role may not read', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Widget Service');
+    expect(screen.getByTestId('catalog-price-w1')).toHaveTextContent('100');
+    fireEvent.click(screen.getByTestId('catalog-add-item'));
+    expect(await screen.findByTestId('catalog-form-price-row-EUR')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain('/orgs/partners/me');
   });
 
   it('marks an item that is not taxable', async () => {
@@ -363,7 +375,7 @@ describe('CatalogItemsTab', () => {
     fireEvent.click(screen.getByTestId('catalog-add-item'));
     const drawer = await screen.findByTestId('catalog-item-editor');
     fireEvent.change(within(drawer).getByTestId('catalog-form-name'), { target: { value: 'Bundle X' } });
-    // The default price row is in the partner currency (EUR) from /orgs/partners/me.
+    // The default price row is in the partner currency (EUR) from the catalog list.
     await within(drawer).findByTestId('catalog-form-price-row-EUR');
     fireEvent.change(within(drawer).getByTestId('catalog-form-price-0'), { target: { value: '500' } });
     fireEvent.click(within(drawer).getByTestId('catalog-form-bundle'));

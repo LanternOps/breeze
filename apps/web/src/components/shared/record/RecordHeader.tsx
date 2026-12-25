@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Loader2 } from 'lucide-react';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useJwtClaims } from '@/lib/authScope';
@@ -16,6 +17,7 @@ import { showToast } from '../Toast';
 import { useFocusAfterAction } from './useFocusAfterAction';
 import { useRecordHistory } from './useRecordHistory';
 import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec, RecordScopeLine } from './types';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface RecordHeaderProps<T> {
   kind: EntityKind;
@@ -94,7 +96,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
     }
   };
   const start = (action: RecordAction<T>) => {
-    if (reasonFor(action, record) !== null) return;
+    if (action.busy || reasonFor(action, record) !== null) return;
     keepFocus();
     if (confirmsHere(action)) setAsked(action);
     else void run(action);
@@ -103,6 +105,10 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   const confirmed = async ({ id: actionId, label }: RecordAction<T>) => {
     // The record can have changed under the open dialog.
     const now = actions.find((a) => a.id === actionId);
+    if (now?.busy) {
+      setAsked(null);
+      return;
+    }
     const reason = now && reasonFor(now, record);
     if (!now || reason) {
       setAsked(null);
@@ -130,7 +136,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
       label: action.label,
       description: reason ?? undefined,
       hint: reason === null ? action.hint : undefined,
-      disabled: reason !== null,
+      disabled: reason !== null || action.busy === true,
       tone: danger ? 'destructive' : 'default',
       separatorBefore: action === destructive[0] && plain.length > 0,
       testId: testIdOf(action),
@@ -164,9 +170,11 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <header
         data-testid={slot('header', 'header')}
-        className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"
+        // Side by side while the title keeps 20rem beside the actions in one line. Measured on the
+        // header, not on the window: the sidebar and a docked panel take their part of that.
+        className="flex flex-wrap items-start justify-between gap-4"
       >
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 flex-[1_1_20rem] space-y-1">
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
             <Heading title={spec.title} heading={spec.heading} testId={slot('title', 'title')} />
             {spec.status && (
@@ -193,7 +201,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
           )}
         </div>
         {(spec.aside || actions.length > 0) && (
-          <div data-testid={slot('actions', 'actions')} className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end">
+          <div data-testid={slot('actions', 'actions')} className="flex max-w-full flex-wrap items-center gap-2">
             {spec.aside}
             {primary && (
               <div className="flex flex-col gap-1">
@@ -203,7 +211,10 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                     className={BUTTON}
                     aria-describedby={primaryDescribedBy}
                     data-testid={testIdOf(primary)}
-                    onClick={primary.run ? () => start(primary) : undefined}
+                    onClick={(event) => {
+                      if (primary.run) void start(primary);
+                      claimSamePageHashClick(event);
+                    }}
                   >
                     {primary.label}
                   </a>
@@ -211,11 +222,14 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                   <button
                     type="button"
                     className={BUTTON}
-                    aria-disabled={primaryReason !== null || undefined}
+                    // Not `disabled`: the button keeps focus while its action runs.
+                    aria-disabled={primaryReason !== null || primary.busy || undefined}
+                    aria-busy={primary.busy || undefined}
                     aria-describedby={primaryDescribedBy}
                     onClick={() => start(primary)}
                     data-testid={testIdOf(primary)}
                   >
+                    {primary.busy && <Loader2 aria-hidden="true" className="mr-2 inline h-4 w-4 animate-spin motion-reduce:animate-none" />}
                     {primary.label}
                   </button>
                 )}
@@ -311,6 +325,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
       isSystem={false}
       orgName={scope.orgName ?? storeName}
       testId={slot('scopeBadge', 'scope-badge')}
+      className="max-w-full [overflow-wrap:anywhere]"
     />
   );
   const wrapped = (children: ReactNode) => (
@@ -327,7 +342,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
         <a
           href={entityHref('org', scope.orgId)}
           data-testid={slot('orgLink', 'org-link')}
-          className="rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 max-w-full rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           {badge}
         </a>
@@ -369,7 +384,7 @@ interface ScopeLineProps {
 function ScopeLine({ id, text, action, testId }: ScopeLineProps): JSX.Element {
   return (
     <p data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-      <span id={id}>{text}</span>
+      <span id={id} className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
       {action && (
         <button
           type="button"

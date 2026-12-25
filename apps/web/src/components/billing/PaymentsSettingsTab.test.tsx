@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import PaymentsSettingsTab, { usePaymentSettings } from './PaymentsSettingsTab';
+import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const stepUpMint = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/mfaStepUp', () => ({ mintStepUpGrant: stepUpMint }));
@@ -521,4 +522,14 @@ describe('organization Save sends a request only when a value changed', () => {
     await act(async () => { expect(await result.current.save()).toBe('saved'); });
     expect(putCount()).toBe(1);
   });
+});
+
+it('asks before leaving while a payment setting is changed, and not once it is put back', async () => {
+  render(<PageWithGuard><PaymentsSettingsTab /></PageWithGuard>);
+  const days = await screen.findByTestId('autopay-offset-days');
+  expect(asksBeforeLeaving()).toBe(false);
+  fireEvent.change(days, { target: { value: '9' } });
+  expect(asksBeforeLeaving()).toBe(true);
+  fireEvent.change(days, { target: { value: '' } });
+  expect(asksBeforeLeaving()).toBe(false);
 });

@@ -8,10 +8,11 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { OrgAuditRetentionPolicy } from '@breeze/shared';
+import { useReportDirty } from './useReportDirty';
 
 type OrgAuditRetentionSettingsProps = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   onSave: () => void;
@@ -35,6 +36,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, on
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
+  useReportDirty(!loading && !!policy && retentionDays !== String(policy.retentionDays), onDirty);
 
   const load = useCallback(async () => {
     setLoading(true);

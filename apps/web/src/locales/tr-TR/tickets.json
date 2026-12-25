@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Kuruluş kişileri",
+    "contactsFailed": "Kuruluşun kişileri yüklenemedi.",
+    "portalUsersFailed": "Portal kullanıcıları yüklenemedi.",
     "saveContact": "Talep sahibini kuruluş kişisi olarak kaydet",
     "saveContactHint": "Bir e-posta adresi gerektirir. Portal hesabı oluşturulmaz veya davet gönderilmez. Mevcut bir portal hesabına bağlanırsa o hesap bu bileti görebilir.",
     "limitHint": "En fazla 100 kuruluş kişisi listelenir. Başka bir kişi için adını ve e-posta adresini elle girin.",
@@ -51,7 +53,7 @@
   "slaTimers": {
     "title": "SLA",
     "firstResponse": "İlk yanıt",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "state": {
       "met": "Buluştuk",
       "notMet": "Karşılanılmadı",
@@ -381,6 +383,7 @@
     "unknownSender": "(bilinmeyen gönderen)",
     "noSubject": "(konu yok)",
     "selectOrganization": "Kuruluşu seçin…",
+    "orgsFailed": "Kuruluşlar yüklenemedi.",
     "createTicket": "Bilet oluştur",
     "convertToTicket": "bilete dönüştür",
     "dismiss": "Kapat",
@@ -421,12 +424,14 @@
     "requesterEmail": "Talep sahibinin e-postası",
     "deviceOptional": "Cihaz (isteğe bağlı)",
     "category": "Kategori",
+    "categoriesFailed": "Kategoriler yüklenemedi.",
     "priority": "Öncelik",
     "creating": "Oluşturuluyor",
     "createTicket": "Bilet oluştur",
     "creationFailed": "Bilet oluşturma işlemi başarısız oldu. Tekrar dene.",
     "createdToast": "Bilet {{number}} oluşturuldu",
     "startFromForm": "Bir formdan başlayın (isteğe bağlı)",
+    "formsFailed": "Başvuru formları yüklenemedi.",
     "blankTicketOption": "Boş bilet",
     "priorityOptions": {
       "low": "Düşük",
@@ -517,8 +522,9 @@
       "closed": "Kapalı"
     },
     "empty": {
-      "title": "Henüz bilet yok",
-      "description": "Biletler müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir. İlkini oluşturun veya biletlerin otomatik olarak açılması için bir uyarı kuralı bağlayın."
+      "title": "Açık bilet yok",
+      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
+      "viewClosed": "Kapalı biletleri görüntüle"
     },
     "bulk": {
       "assignToAria": "Toplu atama",
@@ -600,7 +606,7 @@
     "source": "Kaynak",
     "dueDate": "Son tarih",
     "waitingOn": "Bekliyoruz",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",
     "status": {
       "new": "Yeni",
@@ -668,11 +674,11 @@
       "reopened": "{{number}} yeniden açıldı.",
       "reopenFailed": "Talep yeniden açılamadı.",
       "loading": "Biletler yükleniyor…",
-      "candidatesFailed": "Biletler yüklenemedi. İletişim kutusunu kapatıp tekrar deneyin.",
+      "candidatesFailed": "Biletler yüklenemedi.",
       "noCandidates": "Bu kuruluşta başka açık bilet yok.",
       "noCandidatesAll": "Bu kuruluşta başka talep yok.",
       "previewLoading": "Birleştirme kontrol ediliyor…",
-      "previewFailed": "Bu birleştirme kontrol edilemedi. Yeniden denemek için bileti tekrar seçin.",
+      "previewFailed": "Bu birleştirme kontrol edilemedi.",
       "side": {
         "source": "Bu bilet",
         "survivor": "Hedef",
@@ -1174,11 +1180,13 @@
       "os": "İşletim sistemi",
       "signedIn": "Oturum",
       "nobodySignedIn": "Oturum açan yok",
+      "sessionFailed": "Kimin oturum açtığı yüklenemedi.",
       "lastUser": "Son kullanıcı {{user}}",
       "activeAlerts": "Etkin uyarılar",
       "noAlerts": "Etkin uyarı yok",
       "alertsFailed": "Uyarılar yüklenemedi.",
       "untitledAlert": "Başlıksız uyarı",
+      "alertMenu": "Diğer işlemler: {{title}}",
       "userSignedIn": "{{user}} oturum açtı",
       "alertCount": "{{count}} uyarı",
       "alertCount_one": "{{count}} uyarı",

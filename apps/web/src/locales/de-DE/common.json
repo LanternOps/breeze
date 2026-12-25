@@ -459,7 +459,7 @@
       "title": "Patch-Compliance",
       "installed": "Installiert",
       "failed": "Fehlgeschlagen",
-      "devicesCompliant": "{{compliant}} von {{total}} Geräten vollständig gepatcht",
+      "devicesCompliant": "{{compliant}} von {{total}} gescannten Geräten vollständig gepatcht",
       "criticalPending": "{{count}} kritische Patches ausstehend",
       "criticalPending_one": "{{count}} kritischer Patch ausstehend",
       "criticalPending_other": "{{count}} kritische Patches ausstehend",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} Geräte benötigen Patches",
       "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
       "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
-      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen"
+      "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen",
+      "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
+      "devicesNotScanned_one": "{{count}} Gerät nicht gescannt",
+      "devicesNotScanned_other": "{{count}} Geräte nicht gescannt"
     },
     "vuln": {
       "title": "Schwachstellen",
@@ -531,7 +534,6 @@
         "filter": "Erweiterter Filter"
       },
       "allManaged": "Umfasst alle verwalteten Geräte",
-      "totalDevices": "{{count}} Geräte insgesamt",
       "selectedDevices": "{{count}} Geräte ausgewählt",
       "searchDevices": "Geräte suchen…",
       "noDevices": "Keine Geräte gefunden",
@@ -544,7 +546,33 @@
       "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein.",
       "conditionRequired": "Fügen Sie mindestens eine Filterbedingung hinzu oder wählen Sie ein anderes Ziel.",
       "conditionIncompleteNext": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“, bevor Sie fortfahren.",
-      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren."
+      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren.",
+      "selectedGroups_one": "{{count}} Gruppe ausgewählt",
+      "selectedGroups_other": "{{count}} Gruppen ausgewählt",
+      "selectedDevices_one": "{{count}} Gerät ausgewählt",
+      "selectedDevices_other": "{{count}} Geräte ausgewählt",
+      "count": {
+        "label": "Anzahl der Geräte",
+        "loading": "Geräte werden gezählt…",
+        "devices_one": "{{count}} Gerät",
+        "devices_other": "{{count}} Geräte",
+        "inOrganizations_one": "{{devices}} in {{count}} Organisation",
+        "inOrganizations_other": "{{devices}} in {{count}} Organisationen",
+        "atLeastOrganizations": "Mindestens {{devices}} in den Organisationen, die Sie sehen können",
+        "atLeastSites": "Mindestens {{devices}} an den Standorten, die Sie sehen können",
+        "failed": "Die Anzahl der Geräte konnte nicht geladen werden",
+        "chooseOrganization": "Wählen Sie eine Organisation, um zu sehen, wie viele Geräte erreicht werden.",
+        "refusedFields": "Dieser Filter erreicht bei der Ausführung keine Geräte: {{fields}} wird vom Gerät selbst gemeldet und bei einer Ausführung nicht verwendet.",
+        "refusedGroup": "Dieser Filter erreicht bei der Ausführung keine Geräte: Er verwendet eine Gerätegruppe, die nicht Ziel einer Ausführung sein kann.",
+        "runReaches": "Eine jetzt gestartete Ausführung erreicht:"
+      },
+      "groupsLoading": "Gerätegruppen werden geladen…",
+      "groupsFailed": "Die Gerätegruppen konnten nicht geladen werden",
+      "ownerChange": {
+        "title": "Zugehörigkeit ändern?",
+        "message": "Die als Ziel ausgewählten Geräte, Gerätegruppen und Standorte gehören zum aktuellen Eigentümer. Sie werden entfernt, und Sie wählen sie neu aus.",
+        "confirm": "Ändern und entfernen"
+      }
     },
     "preview": {
       "title": "Übereinstimmende Geräte",
@@ -553,7 +581,9 @@
       "matchCount_one": "Gerät stimmt überein",
       "matchCount_other": "Geräte stimmen überein",
       "showing": "{{shown}} von {{total}} werden angezeigt",
-      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien"
+      "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien",
+      "loadFailed": "Die passenden Geräte konnten nicht geladen werden",
+      "finishCondition": "Vervollständigen Sie die offene Bedingung, um passende Geräte zu sehen"
     },
     "operators": {
       "equals": "ist",
@@ -2080,6 +2110,7 @@
         },
         "title": "Stundenzettel",
         "selectTechnician": "Techniker auswählen",
+        "techniciansFailed": "Die Techniker konnten nicht geladen werden.",
         "myTimesheet": "Mein Stundenzettel",
         "previousWeek": "Vorherige Woche",
         "weekOf": "Woche von {{week}}",
@@ -2220,7 +2251,6 @@
         },
         "errors": {
           "fetchAssets": "Überwachungs-Assets konnten nicht abgerufen werden",
-          "generic": "Es ist ein Fehler aufgetreten",
           "loadDetails": "Überwachungsdetails konnten nicht geladen werden",
           "update": "Aktualisierung fehlgeschlagen",
           "disableMonitoring": "Die Überwachung konnte nicht deaktiviert werden",
@@ -2234,9 +2264,6 @@
         "everyInterval": "alle {{interval}}",
         "lastPolled": "Zuletzt abgefragt {{time}}",
         "configureMonitoring": "Konfigurieren Sie die Überwachung",
-        "pauseSnmpPolling": "SNMP-Abfrage pausieren",
-        "resumeSnmpPolling": "Setzen Sie die SNMP-Abfrage fort",
-        "disableSnmpMonitoring": "SNMP-Überwachung deaktivieren",
         "needsOrgSelection": "Netzwerküberwachungs-Assets sind auf eine einzelne Organisation beschränkt.",
         "loadingAssets": "Überwachungs-Assets werden geladen...",
         "showingAllDiscoveredAssets": "Alle entdeckten Assets werden angezeigt",
@@ -2311,7 +2338,6 @@
         "yesDisable": "Ja, deaktivieren",
         "monitoringNotActive": "Für dieses Asset ist die Überwachung nicht aktiv.",
         "saving": "Speichern...",
-        "openSettings": "Einstellungen…",
         "reachability": {
           "responding": "Antwortet",
           "notResponding": "Antwortet nicht",
@@ -2583,8 +2609,6 @@
         "errors": {
           "fetchFailed": "Vorfälle konnten nicht abgerufen werden"
         },
-        "loading": "Vorfälle werden geladen...",
-        "tryAgain": "Versuchen Sie es erneut",
         "title": "Sicherheitsreaktion",
         "description": "Verfolgen Sie Vorfälle und EDR-Befunde in all Ihren Organisationen.",
         "filters": {
@@ -2593,7 +2617,6 @@
           "kindLabel": "Art"
         },
         "emptyTitle": "Keine Vorfälle gefunden",
-        "emptyFiltered": "Keine Vorfälle entsprechen den aktuellen Filtern.",
         "emptyDescription": "Es wurden noch keine verfolgten Vorfälle oder EDR-Befunde erfasst.",
         "table": {
           "title": "Titel",
@@ -2624,44 +2647,113 @@
           "user": "Techniker",
           "system": "System"
         },
-        "errors": {
-          "notFound": "Vorfall nicht gefunden",
-          "fetchFailed": "Vorfall konnte nicht abgerufen werden"
-        },
-        "loading": "Vorfall wird geladen...",
-        "backToIncidents": "← Zurück zu den Vorfällen",
-        "tryAgain": "Versuchen Sie es erneut",
+        "backToIncidents": "Zurück zu den Vorfällen",
+        "severity": "Schweregrad",
+        "assignedTo": "Zugewiesen an",
         "dates": {
           "detected": "Erkannt",
-          "contained": "Enthalten",
+          "contained": "Eingedämmt",
           "resolved": "Gelöst",
           "closed": "Geschlossen"
         },
         "tabs": {
+          "overview": "Übersicht",
           "timeline": "Zeitleiste",
           "evidence": "Beweise"
         },
         "status": {
-          "detected": "erkannt",
-          "analyzing": "analysieren",
-          "contained": "enthalten",
-          "recovering": "sich erholen",
-          "closed": "geschlossen"
+          "detected": "Erkannt",
+          "analyzing": "In Analyse",
+          "contained": "Eingedämmt",
+          "recovering": "In Wiederherstellung",
+          "closed": "Geschlossen"
+        },
+        "classification": {
+          "malware": "Schadsoftware",
+          "ransomware": "Erpressungssoftware",
+          "phishing": "Phishing-Angriff",
+          "data_breach": "Datenpanne",
+          "unauthorized_access": "Unbefugter Zugriff",
+          "denial_of_service": "Dienstverweigerung (DoS)",
+          "insider_threat": "Bedrohung von innen",
+          "other": "Sonstiges"
+        },
+        "steps": {
+          "analyzing": "Analyse beginnen",
+          "contained": "Als eingedämmt markieren",
+          "containedConfirm": "Damit wird festgehalten, dass der Vorfall eingedämmt ist; auf einem Gerät geschieht nichts. Danach können Sie nicht mehr zur Analyse zurückkehren.",
+          "recovering": "Wiederherstellung beginnen",
+          "done": "Status geändert in {{status}}",
+          "failed": "Der Status konnte nicht geändert werden"
+        },
+        "close": {
+          "action": "Vorfall schließen",
+          "notYet": "Ein Vorfall kann nur geschlossen werden, wenn er eingedämmt oder in Wiederherstellung ist.",
+          "already": "Dieser Vorfall ist bereits geschlossen.",
+          "summaryHelp": "Was geschehen ist und was getan wurde, mit mindestens 3 Zeichen. Der Text ersetzt die Zusammenfassung des Vorfalls.",
+          "lessons": "Was daraus gelernt wurde (optional)",
+          "done": "Vorfall geschlossen",
+          "failed": "Der Vorfall konnte nicht geschlossen werden"
+        },
+        "note": {
+          "action": "Notiz hinzufügen",
+          "kind": "Notiz",
+          "help": "Sie steht mit Ihrem Namen in der Zeitleiste und kann später nicht geändert werden.",
+          "done": "Notiz hinzugefügt",
+          "failed": "Die Notiz konnte nicht hinzugefügt werden"
+        },
+        "maybeSaved": "Es kam keine Antwort, der Text wurde also möglicherweise trotzdem gespeichert. Schließen Sie diesen Dialog und sehen Sie in der Zeitleiste nach, bevor Sie ihn erneut senden. Der Text bleibt hier erhalten.",
+        "report": {
+          "action": "Bericht",
+          "title": "Vorfallbericht",
+          "classification": "Einstufung",
+          "generated": "Bericht erstellt am {{date}}",
+          "actions": "{{total}} insgesamt, {{completed}} abgeschlossen, {{failed}} fehlgeschlagen, {{reversible}} umkehrbar",
+          "loadFailed": "Der Bericht konnte nicht geladen werden",
+          "download": "Bericht herunterladen",
+          "copy": "Bericht kopieren",
+          "copied": "Bericht kopiert",
+          "copyFailed": "Der Bericht konnte nicht kopiert werden. Laden Sie ihn stattdessen herunter."
         },
         "summary": "Zusammenfassung",
+        "lessonsLearned": "Was daraus gelernt wurde",
         "timeline": {
-          "empty": "Noch keine Timeline-Einträge."
+          "empty": "Noch keine Timeline-Einträge.",
+          "statusChanged": "Status geändert von {{from}} in {{to}}"
         },
         "actions": {
           "empty": "Keine Aktionen aufgezeichnet.",
           "action": "Aktion",
           "by": "Von",
-          "when": "Wann"
+          "when": "Wann",
+          "reversed": "Rückgängig gemacht",
+          "reversedAt": "Rückgängig gemacht am {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Prozess beenden",
+          "network_isolation": "Netzwerkisolierung",
+          "account_disable": "Konto deaktivieren",
+          "usb_block": "USB-Geräte sperren"
+        },
+        "actionStatus": {
+          "pending": "Ausstehend",
+          "in_progress": "In Bearbeitung",
+          "completed": "Abgeschlossen",
+          "failed": "Fehlgeschlagen",
+          "cancelled": "Abgebrochen"
         },
         "evidence": {
           "empty": "Keine Beweise gesammelt.",
           "collectedBy": "Gesammelt von",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "Der Hash konnte nicht kopiert werden"
+        },
+        "evidenceType": {
+          "file": "Datei",
+          "log": "Protokoll",
+          "screenshot": "Bildschirmfoto",
+          "memory": "Arbeitsspeicher",
+          "network": "Netzwerk"
         },
         "affectedDevices": {
           "heading": "Betroffene Geräte, die Sie sehen können ({{total}})",
@@ -2930,7 +3022,7 @@
           "accepted": "akzeptiert",
           "edited": "bearbeitet",
           "rejected": "abgelehnt",
-          "executed": "hingerichtet",
+          "executed": "ausgeführt",
           "failed": "gescheitert"
         },
         "statusLine": "Status: {{status}}",
@@ -3105,6 +3197,9 @@
     "onedrive": {
       "presetLabel": "Meldet OneDrive-Status",
       "empty": "Noch keine Geräte melden einen OneDrive-Status. Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu — sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "deviceLoading": "OneDrive-Status wird geladen…",
+      "deviceLoadFailed": "Der OneDrive-Status konnte nicht geladen werden",
+      "deviceEmpty": "Noch kein OneDrive-Status gemeldet — der Agent meldet ihn mit dem nächsten Heartbeat, nachdem eine Richtlinie angewendet wurde.",
       "tiles": {
         "devicesReporting": "Meldende Geräte",
         "devicesWithState": "Geräte mit OneDrive-Status",
@@ -3347,7 +3442,28 @@
       "failed_other": "{{formatted}} konnten nicht geändert werden",
       "unchanged": "{{formatted}} bereits so eingestellt",
       "unchanged_one": "{{formatted}} bereits so eingestellt",
-      "unchanged_other": "{{formatted}} bereits so eingestellt"
+      "unchanged_other": "{{formatted}} bereits so eingestellt",
+      "done": {
+        "deleted_one": "{{formatted}} gelöscht",
+        "deleted_other": "{{formatted}} gelöscht",
+        "enabled_one": "{{formatted}} aktiviert",
+        "enabled_other": "{{formatted}} aktiviert",
+        "disabled_one": "{{formatted}} deaktiviert",
+        "disabled_other": "{{formatted}} deaktiviert",
+        "moved_one": "{{formatted}} in die Kategorie verschoben",
+        "moved_other": "{{formatted}} in die Kategorie verschoben",
+        "deleted": "{{formatted}} gelöscht",
+        "enabled": "{{formatted}} aktiviert",
+        "disabled": "{{formatted}} deaktiviert",
+        "moved": "{{formatted}} in die Kategorie verschoben"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} von {{total}} gelöscht",
+        "enabled": "{{changed}} von {{total}} aktiviert",
+        "disabled": "{{changed}} von {{total}} deaktiviert",
+        "moved": "{{changed}} von {{total}} in die Kategorie verschoben"
+      },
+      "namesMore": "{{names}} und {{more}} weitere"
     }
   },
   "stateParts": {
@@ -3356,7 +3472,8 @@
       "title": "Der Inhalt konnte nicht geladen werden",
       "timeoutTitle": "Das Laden hat zu lange gedauert",
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
     },
     "noMatch": {
       "title": "Keine passenden Ergebnisse",
@@ -3424,6 +3541,10 @@
       "gone": "{{action}} ist für {{name}} nicht mehr verfügbar.",
       "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
     },
+    "incidentObject": "Sicherheitsvorfall",
     "siteObject": "Standort"
+  },
+  "stepUp": {
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
   }
 }

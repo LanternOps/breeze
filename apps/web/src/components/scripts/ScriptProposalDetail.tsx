@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { LoadErrorState, loadErrorFromStatus, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { usePageItemName } from '../layout/usePageItemName';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRemaining, REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
@@ -45,62 +45,50 @@ function isRiskTier(value: string | null): value is RiskTier {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'critical';
 }
 
+/**
+ * Only a genuine "row is gone" 404 reads as "evidence erased" (org merge /
+ * retention). A 404 the route returns because the whole feature is flag-off
+ * (`error: 'feature_disabled'`), or a 403 for a proposal the caller can't
+ * read, must not tell the operator audit evidence was destroyed when it wasn't.
+ */
+async function loadProposal(url: string): Promise<ScriptProposalDetailDto | 'erased'> {
+  const res = await fetchWithAuth(url);
+  if (res.status === 404) {
+    const body: unknown = await res.json().catch(() => null);
+    if ((body as { error?: unknown } | null)?.error === 'not_found') return 'erased';
+    throw loadErrorFromStatus(404); // without the body: its text is a code (`feature_disabled`)
+  }
+  const detail = await readBody<ScriptProposalDetailDto>(res);
+  if (!detail?.proposal) throw new Error('The answer came without the proposal');
+  return detail;
+}
+
 export default function ScriptProposalDetail({ proposalId }: { proposalId: string }) {
   const { t } = useTranslation(['scripts', 'ai']);
-  const [state, setState] = useState<'loading' | 'erased' | 'error' | 'ready'>('loading');
-  const [proposal, setProposal] = useState<ScriptProposalDetailDto | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setState('loading');
-    fetchWithAuth(`/ai/script-proposals/${proposalId}`)
-      .then(async (res) => {
-        if (cancelled) return;
-        if (!res.ok) {
-          // Only a genuine "row is gone" 404 reads as "evidence erased" (org
-          // merge / retention) — a 404 the route returns because the whole
-          // feature is flag-off (`error: 'feature_disabled'`), or a 403 for
-          // a proposal the caller can't read, must not tell the operator
-          // audit evidence was destroyed when it wasn't.
-          if (res.status === 404) {
-            const body = await res.json().catch(() => null);
-            if ((body as { error?: string } | null)?.error === 'not_found') {
-              setState('erased');
-              return;
-            }
-          }
-          setState('error');
-          return;
-        }
-        setProposal(await res.json());
-        setState('ready');
-      })
-      .catch(() => {
-        if (!cancelled) setState('error');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [proposalId]);
+  const read = useRead(`/ai/script-proposals/${proposalId}`, loadProposal);
+  const proposal = read.data === 'erased' ? null : read.data;
 
   usePageItemName(proposal?.proposal.goal);
 
-  if (state === 'loading') {
-    return <p className="text-sm text-muted-foreground">{t('scriptProposalDetail.loading')}</p>;
-  }
+  return (
+    <StateRegion label={t('scriptProposalDetail.object')}>
+      {read.data === 'erased' ? (
+        <div data-testid="script-proposal-evidence-erased" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
+          {t('scriptProposalDetail.evidenceErased')}
+        </div>
+      ) : proposal ? (
+        <ProposalContent proposalId={proposalId} proposal={proposal} />
+      ) : read.error ? (
+        <LoadErrorState error={read.error} onRetry={read.reload} title={t('scriptProposalDetail.loadError')} testId="script-proposal-failed" />
+      ) : (
+        <LoadingState layout="record" label={t('scriptProposalDetail.loading')} testId="script-proposal-loading" />
+      )}
+    </StateRegion>
+  );
+}
 
-  if (state === 'erased') {
-    return (
-      <div data-testid="script-proposal-evidence-erased" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
-        {t('scriptProposalDetail.evidenceErased')}
-      </div>
-    );
-  }
-
-  if (state === 'error' || !proposal) {
-    return <p className="text-sm text-destructive">{t('scriptProposalDetail.loadError')}</p>;
-  }
-
+function ProposalContent({ proposalId, proposal }: { proposalId: string; proposal: ScriptProposalDetailDto }) {
+  const { t } = useTranslation(['scripts', 'ai']);
   const rawStatus = proposal.proposal.status;
   // The words of the approval card. A review that failed has no risk and no summary to go by.
   const reviewFailure = proposal.reviewFailure ?? (rawStatus === 'review_failed' && !proposal.review ? { reason: null, humanApproved: false } : null);

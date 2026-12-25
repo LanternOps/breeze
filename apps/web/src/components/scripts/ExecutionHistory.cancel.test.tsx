@@ -34,6 +34,11 @@ useAuthStore.setState({
   },
 });
 
+// The runs fit on one page, unless a test says otherwise.
+const onePage = {
+  page: 1, pageSize: 50, total: 1, status: 'all',
+  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onStatusChange: vi.fn(),
+} as const;
 const withScriptsExecute: Permission[] = [{ resource: 'scripts', action: 'execute' }];
 const withoutScriptsExecute: Permission[] = [{ resource: 'scripts', action: 'read' }];
 
@@ -56,34 +61,34 @@ function jsonResponse(body: unknown, status = 200) {
 
 describe('Stop affordance', () => {
   it.each(['pending', 'queued', 'running'] as const)('is offered on %s', (status) => {
-    render(<ExecutionHistory executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
     expect(screen.getByTestId('cancel-execution-e1')).toBeInTheDocument();
   });
 
   it.each(['completed', 'failed', 'timeout', 'cancelled'] as const)('is absent on %s', (status) => {
-    render(<ExecutionHistory executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
     expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
   });
 
   it('shows a disabled Stopping… spinner while cancelling', () => {
-    render(<ExecutionHistory executions={[exec({ status: 'cancelling' })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'cancelling' })]} onCancel={vi.fn()} permissions={withScriptsExecute} />);
     expect(screen.getByTestId('cancel-execution-e1')).toBeDisabled();
   });
 
   it('is HIDDEN, not disabled, without scripts:execute', () => {
-    render(<ExecutionHistory executions={[exec({ status: 'running' })]} onCancel={vi.fn()} permissions={withoutScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={vi.fn()} permissions={withoutScriptsExecute} />);
     expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
   });
 
   it('is absent entirely without an onCancel handler, regardless of permission', () => {
-    render(<ExecutionHistory executions={[exec({ status: 'running' })]} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} permissions={withScriptsExecute} />);
     expect(screen.queryByTestId('cancel-execution-e1')).toBeNull();
   });
 
   it('Force stop sends graceSeconds 0', async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn().mockResolvedValue(undefined);
-    render(<ExecutionHistory executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
     await user.click(screen.getByTestId('cancel-execution-e1'));
     await user.click(screen.getByTestId('confirm-force-stop'));
     expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }), 0);
@@ -92,19 +97,19 @@ describe('Stop affordance', () => {
   it('the primary Stop confirm sends the default 5s grace', async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn().mockResolvedValue(undefined);
-    render(<ExecutionHistory executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'running' })]} onCancel={onCancel} permissions={withScriptsExecute} />);
     await user.click(screen.getByTestId('cancel-execution-e1'));
     await user.click(screen.getByTestId('confirm-stop'));
     expect(onCancel).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }), 5);
   });
 
   it('an OD9-C loser renders the too-late copy, not a bare Completed', () => {
-    render(<ExecutionHistory executions={[exec({ status: 'completed', cancelState: 'unconfirmed' })]} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'completed', cancelState: 'unconfirmed' })]} permissions={withScriptsExecute} />);
     expect(screen.getByText(/too late/i)).toBeInTheDocument();
   });
 
   it('a genuinely confirmed cancel still reads as plain Cancelled', () => {
-    render(<ExecutionHistory executions={[exec({ status: 'cancelled', cancelState: 'confirmed' })]} permissions={withScriptsExecute} />);
+    render(<ExecutionHistory {...onePage} executions={[exec({ status: 'cancelled', cancelState: 'confirmed' })]} permissions={withScriptsExecute} />);
     // "Cancelled" also appears as a <select> option in the status filter, so
     // scope to the row's status badge specifically.
     const badges = screen.getAllByText('Cancelled');
@@ -140,7 +145,7 @@ describe('ScriptExecutionsPage cancel + polling', () => {
   function mockApi(row: Record<string, unknown>, cancelResponse?: () => Response) {
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [row] });
+      if (url.startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [row] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/executions/${EXECUTION_ID}/cancel` && init?.method === 'POST') {
         return cancelResponse ? cancelResponse() : jsonResponse({ success: true, execution: { id: EXECUTION_ID, status: 'cancelling' } });
@@ -195,13 +200,13 @@ describe('ScriptExecutionsPage cancel + polling', () => {
     render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
     await screen.findByText('alpha-01');
 
-    const executionsCallsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+    const executionsCallsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
 
     await user.click(screen.getByTestId(`cancel-execution-${EXECUTION_ID}`));
     await user.click(screen.getByTestId('confirm-stop'));
 
     await waitFor(() => {
-      const executionsCallsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+      const executionsCallsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
       expect(executionsCallsAfter).toBeGreaterThan(executionsCallsBefore);
     });
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -213,13 +218,13 @@ describe('ScriptExecutionsPage cancel + polling', () => {
       mockApi(baseRow({ status: 'cancelling' }));
       render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
       await screen.findByText('alpha-01');
-      const callsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+      const callsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2100);
       });
 
-      const callsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+      const callsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
       expect(callsAfter).toBeGreaterThan(callsBefore);
     } finally {
       vi.useRealTimers();
@@ -232,13 +237,13 @@ describe('ScriptExecutionsPage cancel + polling', () => {
       mockApi(baseRow({ status: 'completed' }));
       render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
       await screen.findByText('alpha-01');
-      const callsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+      const callsBefore = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(6000);
       });
 
-      const callsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => u === `/scripts/${SCRIPT_ID}/executions`).length;
+      const callsAfter = fetchWithAuthMock.mock.calls.filter(([u]) => String(u).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
       expect(callsAfter).toBe(callsBefore);
     } finally {
       vi.useRealTimers();

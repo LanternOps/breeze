@@ -71,7 +71,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/security"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 	"github.com/breeze-rmm/agent/internal/state"
-	"github.com/breeze-rmm/agent/internal/tcc"
 	"github.com/breeze-rmm/agent/internal/terminal"
 	"github.com/breeze-rmm/agent/internal/tpmattest"
 	"github.com/breeze-rmm/agent/internal/tunnel"
@@ -739,7 +738,13 @@ type Heartbeat struct {
 	promptTrayIconState promptAssetFetchState
 	// tccNotices tracks the macOS permission notice per user (#10190 W04),
 	// endedNotices the latest session-ended notice; see notices.go.
-	tccNotices      noticeSlots
+	tccNotices noticeSlots
+	// tccNoticeMu is held while a helper's report shows, replaces or
+	// withdraws its permission notice, and while the heartbeat withdraws one.
+	tccNoticeMu sync.Mutex
+	// tccDialogsSince is when each user's Screen Recording or Accessibility
+	// was first reported missing (tccPermissionsToName).
+	tccDialogsSince ownerTimes
 	endedNotices    noticeSlots
 	helperLifecycle helperLifecycleController
 	lifecycleCancel context.CancelFunc
@@ -1007,6 +1012,9 @@ type Heartbeat struct {
 	// answers tracks what polled commands get answered beside their own results.
 	// Only tests wait for it.
 	answers sync.WaitGroup
+	// twins tracks the REST submissions of results that also go over the
+	// websocket (submitTwin). Only tests wait for it: a stop does not.
+	twins sync.WaitGroup
 
 	// helperScriptsInFlight holds the command id of every script currently
 	// dispatched to a user helper (#9164) — the user-helper counterpart of the
@@ -4778,7 +4786,9 @@ func (h *Heartbeat) sendPatchInventory() {
 
 	// A complete installed listing is worth sending even when it is empty: it
 	// is how the server learns the last update of a source went away (#14480).
-	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 {
+	// So is a pending scan that found nothing (reportsEmptyPatchScan).
+	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 &&
+		!reportsEmptyPatchScan(coveredSources, err) {
 		if err != nil {
 			// Collection FAILED and produced nothing. The scheduler already
 			// stamped lastPatchUpdate, so returning quietly here would strand
@@ -4788,9 +4798,10 @@ func (h *Heartbeat) sendPatchInventory() {
 			h.recordPatchSendOutcome(false)
 			return
 		}
-		// Genuinely nothing to report: a successful scan of a device with no
-		// patches. Clear any armed retry so an earlier failure doesn't linger.
-		log.Debug("no patches found")
+		// No source was looked at (every provider skipped, or none registered
+		// and the collectors found nothing), so there is no result to report.
+		// Clear any armed retry so an earlier failure doesn't linger.
+		log.Debug("no patches found and no patch source covered; nothing to report")
 		h.recordPatchSendOutcome(true)
 		return
 	}
@@ -4823,6 +4834,18 @@ func (h *Heartbeat) sendPatchInventory() {
 	}
 	// #2728 — only the pending upload gates the retry schedule (see above).
 	h.recordPatchSendOutcome(pendingErr == nil)
+}
+
+// reportsEmptyPatchScan reports whether a scan that found nothing is uploaded
+// all the same: it had no error and looked at one or more sources. The server
+// learns from it that the device was scanned, and marks the pending rows of
+// those sources as gone. An up to date Linux device has nothing else to send,
+// because its installed packages are never uploaded (installedPatchStateItems).
+//
+// A nil or empty coveredSources is never reported: the collector path has no
+// coverage, and an empty list without it would sweep every source (#2217).
+func reportsEmptyPatchScan(coveredSources []string, err error) bool {
+	return err == nil && len(coveredSources) > 0
 }
 
 // recordPatchSendOutcome arms or clears the bounded patch-submission retry
@@ -6426,19 +6449,7 @@ func (h *Heartbeat) sendHeartbeat() {
 
 	// Include TCC permission status for macOS devices
 	if runtime.GOOS == "darwin" && h.sessionBroker != nil {
-		if tccStatus := h.sessionBroker.TCCStatus(); tccStatus != nil {
-			// On macOS 12, the helper's os.Open probe for FDA always returns
-			// false even when FDA is granted, because user-context processes
-			// cannot open the system TCC database. Fall back to a daemon-side
-			// query (running as root) which can read the TCC database directly.
-			if !tccStatus.FullDiskAccess {
-				if tcc.CheckFDA() {
-					log.Debug("FDA helper probe false but daemon check true — overriding")
-					tccStatus.FullDiskAccess = true
-				}
-			}
-			payload.TCCPermissions = tccStatus
-		}
+		payload.TCCPermissions = h.tccStatusForHeartbeat()
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
 	} else if runtime.GOOS == "linux" {
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
@@ -8557,7 +8568,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		// Not stored first: the disk has just failed, or does not answer.
 		refusal := notRun(acceptanceNotRecordedError)
 		if !isWSDirectOnlyCommand(cmd.Type) {
-			go h.submitTwin(cmd, refusal, resultReceipt{})
+			h.twins.Go(func() { h.submitTwin(cmd, refusal, resultReceipt{}) })
 		}
 		return wsResultOf(cmd, refusal)
 	}
@@ -8594,13 +8605,14 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	}
 
 	if result.Status != "duplicate" && !handedOff && !isEphemeralCommand(cmd.Type) && !isWSDirectOnlyCommand(cmd.Type) {
-		go h.submitTwin(cmd, result, receipt)
+		h.twins.Go(func() { h.submitTwin(cmd, result, receipt) })
 	}
 
 	return wsResult
 }
 
-// submitTwin sends over REST a result that also goes over the websocket.
+// submitTwin sends over REST a result that also goes over the websocket. Start it
+// with h.twins.Go, so that a test can wait for it.
 func (h *Heartbeat) submitTwin(cmd Command, result tools.CommandResult, receipt resultReceipt) {
 	if err := h.submitCommandResult(cmd.ID, result); err != nil {
 		// The stored copy stays, on a 404 too: some commands sent

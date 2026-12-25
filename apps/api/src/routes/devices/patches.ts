@@ -35,6 +35,7 @@ import {
 import { compliancePercentWithImageTerm, providerVersionSchema, type DevicePatchApprovalEvaluation } from '@breeze/shared';
 import { patchProviderKey } from '../../services/patchOutcomes/providerKey';
 import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
+import { loadPatchScannedDevices } from '../../services/patchScanEvidence';
 
 export const patchesRoutes = new Hono();
 
@@ -410,6 +411,14 @@ patchesRoutes.get(
       .limit(1);
 
     const lastPatchScan = lastPatchScanRows[0] ?? null;
+    // The newest of the last requested scan and the last full report the agent
+    // sent, on its schedule too. The status goes with the time: a stored report is
+    // a completed scan. The per-user and third-party notes below stay those of the
+    // last requested scan, because a report does not say why a source is missing.
+    const lastRequestedScanAt = lastPatchScan?.completedAt ?? lastPatchScan?.createdAt ?? null;
+    const reportedScanAt = device.lastPatchScanAt ?? null;
+    const reportIsNewest = reportedScanAt !== null
+      && (lastRequestedScanAt === null || reportedScanAt.getTime() > lastRequestedScanAt.getTime());
 
     // #2727 — did the last scan cover per-user installs?
     //
@@ -593,13 +602,19 @@ patchesRoutes.get(
     // and no `containerImages` key.
     const imageTerms = (await containerImageComplianceTerms({ deviceIds: [deviceId] })).get(deviceId) ?? null;
     const total = pending.length + installed.length;
-    const compliancePercent = compliancePercentWithImageTerm(installed.length, total, imageTerms);
+    // Neither a patch row, a scan that proves something (the rule of the fleet
+    // pages) nor an image that was compared: nothing was measured, so there is
+    // no percentage.
+    const measured = devicePatchList.length > 0
+      || (imageTerms !== null && imageTerms.stale + imageTerms.current > 0)
+      || (await loadPatchScannedDevices([deviceId])).has(deviceId);
+    const compliancePercent = measured ? compliancePercentWithImageTerm(installed.length, total, imageTerms) : null;
 
     return c.json({
       data: {
         compliancePercent,
-        lastPatchScanAt: lastPatchScan?.completedAt ?? lastPatchScan?.createdAt ?? null,
-        lastPatchScanStatus: lastPatchScan?.status ?? null,
+        lastPatchScanAt: reportIsNewest ? reportedScanAt : lastRequestedScanAt,
+        lastPatchScanStatus: reportIsNewest ? 'completed' : lastPatchScan?.status ?? null,
         lastPatchScanUserScopeScanned,
         lastPatchScanUserScopeSkipReason,
         lastPatchScanThirdPartyFailure,

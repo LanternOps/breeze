@@ -9,6 +9,7 @@ import { captureException } from '../services/sentry';
 import { decryptProviderCredentials } from '../services/backupProviders/credentials';
 import { getBackupProvider } from '../services/backupProviders/registry';
 import { ProviderRequestError } from '../services/backupProviders/types';
+import { SYNC_ERROR_TEXT, shownSyncError } from '../services/backupProviders/syncErrorText';
 import { persistVendorSnapshot } from '../services/backupProviders/persist';
 import { evaluateProviderAlerts } from '../services/backupProviders/alerts';
 import { attachWorkerObservability } from './workerObservability';
@@ -170,6 +171,13 @@ function isProviderReauthFailure(error: unknown): boolean {
   return message.includes(BACKUP_PROVIDER_REAUTH_MARKER);
 }
 
+/** The text stored for a failed sync. Anything but the vendor's own answer is internal. */
+function storedFailureText(error: unknown, message: string): string {
+  if (error instanceof ProviderRequestError) return message;
+  const shown = shownSyncError(message);
+  return shown && shown !== message ? shown : SYNC_ERROR_TEXT.internal;
+}
+
 async function recordSyncFailure(
   connectionId: string,
   message: string,
@@ -251,6 +259,7 @@ export async function syncConnectionById(
 
   const connection = loaded.row;
   const fence = loaded.fence;
+  let credentialsRead = true;
 
   try {
     if (!connection.vendorRootId) {
@@ -260,7 +269,9 @@ export async function syncConnectionById(
     }
 
     const adapter = getBackupProvider(connection.provider);
+    credentialsRead = false;
     const credentials = decryptProviderCredentials(connectionId, connection.credentialsEncrypted);
+    credentialsRead = true;
 
     // ---- phase 2 -------------------------------------------------------
     const [customers, vendorDevices] = await dbModule.runOutsideDbContext(() => Promise.all([
@@ -341,7 +352,8 @@ export async function syncConnectionById(
     // attempt leaves the row 'running' so the UI keeps showing "Syncing" while
     // BullMQ backs off. A rejected credential is terminal at any attempt.
     if (isFinalAttempt || reauth) {
-      await recordSyncFailure(connectionId, message, reauth);
+      const stored = credentialsRead ? storedFailureText(error, message) : SYNC_ERROR_TEXT.credentialsUnreadable;
+      await recordSyncFailure(connectionId, stored, reauth);
       // Connection health (W4): observe this kind soon instead of at its next poll.
       reportTerminalSyncFailure('backup_provider');
     }
@@ -371,7 +383,7 @@ export async function syncConnectionById(
         .update(backupProviderConnections)
         .set({
           lastSyncStatus: 'partial',
-          lastSyncError: `alerts: ${message}`.slice(0, MAX_SYNC_ERROR_LENGTH),
+          lastSyncError: SYNC_ERROR_TEXT.alertsNotUpdated,
           updatedAt: new Date(),
         })
         .where(eq(backupProviderConnections.id, connectionId)), 'backupProviderSync.markPartial'));
@@ -452,6 +464,7 @@ export async function initializeBackupProviderSyncJob(): Promise<void> {
       console.warn(
         `[BackupProviderSync] Job ${job?.id} failed: provider credentials rejected — `
         + 'update them on the connection. Not retried, not reported to Sentry.',
+        error.message,
       );
       return;
     }

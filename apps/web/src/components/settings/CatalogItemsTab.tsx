@@ -5,10 +5,11 @@ import type { ListPageSize } from '@breeze/shared';
 import { createPortal } from 'react-dom';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
+import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { formatMoney } from '../billing/shared/format';
-import { usePartnerCurrency } from '../../lib/usePartnerCurrency';
+import { normalizePartnerCurrency } from '../../lib/usePartnerCurrency';
+import { partnerCurrencyCache } from '../../lib/partnerCurrencyCache';
 import CatalogItemEditorDrawer from './CatalogItemEditorDrawer';
 import CatalogDistributorDrawer from './CatalogDistributorDrawer';
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
@@ -76,14 +77,16 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
   // that here so org-scope users get a clear message instead of a misleading
   // load error; only a confirmed 'organization' scope is blocked (a missing or
   // undecodable token falls through and the server re-checks).
-  const isOrgScoped = getJwtClaims().scope === 'organization';
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
 
   const { can } = usePermissions();
   const canWrite = can('catalog', 'write');
 
-  // Price / margin columns read the price book in the partner's currency. Until
-  // it resolves (or if it fails) the cells render '—' — never a USD assumption.
-  const { currency: partnerCurrency } = usePartnerCurrency(!isOrgScoped);
+  // Price / margin columns read the price book in the partner's currency, which
+  // the list names itself: a billing role reads the catalog and not the partner.
+  // Without it the cells render '—' — never a USD assumption.
+  const [partnerCurrency, setPartnerCurrency] = useState<string | null>(null);
   const partnerPrice = useCallback(
     (it: CatalogItem): string | null =>
       partnerCurrency ? it.prices?.find((p) => p.currencyCode === partnerCurrency)?.unitPrice ?? null : null,
@@ -106,6 +109,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
   const requestSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++requestSeq.current;
+    const generation = partnerCurrencyCache.generation;
     const current = () => seq === requestSeq.current;
     setLoading(true);
     const fail = (next: LoadError | null) => {
@@ -128,9 +132,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
       if (!current()) return;
       if (res.status === 401) return UNAUTHORIZED();
       const body = (await res.json().catch(() => null)) as
-        { data?: CatalogItem[]; pagination?: { total: number } } | null;
+        { data?: CatalogItem[]; pagination?: { total: number }; partnerCurrencyCode?: unknown } | null;
       if (!current()) return;
       if (!res.ok || !body?.data) return fail(loadErrorFromStatus(res.ok ? 500 : res.status, body));
+      const currency = normalizePartnerCurrency(body.partnerCurrencyCode);
+      setPartnerCurrency(currency);
+      // The drawers opened from here need it too; spare them a read, unless the partner changed meanwhile.
+      if (currency && partnerCurrencyCache.generation === generation) partnerCurrencyCache.value = currency;
       const count = body.pagination?.total ?? body.data.length;
       // The last row of the last page was archived: show the page before it.
       if (body.data.length === 0 && count > 0 && page > 1) {

@@ -855,6 +855,24 @@ describe('backup jobs routes', () => {
     });
   });
 
+  it('says whether a pending job waits for its device, and which kind of backup it is', async () => {
+    permissionsState = undefined;
+    const row = (overrides: Record<string, unknown>) => ({
+      job: makeJob({ status: 'pending', ...overrides }), deviceName: 'D', deviceHostname: 'd', configName: 'C',
+    });
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      row({ id: 'waits', catchUpUntil: new Date('2026-04-02T00:00:00Z'), backupMode: 'mssql', backupType: 'database' }),
+      row({ id: 'turn', catchUpUntil: null, backupMode: null, backupType: 'file' }),
+      row({ id: 'running', status: 'running', catchUpUntil: new Date('2026-04-02T00:00:00Z') }),
+    ]));
+
+    const { data } = await (await app.request('/jobs')).json();
+
+    expect(data.map((j: { waitingForDevice?: boolean }) => j.waitingForDevice)).toEqual([true, false, false]);
+    expect(data[0].kind).toBe('mssql');
+    expect(data[1].kind).toBe('file');
+  });
+
   it('returns null live-progress fields for a legacy job that never reported progress', async () => {
     permissionsState = undefined;
     const jobsChain = makeSelectChain([
@@ -1257,6 +1275,24 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(502);
     expect(updateMock).toHaveBeenCalled();
+    expect(await res.json()).toEqual({ error: 'Redis unavailable', jobIds: [] });
+  });
+
+  it('names the jobs that were queued when a later one of the device cannot be queued', async () => {
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
+      configId: 'config-1', featureLinkId: 'link-1',
+      selectionSpecs: ['file', 'system_image', 'mssql'].map((backupMode) => ({ backupMode, targets: {} })),
+    } as any);
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]));
+    for (const id of ['job-1', 'job-2', 'job-3']) {
+      vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: true, job: { id, orgId: 'org-a', configId: 'config-1', deviceId: DEVICE_ID, status: 'pending', type: 'manual', createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z') } } as any);
+    }
+    enqueueBackupDispatchMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Redis unavailable'));
+
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Redis unavailable', jobIds: ['job-1'] });
   });
 
   it('accepts a manual run without reading the tenant status; delivery is left to the worker', async () => {

@@ -176,7 +176,7 @@ export default function ContainmentTab({
     if (result) onLinkChanged(result, 'containment');
   };
   const discard = async () => {
-    if (existingLink && (await remove(existingLink.id))) onLinkChanged(null, 'containment');
+    if (existingLink && (await remove(existingLink.id, { toParent: !!parentLink }))) onLinkChanged(null, 'containment');
   };
 
   const controlClass =

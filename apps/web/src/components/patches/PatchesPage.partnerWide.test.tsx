@@ -16,10 +16,7 @@ const h = vi.hoisted(() => ({
   canManagePartnerWide: undefined as boolean | undefined,
   scope: 'partner' as 'partner' | 'organization',
 }));
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }),

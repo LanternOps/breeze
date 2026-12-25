@@ -3,9 +3,11 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import AccessReviewList, { type AccessReview } from './AccessReviewList';
 import AccessReviewForm, { type AccessReviewFormValues } from './AccessReviewForm';
 import { formatDate as formatLocaleDate } from '@/lib/dateTimeFormat';
@@ -178,6 +180,8 @@ export default function AccessReviewPage() {
   const [selectedReview, setSelectedReview] = useState<AccessReviewDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const jwt = useJwtClaims();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [submitting, setSubmitting] = useState(false);
   const [reviewers, setReviewers] = useState<ReviewerOption[]>([]);
@@ -195,14 +199,13 @@ export default function AccessReviewPage() {
     try {
       setLoading(true);
       setError(undefined);
+      setLoadError(null);
       const response = await fetchWithAuth('/access-reviews');
-      if (!response.ok) {
-        throw new Error(t('accessReviewPage.failedToFetchAccessReviews'));
-      }
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const result = await response.json();
       setReviews(result.data ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -575,19 +578,15 @@ export default function AccessReviewPage() {
     );
   }
 
-  if (error && reviews.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchReviews}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('accessReviewPage.tryAgain')}</button>
-      </div>
-    );
-  }
+  const loadFailure = loadError && (
+    <LoadErrorState
+      error={loadError}
+      onRetry={() => void fetchReviews()}
+      title={t('accessReviewPage.failedToFetchAccessReviews')}
+      testId="access-reviews-error"
+    />
+  );
+  if (loadFailure && reviews.length === 0) return loadFailure;
 
   return (
     <div className="space-y-6">
@@ -596,6 +595,8 @@ export default function AccessReviewPage() {
         <p className="text-muted-foreground">
           {t('accessReviewPage.conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure')}</p>
       </div>
+
+      {loadFailure}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -694,7 +695,7 @@ export default function AccessReviewPage() {
         loading={submitting}
         reviewers={otherReviewers}
         reviewersError={reviewersError}
-        covers={getJwtClaims().scope === 'organization' ? 'organization' : 'partner'}
+        covers={jwt.status === 'resolved' && jwt.claims.scope === 'organization' ? 'organization' : 'partner'}
       />
 
       {/* Review Detail Modal */}

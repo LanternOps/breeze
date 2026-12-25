@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { factorReading } from './securityFactorReading';
+import { factorReading, summarizeFactor } from './securityFactorReading';
 import { scoreAvHealth, scoreEncryption, scorePasswordPolicy } from './securityPosture';
 
 const gap = (score: number, evidence: Record<string, unknown> = {}) => ({ score, confidence: 0.3, dataGap: 'x', evidence });
@@ -12,6 +12,7 @@ const input = (security: Partial<AvInput['security']>, activeThreats = 0, osType
     encryptionDetails: null, localAdminSummary: null, passwordPolicySummary: null, ...security,
   },
   patchStats: { totalCriticalAndImportant: 0, installedCriticalAndImportant: 0 },
+  patchScanned: true,
   activeThreats, portStats: { listeningPortCount: 0, riskyPortCount: 0 },
 });
 const old = new Date(Date.now() - 30 * 24 * 3600 * 1000);
@@ -91,5 +92,24 @@ describe('factorReading', () => {
       expect(on('macos', { source: 'pwpolicy' })).toEqual(['below', 60]);
       expect(on('macos', null)).toEqual(['no_data', 60]);
     });
+  });
+});
+
+describe('summarizeFactor', () => {
+  const devices = (key: string, ...factors: unknown[]) => factors.map((factor) => ({ factors: { [key]: factor } })) as never;
+
+  it('averages readings and counts the devices without one apart', () => {
+    expect(summarizeFactor(devices('firewall', { score: 100 }, { score: 0 }, gap(50), gap(50)), 'firewall', 80))
+      .toEqual({ score: 50, affected: 1, noData: 2 });
+  });
+
+  it('has no score when nobody sent a reading', () => {
+    expect(summarizeFactor([], 'firewall', 80)).toEqual({ score: null, affected: 0, noData: 0 });
+    expect(summarizeFactor(devices('firewall', gap(50)), 'firewall', 80)).toEqual({ score: null, affected: 0, noData: 1 });
+  });
+
+  it('does not average the score of an unknown operating system version', () => {
+    expect(summarizeFactor(devices('os_currency', { score: 90 }, { score: 45, evidence: { osVersion: 'unknown' } }), 'os_currency', 80))
+      .toEqual({ score: 90, affected: 0, noData: 1 });
   });
 });

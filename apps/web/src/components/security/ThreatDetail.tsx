@@ -34,6 +34,8 @@ import {
   useThreatRequests,
 } from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type BreezeThreatAction = "quarantine" | "restore" | "remove";
@@ -74,10 +76,10 @@ const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
 };
 const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 interface ThreatDetailProps {
   threatId?: string;
@@ -304,7 +306,7 @@ export default function ThreatDetail({
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}

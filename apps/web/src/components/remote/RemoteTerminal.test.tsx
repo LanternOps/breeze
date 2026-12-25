@@ -448,12 +448,19 @@ describe('RemoteTerminal rejected handshake (error/close before open)', () => {
     expect(connectedLines()).toHaveLength(0);
   });
 
-  it('prints Connected! once when the connected frame arrives', async () => {
+  it('waits for the device after the server is ready, and prints Connected! once when it answers', async () => {
     const ws = await renderAndAwaitFirstSocket();
 
     act(() => ws.fireOpen());
     act(() => ws.fireMessage({ type: 'connected' }));
+    // The server starts the shell only now: nothing is known of the device yet.
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(0);
+    expect(screen.getByText('Waiting for the device...')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^disconnect$/i })).toBeInTheDocument();
 
+    act(() => ws.fireMessage({ type: 'output', data: 'PS> ' }));
+    act(() => ws.fireMessage({ type: 'output', data: 'more' }));
+    expect(screen.queryByText('Waiting for the device...')).toBeNull();
     expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(1);
   });
 
@@ -628,6 +635,15 @@ describe('RemoteTerminal keepalive & silent-death watchdog (#2871)', () => {
 // never re-run terminal initialization or disturb an in-flight/established
 // connection (issue #4152, half of #4090).
 describe('RemoteTerminal hostname prop lifecycle (#4152)', () => {
+  it('names the device once it is known, never a placeholder', async () => {
+    const { rerender } = render(<RemoteTerminal deviceId="device-1" />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 3000 });
+    expect(terminalLines.filter((l) => l.includes('Connecting to'))).toEqual([]);
+    rerender(<RemoteTerminal deviceId="device-1" deviceHostname="workstation-42" />);
+    expect(terminalLines.filter((l) => l.includes('Connecting to'))).toHaveLength(1);
+    expect(terminalLines.some((l) => l.includes('Connecting to workstation-42...'))).toBe(true);
+  });
+
   it('does not construct a second terminal or dispose the existing one when deviceHostname changes after mount', async () => {
     const { rerender } = render(
       <RemoteTerminal deviceId="device-1" deviceHostname="Loading device..." />,
@@ -647,6 +663,18 @@ describe('RemoteTerminal hostname prop lifecycle (#4152)', () => {
 
     expect(terminalLifecycle.constructCount).toBe(1);
     expect(terminalLifecycle.disposeCallCount).toBe(0);
+  });
+
+  it('names the device only once its name is known', async () => {
+    const from = terminalLines.length;
+    const { rerender } = render(<RemoteTerminal deviceId="device-1" deviceHostname="" />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const written = () => terminalLines.slice(from).join('|');
+    expect(written()).toContain('Connecting...');
+    expect(written()).not.toContain('Connecting to');
+
+    rerender(<RemoteTerminal deviceId="device-1" deviceHostname="workstation-42" />);
+    await waitFor(() => expect(written()).toContain('Connecting to workstation-42...'));
   });
 
   it('does not drop an active connection when deviceHostname flips after connect', async () => {

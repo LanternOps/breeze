@@ -606,6 +606,7 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 | `POST` | `/security/threats/:id/remove` | Remove threat |
 | `POST` | `/security/threats/:id/restore` | Restore quarantined file |
 | `POST` | `/security/scan/:deviceId` | Trigger security scan |
+| `GET` | `/security/scans` | List the scans of all devices |
 | `GET` | `/security/scans/:deviceId` | List scan history |
 | `GET` | `/security/policies` | List security policies |
 | `POST` | `/security/policies` | Create security policy |
@@ -648,6 +649,8 @@ The vulnerabilities dashboard is a fleet-wide, fix-first queue. The `/software` 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/incidents/feed` | Unified tracked-incident + EDR-finding feed (see below) |
+| `POST` | `/incidents/:id/status` | Move an incident to `analyzing`, `contained` or `recovering` (requires `alerts:write`, and MFA when your MFA policy requires it) |
+| `POST` | `/incidents/:id/notes` | Add a note to the timeline of an incident (requires `alerts:write`, and MFA when your MFA policy requires it) |
 
 `GET /incidents/feed` merges native tracked incidents (`kind: "tracked"`, `source: "breeze"`) with not-yet-promoted Huntress and SentinelOne findings (`kind: "finding"`, `source: "huntress"` or `"s1"`) into a single feed, ordered by severity rank (p1 first) then detection time (most recent first).
 
@@ -946,7 +949,7 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
-| `GET` | `/policies/:id/compliance` | Policy compliance details |
+| `GET` | `/policies/:id/compliance` | Policy compliance details. For a Configuration Policy `overall` follows the `status` filter and `totals` does not; `coverage.organizations` describes the policy, not the organizations you see ([fields](/features/policy-management/)) |
 
 ## Deployments
 

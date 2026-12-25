@@ -1,15 +1,11 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, eq, type SQL } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { StatusCode } from 'hono/utils/http-status';
-import { db } from '../db';
-import {
-  incidentActions,
-  incidentEvidence,
-  incidents,
-} from '../db/schema';
+import { db, runAfterDbContextCommit } from '../db';
+import { incidentActions, incidentEvidence, incidents } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
-import { incidentAccessConditions, scopeIncidentsForCaller } from '../services/incidentAccess';
+import { scopeIncidentsForCaller } from '../services/incidentAccess';
 import { withoutServerResultKeys } from '../services/incidentActionPlacement';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -22,7 +18,7 @@ import {
   EVIDENCE_HASH_ALGORITHM,
 } from './incidents.validation';
 import {
-  getIncidentWithOrgCheck,
+  lockIncidentForCaller,
   isContainmentSuccess,
   canTransitionStatus,
   appendTimeline,
@@ -52,11 +48,7 @@ incidentActionRoutes.post(
     }
 
     const transactionResult = await db.transaction(async (tx) => {
-      const [incident] = await tx
-        .select()
-        .from(incidents)
-        .where(and(...incidentAccessConditions(id, auth)))
-        .limit(1);
+      const incident = await lockIncidentForCaller(tx, id, auth);
 
       if (!incident) {
         return { error: 'Incident not found', status: 404 as const };
@@ -130,23 +122,26 @@ incidentActionRoutes.post(
     const { incident, action, updatedIncident } = transactionResult;
 
     if (isContainmentSuccess(action.status)) {
-      try {
-        await publishEvent(
-          'incident.contained',
-          incident.orgId,
-          {
-            incidentId: incident.id,
-            actionId: action.id,
-            actionType: action.actionType,
-            executedBy: action.executedBy,
-            status: action.status,
-          },
-          'incidents-route',
-          { userId: auth.user.id }
-        );
-      } catch (error) {
-        console.error('[IncidentsRoute] Failed to publish incident.contained event:', error);
-      }
+      // A subscriber reads the incident at once: it has to find it contained.
+      runAfterDbContextCommit('incidents.contain', async () => {
+        try {
+          await publishEvent(
+            'incident.contained',
+            incident.orgId,
+            {
+              incidentId: incident.id,
+              actionId: action.id,
+              actionType: action.actionType,
+              executedBy: action.executedBy,
+              status: action.status,
+            },
+            'incidents-route',
+            { userId: auth.user.id }
+          );
+        } catch (error) {
+          console.error('[IncidentsRoute] Failed to publish incident.contained event:', error);
+        }
+      });
     }
 
     writeRouteAudit(c, {
@@ -180,15 +175,6 @@ incidentActionRoutes.post(
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const data = c.req.valid('json');
-    const incident = await getIncidentWithOrgCheck(id, auth);
-
-    if (!incident) {
-      return c.json({ error: 'Incident not found' }, 404);
-    }
-
-    if (incident.status === 'closed') {
-      return c.json({ error: 'Cannot attach evidence to a closed incident' }, 400);
-    }
 
     if (!isControlledEvidenceStoragePath(data.storagePath)) {
       return c.json({ error: 'Evidence storagePath must use an approved URI scheme' }, 400);
@@ -215,7 +201,16 @@ incidentActionRoutes.post(
       return c.json({ error: 'Either hash or contentBase64 is required for evidence integrity' }, 400);
     }
 
-    const { evidence } = await db.transaction(async (tx) => {
+    // The request is checked above, so that the row is not held for it.
+    const result = await db.transaction(async (tx) => {
+      const incident = await lockIncidentForCaller(tx, id, auth);
+      if (!incident) {
+        return { error: 'Incident not found', status: 404 as const };
+      }
+      if (incident.status === 'closed') {
+        return { error: 'Cannot attach evidence to a closed incident', status: 400 as const };
+      }
+
       const [createdEvidence] = await tx
         .insert(incidentEvidence)
         .values({
@@ -252,14 +247,16 @@ incidentActionRoutes.post(
 
       await tx
         .update(incidents)
-        .set({
-          timeline,
-          updatedAt: new Date(),
-        })
+        .set({ timeline, updatedAt: new Date() })
         .where(eq(incidents.id, incident.id));
 
-      return { evidence: createdEvidence };
+      return { incident, evidence: createdEvidence };
     });
+
+    if ('error' in result) {
+      return c.json({ error: result.error }, result.status);
+    }
+    const { incident, evidence } = result;
 
     writeRouteAudit(c, {
       orgId: incident.orgId,

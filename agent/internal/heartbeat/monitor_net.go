@@ -54,14 +54,18 @@ func (systemNet) httpClient(tlsConfig *tls.Config, timeout time.Duration) (*http
 }
 
 func (systemNet) resolver(nameserver string, timeout time.Duration) (*net.Resolver, context.Context, context.CancelFunc, error) {
-	resolver := &net.Resolver{PreferGo: true}
+	resolver := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialDNS(ctx, &net.Dialer{}, network, address, timeout)
+		},
+	}
 	if nameserver != "" {
 		if !strings.Contains(nameserver, ":") {
 			nameserver = nameserver + ":53"
 		}
 		resolver.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := net.Dialer{Timeout: timeout}
-			return d.DialContext(ctx, "udp", nameserver)
+			return dialDNS(ctx, &net.Dialer{Timeout: timeout}, "udp", nameserver, timeout)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

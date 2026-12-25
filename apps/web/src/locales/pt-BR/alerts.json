@@ -33,9 +33,7 @@
   "alertDetailPage": {
     "externalTickets": "Chamados externos",
     "externalTicketsFailedToLoad": "Não foi possível carregar os chamados externos.",
-    "loadingAlert": "Carregando alerta...",
     "backToAlerts": "Voltar para alertas",
-    "goBack": "Voltar",
     "createTicket": "Criar chamado",
     "acknowledge": "Reconhecer",
     "resolve": "Resolver",
@@ -50,7 +48,6 @@
     "openDeviceAnomalies": "Abrir anomalias do dispositivo",
     "linkedTickets": "Chamados vinculados",
     "linkedTicketsFailedToLoad": "Falha ao carregar chamados vinculados.",
-    "retry": "Tentar novamente",
     "deviceInformation": "Informações do dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regra de alerta",
@@ -61,8 +58,8 @@
     "unknownUser": "Usuário desconhecido",
     "resolved": "Resolvido",
     "contextData": "Dados de contexto",
-    "alertNotFound": "Alerta não encontrado",
     "failedToFetchAlert": "Falha ao buscar alerta",
+    "object": "alerta",
     "unknownDevice": "Dispositivo desconhecido",
     "alertsBreadcrumb": "Alertas",
     "alertFallback": "Alerta",
@@ -128,7 +125,6 @@
     "viewTicket": "Ver chamado {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar este alerta — interrompe as notificações sem resolvê-lo",
     "suppress": "Suprimir",
-    "dismissPermanentlyHidesThisAlertForGood": "Dispensar permanentemente — oculta este alerta de vez (o vencimento da garantia não gerará outro alerta para a mesma data final; outras condições ainda poderão abrir um novo alerta se ocorrerem novamente)",
     "dismiss": "Dispensar",
     "markAsSeenStopsEscalationButKeeps": "Marcar como visto — interrompe o escalonamento, mas mantém o alerta ativo",
     "acknowledge": "Reconhecer",
@@ -153,7 +149,8 @@
       "sent": "Enviado",
       "failed": "Falhou",
       "pending": "Pendente"
-    }
+    },
+    "dismissHint": "Dispensar: tira este alerta da lista. Ele não pode ser reativado; filtre por Status para vê-lo."
   },
   "alertFilters": {
     "category": "Alerta",
@@ -213,7 +210,6 @@
     "ack": "Reconhecer",
     "closeThisAlertMarksTheIssueAs": "Fechar este alerta — marca o problema como corrigido",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar este alerta — interrompe as notificações sem resolvê-lo",
-    "dismissPermanentlyHidesThisAlertForGood": "Dispensar permanentemente — oculta este alerta de vez (o vencimento da garantia não gerará outro alerta para a mesma data final; outras condições ainda poderão abrir um novo alerta se ocorrerem novamente)",
     "dismiss": "Dispensar",
     "selectAlert": "Selecionar {{title}}",
     "openIncidentGroup": "Abrir grupo de incidente {{groupId}}",
@@ -237,7 +233,8 @@
       "resolved": "Resolvido",
       "suppressed": "Suprimido",
       "dismissed": "Dispensado"
-    }
+    },
+    "dismissHint": "Dispensar: tira este alerta da lista. Ele não pode ser reativado; filtre por Status para vê-lo."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Carregando regra de alerta...",
@@ -470,7 +467,6 @@
     "tryAgain": "Tentar novamente",
     "alerts": "Alertas",
     "alert": "alerta",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Os alertas dispensados ficam ocultos permanentemente. O vencimento da garantia não gerará outro alerta para a mesma data final; outros alertas ainda poderão ser disparados se suas condições ocorrerem novamente.",
     "allClear": "Tudo em ordem",
     "noActiveAlertsYourFleetIsHealthy": "Nenhum alerta ativo. Sua frota está saudável.",
     "noDevicesTitle": "Nenhum dispositivo ainda",
@@ -481,7 +477,6 @@
     "setUpMonitors": "Configurar monitores",
     "failedToFetchAlerts": "Falha ao buscar alertas",
     "unknownDevice": "Desconhecido",
-    "genericError": "Ocorreu um erro",
     "failedToAcknowledgeAlert": "Falha ao reconhecer alerta",
     "alertAcknowledged": "Alerta reconhecido",
     "failedToResolveAlert": "Falha ao resolver alerta",
@@ -517,10 +512,11 @@
     "bulkNoneLeft": "Nenhum destes alertas continua como estava no momento da pergunta. Não há nada a confirmar.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerta?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
-    "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>."
+    "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>.",
+    "failedToFetchSummary": "Não foi possível ler o número de alertas.",
+    "dismissedAlertsAreHiddenWarranty": "Os alertas dispensados saem da lista e não podem ser reativados. Para vê-los, filtre por Status. O vencimento da garantia não gera outro alerta para a mesma data final; outros alertas podem voltar como novos se a condição ocorrer novamente."
   },
   "alertsSummary": {
-    "activeAlerts": "Alertas ativos",
     "vsYesterday": "em relação a ontem:",
     "total": "total",
     "alerts": "Alertas",
@@ -535,7 +531,8 @@
       "info": "Informativo"
     },
     "severityAlertCount_one": "{{count}} alerta de {{severity}}",
-    "severityAlertCount_other": "{{count}} alertas de {{severity}}"
+    "severityAlertCount_other": "{{count}} alertas de {{severity}}",
+    "activeAndAcknowledged": "Alertas ativos e reconhecidos"
   },
   "alertsTabStrip": {
     "alertsSections": "Seções de alertas",
@@ -596,7 +593,8 @@
       "occurrenceLimit": "Uma política pode enviar no máximo 50 notificações.",
       "new": "Nova política de escalonamento",
       "edit": "Editar política de escalonamento",
-      "empty": "Ainda não há políticas de escalonamento. Uma política envia notificações de acompanhamento enquanto um alerta continua sem confirmação.",
+      "emptyTitle": "Ainda não há políticas de escalonamento",
+      "emptyDescription": "Uma política envia notificações de acompanhamento enquanto um alerta continua sem confirmação.",
       "steps": "Etapas",
       "addStep": "Adicionar etapa",
       "removeStep": "Remover etapa",
@@ -625,7 +623,7 @@
     "evidence": "Evidências",
     "alertCorrelationDisabled": "Correlação de alertas desativada",
     "correlatedAlertGroupsAreHiddenBecauseAlert": "Os grupos de alertas correlacionados estão ocultos porque a correlação de alertas está desativada para esta organização.",
-    "retry": "Tentar novamente",
+    "whereSwitchedOn": "Não há um botão para ativá-la nesta página. Um administrador a ativa com a configuração ml.alert_correlation.enabled da organização.",
     "incidents": "Incidentes",
     "groupedAlerts": "Alertas agrupados",
     "inboxReduction": "Redução da caixa de entrada",
@@ -638,6 +636,8 @@
     "loadFailed": "Não foi possível carregar os grupos de alertas",
     "refreshFailed": "Não foi possível atualizar os grupos. O que você vê pode estar desatualizado.",
     "noCorrelatedAlertGroupsFound": "Nenhum grupo de alertas correlacionados encontrado.",
+    "emptyDescription": "Um grupo aparece quando vários alertas parecem ser um único incidente. Alertas isolados permanecem na lista de alertas.",
+    "openAlerts": "Ir para os alertas",
     "related": "relacionados",
     "score": "pontuação",
     "noiseCut": "redução de ruído",

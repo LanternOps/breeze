@@ -56,7 +56,7 @@
       "binding_drift": "In pausa perché uno script o una destinazione pre-approvati sono cambiati.",
       "delegator_inactive": "In pausa perché la persona per conto della quale viene eseguito non è più attiva.",
       "org_merged": "In pausa perché l'organizzazione è stata unita.",
-      "event_dispatch_not_durable": "In pausa perché la consegna degli eventi non è durevole su questo server."
+      "event_dispatch_not_durable": "In pausa perché questo server non è configurato per consegnare ogni evento in modo affidabile."
     }
   },
   "trigger": {
@@ -116,7 +116,8 @@
       "create_alert": "Genera un avviso"
     },
     "notify": {
-      "channel": "Canale: {{channel}}"
+      "channel": "Canale: {{channel}}",
+      "openDelivery": "Apri le impostazioni di consegna"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -147,7 +148,8 @@
       },
       "offlineQueue": "Dispositivi offline: in coda",
       "offlineSkip": "Dispositivi offline: saltati",
-      "alert": "Gravità {{severity}}"
+      "alert": "Gravità {{severity}}",
+      "scriptUnknown": "Uno script eliminato o che non puoi vedere"
     }
   },
   "issues": {
@@ -205,7 +207,7 @@
     },
     "eventScope": "I flussi a evento reagiscono agli eventi della piattaforma qualunque ne sia la causa, comprese le azioni di persone, di altri flussi o di automazioni. Controlla il filtro del trigger prima di abilitare.",
     "missingPermissions": "Ti mancano permessi necessari ai passaggi di questo flusso:",
-    "eventNotDurable": "La consegna degli eventi non è durevole su questo server, quindi al momento i flussi a evento non possono essere abilitati.",
+    "eventNotDurable": "Questo server non è configurato per consegnare ogni evento in modo affidabile, quindi al momento un flusso che parte da un evento non può essere abilitato.",
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",
@@ -247,6 +249,9 @@
   "runs": {
     "empty": "Ancora nessuna esecuzione.",
     "emptyFiltered": "Nessuna esecuzione corrisponde a questo filtro.",
+    "newer_one": "{{count}} esecuzione più recente non è visualizzata.",
+    "newer_other": "{{count}} esecuzioni più recenti non sono visualizzate.",
+    "showNewest": "Mostra le esecuzioni più recenti",
     "status": {
       "queued": "In coda",
       "running": "In esecuzione",
@@ -283,12 +288,23 @@
     },
     "filter": {
       "label": "Stato",
-      "all": "Tutti gli stati"
+      "all": "Tutti gli stati",
+      "unknown": "Stato sconosciuto"
     },
-    "loadFailed": "Impossibile caricare le esecuzioni."
+    "scope": {
+      "limited": "Sono visualizzate solo le esecuzioni di {{org}}.",
+      "limitedUnnamed": "Sono visualizzate solo le esecuzioni dell'organizzazione selezionata.",
+      "all": "Sono visualizzate le esecuzioni di tutte le tue organizzazioni.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "showOne": "Mostra solo {{org}}",
+      "showOneUnnamed": "Mostra solo l'organizzazione selezionata"
+    },
+    "loadFailed": "Impossibile caricare le esecuzioni.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Mostra le esecuzioni dell'ultima lettura."
   },
   "runDetail": {
     "title": "Esecuzione del flusso",
+    "object": "esecuzione del flusso",
     "back": "Torna alle esecuzioni",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",
@@ -378,7 +394,8 @@
     "runStarted": "Esecuzione avviata",
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
-    "draftDeleted": "Bozza eliminata"
+    "draftDeleted": "Bozza eliminata",
+    "saved": "Flusso salvato"
   },
   "disable": {
     "title_one": "Disattiva flusso",
@@ -447,7 +464,6 @@
     "title": "Consegne recenti",
     "empty": "Ancora nessuna consegna.",
     "loadFailed": "Impossibile caricare le consegne.",
-    "loadMore": "Carica altro",
     "hidden": "Gli ID di consegna e i valori dell’organizzazione sono nascosti con il tuo livello di accesso.",
     "columns": {
       "received": "Ricevuta",
@@ -940,7 +956,8 @@
         "notify": "Notifica",
         "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
         "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
-        "noChannels": "Aggiungi un canale di notifica per usare Notifica."
+        "noChannels": "Aggiungi un canale di notifica per usare Notifica.",
+        "channelsFailed": "Impossibile caricare i canali di notifica."
       },
       "triggers": {
         "triggers": "Trigger",
@@ -984,7 +1001,9 @@
         "every6Hours": "Ogni 6 ore",
         "dailyAtMidnight": "Ogni giorno a mezzanotte",
         "weekdaysAt9am": "Giorni feriali alle 9:00",
-        "weeklySunday": "Ogni settimana (domenica)"
+        "weeklySunday": "Ogni settimana (domenica)",
+        "quietPeriodSkipsRuns": "Tra due esecuzioni della pianificazione possono esserci solo {{distance}}. Un dispositivo salta ogni esecuzione che arriva prima della fine del periodo di quiete.",
+        "quietPeriodSetZero": "Imposta il periodo di quiete a 0"
       }
     },
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",

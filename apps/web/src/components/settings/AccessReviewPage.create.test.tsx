@@ -9,7 +9,7 @@ vi.mock('@/stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
 }));
-vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope, orgId: null, partnerId: 'p1' }) }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope, orgId: null, partnerId: 'p1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: mocks.scope, orgId: null, partnerId: 'p1' } }) }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: mocks.showToast }));
 
 import AccessReviewPage from './AccessReviewPage';
@@ -118,5 +118,24 @@ describe('completing an access review', () => {
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Review is already completed' })));
     expect(screen.getByRole('button', { name: 'Complete Review' })).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('reading the access reviews', () => {
+  it('says that access is missing on a 403 instead of asking to try again', async () => {
+    answers['GET /access-reviews'] = () => json({ error: 'forbidden' }, 403);
+    render(<AccessReviewPage />);
+    expect(await screen.findByTestId('access-reviews-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('offers Retry after a server error', async () => {
+    const list = answers['GET /access-reviews']!;
+    answers['GET /access-reviews'] = () => json({}, 500);
+    render(<AccessReviewPage />);
+    const retry = await screen.findByTestId('access-reviews-error-retry');
+    answers['GET /access-reviews'] = list;
+    fireEvent.click(retry);
+    expect(await screen.findByText('Q4 Review')).toBeInTheDocument();
   });
 });

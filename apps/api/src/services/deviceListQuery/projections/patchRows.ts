@@ -20,6 +20,7 @@ import {
   patches,
 } from '../../../db/schema';
 import { failedInstallAttemptPatchesSql, latestInstallAttemptFailedSql } from '../../patchInstallAttemptSql';
+import { approvalStandsSql } from '../../patchManualDecisions';
 import { effectivePatchSeverityFor } from '../../patchSeverityOverlay';
 
 /** The device a predicate is about: its id, its organization and that organization's partner. */
@@ -36,6 +37,9 @@ export const listedDevice = (): PatchDevice => ({
   partnerId: sql`(SELECT o.partner_id FROM ${organizations} o WHERE o.id = ${devices.orgId})`,
 });
 
+/** `devices.last_patch_scan_at` as `device_patches` stores its times: UTC, without a zone. */
+export const fullScanAt = (column: SQL = sql`${devices.lastPatchScanAt}`): SQL => sql`(${column} AT TIME ZONE 'UTC')`;
+
 /**
  * A row's organization is the device's. Written as `IS NOT DISTINCT FROM` (the
  * same test: both columns are NOT NULL) so it stays a filter on the rows the
@@ -44,12 +48,18 @@ export const listedDevice = (): PatchDevice => ({
  */
 const orgPin = (column: SQL, device: PatchDevice): SQL => sql`${column} IS NOT DISTINCT FROM ${device.orgId}`;
 
+/** The approval row `pa` stands: nobody declined or deferred the patch since (`approvalStandsSql`). */
+const standing = (args: DeviceListPatchProjectionArgs): SQL => approvalStandsSql(
+  { partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` },
+  args.ringId ? sql`${args.ringId}::uuid` : 'any',
+);
+
 /** The device's own rows (and, with a ring, only patches that ring approves exactly). */
 export function rowScope(args: DeviceListPatchProjectionArgs, device: PatchDevice): SQL {
   const ring = args.ringId
     ? sql` AND EXISTS (SELECT 1 FROM ${patchApprovals} pa
          WHERE pa.partner_id = ${device.partnerId} AND pa.patch_id = dp.patch_id
-           AND pa.status = 'approved' AND pa.ring_id = ${args.ringId}::uuid)`
+           AND pa.status = 'approved' AND pa.ring_id = ${args.ringId}::uuid AND ${standing(args)})`
     : sql``;
   return sql`dp.device_id = ${device.id} AND ${orgPin(sql`dp.org_id`, device)}${ring}`;
 }
@@ -64,12 +74,12 @@ export const attemptFailed = (device: PatchDevice): SQL =>
 /**
  * Approved for install by the device's partner: any approved approval of the
  * patch, or with a ring, one for that ring or a partner-wide one (the
- * compliance page's rule).
+ * compliance page's rule), that no newer decline or running deferral has ended.
  */
 export function approved(args: DeviceListPatchProjectionArgs, device: PatchDevice, patchId: SQL = sql`dp.patch_id`): SQL {
   const ring = args.ringId ? sql` AND (pa.ring_id = ${args.ringId}::uuid OR pa.ring_id IS NULL)` : sql``;
   return sql`EXISTS (SELECT 1 FROM ${patchApprovals} pa
-    WHERE pa.partner_id = ${device.partnerId} AND pa.patch_id = ${patchId} AND pa.status = 'approved'${ring})`;
+    WHERE pa.partner_id = ${device.partnerId} AND pa.patch_id = ${patchId} AND pa.status = 'approved'${ring} AND ${standing(args)})`;
 }
 
 export const severity = (): SQL => effectivePatchSeverityFor(sql`p.source`, sql`p.severity`, sql`dp.reported_severity`);

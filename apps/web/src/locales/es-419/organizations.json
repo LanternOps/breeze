@@ -42,7 +42,49 @@
       "service": "Servicio",
       "documents": "Documentos",
       "trust": "Centro de confianza",
+      "users": "Usuarios",
       "activity": "Actividad"
+    },
+    "users": {
+      "loadError": "No se pudieron cargar los usuarios de la organización",
+      "rolesError": "No se pudieron cargar los roles de la organización. Cierre esta ventana y vuelva a abrirla.",
+      "empty": {
+        "title": "Aún no hay usuarios",
+        "description": "Nadie inicia sesión en {{orgName}} todavía. Invite a la primera persona."
+      },
+      "invite": {
+        "title": "Invitar usuario a {{orgName}}",
+        "description": "La persona iniciará sesión en Breeze solo para esta organización."
+      },
+      "changeRole": {
+        "title": "Cambiar rol",
+        "description": "Elija el nuevo rol de {{name}}. Al guardarlo, se cierran todas sus sesiones."
+      },
+      "remove": {
+        "message": "{{person}} pierde el acceso a {{orgName}} y se cierran todas sus sesiones. Puede volver a invitar a esta persona más adelante."
+      },
+      "resetMfa": {
+        "message": "Esto elimina todos los segundos factores de {{person}}. Se cierran todas sus sesiones, iniciará sesión solo con su contraseña y se le pedirá configurar MFA de nuevo."
+      },
+      "refusals": {
+        "partnerMember": "Esta persona forma parte de su equipo, y un miembro del equipo no puede ser también miembro de una organización. Para traerla aquí, use “Mover a organización…”, que se ofrece abajo o en la fila de la persona en Configuración > Usuarios. Se necesita acceso a todas las organizaciones y permiso para invitar y quitar usuarios.",
+        "otherOrgMember": "Esta persona ya es miembro de otra de sus organizaciones. Una cuenta solo puede pertenecer a una organización: quítela primero de allí o invite otra dirección de correo electrónico.",
+        "alreadyMember": "Esta persona ya es miembro de esta organización.",
+        "outsideAccess": "Esta persona también tiene acceso fuera de esta organización, por ejemplo en su equipo o en otra organización. El cambio afecta a toda la cuenta, por lo que no se puede hacer aquí. Comuníquese con soporte.",
+        "mfaRequired": "Esta acción requiere autenticación multifactor. Vuelva a iniciar sesión.",
+        "fullAccessRequired": "Solo los miembros del partner con acceso a todas las organizaciones pueden administrar estos usuarios. Es posible que su acceso haya cambiado.",
+        "accessChanged": "Su propio acceso cambió durante la operación, por lo que no se guardó nada. Intente de nuevo.",
+        "memberChanged": "Este usuario cambió durante la operación, por lo que no se guardó nada. Revise la lista e intente de nuevo.",
+        "inviteChanged": "Esta cuenta cambió mientras se procesaba la invitación. Intente de nuevo.",
+        "roleUnavailable": "Este rol no se puede usar en esta organización. Elija otro.",
+        "roleAboveYours": "Este rol tiene permisos que el suyo no tiene, por lo que no puede asignarlo ni administrar a quien lo tenga.",
+        "siteUnavailable": "Uno de los sitios elegidos ya no pertenece a esta organización. Elija los sitios de nuevo.",
+        "permissionDenied": "Su rol no permite esta acción. Consulte a un administrador de su equipo.",
+        "memberGone": "Este usuario ya no es miembro de esta organización.",
+        "orgUnavailable": "Esta organización no se puede administrar en este momento. Es posible que se haya suspendido o archivado.",
+        "mfaNotEnrolled": "Este usuario no tiene MFA que restablecer.",
+        "notInvited": "Este usuario ya aceptó la invitación."
+      }
     },
     "devices": {
       "noneEnrolled": "Aún no hay dispositivos inscritos en {{orgName}}",
@@ -712,8 +754,9 @@
       "allSub": "{{trial}} en prueba · {{suspended}} suspendidas",
       "setupIncomplete": "Configuración incompleta",
       "accountMissing": "Faltan datos de la cuenta",
-      "openTickets": "Tickets abiertos",
-      "openTicketsSub": "{{count}} SLA incumplidos",
+      "openTickets": "Con tickets abiertos",
+      "openTicketsSub": "Tickets: {{open}} abiertos, {{breached}} SLA incumplidos",
+      "denied": "No tienes acceso al estado de preparación de estas organizaciones.",
       "pending": "Verificando organizaciones…",
       "partial": "No se pudieron verificar algunas organizaciones.",
       "unlinked": "Sin vincular",

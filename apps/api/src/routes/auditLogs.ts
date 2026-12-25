@@ -12,7 +12,7 @@ import { auditLogReadCondition, auditPartnerScopeId } from '../services/auditRea
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
-import { AUDIT_EXPORT_MAX_ROWS, type ActorType, type AuditResult } from '@breeze/shared';
+import { AUDIT_EXPORT_MAX_ROWS, AUDIT_RESULTS, type ActorType, type AuditResult } from '@breeze/shared';
 
 export const auditLogRoutes = new Hono();
 const requireAuditLogRead = requirePermission(
@@ -43,6 +43,12 @@ const listLogsSchema = z.object({
   user: z.string().min(1).optional(),
   action: z.string().min(1).optional(),
   resource: z.string().min(1).optional(),
+  // Comma list of results; a word that is no result is refused, not dropped.
+  result: z
+    .string()
+    .transform((value) => parseCommaList(value))
+    .pipe(z.array(z.enum(AUDIT_RESULTS)).min(1))
+    .optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   // RecentActivity widget doesn't display "X of Y total"; the count(*) is a
@@ -339,6 +345,7 @@ function buildFilterConditions(
     user?: string;
     action?: string;
     resource?: string;
+    result?: AuditResult[];
     from?: string;
     to?: string;
     excludeActions?: string;
@@ -401,6 +408,8 @@ function buildFilterConditions(
       )!
     );
   }
+
+  if (filters.result) conditions.push(inArray(auditLogsTable.result, filters.result));
 
   if (filters.from) {
     conditions.push(gte(auditLogsTable.timestamp, new Date(filters.from)));
@@ -781,7 +790,7 @@ function paginatedListHandler(
     const skipCount = query.skipCount === 'true';
     // The LATERAL fast path applies none of these filters, so any of them
     // (userId included, #9671) must force the standard path.
-    const hasFilters = !!(query.userId || query.user || query.action || query.resource || query.from || query.to);
+    const hasFilters = !!(query.userId || query.user || query.action || query.resource || query.result || query.from || query.to);
     // excludeActions is compatible with the fast path — it's applied inside the
     // LATERAL subquery before the per-org LIMIT. The standard path picks it up
     // via buildFilterConditions(orgCond, query) above.
@@ -978,6 +987,7 @@ const exportGetSchema = z.object({
   user: listLogsSchema.shape.user,
   action: listLogsSchema.shape.action,
   resource: listLogsSchema.shape.resource,
+  result: listLogsSchema.shape.result,
   from: listLogsSchema.shape.from,
   to: listLogsSchema.shape.to,
   orgId: listLogsSchema.shape.orgId,
@@ -1026,6 +1036,7 @@ auditLogRoutes.get(
           user: query.user ?? null,
           action: query.action ?? null,
           resource: query.resource ?? null,
+          result: query.result ?? null,
           from: query.from ?? null,
           to: query.to ?? null,
           orgId: query.orgId ?? null,

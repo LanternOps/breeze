@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Failed to fetch automation",
+      "fetch": "Failed to load the job",
       "generic": "An error occurred",
-      "save": "Failed to save automation",
+      "save": "Failed to save the job",
       "invalidTarget": "The device target is invalid: {{detail}}"
     },
-    "loading": "Loading automation...",
+    "loading": "Loading job...",
     "breadcrumb": {
       "automations": "Jobs",
-      "new": "New Automation",
-      "edit": "Edit Automation"
+      "new": "New job",
+      "edit": "Edit job"
     },
     "title": {
-      "create": "Create Automation",
-      "edit": "Edit Automation"
+      "create": "Create job",
+      "edit": "Edit job"
     },
     "description": {
-      "create": "Build an automated workflow with triggers, conditions, and actions.",
-      "edit": "Modify the automation configuration."
+      "create": "Build a job with a trigger, conditions and actions.",
+      "edit": "Change what the job does and when it runs."
     },
     "managed": {
       "title": "Managed by AI agent",
-      "description": "This automation is maintained by its AI agent. Configure the agent instead."
+      "description": "This job is maintained by its AI agent. Configure the agent instead."
     },
     "actions": {
-      "create": "Create Automation",
+      "create": "Create job",
       "saveChanges": "Save Changes",
       "backToAutomations": "Back to Jobs"
-    }
+    },
+    "saved": "Job “{{name}}” saved"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Value is required",
-      "nameRequired": "Automation name is required",
+      "nameRequired": "Job name is required",
       "actionRequired": "At least one action is required",
       "failureChannelRequired": "“Stop & Notify” needs a channel. Choose one, or pick another option above."
     },
@@ -139,13 +140,12 @@
         "label": "Stop & Notify",
         "description": "If an action cannot be started on a device, the remaining actions do not run on that device, and the channel below is told.",
         "alsoNotified": "Also notified:",
-        "unknownChannel": "Unknown channel ({{id}})",
         "removeChannel": "Stop notifying {{name}}"
       },
       "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
     },
     "actions": {
-      "saveAutomation": "Save automation",
+      "saveAutomation": "Save job",
       "copyUrl": "Copy URL",
       "addCondition": "Add Condition",
       "addAction": "Add Action",
@@ -154,12 +154,12 @@
     "scope": {
       "title": "Scope",
       "allOrganizations": "All organizations",
-      "partnerWide": "(partner-wide automation)",
+      "partnerWide": "(partner-wide job)",
       "organizationOnly": "This organization only",
       "orgUnset": "Choose the organization this job belongs to before saving."
     },
     "fields": {
-      "name": "Automation name",
+      "name": "Job name",
       "actionType": "Action type",
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
@@ -224,8 +224,17 @@
     "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving.",
     "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
     "channels": {
-      "loadFailed": "The notification channels could not be loaded."
-    }
+      "loadFailed": "The notification channels could not be loaded.",
+      "removedAction": "This notification channel no longer exists. Choose another one or remove the action before you save.",
+      "removedFailure": "This notification channel no longer exists. Choose another one before you save.",
+      "removedOther": "No longer exists: remove it before you save."
+    },
+    "lists": {
+      "reading": "More entries are being read: {{shown}} of {{total}} so far.",
+      "failedPart": "Only {{shown}} of {{total}} entries could be read. The others are not offered here.",
+      "changed": "The list changed while it was read. An entry can be missing."
+    },
+    "notInList": "{{name}} (not in the list)"
   },
   "automationList": {
     "elevated": "Elevated",
@@ -235,9 +244,9 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "title": "Automations",
-    "summary": "{{shown}} of {{total}} automations",
-    "searchPlaceholder": "Search automations...",
+    "title": "Jobs",
+    "summary": "{{shown}} of {{total}} jobs",
+    "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
       "allStatus": "All Status",
@@ -254,20 +263,41 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No automations found. Try adjusting your search or filters.",
-    "partnerWideTitle": "Partner-wide automation — applies to every organization",
+    "empty": "No jobs found. Try adjusting your search or filters.",
+    "read": {
+      "reading": "Reading the jobs: {{read}} of {{total}} so far.",
+      "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
+      "monitors": "{{count}} of them belong to a monitor and are not listed here.",
+      "monitors_one": "{{count}} of them belongs to a monitor and is not listed here.",
+      "monitors_other": "{{count}} of them belong to a monitor and are not listed here.",
+      "failed": "Only {{read}} of {{total}} jobs could be read. Search, tabs and filters look only in these.",
+      "changed": "The list changed while it was being read. A job can be missing.",
+      "emptySoFar": "No match in the {{read}} jobs read so far. The rest is still being read.",
+      "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
+    },
+    "partnerWideTitle": "Partner-wide job: applies to every organization",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
-    "managedByAgentHint": "This automation is maintained by its AI agent. Configure the agent instead.",
+    "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
     "never": "Never",
     "actions": {
       "runNow": "Run now",
-      "runHistory": "Run History"
+      "runHistory": "Run History",
+      "runNowNamed": "Run “{{name}}” now",
+      "editNamed": "Edit “{{name}}”",
+      "moreNamed": "More actions for “{{name}}”",
+      "enabledNamed": "“{{name}}” is enabled"
     },
     "pagination": {
       "showing": "Showing {{start}} to {{end}} of {{total}}",
       "page": "Page {{page}} of {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} more moved to Flows",
+    "movedToFlows_one": "{{formatted}} more moved to Flows",
+    "movedToFlows_other": "{{formatted}} more moved to Flows",
+    "managedByAgents": "{{formatted}} more managed by AI agents",
+    "managedByAgents_one": "{{formatted}} more managed by an AI agent",
+    "managedByAgents_other": "{{formatted}} more managed by AI agents"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -396,25 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Untitled Automation"
+      "untitled": "Untitled job"
     },
     "errors": {
-      "fetch": "Failed to fetch automations",
+      "fetch": "Failed to load the jobs",
       "generic": "An error occurred",
-      "run": "Failed to run automation",
-      "enable": "Failed to enable automation",
-      "disable": "Failed to disable automation",
-      "delete": "Failed to delete automation"
+      "run": "Failed to run the job",
+      "enable": "Failed to enable the job",
+      "disable": "Failed to disable the job",
+      "delete": "Failed to delete the job"
     },
-    "loading": "Loading automations...",
+    "loading": "Loading jobs...",
+    "refreshFailed": "The list could not be read again. It shows the jobs as they were before.",
+    "link": {
+      "missing": "The job in this link is not here. It was deleted, belongs to a monitor, or you have no access to it.",
+      "failed": "The job in this link could not be read."
+    },
     "title": "Jobs",
-    "description": "Scheduled, on-demand, webhook and event-driven automations.",
+    "description": "Scheduled, on-demand, webhook and event-driven jobs.",
     "actions": {
-      "new": "New Automation",
+      "new": "New job",
       "deleting": "Deleting..."
     },
     "deleteDialog": {
-      "title": "Delete Automation",
+      "title": "Delete job",
       "confirmPrefix": "Are you sure you want to delete",
       "confirmSuffix": "This action cannot be undone."
     },
@@ -432,6 +467,11 @@
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
       "viewHistory": "View run history"
+    },
+    "toast": {
+      "enabled": "“{{name}}” enabled",
+      "disabled": "“{{name}}” disabled",
+      "deleted": "“{{name}}” deleted"
     }
   },
   "executionDetails": {
@@ -520,7 +560,7 @@
     "relativeTime": {
       "yesterday": "Yesterday {{time}}"
     },
-    "searchPlaceholder": "Search...",
+    "searchPlaceholder": "Search this page…",
     "filters": {
       "allStatus": "All Status",
       "allTime": "All Time",
@@ -547,7 +587,6 @@
       "timeoutCancelTooLate": "Timed out — your stop request arrived too late",
       "cancelFailed": "Stop failed — the device could not stop the process"
     },
-    "summary": "{{shown}} of {{total}}",
     "headers": {
       "script": "Script",
       "started": "Started",
@@ -555,6 +594,10 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "pageOnly": {
+      "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
+      "empty": "No run on this page matches. There can be one on the other pages."
+    },
     "errors": {
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
@@ -565,10 +608,6 @@
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
       "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     }
   },
   "scriptAiInput": {
@@ -663,7 +702,7 @@
       "created": "Script created",
       "saved": "Script saved"
     },
-    "loading": "Loading script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Back to Scripts",
       "executionHistory": "Execution History",
@@ -687,7 +726,10 @@
       "executionFailed": "Execution failed"
     },
     "toasts": {
-      "runsWhenOnline": "Runs when the device is online"
+      "runsWhenOnline": "Runs when the device is online",
+      "someRunWhenOnline": "{{formatted}} of {{total}} devices are not online: the script runs there when they are",
+      "someRunWhenOnline_one": "{{formatted}} of {{total}} devices is not online: the script runs there when it is",
+      "someRunWhenOnline_other": "{{formatted}} of {{total}} devices are not online: the script runs there when they are"
     },
     "title": "Execute Script",
     "fields": {
@@ -843,7 +885,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Failed to fetch script",
-      "generic": "An error occurred",
       "fetchExecutions": "Failed to fetch executions",
       "execute": "Failed to execute script"
     },
@@ -1202,7 +1243,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
       "execute": "Failed to execute script",
       "delete": "Failed to delete script",
       "deleteTryAgain": "Failed to delete script. Please try again.",
@@ -1353,6 +1393,7 @@
   "scriptProposalDetail": {
     "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
+    "object": "script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",

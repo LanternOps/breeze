@@ -76,7 +76,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertsPage.tsx:370`: every refusal but 401 becomes the same error with "Try again". (A refused site has its own state.). Verified in code.
 - Cost: B. Size: S.
-- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
+- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a refused list shows the no-access state with no Retry, and the rows and counts are gone.
 
 ### F10. While the first load runs, or when it fails, the heading and the tabs of the page are gone.
 - Rule: 15. Mark: Partial.
@@ -172,7 +172,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertsPage.tsx:883` to `components/alerts/AlertsPage.tsx:937`. Verified in code.
 - Cost: C. Size: S.
-- Fix: `shared/EmptyState.tsx`. Filed: . Fixed: .
+- Fix: `shared/EmptyState.tsx`. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the three empty states are `EmptyState` with the same texts and links.
 
 ### F26. In the drawer the rule and the users are plain text, and the monitor link does not say the monitor's name.
 - Rule: 2. Mark: Partial.

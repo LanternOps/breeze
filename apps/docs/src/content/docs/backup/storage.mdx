@@ -57,21 +57,45 @@ The storage configuration wizard walks you through four steps:
      another surviving restore point still depends on (for example, a file shared with an incremental backup)
      is never deleted, no matter how old it is. A short safety grace period (48 hours by default) additionally
      protects any loose object that might still be mid-upload before it is considered for deletion at all. An
-     upload that never finished, or whose record could not be reconciled, is reclaimed once it has sat idle
-     for about 9 days — giving Breeze time to recognize and finish adopting it first.
+     upload that never finished is reclaimed once it has sat idle for about 9 days. A finished backup that
+     Breeze finds in storage but does not know is [never deleted automatically](#backups-that-breeze-does-not-know).
 
      Retention never leaves a device and configuration without a restore point that can still be restored.
      When every such restore point has passed its retention window (for example, the device stopped backing
-     up), the newest of them is kept. Otherwise the newest restore point still inside its retention window is
-     the one kept, and retention removes what the retention window and version count say, with one
-     exception: newer restore points that have expired but cannot be removed yet (their immutability window
-     has not ended, or they are in use, for example as the base of an active backup chain or by a restore)
+     up), one of them is kept: the newest, leaving out those that are there only as a last complete backup
+     (next paragraph). Otherwise the newest restore point still inside its retention window is
+     the one kept, and retention removes what the retention window and version count say, with two
+     exceptions. A SQL Server backup stays as long as another stored one
+     [cannot be restored without it](/backup/sql-server/#how-long-backups-are-kept). Past its retention window
+     it then takes no place in the version count. And newer restore points
+     that have expired but cannot be removed yet (their immutability window has not ended, or they are in
+     use, for example as the base of an active backup chain or by a restore)
      keep their places in the version count, and the restore point kept behind them stays as well, even past
      the version count. That is at most one extra restore point per device and configuration, and only until
-     those newer restore points are removed. An expired restore point kept as the last one takes no place in
-     the version count, and the snapshot list shows it as kept because it is the last restore point. It
+     those newer restore points are removed. An expired restore point kept this way takes no place in the
+     version count, and the snapshot list says that it is kept so that there is always a restore point. It
      stays until the device backs up again and a newer restore point replaces it, or until the device is
      purged or the organization erased (below): there is no per-snapshot delete.
+
+     Retention also keeps the newest **complete** backup of each selection, even past its retention window
+     and past the version count, until a newer complete backup made by a backup policy can take its place. A
+     selection is what is backed up on a device to one destination in one mode, for example its files. For
+     SQL Server and Hyper-V, each database and each virtual machine counts separately. So when only partial
+     backups succeed, or when files fail while SQL Server backups still run, the last complete backup stays.
+     A backup that completed with a few skipped files counts as complete. A partial backup, one that cannot
+     be restored, and one you started by hand for a single database or virtual machine do not take its
+     place. A backup kept only for this reason takes no place in the version count. Once it is past its
+     retention window, the snapshot list says why it is still there.
+
+     This lasts as long as a backup policy covers the selection. It does not matter which policy made the
+     backup: when another policy takes over, or a custom selection becomes a profile, the old backup stays
+     until the new one has made a complete backup of the same mode, database or virtual machine. A paused
+     (inactive) policy covers what it is set to, unless another backup policy is in force on the device.
+     When no policy covers the selection any more, for example because you unassigned it, switched the mode
+     off, left the database out or changed the destination, or when the device is decommissioned, the
+     backup kept only for this reason is removed. The restore point that the rule above keeps stays, even if
+     it is older or partial: for example, an older partial backup of the files stays while a newer SQL Server
+     backup goes. For SQL Server, the rule covers full backups.
 
      A restore point that did not match its integrity record, or whose integrity check is still running,
      cannot be restored. It does not count toward the version count, so it never pushes a usable restore
@@ -265,6 +289,31 @@ This applies if you run your own MinIO, either as the platform object store (`S3
 ## Storage cleanup
 
 The storage sweep described in [What retention removes today](#creating-a-storage-configuration) is the only process that deletes backup data. For each storage location it sweeps (one bucket and prefix, or one local directory), it first builds the list of objects that the restore points it keeps still reference, and deletes only objects outside that list. It runs in the API, or in the `worker` service when the API is split.
+
+### Backups that Breeze does not know
+
+The sweep deletes a finished backup only when the Breeze database says that it is over: retention removed the restore point, or this server ran the backup, never received its result and gave it up. A finished backup that the database does not know stays in storage, whatever its age, together with every file it uses.
+
+This happens when:
+
+- the Breeze database was restored from an older dump, so the storage is ahead of it,
+- a new Breeze server uses a bucket that already holds backups,
+- a backup to a local destination finished, but its result never reached Breeze, or
+- the endpoint of a storage configuration was changed, so earlier restore points are recorded under the old address.
+
+The log of the API, or of the `worker` service when the API is split, then says `N finished backup(s) have no record under this storage address`, with up to ten of their ids. With the [monitoring stack](/monitoring/stack/), the metric `breeze_backup_gc_unrecorded_backups` has the number found by the last sweep that looked at every storage location.
+
+**What to do**
+
+- The log says that some of them **are listed under another address**: these are restore points that Breeze still shows. Do not delete them. Point the storage configuration back to the old endpoint if it still works.
+- After a restore from an older dump, or on a new server: leave them, and keep the storage until the backups made since then cover what you need.
+- **Do not delete a `snapshots/<id>/` folder to free space.** An incremental backup uses files in the folders of older backups, and nothing warns you when they are missing. If you are sure that you do not need an unknown backup and that no other Breeze server uses this storage, delete only its `manifest.json`. Breeze then treats the folder as an unfinished upload and removes the files that no other backup uses, about 9 days after the newest one was written.
+
+If the file list of such a backup is damaged, Breeze cannot tell which files it uses, so it deletes nothing on that storage location until you repair the file list, or remove its `manifest.json` as described above. The `BackupGcUnitBlocked` alert covers this.
+
+<Aside type="caution">
+  This does not make it safe to run two Breeze servers on the same storage. A copy of your database knows your restore points and lets them expire by its own rules. Before you start a restored or copied server beside the live one, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` on the copy.
+</Aside>
 
 ### Memory use (v0.133.0)
 

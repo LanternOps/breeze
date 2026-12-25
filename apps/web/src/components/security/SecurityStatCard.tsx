@@ -3,9 +3,9 @@ import { cn } from "@/lib/utils";
 type Variant = "default" | "success" | "warning" | "danger";
 const variantStyles: Record<Variant, string> = {
   default: "text-foreground",
-  success: "text-emerald-600",
-  warning: "text-amber-600",
-  danger: "text-red-600",
+  success: "text-success-ink",
+  warning: "text-warning-ink",
+  danger: "text-destructive-ink",
 };
 interface SecurityStatCardProps {
   icon: LucideIcon;
@@ -47,11 +47,11 @@ export default function SecurityStatCard({
       data-testid={testId}
     >
       <div className="flex items-center gap-3">
-        <div className="rounded-full border bg-muted/30 p-2">
+        <div className="shrink-0 rounded-full border bg-muted/30 p-2">
           <Icon className="h-4 w-4 text-muted-foreground" />
         </div>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{label}</p>
+        <div className="min-w-0 flex-1">
+          <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">{label}</p>
           {loading ? (
             <div
               className="py-1.5"

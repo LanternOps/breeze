@@ -172,6 +172,14 @@ describe('security posture card', () => {
     expect(screen.queryByTestId('dashboard-security-score-link')).toBeNull();
   });
 
+  it('says that no device was measured instead of "At risk 0/100"', () => {
+    render(<SecurityPostureCard security={loaded({ ...security, securityScore: null, atRiskDevices: 0 })} />);
+    expect(screen.getByTestId('dashboard-security-not-measured')).toHaveTextContent('security:securityScoreDetailPage.notMeasuredTitle');
+    expect(screen.queryByText('/100')).toBeNull();
+    for (const word of ['good', 'fair', 'poor']) expect(screen.queryByText(`dashboard.security.${word}`)).toBeNull();
+    expect(document.querySelector('[data-metric="security.atRisk"]')).toBeNull();
+  });
+
   it('score and trend caption are section links; the sparkline and at-risk count stay text', () => {
     const withTrend = {
       ...security,

@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 import type { AiOperatorTaskListItemDto } from '@breeze/shared';
@@ -18,6 +18,7 @@ import { taskStateLabel } from './operatorTaskLabels';
 const AI_OPERATOR_DOCS_URL = 'https://docs.breezermm.com/features/ai-tasks/';
 
 export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: string }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('aiOperator');
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [loading, setLoading] = useState(true);

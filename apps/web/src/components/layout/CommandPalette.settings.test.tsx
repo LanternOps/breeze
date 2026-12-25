@@ -11,6 +11,7 @@ const claimsMock = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/authScope')>()),
   getJwtClaims: claimsMock,
+  useJwtClaims: () => ({ status: 'resolved', claims: claimsMock() }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
@@ -86,6 +87,15 @@ describe('CommandPalette — settings come from the catalogue (#8365)', () => {
     open();
     search('billing');
     expect(settingsTitles()).toContain('Billing');
+  });
+
+  it.each([[true, true], [false, false], [undefined, true]])('offers pages that refuse a limited partner user by canManagePartnerWide %s', (canManagePartnerWide, offered) => {
+    act(() => { useAuthStore.setState({ user: { ...useAuthStore.getState().user, canManagePartnerWide } } as never); });
+    open();
+    search('access reviews');
+    expect(settingsTitles().includes('Access Reviews')).toBe(offered);
+    search('ticketing');
+    expect(settingsTitles()).toContain('Ticketing');
   });
 
   it('does not show the no-results message when only settings match', async () => {

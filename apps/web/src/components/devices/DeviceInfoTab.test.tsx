@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // runAction calls showToast; mock it so we can assert error surfaces without
@@ -17,7 +18,7 @@ vi.mock('../shared/Toast', () => ({
 
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
 // The warranty section fetches on its own and is tested in DeviceWarrantyCard.test.tsx.
-// Stubbed so its fetch cannot consume a mockImplementationOnce meant for a save here.
+// Stubbed: it has nothing to do with the saves tested here.
 vi.mock('./DeviceWarrantyCard', () => ({
   default: ({ purchase, onChanged }: { purchase?: import('react').ReactNode; onChanged?: () => void }) => (
     <section data-testid="device-warranty">
@@ -63,6 +64,20 @@ function mockInitialLoad(displayName: string | null) {
       return makeJsonResponse({ data: [] });
     }
     return makeJsonResponse({}, false, 404);
+  });
+}
+
+/**
+ * Answers the next PATCH, and only that. `mockImplementationOnce` answers whatever
+ * request comes next, and on a slow machine that is a read the page still had to start.
+ */
+function answerNextSave(answer: () => Promise<Response>) {
+  const otherwise = fetchWithAuthMock.getMockImplementation();
+  let answered = false;
+  fetchWithAuthMock.mockImplementation(async (input, init) => {
+    if (init?.method !== 'PATCH' || answered) return otherwise!(input, init);
+    answered = true;
+    return answer();
   });
 }
 
@@ -499,7 +514,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     await screen.findByText('Old Name');
 
     // Wire the PATCH response BEFORE the click.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -524,7 +539,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing Name');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -550,7 +565,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -588,7 +603,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Invalid display name' }, false, 400),
     );
 
@@ -611,7 +626,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Conflict — name already used' }, false, 409),
     );
 
@@ -751,7 +766,7 @@ describe('DeviceInfoTab — role + custom-field mutations also use runAction', (
     await screen.findByText('TST-LAPTOP-01');
 
     // PATCH succeeds with 200.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     const editRoleBtn = screen.getByTitle('Change role');
     fireEvent.click(editRoleBtn);
@@ -1340,5 +1355,45 @@ describe('DeviceInfoTab — a custom field value the definition refuses', () => 
     const message = '“Asset Tag” is too short: the minimum length is 5.';
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message }));
+  });
+});
+
+describe('DeviceInfoTab — custom fields of the device\'s organization', () => {
+  const field = (id: string, name: string, orgId: string | null) => ({
+    id, name, orgId, partnerId: orgId ? null : 'partner-1', fieldKey: id, type: 'text', options: null,
+    required: false, defaultValue: null, deviceTypes: null,
+  });
+  let fieldsAnswer: () => Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, orgId: 'org-device' });
+      if (url === '/custom-fields') return fieldsAnswer();
+      return makeJsonResponse({}, false, 404);
+    });
+  });
+
+  it('offers the fields of all organizations and of its own, not those of another one', async () => {
+    fieldsAnswer = () => makeJsonResponse({
+      data: [field('shared', 'Asset owner', null), field('own', 'Door code', 'org-device'), field('other', 'Vault code', 'org-other')],
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.getByText('Door code')).toBeInTheDocument();
+    expect(screen.queryByText('Vault code')).toBeNull();
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/custom-fields', { orgIdOverride: 'org-device' });
+  });
+
+  it('says that the fields could not be read and reads them again', async () => {
+    fieldsAnswer = () => makeJsonResponse({}, false, 500);
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const failed = await screen.findByTestId('device-custom-fields-error');
+    expect(failed).toHaveTextContent('The custom fields could not be loaded');
+    fieldsAnswer = () => makeJsonResponse({ data: [field('shared', 'Asset owner', null)] });
+    fireEvent.click(within(failed).getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByText('Asset owner')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-custom-fields-error')).toBeNull();
   });
 });

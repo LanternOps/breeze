@@ -5,8 +5,9 @@
  * exactly as Deny does (writeInventoryDefaultLists: the same lock, placement
  * check, re-link and refusals; it creates the list when there is none), then
  * sets `autoRemove` on the title's own rule and turns enforcement on for the
- * list. `remediationOptions.autoUninstall` is never touched, so the other
- * titles on the list stay detected and are not removed. The compliance and
+ * list. `remediationOptions.autoUninstall` is never touched, and the call is
+ * refused when enforcement is off and the list would remove other titles once
+ * it is on, so the other titles on the list stay detected and are not removed. The compliance and
  * remediation workers then remove the flagged title from every device the
  * list governs (per-rule arming, softwarePolicyService.evaluateRuleArming).
  *
@@ -19,8 +20,12 @@
  * removing call waits rather than interleaving with the check and the write.
  * The caller (the route, or the AI tool) has already applied devices.write, devices.execute,
  * MFA and the organization-wide governance gate.
+ *
+ * A title that is newly armed also starts the list's given-up devices again
+ * (`restartGivenUpDevices`): the attempt counter is one per device and policy,
+ * so a title that failed five times otherwise holds every other one.
  */
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import {
   ERROR_CODES,
   type KeepRemovingResult,
@@ -28,7 +33,7 @@ import {
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import { db, withDbTransaction } from '../db';
-import { softwarePolicies, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { devices, softwareComplianceStatus, softwarePolicies, type SoftwarePolicyRemediationOptions, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
 import { bumpApprovalGeneration } from './approvalGeneration';
@@ -60,11 +65,26 @@ export interface KeepRemovingParams {
   orgId: string;
   titles: SoftwareTitleKey[];
   actorUserId: string;
+  /** The write is the assistant's: refused, as its Approve and Deny are, when the default configuration policy carries other settings of its own. Default 'user'. */
+  actor?: 'user' | 'ai';
   audit: (event: RouteAuditInput) => void;
+  /**
+   * For a caller that goes on to lock devices and commands in the same
+   * transaction (a removal run): the restart of given-up devices and the audit
+   * rows are left to it, as the outcome's `finish`, because compliance rows are
+   * the last lock there (`softwareRemoval/run.ts`).
+   */
+  deferFinish?: boolean;
 }
 
 export type KeepRemovingOutcome =
-  | { ok: true; result: KeepRemovingResult; extras: Record<string, unknown> }
+  | {
+    ok: true;
+    result: KeepRemovingResult;
+    extras: Record<string, unknown>;
+    /** Only with `deferFinish`; to be called once, in the same transaction. Takes the devices the caller already restarted; answers all of them. */
+    finish?: (alreadyRestarted: number) => Promise<number>;
+  }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> };
 
 type StoredRule = Record<string, unknown>;
@@ -148,6 +168,91 @@ export function planRuleFlags(
   return { rules: next, changed };
 }
 
+/**
+ * The list's rules for other titles that carry the keep removing flag. While
+ * enforcement is off they remove nothing; turning it on would start them. A
+ * protected title is never removed, whatever rule names it.
+ */
+export function otherFlaggedTitles(rules: unknown, titles: readonly SoftwareTitleKey[]): SoftwareTitleKey[] {
+  return readRules(rules).software
+    .filter((rule) => rule.autoRemove === true
+      && !(typeof rule.name === 'string' && isProtectedSoftwareTitle(rule.name))
+      && !titles.some((title) => ruleMatchesTitle(rule, title)))
+    .map((rule) => ({
+      name: typeof rule.name === 'string' ? rule.name : '',
+      vendor: typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null,
+    }));
+}
+
+type ArmingState = { rules: unknown; enforceMode: boolean; remediationOptions: unknown };
+
+/**
+ * The titles the list did not remove before and does now: those no armed rule
+ * of the stored list matched, whichever rule or option armed it. Whether the
+ * list is active is not part of it: a list someone switched off keeps its flags,
+ * and starts with the same ones when it is active again.
+ */
+export function newlyArmedTitles(before: ArmingState | null, titles: readonly SoftwareTitleKey[]): SoftwareTitleKey[] {
+  if (!before) return [...titles];
+  const policy = {
+    mode: 'blocklist' as const, isActive: true, enforceMode: before.enforceMode,
+    remediationOptions: before.remediationOptions as SoftwarePolicyRemediationOptions | null,
+  };
+  const armed = readRules(before.rules).software.filter((rule): rule is StoredRule & { name: string } =>
+    typeof rule.name === 'string'
+    && evaluateRuleArming(policy, { name: rule.name, autoRemove: rule.autoRemove === true }).armed);
+  return titles.filter((title) => !armed.some((rule) => matchesSoftwareRule(
+    { name: title.name, vendor: title.vendor, version: null, catalogId: null },
+    // Any version: a rule limited to some versions already removes those.
+    { ...rule, minVersion: undefined, maxVersion: undefined } as unknown as SoftwarePolicyRuleDefinition,
+  )));
+}
+
+/** How often and how long the restart looks again for a row another transaction holds. */
+const RESTART_TRIES = 5;
+const RESTART_WAIT_MS = 100;
+
+/**
+ * Starts the policy's given-up devices again: counter 0, status `none`, for the
+ * rows that stand at `gave_up` and no others (`pending` and `in_progress` are an
+ * attempt in flight). Answers on how many devices that starts something: a
+ * decommissioned device keeps its row, and is reset but not counted.
+ *
+ * Lock order. The caller holds the policy row FOR UPDATE. The compliance pass
+ * writes its audits (a key-share lock on the policy) before its rows, so it and
+ * this function are apart from each other from the policy row on. The
+ * remediation worker takes the two the other way round: the compliance row,
+ * then its audit. No order suits both, so this never WAITS for a row: a held one
+ * is skipped, and looked at again for a moment, since most writers (a result
+ * that settles) are done at once. A row still held then belongs to a worker
+ * that is on an attempt, which must not be overwritten anyway.
+ */
+export async function restartGivenUpDevices(policyId: string): Promise<number> {
+  const givenUp = and(eq(softwareComplianceStatus.policyId, policyId), eq(softwareComplianceStatus.remediationStatus, 'gave_up'))!;
+  let restarted = 0;
+  for (let attempt = 1; ; attempt += 1) {
+    const free = db.select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus)
+      .where(givenUp).orderBy(softwareComplianceStatus.id).for('update', { skipLocked: true });
+    const changed = await db.update(softwareComplianceStatus)
+      .set({ uninstallRemediationAttempts: 0, remediationStatus: 'none' })
+      .where(and(givenUp, sql`${softwareComplianceStatus.id} IN (${free})`))
+      .returning({
+        inService: sql<boolean>`EXISTS (SELECT 1 FROM ${devices} d WHERE d.id = ${softwareComplianceStatus}.device_id AND d.status <> 'decommissioned')`,
+      });
+    restarted += changed.filter((row) => row.inService).length;
+    const held = await db.select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(givenUp);
+    if (held.length === 0) return restarted;
+    if (attempt >= RESTART_TRIES) {
+      console.warn(`[softwareKeepRemoving] ${held.length} given-up device(s) of policy ${policyId} were held by another writer and not started again`);
+      return restarted;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RESTART_WAIT_MS));
+  }
+}
+
+/** Most titles a refusal names. */
+const MAX_NAMED_TITLES = 20;
+
 async function queueComplianceCheck(policyId: string, generation: number): Promise<string | undefined> {
   try {
     await scheduleSoftwareComplianceCheck(policyId, undefined, generation);
@@ -173,7 +278,7 @@ function writeAudits(
       orgId: params.orgId,
       policyId: policy.id,
       action: on ? KEEP_REMOVING_AUDIT_ACTIONS.on : KEEP_REMOVING_AUDIT_ACTIONS.off,
-      actor: 'user',
+      actor: params.actor ?? 'user',
       actorId: params.actorUserId,
       details,
     }));
@@ -196,7 +301,11 @@ function writeAudits(
  */
 async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
   const [row] = await tx
-    .select({ enforceMode: softwarePolicies.enforceMode, remediationOptions: softwarePolicies.remediationOptions })
+    .select({
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
+      rules: softwarePolicies.rules,
+    })
     .from(softwarePolicies)
     .where(and(
       eq(softwarePolicies.orgId, orgId),
@@ -255,7 +364,8 @@ async function denyAndArm(
     action: 'deny',
     titles,
     actorUserId: params.actorUserId,
-    actor: 'user',
+    actor: params.actor ?? 'user',
+    refuseForeignConfigLink: params.actor === 'ai',
     audit: params.audit,
   });
   if ('refusal' in denied) {
@@ -281,6 +391,11 @@ async function denyAndArm(
     if (!row) throw new Error('The Default Blocklist disappeared during the write');
     const plan = planRuleFlags(row.rules, titles, true);
     const enforcementTurnedOn = row.enforceMode !== true;
+    // The list the check judged is locked since. One saved under this name after it (there was
+    // none to lock) is judged here.
+    if (enforcementTurnedOn && (readSoftwarePolicyAutoUninstall(row.remediationOptions) || otherFlaggedTitles(row.rules, titles).length > 0)) {
+      throw new PolicyChangedDuringWriteError();
+    }
     let generation = row.approvalGeneration;
     if (plan.changed.length > 0 || enforcementTurnedOn) {
       const [updated] = await tx
@@ -324,12 +439,16 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     // lock, then the list row.
     await takeDefaultListsLock(tx, params.orgId);
     const blocklist = await lockDefaultBlocklist(tx, params.orgId);
+    const enforcementOff = !!blocklist && blocklist.enforceMode !== true;
     return {
       approved: await titlesOnDefaultAllowlist(params.orgId, titles),
       // Turning enforcement on for a list whose automatic uninstall is already
       // on would arm removal of EVERY title on it, not just these.
-      armsWholeList: !!blocklist && blocklist.enforceMode !== true
-        && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+      armsWholeList: enforcementOff && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+      before: blocklist,
+      // Switching Enforce off is how a person pauses the titles already set to
+      // be removed. Turning it on for these titles would start those again.
+      armsOthers: enforcementOff ? otherFlaggedTitles(blocklist.rules, titles) : [],
     };
   });
   if (prechecked.armsWholeList) {
@@ -339,6 +458,17 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       body: {
         error: 'The Default Blocklist has automatic uninstall on with enforcement off. Turning on keep removing would remove every application on it. Edit the list in the policy editor instead.',
         code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+      },
+    };
+  }
+  if (prechecked.armsOthers.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'Enforcement is off on the Default Blocklist, and other applications on it are set to be removed. Turning on keep removing would start removing them too. Edit the list in the policy editor instead.',
+        code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+        titles: prechecked.armsOthers.slice(0, MAX_NAMED_TITLES),
       },
     };
   }
@@ -370,7 +500,16 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   if ('refusal' in step) return step.refusal;
   const { denied, armed } = step;
 
-  await writeAudits(params, armed.policy, armed.changed, true, armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {});
+  const startsRemoving = newlyArmedTitles(prechecked.before, titles).length > 0;
+  const finish = async (alreadyRestarted: number): Promise<number> => {
+    const restarted = alreadyRestarted + (startsRemoving ? await restartGivenUpDevices(armed.policy.id) : 0);
+    await writeAudits(params, armed.policy, armed.changed.length > 0 || restarted === 0 ? armed.changed : titles, true, {
+      ...(armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {}),
+      ...(restarted > 0 ? { devicesRestarted: restarted } : {}),
+    });
+    return restarted;
+  };
+  const devicesRestarted = params.deferFinish ? 0 : await finish(0);
   const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
     ? await queueComplianceCheck(armed.policy.id, armed.generation)
     : undefined;
@@ -391,9 +530,11 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
       })),
       enforcementTurnedOn: armed.enforcementTurnedOn,
       autoUninstallAlreadyOn: armed.autoUninstallAlreadyOn,
+      ...(devicesRestarted > 0 ? { devicesRestarted } : {}),
       ...(warning ? { warning } : {}),
     },
     extras,
+    ...(params.deferFinish ? { finish } : {}),
   };
 }
 

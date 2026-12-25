@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceScriptHistory from './DeviceScriptHistory';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 // importOriginal keeps useAuthStore real — DeviceScriptHistory reads it via
@@ -13,6 +13,8 @@ vi.mock('../../stores/auth', async (importOriginal) => {
   return { ...actual, fetchWithAuth: vi.fn() };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const runFailed = vi.hoisted(() => vi.fn());
 
 type MockExecuteModalProps = {
   script: { id: string; name: string };
@@ -35,7 +37,7 @@ vi.mock('../scripts/ScriptExecutionModal', () => ({
       <div data-testid="mock-script-name">{script.name}</div>
       <div data-testid="mock-initial-device-ids">{JSON.stringify(initialDeviceIds ?? null)}</div>
       <div data-testid="mock-initial-parameters">{JSON.stringify(initialParameters ?? null)}</div>
-      <button type="button" onClick={() => void onExecute(script.id, initialDeviceIds ?? [], initialParameters ?? {}, 'system')}>
+      <button type="button" onClick={() => { onExecute(script.id, initialDeviceIds ?? [], initialParameters ?? {}, 'system').catch(runFailed); }}>
         Confirm Run Again
       </button>
       <button type="button" onClick={onClose}>Close Modal</button>
@@ -63,6 +65,11 @@ const executionRow = {
   startedAt: '2026-02-08T00:00:00.000Z',
   completedAt: '2026-02-08T00:00:03.000Z',
 };
+
+const allow = (...actions: string[]) => useAuthStore.setState({
+  user: { id: 'u1', email: 'tech@example.com', name: 'Tech', mfaEnabled: true, permissions: actions.map((action) => ({ resource: 'scripts', action })) },
+} as never);
+beforeEach(() => allow('read', 'execute'));
 
 const scriptDetail = {
   id: 'script-1',
@@ -96,6 +103,12 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
     fireEvent.click(await screen.findByText('Collect Inventory'));
     return screen.findByText('Execution Details');
   }
+
+  it('does not offer "Run again" without scripts:execute', async () => {
+    allow('read');
+    await openDetails();
+    expect(screen.queryByTestId('device-script-run-again')).toBeNull();
+  });
 
   it('fetches the script definition and opens the execute modal pre-filled on "Run again"', async () => {
     await openDetails();
@@ -148,6 +161,23 @@ describe('DeviceScriptHistory "Run again" (#4885)', () => {
       const historyCalls = fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts`);
       expect(historyCalls.length).toBeGreaterThanOrEqual(2);
     });
+  });
+
+  it.each([
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), 'UnknownOutcomeError', 1],
+    ['a refusal', async () => jsonResponse({ error: 'No' }, 400), 'ActionError', 0],
+  ])('after %s to "Run again" it tells the dialog, and reads the runs again only when one may have started', async (_what, execute, error, reads) => {
+    const known = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (input: string, init?: RequestInit) =>
+      String(input) === '/scripts/script-1/execute' ? execute() : known(input, init));
+    const historyReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === `/devices/${DEVICE_ID}/scripts`).length;
+    await openDetails();
+    fireEvent.click(screen.getByTestId('device-script-run-again'));
+    await screen.findByTestId('mock-execution-modal');
+    const before = historyReads();
+    fireEvent.click(screen.getByText('Confirm Run Again'));
+    await waitFor(() => expect(runFailed).toHaveBeenCalledWith(expect.objectContaining({ name: error })));
+    expect(historyReads()).toBe(before + reads);
   });
 
   it('toasts an error and does not open the execute modal when the script definition fails to load', async () => {

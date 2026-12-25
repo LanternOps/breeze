@@ -1,7 +1,8 @@
 import { createAuditLog } from '../../services/auditService';
 import { findDbSaturationError } from '../../middleware/dbSaturationResponse';
-import { wasBeforeCommand } from '../../services/commandPhase';
-import { executeCommand, type CommandResult } from '../../services/commandQueue';
+import { wasBeforeCommand, wasInPrecheck } from '../../services/commandPhase';
+import type { DbAccessContext } from '../../db';
+import { executeCommand, executeCommandWithCallerPrecheck, type CommandResult } from '../../services/commandQueue';
 import { captureException } from '../../services/sentry';
 
 /**
@@ -9,20 +10,37 @@ import { captureException } from '../../services/sentry';
  * whether the command was written before it, so it becomes an outcome that is
  * not known (`classifyCommandFailure`), never a plain failure.
  *
- * Except when no database connection was free to write it: then there is no
- * command. Like other answers to a busy database, that is not reported to Sentry
+ * Except when the checks before the command failed, or no database connection
+ * was free to write it: then there is no command. Like other answers to a busy database, the second is not reported to Sentry
  * (dbSaturationResponse.ts). It is a result and not a 503 of its own, so that a
  * request with many items still says what became of the others.
+ *
+ * A route that holds no request transaction (middleware/selfManagedDbContextRoutes.ts)
+ * passes the context of its caller: the checks before the command run in it, and
+ * nothing is held while the device works.
  */
-export async function executeWrite(...args: Parameters<typeof executeCommand>): Promise<CommandResult> {
+export async function executeWrite(
+  deviceId: string,
+  type: string,
+  payload: Parameters<typeof executeCommand>[2],
+  options: NonNullable<Parameters<typeof executeCommand>[3]>,
+  callerContext?: DbAccessContext,
+): Promise<CommandResult> {
   try {
-    return await executeCommand(...args);
+    return callerContext
+      ? await executeCommandWithCallerPrecheck(deviceId, type, payload ?? {}, callerContext, options)
+      : await executeCommand(deviceId, type, payload, options);
   } catch (err) {
     if (wasBeforeCommand(err) && findDbSaturationError(err)) {
-      console.warn(`[systemTools] ${args[1]} for device ${args[0]} was not written: no database connection was free`);
+      console.warn(`[deviceWrite] ${type} for device ${deviceId} was not written: no database connection was free`);
       return { status: 'failed', error: 'The server is busy. Nothing was sent to the device. Try again in a moment.', provenance: 'no_row' };
     }
-    console.error(`[systemTools] ${args[1]} for device ${args[0]} ended without an answer:`, err instanceof Error ? err.message : err);
+    if (wasInPrecheck(err)) {
+      console.error(`[deviceWrite] ${type} for device ${deviceId} was not written, its checks failed:`, err instanceof Error ? err.message : err);
+      captureException(err);
+      return { status: 'failed', error: 'The server could not check the device. Nothing was sent to it. Try again in a moment.', provenance: 'no_row' };
+    }
+    console.error(`[deviceWrite] ${type} for device ${deviceId} ended without an answer:`, err instanceof Error ? err.message : err);
     captureException(err);
     return { status: 'failed', error: 'The answer of the device was lost', provenance: 'server_outcome' };
   }

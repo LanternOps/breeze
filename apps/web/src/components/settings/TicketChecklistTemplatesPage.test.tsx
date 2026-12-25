@@ -214,6 +214,10 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
     render(<TicketChecklistTemplatesPage />);
     expect(await screen.findByTestId('checklist-templates-error')).toBeTruthy();
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [] }));
+    fireEvent.click(screen.getByTestId('checklist-templates-error-retry'));
+    expect(await screen.findByTestId('checklist-template-add')).toBeTruthy();
+    expect(screen.queryByTestId('checklist-templates-error')).toBeNull();
   });
 
   describe('duplicate (#9180)', () => {

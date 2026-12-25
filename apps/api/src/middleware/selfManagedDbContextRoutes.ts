@@ -33,6 +33,9 @@ interface SelfManagedRoute {
 
 const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
 
+const SYSTEM_TOOLS_DEVICE_READS =
+  /^\/api\/v1\/system-tools\/devices\/[^/]+\/(?:processes(?:\/[^/]+)?|files(?:\/(?:drives|download|trash))?)\/?$/;
+
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // Monitor test (#13656 W2b): the probe command goes through agent routing,
   // which relays to the API process holding the agent's socket and waits up
@@ -527,6 +530,27 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // withAuthDbAccessContext block and dispatch strictly after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/mssql\/backup\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/backup\/?$/ },
+  // Requests that send a command and wait for the device's answer: 60 to 120 s
+  // for one command, and the file routes send up to 100 one after the other.
+  // Under the request transaction the connection is idle in transaction all that
+  // time; a database with `idle_in_transaction_session_timeout` ends it, and the
+  // caller gets a plain 500 for something the device may have done (#1105 class).
+  // The handlers check in a short caller-scoped context, write the command (and
+  // its audit entry) and wait with none held, and read again what they need in a
+  // second short context before they store a result. The other routes of the same
+  // two system tools files wait 15 to 30 s and have the same shape.
+  // Contract: routes/deviceWaits.contract.test.ts.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/discover\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/hyperv\/(?:checkpoints|vm-state)\/[^/]+\/[^/]+\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/mssql\/(?:discover|verify)\/[^/]+\/?$/ },
+  // HEAD too: Hono answers it with the GET handler.
+  { method: 'GET', pattern: SYSTEM_TOOLS_DEVICE_READS },
+  { method: 'HEAD', pattern: SYSTEM_TOOLS_DEVICE_READS },
+  { method: 'POST', pattern: /^\/api\/v1\/system-tools\/devices\/[^/]+\/processes\/[^/]+\/kill\/?$/ },
+  {
+    method: 'POST',
+    pattern: /^\/api\/v1\/system-tools\/devices\/[^/]+\/files\/(?:upload|copy|move|mkdir|delete|trash\/restore|trash\/purge)\/?$/,
+  },
   // Checking a replaced storage key (routes/backup/storageCredentials.ts)
   // calls the storage provider with that key, against a TENANT-CONTROLLED
   // endpoint. The handler reads and records in short withAuthDbAccessContext

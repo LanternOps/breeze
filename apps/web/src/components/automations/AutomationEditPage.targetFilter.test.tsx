@@ -16,7 +16,7 @@ const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWi
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: ORG }) };
+  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: ORG }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: null, orgId: ORG } }) };
 });
 vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: ORG, allOrgs: false, error: null, organizationsLoaded: true, organizations: [{ id: ORG, name: 'Acme' }] };

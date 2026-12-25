@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Cloud, CloudOff, HardDriveDownload, Clock, AlertTriangle } from 'lucide-react';
 
 import { fetchDeviceOneDriveState, type OneDriveDeviceState } from '../../lib/api/onedrive';
-import { formatRelativeTime } from '../../lib/utils';
+import { formatTimeAgo } from '../../lib/formatTime';
+import { ReadRegion } from '../shared/states/ReadRegion';
+import { useRead } from '../shared/states/useRead';
 
 type DeviceOneDriveTabProps = {
   deviceId: string;
@@ -14,10 +15,10 @@ type DeviceOneDriveTabProps = {
 // from `kfmFolderStates` is treated as `unknown` rather than dropped.
 const KFM_FOLDERS = ['Desktop', 'Documents', 'Pictures'] as const;
 
-const KFM_BADGES: Record<string, { label: string; className: string }> = {
-  redirected: { label: 'Redirected', className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' },
-  not_redirected: { label: 'Not redirected', className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
-  unknown: { label: 'Unknown', className: 'bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300' },
+const KFM_BADGES: Record<string, { className: string }> = {
+  redirected: { className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' },
+  not_redirected: { className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  unknown: { className: 'bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300' },
 };
 
 /**
@@ -70,63 +71,42 @@ function StatusChip({
   );
 }
 
+const readState = async (deviceId: string): Promise<{ state: OneDriveDeviceState | null }> => ({
+  state: await fetchDeviceOneDriveState(deviceId),
+});
+
 export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
   const { t } = useTranslation('common');
-  const [state, setState] = useState<OneDriveDeviceState | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const read = useRead(deviceId, readState);
+  return (
+    <ReadRegion
+      read={read}
+      label={t('longTail.onedrive.deviceLoading')}
+      errorTitle={t('longTail.onedrive.deviceLoadFailed')}
+      layout="block"
+      testId="device-onedrive"
+    >
+      {({ state }) =>
+        state === null ? (
+          <div
+            data-testid="device-onedrive-empty"
+            className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
+          >
+            {t('longTail.onedrive.deviceEmpty')}
+          </div>
+        ) : (
+          <OneDriveState state={state} />
+        )
+      }
+    </ReadRegion>
+  );
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchDeviceOneDriveState(deviceId);
-      setState(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load OneDrive state');
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (error) {
-    return (
-      <div
-        data-testid="device-onedrive-error"
-        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-      >
-        {error}
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div data-testid="device-onedrive-loading" className="px-4 py-12 text-center text-sm text-muted-foreground">
-        Loading OneDrive state…
-      </div>
-    );
-  }
-
-  if (state === null) {
-    return (
-      <div
-        data-testid="device-onedrive-empty"
-        className="rounded-md border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
-      >
-        No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.
-      </div>
-    );
-  }
-
-  const lastReported = new Date(state.lastReportedAt);
-  const lastReportedLabel = Number.isNaN(lastReported.getTime())
+function OneDriveState({ state }: { state: OneDriveDeviceState }) {
+  const { t } = useTranslation('common');
+  const lastReportedLabel = Number.isNaN(new Date(state.lastReportedAt).getTime())
     ? state.lastReportedAt
-    : formatRelativeTime(lastReported);
+    : formatTimeAgo(state.lastReportedAt);
 
   return (
     <div className="space-y-6">
@@ -136,21 +116,21 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
           <StatusChip
             testId="device-onedrive-signedin"
             icon={<Cloud className="h-3.5 w-3.5" />}
-            label="Signed in"
+            label={t('devices:recordWords.onedrive.signedIn')}
             className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
           />
         ) : (
           <StatusChip
             testId="device-onedrive-signedin"
             icon={<CloudOff className="h-3.5 w-3.5" />}
-            label="Not signed in"
+            label={t('devices:recordWords.onedrive.notSignedIn')}
             className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
           />
         )}
         <StatusChip
           testId="device-onedrive-fod"
           icon={<HardDriveDownload className="h-3.5 w-3.5" />}
-          label={`Files On-Demand: ${state.filesOnDemandOn ? 'On' : 'Off'}`}
+          label={t('devices:recordWords.onedrive.filesOnDemand', { state: state.filesOnDemandOn ? t('devices:recordWords.onedrive.on') : t('devices:recordWords.onedrive.off') })}
           className={
             state.filesOnDemandOn
               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
@@ -160,20 +140,20 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
         <StatusChip
           testId="device-onedrive-version"
           icon={<Cloud className="h-3.5 w-3.5" />}
-          label={`OneDrive ${state.oneDriveVersion ?? 'unknown'}`}
+          label={`OneDrive ${state.oneDriveVersion ?? t('devices:recordWords.onedrive.kfm.unknown')}`}
           className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
         />
         <StatusChip
           testId="device-onedrive-lastreported"
           icon={<Clock className="h-3.5 w-3.5" />}
-          label={`Reported ${lastReportedLabel}`}
+          label={t('devices:recordWords.onedrive.reported', { time: lastReportedLabel })}
           className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
         />
       </div>
 
       {/* Known Folder Move */}
       <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Known Folder Move</h3>
+        <h3 className="text-sm font-semibold">{t('devices:recordWords.onedrive.knownFolders')}</h3>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {KFM_FOLDERS.map((folder) => {
             // An unknown map (null: over what the server stores) shows every folder as unknown.
@@ -181,12 +161,12 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
             const badge = KFM_BADGES[stateVal] ?? KFM_BADGES.unknown;
             return (
               <div key={folder} className="rounded-md border bg-card px-3 py-2">
-                <div className="text-xs text-muted-foreground">{folder}</div>
+                <div className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `devices:recordWords.onedrive.folder.${folder}`)}</div>
                 <span
                   data-testid={`onedrive-kfm-${folder}`}
                   className={`mt-1 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${badge.className}`}
                 >
-                  {badge.label}
+                  {t(/* i18n-dynamic */ `devices:recordWords.onedrive.kfm.${KFM_BADGES[stateVal] ? stateVal : 'unknown'}`)}
                 </span>
               </div>
             );
@@ -197,11 +177,11 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
       {/* Libraries */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Entitled libraries</h3>
+          <h3 className="text-sm font-semibold">{t('devices:recordWords.onedrive.entitled')}</h3>
           {state.entitledLibraries === null ? (
-            <p data-testid="onedrive-entitled-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+            <p data-testid="onedrive-entitled-unknown" className="text-sm text-muted-foreground">{t('devices:recordWords.onedrive.overLimit')}</p>
           ) : state.entitledLibraries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None entitled.</p>
+            <p className="text-sm text-muted-foreground">{t('devices:recordWords.onedrive.noneEntitled')}</p>
           ) : (
             <ul className="space-y-1">
               {state.entitledLibraries.map((composite, idx) => (
@@ -219,11 +199,11 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Mounted paths</h3>
+          <h3 className="text-sm font-semibold">{t('devices:recordWords.onedrive.mounted')}</h3>
           {state.mountedLibraries === null ? (
-            <p data-testid="onedrive-mounted-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+            <p data-testid="onedrive-mounted-unknown" className="text-sm text-muted-foreground">{t('devices:recordWords.onedrive.overLimit')}</p>
           ) : state.mountedLibraries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None mounted.</p>
+            <p className="text-sm text-muted-foreground">{t('devices:recordWords.onedrive.noneMounted')}</p>
           ) : (
             <ul className="space-y-1">
               {state.mountedLibraries.map((path, idx) => (
@@ -243,13 +223,13 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
       {/* Drift */}
       {state.driftEntries === null && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Drift</h3>
-          <p data-testid="onedrive-drift-unknown" className="text-sm text-muted-foreground">Unknown: the device reported more than is stored.</p>
+          <h3 className="text-sm font-semibold">{t('devices:recordWords.onedrive.drift')}</h3>
+          <p data-testid="onedrive-drift-unknown" className="text-sm text-muted-foreground">{t('devices:recordWords.onedrive.overLimit')}</p>
         </section>
       )}
       {state.driftEntries !== null && state.driftEntries.length > 0 && (
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Drift</h3>
+          <h3 className="text-sm font-semibold">{t('devices:recordWords.onedrive.drift')}</h3>
           <div className="space-y-1">
             {state.driftEntries.map((entry, idx) => (
               <div

@@ -1,15 +1,19 @@
 import AlertResolutionInfo from './AlertResolutionInfo';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { usePermissions } from '../../lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { ArrowLeft, AlertTriangle, CheckCircle, XCircle, Clock, ExternalLink, User, Bell, Ticket } from 'lucide-react';
+import { AlertTriangle, CheckCircle, XCircle, Clock, ExternalLink, User, Bell, Ticket } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { cn } from '@/lib/utils';
 import { useAiStore } from '@/stores/aiStore';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import Breadcrumbs from '../layout/Breadcrumbs';
+import ReadFailed from '../shared/ReadFailed';
+import { RecordState } from '../shared/record/RecordState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import {
   severityConfig,
   statusConfig,
@@ -135,20 +139,19 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [alert, setAlert] = useState<Alert | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError>();
   // A refresh of a record already on screen failed: the record stays (#14905).
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [linkedTickets, setLinkedTickets] = useState<LinkedTicket[]>([]);
-  const [linkedError, setLinkedError] = useState(false);
+  const [linkedError, setLinkedError] = useState<'refused' | 'failed' | null>(null);
   const [externalTickets, setExternalTickets] = useState<ExternalTicket[]>([]);
-  const [externalTicketsError, setExternalTicketsError] = useState(false);
-  const [externalTicketsRefresh, setExternalTicketsRefresh] = useState(0);
+  const [externalTicketsError, setExternalTicketsError] = useState<'refused' | 'failed' | null>(null);
   const [psaTicketPending, setPsaTicketPending] = useState(false);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
 
   // `refresh` re-reads an alert that is already shown. It never replaces the
-  // record with a spinner or the error card; a failure is said above the record.
+  // record with a spinner; a fault is said above the record.
   // Only the newest read may draw: one for a previous alert, or an older one
   // of this alert, must not replace what a later read already showed.
   const newestRead = useRef(0);
@@ -159,12 +162,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       setError(undefined);
 
       const response = await fetchWithAuth(`/alerts/${alertId}`);
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new Error(stableT('alertDetailPage.alertNotFound'));
-        }
-        throw new Error(stableT('alertDetailPage.failedToFetchAlert'));
-      }
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
 
       const data = await response.json();
       if (read !== newestRead.current) return;
@@ -185,11 +183,13 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       setRefreshFailed(false);
     } catch (err) {
       if (read !== newestRead.current) return;
-      if (refresh) {
+      const loadError = loadErrorFromThrown(err);
+      // A record that is gone or may no longer be read does not stay on screen.
+      if (refresh && loadError?.kind !== 'forbidden' && loadError?.kind !== 'notFound') {
         setRefreshFailed(true);
         return;
       }
-      setError(err instanceof Error ? err.message : stableT('alertDetailPage.failedToFetchAlert'));
+      if (loadError) setError(loadError);
     } finally {
       // Whichever read is newest ends the wait, also a refresh that overtook the first load.
       if (read === newestRead.current) setLoading(false);
@@ -201,14 +201,17 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
     const read = ++newestTicketRead.current;
     try {
       const res = await fetchWithAuth(`/alerts/${alertId}/tickets`);
-      if (!res.ok) throw new Error('failed');
+      if (!res.ok) {
+        if (read === newestTicketRead.current) setLinkedError(res.status === 403 ? 'refused' : 'failed');
+        return;
+      }
       const tickets = (await res.json()).data ?? [];
       if (read !== newestTicketRead.current) return;
       setLinkedTickets(tickets);
-      setLinkedError(false);
+      setLinkedError(null);
     } catch {
       if (read !== newestTicketRead.current) return;
-      setLinkedError(true);
+      setLinkedError('failed');
     }
   }, [alertId]);
 
@@ -217,22 +220,32 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
     void fetchLinkedTickets();
   }, [fetchAlert, fetchLinkedTickets]);
 
-  useEffect(() => {
-    let current = true;
-    setExternalTickets([]);
-    setExternalTicketsError(false);
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(`/alerts/${alertId}/external-tickets`);
-        if (!response.ok) throw new Error('External tickets read failed');
-        const body = await response.json();
-        if (current) setExternalTickets(body.data ?? []);
-      } catch {
-        if (current) setExternalTicketsError(true);
+  // What is on screen stays until the answer, so that Retry keeps focus.
+  const newestExternalRead = useRef(0);
+  const fetchExternalTickets = useCallback(async () => {
+    const read = ++newestExternalRead.current;
+    try {
+      const response = await fetchWithAuth(`/alerts/${alertId}/external-tickets`);
+      if (!response.ok) {
+        if (read === newestExternalRead.current) setExternalTicketsError(response.status === 403 ? 'refused' : 'failed');
+        return;
       }
-    })();
-    return () => { current = false; };
-  }, [alertId, externalTicketsRefresh]);
+      const body = await response.json();
+      if (read !== newestExternalRead.current) return;
+      setExternalTickets(body.data ?? []);
+      setExternalTicketsError(null);
+    } catch {
+      if (read === newestExternalRead.current) setExternalTicketsError('failed');
+    }
+  }, [alertId]);
+
+  useEffect(() => {
+    // Another alert: nothing of the one before stays.
+    setExternalTickets([]);
+    setExternalTicketsError(null);
+    void fetchExternalTickets();
+    return () => { newestExternalRead.current++; };
+  }, [fetchExternalTickets]);
 
   const handleCreatePsaTicket = async () => {
     if (psaTicketPending || serviceManagementMode !== 'external' || !can('tickets', 'write')) return;
@@ -244,11 +257,11 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         successMessage: t('alertDetailPage.psaTicketRequested'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      setExternalTicketsRefresh(value => value + 1);
+      void fetchExternalTickets();
     } catch (err) {
       // A 409 can follow a committed admission (binding changed mid-request):
       // reload the chip so whatever mapping exists becomes visible.
-      if (err instanceof ActionError && err.status === 409) setExternalTicketsRefresh(value => value + 1);
+      if (err instanceof ActionError && err.status === 409) void fetchExternalTickets();
       handleActionError(err, t('alertDetailPage.failedToCreatePsaTicket'));
     } finally {
       setPsaTicketPending(false);
@@ -270,10 +283,6 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
     return () => setPageContext(null);
   }, [alert, setPageContext]);
 
-  const handleBack = () => {
-    void navigateTo('/alerts');
-  };
-
   const refresh = useCallback(() => fetchAlert({ refresh: true }), [fetchAlert]);
   const actions = useAlertActions<Alert>({
     refresh,
@@ -283,39 +292,22 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
 
   usePageItemName(alert?.title);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('alertDetailPage.loadingAlert')}</p>
-        </div>
-      </div>
-    );
-  }
+  const inRegion = (content: ReactNode) => <StateRegion label={t('alertDetailPage.alertFallback')}>{content}</StateRegion>;
 
-  if (error || !alert) {
-    return (
-      <div className="space-y-6">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {t('alertDetailPage.backToAlerts')}
-        </button>
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error || t('alertDetailPage.alertNotFound')}</p>
-          <button
-            type="button"
-            onClick={handleBack}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('alertDetailPage.goBack')}
-          </button>
-        </div>
-      </div>
+  if (loading || error || !alert) {
+    // A refresh that overtook the first load and failed leaves no record to keep.
+    const failure = error ?? (refreshFailed ? ({ kind: 'error', retryable: true } satisfies LoadError) : undefined);
+    return inRegion(
+      <RecordState
+        id={alertId}
+        object={t('alertDetailPage.object')}
+        home={{ href: '/alerts', label: t('alertDetailPage.backToAlerts') }}
+        copy={{ errorTitle: t('alertDetailPage.failedToFetchAlert') }}
+        status={loading || !failure ? 'loading' : failure}
+        // A refusal stays one until the person gets access: no Retry.
+        onRetry={failure?.kind === 'forbidden' ? undefined : () => void fetchAlert()}
+        testId="alert-detail"
+      />,
     );
   }
 
@@ -324,7 +316,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const StatusIcon = statusIcons[alert.status];
   const lifecycleLine = alertLifecycleLine(t, alert.contextData);
 
-  return (
+  return inRegion(
     <div className="space-y-6" data-testid="alert-detail-page">
       <Breadcrumbs items={[
         { label: t('alertDetailPage.alertsBreadcrumb'), href: '/alerts' },
@@ -332,21 +324,13 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       ]} />
 
       {refreshFailed && (
-        <div
-          role="alert"
-          data-testid="alert-refresh-failed"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          <span>{t('alertDetailPage.refreshFailed')}</span>
-          <button
-            type="button"
-            data-testid="alert-refresh-retry"
-            onClick={() => void fetchAlert({ refresh: true })}
-            className="font-medium underline"
-          >
-            {t('alertDetailPage.retry')}
-          </button>
-        </div>
+        <ReadFailed
+          variant="warning"
+          message={t('alertDetailPage.refreshFailed')}
+          onRetry={refresh}
+          testId="alert-refresh-failed"
+          retryTestId="alert-refresh-retry"
+        />
       )}
 
       {/* Header Card */}
@@ -487,7 +471,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                 type="button"
                 onClick={() => actions.requestDismiss(alert)}
                 disabled={actionInProgress}
-                title={t('alertDetails.dismissPermanentlyHidesThisAlertForGood')}
+                title={t('alertDetails.dismissHint')}
                 className={SECONDARY_BUTTON}
               >
                 {t('alertDetails.dismiss')}
@@ -554,11 +538,20 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         </div>
       )}
 
-      {(externalTickets.length > 0 || externalTicketsError) && (
+      {(externalTickets.length > 0 || externalTicketsError !== null) && (
         <section data-testid="alert-external-tickets" aria-labelledby="alert-external-tickets-heading" className="space-y-2">
           <h3 id="alert-external-tickets-heading" className="text-sm font-semibold">{t('alertDetailPage.externalTickets')}</h3>
           {externalTicketsError ? (
-            <p data-testid="alert-external-tickets-error" className="text-sm text-muted-foreground">{t('alertDetailPage.externalTicketsFailedToLoad')}</p>
+            externalTicketsError === 'refused' ? (
+              <p role="alert" data-testid="alert-external-tickets-refused" className="text-sm text-muted-foreground">{t('common:shared.accessDenied.message')}</p>
+            ) : (
+              <ReadFailed
+                message={t('alertDetailPage.externalTicketsFailedToLoad')}
+                onRetry={fetchExternalTickets}
+                testId="alert-external-tickets-error"
+                retryTestId="alert-external-tickets-retry"
+              />
+            )
           ) : (
             <ul className="flex flex-wrap gap-2">
               {externalTickets.map((ticket, index) => {
@@ -588,14 +581,18 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
       )}
 
       {/* Linked Tickets */}
-      {(linkedTickets.length > 0 || linkedError) && (
+      {(linkedTickets.length > 0 || linkedError !== null) && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="alert-linked-tickets">
           <h3 className="text-sm font-semibold text-muted-foreground mb-3">{t('alertDetailPage.linkedTickets')}</h3>
-          {linkedError ? (
-            <p className="text-sm text-muted-foreground">
-              {t('alertDetailPage.linkedTicketsFailedToLoad')}{' '}
-              <button type="button" onClick={() => void fetchLinkedTickets()} className="underline hover:text-foreground">{t('alertDetailPage.retry')}</button>
-            </p>
+          {linkedError === 'refused' ? (
+            <p role="alert" data-testid="alert-linked-tickets-refused" className="text-sm text-muted-foreground">{t('common:shared.accessDenied.message')}</p>
+          ) : linkedError ? (
+            <ReadFailed
+              message={t('alertDetailPage.linkedTicketsFailedToLoad')}
+              onRetry={fetchLinkedTickets}
+              testId="alert-linked-tickets-error"
+              retryTestId="alert-linked-tickets-retry"
+            />
           ) : (
             <ul className="space-y-2">
               {linkedTickets.map((ticket) => (
@@ -710,7 +707,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           alertSeverity={alert.severity}
           hasOpenTicket={openTicket !== undefined}
           openTicketNumber={openTicket?.internalNumber ?? null}
-          duplicateCheckFailed={linkedError}
+          duplicateCheckFailed={linkedError !== null}
           onClose={() => setTicketDialogOpen(false)}
           onCreated={() => {
             setTicketDialogOpen(false);
@@ -718,6 +715,6 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           }}
         />
       )}
-    </div>
+    </div>,
   );
 }

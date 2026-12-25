@@ -23,6 +23,25 @@ function buildApp(): Hono {
 }
 
 describe('GET /orgs/organizations/:id/summary', () => {
+  runDb('counts a device whose maintenance runs as in maintenance, as the Devices list shows it', async () => {
+    const app = buildApp();
+    const client = await createIntegrationTestClient(app, { scope: 'partner' });
+    const { organization } = client.env;
+    const site = await createSite({ orgId: organization.id });
+    const suffix = randomUUID().slice(0, 8);
+    const until = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    await withSystemDbAccessContext(() => db.insert(devices).values(
+      ([['online', until(60)], ['offline', until(60)], ['online', until(-60)], ['online', null]] as const).map(([status, maintenanceUntil], i) => ({
+        orgId: organization.id, siteId: site.id, agentId: `agent-lease-${i}-${suffix}`, hostname: `lease-${i}`, status, maintenanceUntil,
+        ...(maintenanceUntil ? { maintenanceStartedAt: until(-120), maintenanceReason: 'test' } : {}),
+        osType: 'linux' as const, osVersion: '22.04', architecture: 'x86_64', agentVersion: '0.99.0',
+      })),
+    ));
+    const res = await client.get(`/orgs/organizations/${organization.id}/summary`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { devices: unknown }).devices).toMatchObject({ total: 4, online: 2, offline: 0, maintenance: 2 });
+  });
+
   runDb('aggregates devices, alerts, tickets, and sites for the org', async () => {
     const app = buildApp();
     const client = await createIntegrationTestClient(app, { scope: 'partner' });

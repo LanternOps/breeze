@@ -1,11 +1,10 @@
-import { navigateTo } from '@/lib/navigation';
 import { normalizeOsFingerprint } from './osFingerprint';
-import { ActionError } from '@/lib/runAction';
-import { useNetworkAssetMutations } from '../devices/networkDevice/settings/useNetworkAssetMutations';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Filter, Info, Settings, Signal, CheckCircle2, XCircle } from 'lucide-react';
+import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRowActions';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AssetDetailModal, { type AssetDetail, type AssetReachability } from './AssetDetailModal';
+import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -274,10 +273,10 @@ interface DiscoveredAssetListProps {
 export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { approve, dismiss } = useNetworkAssetMutations();
   const [assets, setAssets] = useState<DiscoveredAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetDetail | null>(null);
   const [approvalFilter, setApprovalFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -286,28 +285,39 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
   const [bulkActing, setBulkActing] = useState(false);
 
+  // Only the newest read answers: a row's change can end after the site changed.
+  const readSeq = useRef(0);
   const fetchAssets = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth(
         siteId ? `/discovery/assets?${new URLSearchParams({ siteId })}` : '/discovery/assets'
       );
+      if (seq !== readSeq.current) return;
+      setDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveredAssetList.errors.fetch'));
       }
       const data = await response.json();
+      if (seq !== readSeq.current) return;
       const items = asList(data, 'assets');
       const mappedAssets = items.map(mapAsset);
       setAssets(mappedAssets);
       const validIds = new Set(mappedAssets.map((asset: DiscoveredAsset) => asset.id));
       setSelectedAssetIds(prev => new Set([...prev].filter(id => validIds.has(id))));
     } catch (err) {
+      if (seq !== readSeq.current) return;
       setError(err instanceof Error ? err.message : stableT('discoveredAssetList.errors.generic'));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [siteId, stableT]);
+  // The list as it is when a row's change ends, not as it was when it started.
+  const refetchAssets = useRef(fetchAssets);
+  refetchAssets.current = fetchAssets;
 
   // The chips' subnets come from the profiles; which asset is in one is read
   // from its address, whatever profile found it.
@@ -371,28 +381,6 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
   useEffect(() => {
     fetchAssets();
   }, [fetchAssets]);
-
-  const handleApprove = async (asset: DiscoveredAsset) => {
-    setError(undefined);
-    try {
-      await approve(asset.id);
-      await fetchAssets();
-    } catch (err) {
-      if (err instanceof ActionError) return; // 401 redirects; anything else was toasted
-      setError(t('discoveredAssetList.errors.generic'));
-    }
-  };
-
-  const handleDismiss = async (asset: DiscoveredAsset) => {
-    setError(undefined);
-    try {
-      await dismiss(asset.id);
-      await fetchAssets();
-    } catch (err) {
-      if (err instanceof ActionError) return;
-      setError(t('discoveredAssetList.errors.generic'));
-    }
-  };
 
   const toggleAssetSelection = (assetId: string) => {
     setSelectedAssetIds(prev => {
@@ -476,6 +464,8 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
     );
   }
 
+  if (denied) return <AccessDenied testId="discovery-assets-denied" />;
+
   if (error && assets.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
@@ -544,57 +534,15 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
     </span>
   );
 
+  // Settings opens the Monitoring section because that is what the row's
+  // "Monitored" badge is about; the peek's own Settings… opens Identity.
   const renderActions = (asset: DiscoveredAsset) => (
-    <div className="flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={event => {
-          event.stopPropagation();
-          setSelectedAsset(toDetail(asset));
-        }}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-        title={t('discoveredAssetList.actions.viewDetails')}
-      >
-        <Info className="h-4 w-4" />
-      </button>
-      {/* Configuration lives on the device page (spec §10, D7). The row opens the
-          Monitoring section because that is what the row's "Monitored" badge is
-          about; the peek's own Settings… opens Identity. */}
-      <button
-        type="button"
-        data-testid={`discovered-asset-settings-${asset.id}`}
-        onClick={event => {
-          event.stopPropagation();
-          void navigateTo(`/devices/network/${asset.id}#overview/settings/monitoring`);
-        }}
-        className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-        title={t('discoveredAssetList.actions.settings')}
-      >
-        <Settings className="h-4 w-4" />
-      </button>
-      {asset.approvalStatus !== 'approved' && (
-        <button
-          type="button"
-          data-testid={`discovered-asset-approve-${asset.id}`}
-          onClick={event => { event.stopPropagation(); void handleApprove(asset); }}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-green-500/40 text-green-700 hover:bg-green-500/10"
-          title={t('discoveredAssetList.actions.approve')}
-        >
-          <CheckCircle2 className="h-4 w-4" />
-        </button>
-      )}
-      {asset.approvalStatus !== 'dismissed' && (
-        <button
-          type="button"
-          data-testid={`discovered-asset-dismiss-${asset.id}`}
-          onClick={event => { event.stopPropagation(); void handleDismiss(asset); }}
-          className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-          title={t('discoveredAssetList.actions.dismiss')}
-        >
-          <XCircle className="h-4 w-4" />
-        </button>
-      )}
-    </div>
+    <NetworkAssetRowActions
+      asset={{ id: asset.id, name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip === '—' ? null : asset.ip }}
+      approvalStatus={asset.approvalStatus}
+      onViewDetails={() => setSelectedAsset(toDetail(asset))}
+      onChanged={() => refetchAssets.current()}
+    />
   );
 
   return (

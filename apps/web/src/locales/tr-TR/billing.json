@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Bu ürün için kayıtlı {{currency}} fiyatı {{currency}} para biriminde geçerli değil — katalogda düzeltin ya da katalog bağlantısını kaldırıp elle satır girin.",
         "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
         "catalogUnread": "Katalog okunamadı.",
-        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz."
+        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
+        "priceInvalid": "0 veya daha büyük, en fazla 2 ondalık basamaklı (örneğin 12.50) ve öncesinde en fazla 10 basamaklı bir fiyat girin."
       },
       "editLine": {
         "save": "Satırı kaydet",
@@ -513,6 +514,10 @@
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
       "archiveSuccess": "Şablon arşivlendi",
+      "restore": "Geri yükle",
+      "restoreNamed": "{{name}} şablonunu geri yükle",
+      "restoreError": "Şablon geri yüklenemedi",
+      "restoreSuccess": "“{{name}}” yeniden etkin",
       "columns": {
         "name": "Ad",
         "owner": "Sahip",
@@ -619,7 +624,7 @@
       "autoVariables": "Otomatik değişkenler",
       "manualVariables": "Manüel değişkenler",
       "noManualVariables": "Hiçbiri algılanmadı",
-      "archivedNotice": "Bu şablon arşivlendi. Yeni sürümler eklenemez.",
+      "archivedNotice": "Bu şablon arşivlendi. Geri yükleyene kadar yeni sürüm eklenemez.",
       "saveError": "Taslak sürüm kaydedilemedi",
       "saveSuccess": "Taslak sürüm kaydedildi",
       "uploadError": "PDF yüklenemedi",
@@ -773,7 +778,7 @@
       "oneOrganization": "Tek kuruluş",
       "archiveConfirm": {
         "title": "Bu anlaşma şablonu arşivlensin mi?",
-        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Breeze şu anda arşivlenmiş bir şablonu geri getiremez.",
+        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Şablonu daha sonra geri yükleyebilirsiniz.",
         "usageReading": "Bu şablonu nelerin kullandığı denetleniyor…",
         "usageNotCounted": "İmza bekleyen anlaşma istekleri sayılmaz.",
         "usageUnknown": "Bu şablonun nerede kullanıldığı denetlenemedi.",
@@ -1220,7 +1225,8 @@
         "sectionAddedListStale": "Bölüm eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
-        "saveIntroNotes": "Giriş notları kaydedilemedi."
+        "saveIntroNotes": "Giriş notları kaydedilemedi.",
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
       },
       "image": {
         "alt": "Alıntı görseli",
@@ -2065,7 +2071,8 @@
       "saveTerms": "Şartlar kaydedilemedi.",
       "updateLine": "Satır güncellenemedi.",
       "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir hat girin.",
-      "saveLineDetail": "Zaman kayıtlarının nasıl yazdırıldığı güncellenemedi"
+      "saveLineDetail": "Zaman kayıtlarının nasıl yazdırıldığı güncellenemedi",
+      "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
     },
     "fields": {
       "descriptionOptional": "Açıklama (isteğe bağlı)",
@@ -2360,7 +2367,8 @@
       "fillDeposit": "Depozito ({{amount}})",
       "fillBalance": "Tüm bakiye ({{amount}})",
       "refreshFailed": "Ödemeler yeniden okunamadı. Bu liste eski olabilir.",
-      "staleBalance": "{{balance}} tutarındaki bakiye eski olabilir: bu fatura yeniden okunamadı. Ödemenin zaten kaydedilmediğinden emin olun."
+      "staleBalance": "{{balance}} tutarındaki bakiye eski olabilir: bu fatura yeniden okunamadı. Ödemenin zaten kaydedilmediğinden emin olun.",
+      "amountInvalid": "0'dan büyük, en fazla 2 ondalık basamaklı bir tutar girin."
     },
     "requestPayment": {
       "invoiceSent": "Fatura gönderildi",
@@ -2381,6 +2389,7 @@
     "terms": "Şartlar ve Koşullar",
     "void": {
       "button": "Geçersiz fatura",
+      "contractDescription": "Bu fatura bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "error": "Fatura geçersiz kılınamadı.",
       "reason": "Sebep",
@@ -2481,6 +2490,7 @@
       "confirm": "Faturaları kes"
     },
     "bulkVoid": {
+      "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",
@@ -2541,7 +2551,7 @@
       "needsFollowUp": "'nin takip edilmesi gerekiyor",
       "notYetIssued": "henüz yayınlanmadı",
       "open": "{{count}} açık",
-      "outstanding": "Olağanüstü",
+      "outstanding": "Ödenmemiş",
       "overdue": "Gecikmiş"
     },
     "subtitle": "Müşteri faturalarını toplayın, düzenleyin ve takip edin.",

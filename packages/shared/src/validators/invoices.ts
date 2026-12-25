@@ -9,8 +9,10 @@ import { currencyCodeSchema } from './currency';
 import { INVOICE_LINE_GROUPINGS } from '../utils/invoiceLineDetail';
 import { agreementDefaultsSettingsFields } from './agreementRequests';
 
-const money = z.number().nonnegative().multipleOf(0.01);
-const positiveQty = z.number().positive().multipleOf(0.01);
+// Said to people in a form's error, so it is worded for them.
+const TWO_DECIMALS = 'must have at most 2 decimals';
+const money = z.number().nonnegative().multipleOf(0.01, TWO_DECIMALS);
+const positiveQty = z.number().positive().multipleOf(0.01, TWO_DECIMALS);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
 const taxRate = z.number().min(0).max(1); // fraction, e.g. 0.085
 
@@ -96,7 +98,7 @@ export const idempotencyKeySchema = z.string().regex(
 );
 
 export const recordPaymentSchema = z.object({
-  amount: z.number().positive().multipleOf(0.01),
+  amount: z.number().positive().multipleOf(0.01, TWO_DECIMALS),
   method: z.enum([...PAYMENT_METHODS]),
   reference: z.string().max(255).optional(),
   receivedAt: isoDate,
@@ -139,7 +141,7 @@ export const partnerBillingSettingsSchema = z.object({
   // when importing catalog items. It feeds the catalog `markupPercent` field, so it
   // shares that field's bounds (numeric(6,2), 0..9999.99). The import view shows
   // the resulting gross margin alongside.
-  defaultMarkupPercent: z.number().min(0).max(9999.99).multipleOf(0.01).nullable().optional(),
+  defaultMarkupPercent: z.number().min(0).max(9999.99).multipleOf(0.01, TWO_DECIMALS).nullable().optional(),
   // When true, hardware catalog items default to taxable when added/imported.
   autoTaxHardware: z.boolean().optional(),
   // #3205 W07: include the "Billed devices" appendix on invoice PDFs. Default

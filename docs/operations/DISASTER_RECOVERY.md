@@ -341,6 +341,8 @@ pg_restore -d breeze -U breeze --no-owner \
 #    already-applied files are skipped)
 cd /path/to/breeze && pnpm db:migrate
 
+# If another Breeze server is still running on the same backup storage, first set
+# BACKUP_SNAPSHOT_CLEANUP_CRON=off here (docs: Backup > Storage > Backups that Breeze does not know).
 # 5. Restart services
 systemctl start breeze-api breeze-worker breeze-web
 ```
@@ -371,6 +373,8 @@ systemctl start postgresql
 # 6. Verify recovery
 psql "$DATABASE_URL" -c "SELECT max(created_at) FROM audit_logs;"
 
+# If another Breeze server is still running on the same backup storage, first set
+# BACKUP_SNAPSHOT_CLEANUP_CRON=off here (docs: Backup > Storage > Backups that Breeze does not know).
 # 7. Restart Breeze services
 systemctl start breeze-api breeze-worker breeze-web
 ```

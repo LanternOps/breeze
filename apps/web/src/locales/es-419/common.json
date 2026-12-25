@@ -459,7 +459,7 @@
       "title": "Cumplimiento de parches",
       "installed": "Instalados",
       "failed": "Fallidos",
-      "devicesCompliant": "{{compliant}} de {{total}} dispositivos totalmente parchados",
+      "devicesCompliant": "{{compliant}} de {{total}} dispositivos escaneados totalmente parchados",
       "criticalPending": "{{count}} parches críticos pendientes",
       "criticalPending_one": "{{count}} parche crítico pendiente",
       "criticalPending_other": "{{count}} parches críticos pendientes",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} dispositivos necesitan parches",
       "viewPendingDevices": "Ver dispositivos con parches pendientes",
       "viewFailedDevices": "Ver dispositivos con parches fallidos",
-      "viewCriticalDevices": "Ver dispositivos con parches críticos"
+      "viewCriticalDevices": "Ver dispositivos con parches críticos",
+      "noneScanned": "Aún no se ha escaneado ningún dispositivo en busca de parches",
+      "devicesNotScanned_one": "{{count}} dispositivo sin escanear",
+      "devicesNotScanned_other": "{{count}} dispositivos sin escanear"
     },
     "vuln": {
       "title": "Vulnerabilidades",
@@ -531,11 +534,10 @@
         "filter": "Filtro avanzado"
       },
       "allManaged": "Se dirige a todos los dispositivos administrados",
-      "totalDevices": "total de dispositivos {{count}}",
-      "selectedDevices": "dispositivos {{count}} seleccionados",
+      "selectedDevices": "{{count}} dispositivos seleccionados",
       "searchDevices": "Buscar dispositivos…",
       "noDevices": "No se encontraron dispositivos",
-      "selectedGroups": "grupos {{count}} seleccionados",
+      "selectedGroups": "{{count}} grupos seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
@@ -544,7 +546,33 @@
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos.",
       "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino.",
       "conditionIncompleteNext": "Completa o quita la condición «{{field}}» antes de continuar.",
-      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar."
+      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar.",
+      "selectedGroups_one": "{{count}} grupo seleccionado",
+      "selectedGroups_other": "{{count}} grupos seleccionados",
+      "selectedDevices_one": "{{count}} dispositivo seleccionado",
+      "selectedDevices_other": "{{count}} dispositivos seleccionados",
+      "count": {
+        "label": "Número de dispositivos",
+        "loading": "Contando dispositivos…",
+        "devices_one": "{{count}} dispositivo",
+        "devices_other": "{{count}} dispositivos",
+        "inOrganizations_one": "{{devices}} en {{count}} organización",
+        "inOrganizations_other": "{{devices}} en {{count}} organizaciones",
+        "atLeastOrganizations": "Al menos {{devices}}, en las organizaciones que puede ver",
+        "atLeastSites": "Al menos {{devices}}, en los sitios que puede ver",
+        "failed": "No se pudo cargar el número de dispositivos",
+        "chooseOrganization": "Elija una organización para ver a cuántos dispositivos llega.",
+        "refusedFields": "Este filtro no llega a ningún dispositivo cuando se ejecuta: el propio dispositivo informa {{fields}}, por lo que una ejecución no lo usa.",
+        "refusedGroup": "Este filtro no llega a ningún dispositivo cuando se ejecuta: usa un grupo de dispositivos que no puede ser el destino de una ejecución.",
+        "runReaches": "Una ejecución iniciada ahora llega a:"
+      },
+      "groupsLoading": "Cargando grupos de dispositivos…",
+      "groupsFailed": "No se pudieron cargar los grupos de dispositivos",
+      "ownerChange": {
+        "title": "¿Cambiar a quién pertenece?",
+        "message": "Los dispositivos, grupos de dispositivos y sitios elegidos como destino pertenecen al propietario actual. Se quitan y usted los elige de nuevo.",
+        "confirm": "Cambiar y quitar"
+      }
     },
     "preview": {
       "title": "Dispositivos coincidentes",
@@ -553,7 +581,9 @@
       "matchCount_one": "coincidencia de dispositivo",
       "matchCount_other": "los dispositivos coinciden",
       "showing": "Mostrando {{shown}} de {{total}}",
-      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales"
+      "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales",
+      "loadFailed": "No se pudieron cargar los dispositivos coincidentes",
+      "finishCondition": "Complete la condición abierta para ver los dispositivos coincidentes"
     },
     "operators": {
       "equals": "es",
@@ -2080,6 +2110,7 @@
         },
         "title": "Hoja de horas",
         "selectTechnician": "Seleccionar técnico",
+        "techniciansFailed": "No se pudieron cargar los técnicos.",
         "myTimesheet": "mi hoja de horas",
         "previousWeek": "Semana anterior",
         "weekOf": "Semana de {{week}}",
@@ -2220,7 +2251,6 @@
         },
         "errors": {
           "fetchAssets": "No se pudieron recuperar los activos de monitoreo",
-          "generic": "Se produjo un error",
           "loadDetails": "No se pudieron cargar los detalles de monitoreo",
           "update": "No se pudo actualizar",
           "disableMonitoring": "No se pudo deshabilitar el monitoreo",
@@ -2234,9 +2264,6 @@
         "everyInterval": "cada {{interval}}",
         "lastPolled": "Último encuestado {{time}}",
         "configureMonitoring": "Configurar monitoreo",
-        "pauseSnmpPolling": "Pausar el sondeo SNMP",
-        "resumeSnmpPolling": "Reanudar el sondeo SNMP",
-        "disableSnmpMonitoring": "Deshabilitar monitoreo SNMP",
         "needsOrgSelection": "Los activos de monitoreo de red pertenecen a una sola organización.",
         "loadingAssets": "Cargando recursos de monitoreo...",
         "showingAllDiscoveredAssets": "Mostrando todos los activos descubiertos",
@@ -2311,7 +2338,6 @@
         "yesDisable": "Sí, desactivar",
         "monitoringNotActive": "El monitoreo no está activo para este activo.",
         "saving": "Guardando...",
-        "openSettings": "Configuración…",
         "reachability": {
           "responding": "Responde",
           "notResponding": "No responde",
@@ -2583,8 +2609,6 @@
         "errors": {
           "fetchFailed": "No se pudieron recuperar los incidentes"
         },
-        "loading": "Cargando incidencias...",
-        "tryAgain": "Intentar otra vez",
         "title": "Respuesta de seguridad",
         "description": "Seguimiento de incidentes y hallazgos de EDR en todas sus organizaciones.",
         "filters": {
@@ -2593,7 +2617,6 @@
           "kindLabel": "Tipo"
         },
         "emptyTitle": "No se encontraron incidentes",
-        "emptyFiltered": "Ningún incidente coincide con los filtros actuales.",
         "emptyDescription": "Aún no se han registrado incidentes rastreados ni hallazgos de EDR.",
         "table": {
           "title": "Título",
@@ -2624,44 +2647,113 @@
           "user": "Técnico",
           "system": "Sistema"
         },
-        "errors": {
-          "notFound": "Incidente no encontrado",
-          "fetchFailed": "No se pudo recuperar el incidente"
-        },
-        "loading": "Cargando incidente...",
-        "backToIncidents": "← Volver a incidencias",
-        "tryAgain": "Intentar otra vez",
+        "backToIncidents": "Volver a incidentes",
+        "severity": "Gravedad",
+        "assignedTo": "Asignado a",
         "dates": {
           "detected": "Detectado",
-          "contained": "contenido",
+          "contained": "Contenido",
           "resolved": "Resuelto",
           "closed": "Cerrado"
         },
         "tabs": {
+          "overview": "Resumen general",
           "timeline": "Línea de tiempo",
           "evidence": "Evidencia"
         },
         "status": {
-          "detected": "detectado",
-          "analyzing": "analizando",
-          "contained": "contenido",
-          "recovering": "recuperándose",
-          "closed": "cerrado"
+          "detected": "Detectado",
+          "analyzing": "En análisis",
+          "contained": "Contenido",
+          "recovering": "En recuperación",
+          "closed": "Cerrado"
+        },
+        "classification": {
+          "malware": "Software malicioso",
+          "ransomware": "Secuestro de datos (ransomware)",
+          "phishing": "Suplantación de identidad",
+          "data_breach": "Filtración de datos",
+          "unauthorized_access": "Acceso no autorizado",
+          "denial_of_service": "Denegación de servicio",
+          "insider_threat": "Amenaza interna",
+          "other": "Otro"
+        },
+        "steps": {
+          "analyzing": "Iniciar el análisis",
+          "contained": "Marcar como contenido",
+          "containedConfirm": "Esto registra que el incidente está contenido y no hace nada en ningún dispositivo. Después no podrá volver al análisis.",
+          "recovering": "Iniciar la recuperación",
+          "done": "El estado cambió a {{status}}",
+          "failed": "No se pudo cambiar el estado"
+        },
+        "close": {
+          "action": "Cerrar el incidente",
+          "notYet": "Un incidente solo se puede cerrar cuando está contenido o en recuperación.",
+          "already": "Este incidente ya está cerrado.",
+          "summaryHelp": "Qué ocurrió y qué se hizo, con al menos 3 caracteres. Reemplaza el resumen del incidente.",
+          "lessons": "Qué se aprendió (opcional)",
+          "done": "Incidente cerrado",
+          "failed": "No se pudo cerrar el incidente"
+        },
+        "note": {
+          "action": "Agregar nota",
+          "kind": "Nota",
+          "help": "Aparece en la línea de tiempo con su nombre y no se puede cambiar después.",
+          "done": "Nota agregada",
+          "failed": "No se pudo agregar la nota"
+        },
+        "maybeSaved": "No llegó respuesta, así que es posible que se haya guardado de todos modos. Cierre este cuadro y consulte la línea de tiempo antes de enviarlo de nuevo. El texto se conserva aquí.",
+        "report": {
+          "action": "Informe",
+          "title": "Informe del incidente",
+          "classification": "Clasificación",
+          "generated": "Informe creado el {{date}}",
+          "actions": "{{total}} en total, {{completed}} completadas, {{failed}} con error, {{reversible}} reversibles",
+          "loadFailed": "No se pudo cargar el informe",
+          "download": "Descargar informe",
+          "copy": "Copiar informe",
+          "copied": "Informe copiado",
+          "copyFailed": "No se pudo copiar el informe. Descárguelo en su lugar."
         },
         "summary": "Resumen",
+        "lessonsLearned": "Qué se aprendió",
         "timeline": {
-          "empty": "Aún no hay entradas en la línea de tiempo."
+          "empty": "Aún no hay entradas en la línea de tiempo.",
+          "statusChanged": "El estado cambió de {{from}} a {{to}}"
         },
         "actions": {
           "empty": "No se registraron acciones.",
           "action": "Acción",
           "by": "Por",
-          "when": "Cuando"
+          "when": "Cuando",
+          "reversed": "Revertida",
+          "reversedAt": "Revertida el {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Finalizar proceso",
+          "network_isolation": "Aislamiento de red",
+          "account_disable": "Deshabilitar cuenta",
+          "usb_block": "Bloquear dispositivos USB"
+        },
+        "actionStatus": {
+          "pending": "Pendiente",
+          "in_progress": "En curso",
+          "completed": "Completada",
+          "failed": "Con error",
+          "cancelled": "Cancelada"
         },
         "evidence": {
           "empty": "No se han recopilado pruebas.",
           "collectedBy": "Recogido por",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "No se pudo copiar el hash"
+        },
+        "evidenceType": {
+          "file": "Archivo",
+          "log": "Registro",
+          "screenshot": "Captura de pantalla",
+          "memory": "Memoria",
+          "network": "Red"
         },
         "affectedDevices": {
           "heading": "Dispositivos afectados que puede ver ({{total}})",
@@ -3105,6 +3197,9 @@
     "onedrive": {
       "presetLabel": "Informa estado de OneDrive",
       "empty": "Todavía ningún dispositivo informa estado de OneDrive. Habilita la función OneDrive Helper en una política de configuración y asígnala a tus dispositivos: informarán en el siguiente latido después de que se aplique la política.",
+      "deviceLoading": "Cargando el estado de OneDrive…",
+      "deviceLoadFailed": "No se pudo cargar el estado de OneDrive",
+      "deviceEmpty": "Todavía no se informó ningún estado de OneDrive: el agente lo informa en el siguiente latido después de que se aplique una política.",
       "tiles": {
         "devicesReporting": "Dispositivos que informan",
         "devicesWithState": "dispositivos con estado de OneDrive",
@@ -3347,7 +3442,28 @@
       "failed_other": "No se pudieron cambiar {{formatted}}",
       "unchanged": "{{formatted}} ya tenían esa configuración",
       "unchanged_one": "{{formatted}} ya tenía esa configuración",
-      "unchanged_other": "{{formatted}} ya tenían esa configuración"
+      "unchanged_other": "{{formatted}} ya tenían esa configuración",
+      "done": {
+        "deleted_one": "{{formatted}} eliminado",
+        "deleted_other": "{{formatted}} eliminados",
+        "enabled_one": "{{formatted}} habilitado",
+        "enabled_other": "{{formatted}} habilitados",
+        "disabled_one": "{{formatted}} deshabilitado",
+        "disabled_other": "{{formatted}} deshabilitados",
+        "moved_one": "{{formatted}} movido a la categoría",
+        "moved_other": "{{formatted}} movidos a la categoría",
+        "deleted": "{{formatted}} eliminados",
+        "enabled": "{{formatted}} habilitados",
+        "disabled": "{{formatted}} deshabilitados",
+        "moved": "{{formatted}} movidos a la categoría"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} de {{total}} eliminados",
+        "enabled": "{{changed}} de {{total}} habilitados",
+        "disabled": "{{changed}} de {{total}} deshabilitados",
+        "moved": "{{changed}} de {{total}} movidos a la categoría"
+      },
+      "namesMore": "{{names}} y {{more}} más"
     }
   },
   "stateParts": {
@@ -3356,7 +3472,8 @@
       "title": "No se pudo cargar este contenido",
       "timeoutTitle": "La carga tardó demasiado",
       "timeoutHint": "Vuelva a intentarlo en un momento.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado."
     },
     "noMatch": {
       "title": "Ningún resultado coincide",
@@ -3424,6 +3541,10 @@
       "gone": "{{action}} ya no está disponible para {{name}}.",
       "blocked": "{{action}} no se ejecutó: {{reason}}"
     },
+    "incidentObject": "incidente de seguridad",
     "siteObject": "sitio"
+  },
+  "stepUp": {
+    "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo."
   }
 }

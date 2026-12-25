@@ -293,20 +293,27 @@ export async function extendCooldown(
   }
 }
 
-async function moveCooldownKeys(redis: Redis, fromPattern: string, toKey: (deviceId: string) => string): Promise<number> {
+/**
+ * Moves every cooldown under `fromPrefix`. What follows the rule in a key is the
+ * device, or `<device>:<subject>` for one app or component, and moves as it is.
+ * A cooldown the target already has stays when it runs longer.
+ */
+async function moveCooldownKeys(redis: Redis, fromPrefix: string, toPrefix: string): Promise<number> {
   let cursor = '0'; let moved = 0;
   do {
-    const [next, keys] = await redis.scan(cursor, 'MATCH', fromPattern, 'COUNT', 200);
+    const [next, keys] = await redis.scan(cursor, 'MATCH', `${fromPrefix}*`, 'COUNT', 200);
     cursor = next;
     for (const key of keys) {
-      const deviceId = key.slice(key.lastIndexOf(':') + 1);
-      const ttl = await redis.pttl(key);
+      const target = `${toPrefix}${key.slice(fromPrefix.length)}`;
       // pttl: -1 = persistent, -2 = the key expired mid-scan. Deleting a
       // persistent key without recreating it would silently drop that
       // cooldown, so carry it over without a TTL and only skip the -2 race.
-      if (ttl > 0) await redis.set(toKey(deviceId), Date.now().toString(), 'PX', ttl);
-      else if (ttl === -1) await redis.set(toKey(deviceId), Date.now().toString());
-      if (ttl !== -2) { await redis.del(key); moved++; }
+      const ttl = await redis.pttl(key);
+      if (ttl === -2) continue;
+      const targetTtl = await redis.pttl(target);
+      if (ttl === -1) await redis.set(target, Date.now().toString());
+      else if (ttl > 0 && targetTtl !== -1 && targetTtl < ttl) await redis.set(target, Date.now().toString(), 'PX', ttl);
+      await redis.del(key); moved++;
     }
   } while (cursor !== '0');
   return moved;
@@ -319,16 +326,16 @@ async function moveCooldownKeys(redis: Redis, fromPattern: string, toKey: (devic
  */
 export async function rekeyRuleCooldowns(fromRuleId: string, toRuleId: string): Promise<number> {
   const redis = getRedis(); if (!redis) return 0;
-  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:${fromRuleId}:*`, (d) => buildCooldownKey(toRuleId, d));
+  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:${fromRuleId}:`, `${COOLDOWN_PREFIX}:${toRuleId}:`);
 }
 /** `cpar:<source>:<device>` → `<compiledRule>:<device>` (W05c1 §Open alerts). */
 export async function rekeyConfigPolicyCooldowns(sourceRuleId: string, compiledRuleId: string): Promise<number> {
   const redis = getRedis(); if (!redis) return 0;
-  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:cpar:${sourceRuleId}:*`, (d) => buildCooldownKey(compiledRuleId, d));
+  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:cpar:${sourceRuleId}:`, `${COOLDOWN_PREFIX}:${compiledRuleId}:`);
 }
 export async function rekeyCooldownsBackToConfigPolicy(compiledRuleId: string, sourceRuleId: string): Promise<number> {
   const redis = getRedis(); if (!redis) return 0;
-  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:${compiledRuleId}:*`, (d) => `${COOLDOWN_PREFIX}:cpar:${sourceRuleId}:${d}`);
+  return moveCooldownKeys(redis, `${COOLDOWN_PREFIX}:${compiledRuleId}:`, `${COOLDOWN_PREFIX}:cpar:${sourceRuleId}:`);
 }
 
 // ============================================

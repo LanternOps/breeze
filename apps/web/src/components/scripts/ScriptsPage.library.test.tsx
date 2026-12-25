@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: state.scope, partnerId: 'partner-a', orgId: 'org-a' } }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
 }));

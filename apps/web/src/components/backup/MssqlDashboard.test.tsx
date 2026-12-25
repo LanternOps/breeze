@@ -333,8 +333,17 @@ describe('MssqlDashboard', () => {
       expect(screen.getByRole('button', { name: 'Discover' })).toBeDisabled();
     });
 
+    it('does not call a discovery failed when the API broke off', async () => {
+      discover = async () => makeJsonResponse({ error: 'Internal Server Error' }, false, 500);
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      expect(await screen.findByTestId('mssql-discovery-result')).toBeInTheDocument();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
     it('shows the server\'s message when the discovery failed', async () => {
-      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off' }, false, 500);
+      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off', code: 'command_failed' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);
       await choose('device-2');
       fireEvent.click(button());
@@ -366,7 +375,7 @@ describe('MssqlDashboard', () => {
       expect(first).toHaveTextContent('SQLEXPRESS');
       expect(within(first!).getByRole('link', { name: 'sql-02' })).toHaveAttribute('href', `/devices/${broken!.deviceId}`);
       expect(within(first!).getByText('Broken')).toHaveAttribute('data-code', 'broken');
-      expect(within(first!).getByText('Broken')).toHaveClass('text-destructive');
+      expect(within(first!).getByText('Broken')).toHaveClass('text-destructive-ink');
       expect(within(first!).getByText('Broken').className).not.toContain('success');
       expect(within(first!).getByText('Not active')).toBeTruthy();
       expect(within(first!).getByText(/^There is no full backup/)).toHaveAttribute('data-code', 'missing_full_backup');
@@ -405,7 +414,36 @@ describe('MssqlDashboard', () => {
       render(<MssqlDashboard orgId="org-1" />);
       const [card] = await cards();
       expect(within(card!).getByText(/does not match the chain/)).toHaveAttribute('data-code', 'database_backup_lsn_mismatch');
+      expect(card).toHaveTextContent('Log backups are not affected.');
       expect(card).not.toHaveTextContent(/outside|elsewhere/i);
+    });
+
+    it('does not call a broken chain active, and says how long its full backup is kept', async () => {
+      chainsAnswer = () => makeJsonResponse({
+        ...MSSQL_BACKUP_CHAINS_ANSWER,
+        data: [{ ...healthy, health: 'broken', continuity: 'database_backup_lsn_mismatch' }, broken, healthy],
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [mismatch, missing, whole] = await cards();
+      expect(within(mismatch!).queryByText('Active')).toBeNull();
+      expect(within(mismatch!).queryByText('Not active')).toBeNull();
+      expect(mismatch).toHaveTextContent('Its full backup is kept until the next full backup.');
+      // Nothing to keep, and nothing to explain.
+      expect(missing).not.toHaveTextContent('is kept until');
+      expect(whole).not.toHaveTextContent('is kept until');
+    });
+
+    it('promises to keep a full backup only when there is one', async () => {
+      // The answer of a chain that is still active and whose full backup was deleted.
+      chainsAnswer = () => makeJsonResponse({
+        ...MSSQL_BACKUP_CHAINS_ANSWER,
+        data: [{ ...healthy, health: 'broken', continuity: 'missing_full_backup', isActive: true, fullSnapshotId: null, lastFullBackupAt: null }],
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [card] = await cards();
+      expect(within(card!).getByText('Broken')).toBeInTheDocument();
+      expect(card).not.toHaveTextContent('is kept until');
+      expect(within(card!).queryByText('Active')).toBeNull();
     });
 
     it('does not know the time of a full backup that is stored without one', async () => {
@@ -462,7 +500,7 @@ describe('MssqlDashboard', () => {
       for (const answer of [makeJsonResponse({ error: 'x' }, false, 500), makeJsonResponse({ data: 'x' }), makeJsonResponse(null)]) {
         chainsAnswer = () => answer;
         const view = render(<MssqlDashboard orgId="org-1" />);
-        await screen.findByText(/backup chains/, { selector: '.text-destructive' });
+        await screen.findByText(/backup chains/, { selector: '.text-destructive-ink' });
         expect(screen.queryByText(/No backup chain yet/)).toBeNull();
         view.unmount();
       }
@@ -496,6 +534,17 @@ describe('MssqlDashboard', () => {
       expect(await cards()).toHaveLength(2);
     });
   });
+
+  it.each([['without a port', { port: null }], ['with port 0', { port: 0 }], ['from before the port was read', { port: undefined }]])(
+    'does not name a port for an instance %s', async (_name, port) => {
+      fetchMock.mockImplementation(async (input) => makeJsonResponse({
+        data: String(input) === '/backup/mssql/instances' ? [{ ...mockInstances[0], ...port }] : [],
+      }));
+      render(<MssqlDashboard orgId="org-1" />);
+      const row = (await screen.findByText('MSSQLSERVER')).closest('tr')!;
+      expect(row).not.toHaveTextContent('1433');
+      expect(row.children[4]).toHaveTextContent(/^(Not known|Unknown)$/);
+    });
 
   describe('Backup Now and the devices of the rows', () => {
     const two = [
@@ -552,6 +601,16 @@ describe('MssqlDashboard', () => {
       const [, init] = calls('/mssql/backup')[0]!;
       expect(init).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
       expect(JSON.parse(String(init!.body))).toMatchObject({ deviceId: 'device-2' });
+    });
+
+    it('shows the text of a SQL error as the device sent it', async () => {
+      const error = 'Msg 3201, Level 16, State 1: Cannot open backup device. Operating system error 5 (Access is denied.).';
+      backup = async () => makeJsonResponse({ error, code: 'command_failed' }, false, 500);
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(said).toHaveTextContent(`AppDb (MSSQLSERVER, Server 01): ${error}`);
+      expect(said).toHaveAttribute('data-tone', 'error');
     });
 
     it('keeps a refusal readable when a discovery that was running ends', async () => {

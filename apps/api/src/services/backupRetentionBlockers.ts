@@ -9,6 +9,9 @@
  *   keptRestorePointIds  snapshots retention keeps past their expiry because
  *                        each is its device and configuration's last restore
  *                        point.
+ *   keptCompleteIds      other snapshots retention keeps past their expiry
+ *                        because each is the newest complete backup of a
+ *                        selection that a policy covers.
  *
  * Read on the request's own connection and transaction, under the requester's
  * row-level security: partner-wide policies resolve there through their
@@ -31,12 +34,13 @@ export type RetentionBlockers = {
   /** ISO time when the series began keeping an expired restore point. */
   seedProtectedSince?: ReadonlyMap<string, string>;
   keptRestorePointIds: ReadonlySet<string>;
+  keptCompleteIds: ReadonlySet<string>;
 };
 
 /**
- * `keptRestorePoints: false` skips the kept-restore-point read (it loads every
- * snapshot of the devices) and answers it as empty: for a caller that knows
- * no snapshot it reports on can be one.
+ * `keptRestorePoints: false` skips the read of what is kept past its expiry (it
+ * loads every snapshot of the devices) and answers it as empty: for a caller
+ * that knows no snapshot it reports on can be one.
  */
 export async function resolveRetentionBlockers(
   orgId: string,
@@ -44,31 +48,34 @@ export async function resolveRetentionBlockers(
   options: {
     keptRestorePoints?: boolean;
     /**
-     * The snapshot rows the response lists. Given, `keptRestorePointIds`
-     * covers only these and reads only the rows that decide them, not every
+     * The snapshot rows the response lists. Given, `keptRestorePointIds` and
+     * `keptCompleteIds` cover only these and read only the rows that decide them, not every
      * snapshot of the devices.
      */
     listedSnapshots?: readonly ListedRetentionSnapshot[];
   } = {},
 ): Promise<RetentionBlockers | null> {
   const devices = [...new Set(deviceIds)];
-  if (devices.length === 0) return { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set() };
+  if (devices.length === 0) return { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set(), keptCompleteIds: new Set() };
   const readKeptRestorePoints = options.keptRestorePoints !== false;
 
   try {
     return await withDbTransactionIfHeld(async () => {
       // In sequence, inside the savepoint: they share one connection.
       const policyHeldDeviceIds = await findPolicyBackupLegalHeldDeviceIds(orgId, devices);
-      const keptRestorePointIds = readKeptRestorePoints
-        ? await snapshotsKeptPastExpiry(orgId, devices, options.listedSnapshots)
-        : new Set<string>();
+      const kept = readKeptRestorePoints ? await snapshotsKeptPastExpiry(orgId, devices, options.listedSnapshots) : null;
+      const blockers = {
+        policyHeldDeviceIds,
+        keptRestorePointIds: kept?.restorePointIds ?? new Set<string>(),
+        keptCompleteIds: kept?.completeIds ?? new Set<string>(),
+      };
       const now = new Date();
       const expired = options.listedSnapshots?.filter(row => row.expiresAt && row.expiresAt <= now);
-      if (!expired?.length) return {policyHeldDeviceIds, keptRestorePointIds};
+      if (!expired?.length) return blockers;
       const pins = await db.execute<{id: string; protectedSince: Date | string}>(
         protectedBaseQuery({orgId, snapshotIds: expired.map(row => row.id)}));
       const seedProtectedSince = new Map(pins.map(pin => [pin.id, new Date(pin.protectedSince).toISOString()]));
-      return { policyHeldDeviceIds, keptRestorePointIds, seedProtectedSince };
+      return { ...blockers, seedProtectedSince };
     });
   } catch (error) {
     console.error(

@@ -19,6 +19,8 @@ const DEVICE_ID = '33333333-3333-4333-8333-333333333333';
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
 
 vi.mock('../../middleware/auth', () => ({
+  dbAccessContextFromAuth: () => ({}),
+  withAuthDbAccessContext: (_auth: unknown, fn: () => Promise<unknown>) => fn(),
   authMiddleware: async (c: any, next: () => Promise<void>) => {
     c.set('auth', {
       user: { id: '11111111-1111-4111-8111-111111111111', email: 'tech@example.com' },
@@ -38,6 +40,8 @@ vi.mock('../../middleware/auth', () => ({
 
 vi.mock('../../services/commandQueue', () => ({
   executeCommand: executeCommandMock,
+  executeCommandWithCallerPrecheck: (deviceId: unknown, type: unknown, payload: unknown, _context: unknown, options: unknown) =>
+    executeCommandMock(deviceId, type, payload, options),
   CommandTypes: {
     FILE_READ: 'FILE_READ',
     FILE_LIST: 'FILE_LIST',

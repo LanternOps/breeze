@@ -33,7 +33,7 @@ const AUTOMATION = {
 
 function routeFetch(mutation: { status: number; payload: unknown }) {
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
-    if (!init?.method && String(input) === '/automations') {
+    if (!init?.method && String(input).startsWith('/automations?')) {
       return jsonResponse({ data: [AUTOMATION] });
     }
     return jsonResponse(mutation.payload, mutation.status);
@@ -41,14 +41,14 @@ function routeFetch(mutation: { status: number; payload: unknown }) {
 }
 
 const listFetches = () =>
-  fetchMock.mock.calls.filter(([url, init]) => url === '/automations' && !init?.method).length;
+  fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/automations?') && !init?.method).length;
 
 async function openDeleteDialog() {
   render(<AutomationsPage />);
   await screen.findByText('Nightly cleanup');
   fireEvent.click(screen.getByTestId('automation-menu-automation-1'));
   fireEvent.click(screen.getByTestId('automation-delete-automation-1'));
-  const heading = await screen.findByRole('heading', { name: 'Delete Automation' });
+  const heading = await screen.findByRole('heading', { name: 'Delete job' });
   const dialog = heading.parentElement as HTMLElement;
   return within(dialog).getByRole('button', { name: 'Delete' });
 }
@@ -79,7 +79,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Delete blew up' })),
     );
     expect(fetchMock).toHaveBeenCalledWith('/automations/automation-1', expect.objectContaining({ method: 'DELETE' }));
-    expect(screen.getByRole('heading', { name: 'Delete Automation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete job' })).toBeInTheDocument();
     expect(listFetches()).toBe(1);
   });
 
@@ -92,7 +92,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
         expect.objectContaining({ type: 'error', message: 'Insufficient permissions' }),
       ),
     );
-    expect(screen.getByRole('heading', { name: 'Delete Automation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete job' })).toBeInTheDocument();
     expect(listFetches()).toBe(1);
   });
 
@@ -100,7 +100,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
     routeFetch({ status: 200, payload: { success: true } });
     fireEvent.click(await openDeleteDialog());
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Delete Automation' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Delete job' })).toBeNull());
     expect(listFetches()).toBe(2);
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
@@ -126,7 +126,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (init?.method === 'POST') return trigger();
-        if (url === '/automations') return jsonResponse({ data: [AUTOMATION] });
+        if (String(url).startsWith('/automations?')) return jsonResponse({ data: [AUTOMATION] });
         if (url.startsWith('/automations/automation-1/runs')) return jsonResponse({ data: [RUN, OTHER], pagination: { total: 2 } });
         if (url.startsWith('/automations/runs/')) return jsonResponse({ ...RUN, deviceResults: [] });
         return jsonResponse({ data: [] });
@@ -184,7 +184,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length;
       fetchMock.mockImplementation((input, init) => {
         if (init?.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
-        return Promise.resolve(jsonResponse({ data: String(input) === '/automations' ? [AUTOMATION, { ...AUTOMATION, id: 'automation-2', name: 'Other' }] : [] }));
+        return Promise.resolve(jsonResponse({ data: String(input).startsWith('/automations?') ? [AUTOMATION, { ...AUTOMATION, id: 'automation-2', name: 'Other' }] : [] }));
       });
       render(<AutomationsPage />);
       const button = await screen.findByTestId('automation-run-automation-1');
@@ -196,12 +196,12 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       expect(other).toBeEnabled();
       await act(async () => answer(jsonResponse({ run: RUN })));
       expect(button).toBeEnabled();
-      expect(button).toHaveAccessibleName('Run now');
+      expect(button).toHaveAccessibleName('Run “Nightly cleanup” now');
     });
 
     it('a run that was never sent, because the session could not be renewed, is no "may have started"', async () => {
       const toast = await runNow(() => Promise.reject(Object.assign(new Error('x'), { name: 'AuthThrottledError' })));
-      expect(toast).toMatchObject({ type: 'error', message: 'Failed to run automation' });
+      expect(toast).toMatchObject({ type: 'error', message: 'Failed to run the job' });
     });
 
     it('refused: says the reason of the server', async () => {
@@ -276,5 +276,48 @@ describe('AutomationsPage run history', () => {
     fireEvent.click(screen.getByRole('button', { name: /history/i }));
     expect(await screen.findByTestId('run-history-empty')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/automations/automation-1/runs');
+  });
+});
+
+describe('AutomationsPage: what a person is told', () => {
+  it('the switch has the name of its job, and the toast says what happened to it', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    render(<AutomationsPage />);
+    const toggle = await screen.findByRole('switch', { name: '“Nightly cleanup” is enabled' });
+    expect(screen.getByRole('button', { name: 'Edit “Nightly cleanup”' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions for “Nightly cleanup”' })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“Nightly cleanup” disabled' })));
+  });
+
+  it('a deleted job is named, and the number on the tab is read again', async () => {
+    routeFetch({ status: 200, payload: { success: true } });
+    const again = vi.fn();
+    window.addEventListener('breeze:jobs-changed', again);
+    fireEvent.click(await openDeleteDialog());
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“Nightly cleanup” deleted' })));
+    expect(again).toHaveBeenCalledTimes(1);
+    window.removeEventListener('breeze:jobs-changed', again);
+  });
+
+  it('a read that is denied says "Access denied" and offers no Retry; another failure offers it', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'Permission denied' }, 403));
+    const { unmount } = render(<AutomationsPage />);
+    expect(await screen.findByText('Access denied')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New job' })).toBeNull();
+    unmount();
+    fetchMock.mockImplementation(async () => jsonResponse({}, 500));
+    render(<AutomationsPage />);
+    expect(await screen.findByText('Failed to load the jobs')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry|try again/i })).toBeInTheDocument();
+  });
+
+  it('counts the jobs as the tab does, and names the others beside them', async () => {
+    fetchMock.mockImplementation(async (input: string | URL | Request) => String(input).startsWith('/automations?')
+      ? jsonResponse({ data: [AUTOMATION, { ...AUTOMATION, id: 'a2', conversion: { id: 'c1', flowId: 'f1', state: 'switched' } }, { ...AUTOMATION, id: 'a3', managedByAgentId: 'agent-1' }] })
+      : jsonResponse({}));
+    render(<AutomationsPage />);
+    expect(await screen.findByTestId('automations-summary')).toHaveTextContent('1 of 1 jobs · 1 more moved to Flows · 1 more managed by an AI agent');
   });
 });

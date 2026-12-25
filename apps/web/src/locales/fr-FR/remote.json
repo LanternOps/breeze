@@ -565,7 +565,8 @@
       "connecting": "En connexion...",
       "disconnected": "Déconnecté",
       "failed": "Échec",
-      "reconnecting": "Reconnexion"
+      "reconnecting": "Reconnexion",
+      "waiting": "En attente de l'appareil..."
     },
     "welcome": "Bienvenue",
     "copy": {
@@ -850,6 +851,7 @@
     "tabHint": "L’outil s’ouvre dans un nouvel onglet. Si aucun ne s’est ouvert, le navigateur l’a bloqué : cliquez de nouveau sur le bouton de connexion."
   },
   "sessionHistoryPage": {
+    "unknownUser": "Utilisateur inconnu",
     "detailsTitle": "Détails de la session",
     "errors": {
       "exportFetch": "Impossible de récupérer les sessions pour l'exportation"

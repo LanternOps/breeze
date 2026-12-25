@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import '@/lib/i18n';
 
@@ -75,12 +75,33 @@ describe('UpdateRingList auto-approve column', () => {
     expect(screen.getByTestId(`ring-badge-third-party-${ringC.id}`)).toBeTruthy();
   });
 
-  it('renders the auto-approve header column', () => {
-    render(<UpdateRingList rings={[]} />);
+  const plainRing = makeRing({ id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', name: 'Ring D' });
 
+  it('renders the auto-approve header column', () => {
+    render(<UpdateRingList rings={[plainRing]} />);
     expect(screen.getByRole('columnheader', { name: 'Auto-approve' })).toBeTruthy();
-    // Empty state must span every column, including the new one.
-    expect(screen.getByText('No update rings found.').getAttribute('colspan')).toBe('9');
+  });
+
+  it('says that there are no rings', () => {
+    render(<UpdateRingList rings={[]} />);
+    expect(screen.getByTestId('update-rings-empty')).toHaveTextContent('No update rings found.');
+  });
+
+  it('a search without a match is not "no rings", and can be cleared', () => {
+    render(<UpdateRingList rings={[plainRing]} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } });
+    expect(screen.queryByTestId('update-rings-empty')).toBeNull();
+    fireEvent.click(screen.getByTestId('update-rings-no-match-clear-filters'));
+    expect(screen.getByText(plainRing.name)).toBeTruthy();
+  });
+
+  it('shows the last page when the one on screen is gone', () => {
+    const rings = Array.from({ length: 3 }, (_, i) => ({ ...plainRing, id: `r${i}`, name: `Ring ${i}` }));
+    const { rerender } = render(<UpdateRingList rings={rings} pageSize={2} />);
+    fireEvent.click(screen.getAllByRole('button').at(-1)!);
+    expect(screen.getByText('Ring 2')).toBeTruthy();
+    rerender(<UpdateRingList rings={rings.slice(0, 2)} pageSize={2} />);
+    expect(screen.getByText('Ring 0')).toBeTruthy();
   });
 });
 
@@ -125,5 +146,28 @@ describe('UpdateRingList feature-updates badge', () => {
   it('shows no badge for a ring that blocks feature updates', () => {
     render(<UpdateRingList rings={[makeRing({ featureUpdates: { mode: 'block' } })]} />);
     expect(screen.queryByTestId('ring-feature-updates-badge')).toBeNull();
+  });
+});
+
+describe('UpdateRingList held indefinitely column (#13079)', () => {
+  it('links a count to the patches it counts, and says what it counts', () => {
+    const ring = makeRing({ heldIndefinitely: { patchCount: 5, deviceCount: 3 } });
+    render(<UpdateRingList rings={[ring]} />);
+
+    const link = screen.getByRole('link', { name: /5 held indefinitely in Ring A \(devices waiting: 3\)/ });
+    expect(link).toHaveTextContent('5');
+    expect(link).toHaveAttribute('href', `#patches&held=${ring.id}`);
+  });
+
+  it('tells nothing held from a count that is not known', () => {
+    const none = makeRing({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', name: 'Ring Zero', heldIndefinitely: { patchCount: 0, deviceCount: 0 } });
+    const unknown = makeRing({ id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', name: 'Ring Unread' });
+    render(<UpdateRingList rings={[none, unknown]} />);
+
+    const column = screen.getAllByRole('columnheader').findIndex((th) => th.textContent === 'Held indefinitely');
+    const cell = (name: string) => within(screen.getByText(name).closest('tr') as HTMLElement).getAllByRole('cell')[column];
+    expect(cell('Ring Zero')).toHaveTextContent(/^0$/);
+    expect(cell('Ring Unread')).toHaveTextContent(/^—$/);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

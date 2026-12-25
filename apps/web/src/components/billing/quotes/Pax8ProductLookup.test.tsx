@@ -182,6 +182,17 @@ describe('Pax8ProductLookup', () => {
       expect(screen.queryByTestId('pax8-product-currency-note-p1')).toBeNull();
     });
 
+    it('says what is wrong with a price the server would refuse, and never rounds it', async () => {
+      await search('USD');
+      const price = screen.getByTestId('pax8-product-price-p1');
+      for (const [typed, message] of [['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']] as const) {
+        fireEvent.change(price, { target: { value: typed } });
+        expect(price.getAttribute('aria-invalid')).toBe('true');
+        expect(screen.getByRole('alert').textContent).toBe(message);
+        expect((screen.getByTestId('pax8-product-add-p1') as HTMLButtonElement).disabled).toBe(true);
+      }
+    });
+
     it('never copies a foreign-currency feed price into the sell field: blank price + note, no margin', async () => {
       await search('USD', 'EUR');
       expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('');

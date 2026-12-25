@@ -305,6 +305,20 @@ describe('aiToolsBackupVm handlers', () => {
     expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
   });
 
+  it.each(['restore_as_vm', 'instant_boot_vm'])('%s refuses a SQL Server backup before dispatch', async (toolName) => {
+    mockSelectSequence([
+      [{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, backupType: 'database', metadata: { backupKind: 'mssql_backup' } }],
+      [{ id: DEVICE_ID }],
+    ]);
+    const result = await toolMap.get(toolName)!.handler({
+      snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM',
+      ...(toolName === 'restore_as_vm' ? { hypervisor: 'hyperv' } : {}),
+    }, makeAuth());
+    expect(JSON.parse(result)).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'database' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
   it.each(['restore_as_vm', 'instant_boot_vm'])('%s still dispatches ordinary snapshots', async (toolName) => {
     prepareHandlerMocks(toolName);
     const result = await toolMap.get(toolName)!.handler({

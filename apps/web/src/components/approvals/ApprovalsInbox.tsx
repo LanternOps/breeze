@@ -25,6 +25,7 @@ import {
   isStepUpRequired,
   decisionCodeErrorKind,
   authenticatorCodeUsable,
+  closedRequestKind,
   isSelfApprovalForbidden,
   isSiteAccessDenied,
   isTargetRemovedRefusal,
@@ -38,6 +39,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useAiAgentsPolicyDecideGate } from '../../stores/featuresStore';
+import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
@@ -138,6 +140,8 @@ type DecisionErrorKind =
   | 'passwordUnavailable'
   | 'verificationFailed'
   | 'alreadyDecided'
+  // The request is gone for this viewer: withdrawn, or no longer theirs to decide.
+  | 'notWaiting'
   | 'expired'
   /** A 410 (or, once the reaper closed the row, a 409) naming `target_removed`: what the request was for was removed. */
   | 'targetRemoved'
@@ -285,15 +289,18 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
     if (token === 'assertion_failed') return 'verificationFailed';
     return null;
   }
-  // A 410, or the 409 once the expiry reaper has closed the row, naming why.
-  if (err instanceof ActionError && (err.status === 410 || err.status === 409) && isTargetRemovedRefusal(err.body)) {
-    return 'targetRemoved';
+  if (err instanceof ActionError && [404, 409, 410].includes(err.status)) {
+    const closed = closedRequestKind(err.body);
+    if (closed) return closed;
   }
   // An ActionError was already toasted by runAction, but the toast is transient
   // and the row is where the retry lives — so both kinds of failure also get an
   // inline message.
   return 'decisionFailed';
 }
+
+/** Refusals that say the list on screen is out of date. */
+const STALE_LIST_KINDS: ReadonlySet<DecisionErrorKind> = new Set(['alreadyDecided', 'expired', 'notWaiting']);
 
 /** Per-row copy for one row of a partial batch result. The server reports these
  *  as bare machine tokens; without the mapping the approver sees the token. */
@@ -1290,6 +1297,7 @@ export default function ApprovalsInbox() {
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(approval.id, kind);
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
     }
@@ -1391,6 +1399,7 @@ export default function ApprovalsInbox() {
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
       else setDecisionError(target.approval.id, kind);
+      if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setAlwaysAllowBusy(false);
       setAlwaysAllowTarget(null);
@@ -1732,6 +1741,17 @@ export default function ApprovalsInbox() {
                 <OperatorPlanApprovalCard args={approval.actionArguments} />
               </div>
             )}
+            {!proposalId && !isDiagnosticAccessApproval(approval.actionToolName) && !isOperatorPlanApproval(approval.actionToolName)
+              && !(approval.actionToolName === 'manage_ai_agents' && approval.actionArguments?.lane === 'wisp') && (
+              // Three of the excluded kinds show what they do in their own card. A
+              // Wisp promotion says it in its summary; its arguments are code names.
+              <ApprovalParameters
+                input={approval.actionArguments}
+                className="mt-3 max-w-3xl"
+                heightClass="max-h-64"
+                testId={`approval-parameters-${approval.id}`}
+              />
+            )}
             {proposalId && (
               <div className="mt-3">
                 <button
@@ -2051,7 +2071,7 @@ export default function ApprovalsInbox() {
               id="approvals-filter-org"
               value={orgFilter}
               onChange={(event) => setOrgFilter(event.target.value)}
-              className="h-9 rounded-lg border bg-background px-2 text-sm"
+              className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
               data-testid="approvals-filter-org"
             >
               <option value="">{t('filters.allOrganizations', { count: approvals.length })}</option>
@@ -2065,7 +2085,7 @@ export default function ApprovalsInbox() {
             <label className="sr-only" htmlFor="approvals-filter-search">
               {t('filters.searchLabel')}
             </label>
-            <div className="relative flex-1 sm:max-w-xs">
+            <div className="relative w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:flex-1">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"

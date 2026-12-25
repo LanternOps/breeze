@@ -72,12 +72,23 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		// A targeted upload sweeps the source's pending rows before re-upserting.
 		// If this source's provider didn't actually scan (skipped or failed),
 		// uploading the filtered-empty result would tombstone rows the scan never
-		// looked at (#2217) — fail the command instead.
+		// looked at (#2217) — fail the command instead. Updates that were found
+		// all the same go in a report that covers no source, which sweeps nothing.
 		if coveredSources != nil && !slices.Contains(coveredSources, source) {
-			err := fmt.Errorf("patch source %q could not be scanned (provider skipped or failed)", source)
+			if found := filterPatchInventoryItemsBySource(pendingItems, source); len(found) > 0 {
+				if sendErr, _ := h.sendPatchInventoryData(found, nil, "", true, []string{}, nil); sendErr != nil {
+					log.Warn("failed to send the updates of an incomplete patch scan", "source", source, "error", sendErr.Error())
+				}
+			}
+			uncovered := fmt.Errorf("patch source %q could not be scanned (provider skipped or failed)", source)
+			if err != nil {
+				uncovered = fmt.Errorf("patch source %q could not be scanned completely: %w", source, err)
+			}
 			log.Warn("patch scan did not cover requested source", "source", source)
-			return h.patchScanErrorResult(err, time.Since(start).Milliseconds())
+			return h.patchScanErrorResult(uncovered, time.Since(start).Milliseconds())
 		}
+		// The requested source is covered, so a degraded scan is that of another one.
+		scanDegraded = false
 		pendingItems = filterPatchInventoryItemsBySource(pendingItems, source)
 		installedItems = filterPatchInventoryItemsBySource(installedItems, source)
 	}
@@ -144,9 +155,10 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 	// A provider that scanned from stale data (apt with an index it could not
 	// refresh) has had its findings uploaded above, but the scan itself is not
 	// a success: with zero pending updates a completed result reads as "up to
-	// date" (#13263). Fail the command with the reason and keep the counts.
-	if scanDegraded {
-		log.Warn("patch scan degraded; reporting the command as failed", "source", source, "error", err.Error())
+	// date" (#13263). Fail the command with the reason and keep the counts. The
+	// same when the operating system's own updates could not be scanned at all.
+	if scanDegraded || (err != nil && source == "" && h.systemPatchSourceUncovered(coveredSources)) {
+		log.Warn("patch scan incomplete; reporting the command as failed", "source", source, "error", err.Error())
 		res := h.patchScanErrorResult(err, time.Since(start).Milliseconds())
 		if data, mErr := json.Marshal(result); mErr == nil {
 			res.Stdout = string(data)
@@ -154,6 +166,18 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		return res
 	}
 	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
+}
+
+// systemPatchSourceUncovered reports whether the scan did not cover the updates
+// of the operating system. A package manager that failed beside them is only a
+// warning. Nil coverage is the collector path, which cannot tell.
+func (h *Heartbeat) systemPatchSourceUncovered(coveredSources []string) bool {
+	if coveredSources == nil {
+		return false
+	}
+	return slices.ContainsFunc(h.uncoveredPatchSources(h.patchMgr.ProviderIDs(), coveredSources), func(source string) bool {
+		return source == "microsoft" || source == "apple" || source == "linux"
+	})
 }
 
 // patchScanErrorResult is the failed patch_scan result. When the SYSTEM winget

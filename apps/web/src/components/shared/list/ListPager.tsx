@@ -36,6 +36,7 @@ export interface ListPagerProps {
   pageRowCount: number;
   onPageChange(page: number): void;
   onPageSizeChange(size: ListPageSize): void;
+  /** With one size there is nothing to choose, and no choice is drawn. */
   pageSizes?: readonly ListPageSize[];
   /**
    * True while a page is read: the pager stays and does nothing. Given at all,
@@ -169,6 +170,7 @@ export function ListPager({
             </button>
           )}
         </div>
+        {pageSizes.length > 1 && (
         <label htmlFor={sizeId} className="flex items-center gap-2 text-muted-foreground">
           <span>{t('list.pager.pageSize')}</span>
           <select
@@ -186,6 +188,7 @@ export function ListPager({
             ))}
           </select>
         </label>
+        )}
       </div>
     </nav>
   );

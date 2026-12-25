@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Le prix en {{currency}} enregistré pour cet article n’est pas valide en {{currency}} — corrigez-le dans le catalogue, ou retirez le lien au catalogue et saisissez une ligne manuelle.",
         "priceSourceOrgOverride": "Prix propre à l’organisation {{org}}",
         "catalogUnread": "Le catalogue n'a pas pu être lu.",
-        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus."
+        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus.",
+        "priceInvalid": "Entrez un prix de 0 ou plus, avec au plus 2 décimales (par exemple 12.50) et au plus 10 chiffres devant."
       },
       "editLine": {
         "save": "Enregistrer la ligne",
@@ -513,6 +514,10 @@
       "created": "Modèle créé",
       "archiveError": "Échec de l’archivage du modèle",
       "archiveSuccess": "Modèle archivé",
+      "restore": "Restaurer",
+      "restoreNamed": "Restaurer {{name}}",
+      "restoreError": "Échec de la restauration du modèle",
+      "restoreSuccess": "« {{name}} » est de nouveau actif",
       "columns": {
         "name": "Nom",
         "owner": "Propriétaire",
@@ -619,7 +624,7 @@
       "autoVariables": "Variables automatiques",
       "manualVariables": "Variables manuelles",
       "noManualVariables": "Aucune détectée",
-      "archivedNotice": "Ce modèle est archivé. Aucune nouvelle version ne peut être ajoutée.",
+      "archivedNotice": "Ce modèle est archivé. Aucune nouvelle version ne peut être ajoutée tant que vous ne l’avez pas restauré.",
       "saveError": "Échec de l’enregistrement de la version brouillon",
       "saveSuccess": "Version brouillon enregistrée",
       "uploadError": "Échec de l’import du PDF",
@@ -773,7 +778,7 @@
       "oneOrganization": "Une organisation",
       "archiveConfirm": {
         "title": "Archiver ce modèle d'entente ?",
-        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis et les demandes de signature déjà envoyés le conservent. Dans un devis à l'état de brouillon, son bloc d'entente ne peut plus être modifié. Pour le moment, Breeze ne peut pas rétablir un modèle archivé.",
+        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis et les demandes de signature déjà envoyés le conservent. Dans un devis à l'état de brouillon, son bloc d'entente ne peut plus être modifié. Vous pourrez le restaurer plus tard.",
         "usageReading": "Vérification de l'utilisation de ce modèle…",
         "usageNotCounted": "Les demandes d'entente en attente de signature ne sont pas comptées.",
         "usageUnknown": "Impossible de vérifier où ce modèle est utilisé.",
@@ -1192,7 +1197,8 @@
         "sectionAddedListStale": "Section ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "lineAddedListStale": "Ligne ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "saveExpiry": "Impossible d'enregistrer la date d'expiration.",
-        "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction."
+        "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction.",
+        "atMostTwoDecimals": "Utilisez au plus 2 décimales."
       },
       "image": {
         "alt": "Image du devis",
@@ -2065,7 +2071,8 @@
       "saveTerms": "Impossible d'enregistrer les conditions.",
       "updateLine": "Impossible de mettre à jour la ligne.",
       "noPriceForCurrency": "Aucun prix en {{currency}} pour cet article. Ajoutez-en un au catalogue ou saisissez une ligne manuelle.",
-      "saveLineDetail": "Impossible de mettre à jour l’impression des saisies de temps"
+      "saveLineDetail": "Impossible de mettre à jour l’impression des saisies de temps",
+      "atMostTwoDecimals": "Utilisez au plus 2 décimales."
     },
     "fields": {
       "descriptionOptional": "Description (facultatif)",
@@ -2360,7 +2367,8 @@
       "fillDeposit": "Acompte ({{amount}})",
       "fillBalance": "Solde total ({{amount}})",
       "refreshFailed": "Les paiements n'ont pas pu être relus. Cette liste est peut-être périmée.",
-      "staleBalance": "Le solde de {{balance}} est peut-être périmé : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré."
+      "staleBalance": "Le solde de {{balance}} est peut-être périmé : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré.",
+      "amountInvalid": "Entrez un montant supérieur à 0, avec au plus 2 décimales."
     },
     "requestPayment": {
       "invoiceSent": "Facture envoyée",
@@ -2381,6 +2389,7 @@
     "terms": "Conditions générales",
     "void": {
       "button": "Annuler la facture",
+      "contractDescription": "Cette facture porte sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer de nouveau la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "error": "Impossible d'annuler la facture.",
       "reason": "Motif",
@@ -2481,6 +2490,7 @@
       "confirm": "Émettre les factures"
     },
     "bulkVoid": {
+      "contractNote": "La période de facturation d'un contrat reste facturée. Pour la facturer de nouveau, ouvrez la facture et annulez-la à cet endroit avec « {{reissue}} ».",
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "reason": "Motif",
       "submit": "Annuler les factures",

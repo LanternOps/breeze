@@ -27,8 +27,9 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useAiStore } from '../../stores/aiStore';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
+import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
 import { searchSettingsCatalog } from '../../lib/settingsSearch';
 import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
@@ -314,13 +315,14 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   const [flags, setFlags] = useState<PartnerAiFlags>(PARTNER_AI_FLAGS_OFF);
   const askedRef = useRef(false);
   const mountedRef = useRef(true);
+  const jwt = useJwtClaims();
+  const isPartnerToken = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    if (!active || askedRef.current) return;
-    if (getJwtClaims().scope !== 'partner') return;
+    if (!active || askedRef.current || !isPartnerToken) return;
     askedRef.current = true;
     getPartnersMe()
       .then((read) => {
@@ -346,7 +348,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
         askedRef.current = false;
         console.warn('[CommandPalette] reading partner AI flags failed', err);
       });
-  }, [active]);
+  }, [active, isPartnerToken]);
   return flags;
 }
 
@@ -363,7 +365,9 @@ export default function CommandPalette() {
   const recentPages = useRecentsStore((s) => s.pages);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
+  const fullPartnerAccess = useFullPartnerAccess();
   // #11803: the palette searches every customer the user can access. The
   // customer selected in the header only ranks its matches first (preferOrgId),
   // on every page, including catalog routes where fetchWithAuth injects no
@@ -631,18 +635,21 @@ export default function CommandPalette() {
 
   // What the nav's gates see for this user, shared by the page and settings
   // results and by the record kinds hidden with their nav entry.
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const gateCtx = useMemo<NavGateContext>(() => ({
     isPlatformAdmin,
     permissions,
-    getScope: () => getJwtClaims().scope,
+    getScope: () => scope,
     toolSourcesEnabled,
     flowsEnabled,
     // Read on first open, never at mount (usePartnerAiFlags).
     aiForOfficeEnabled,
     wispEnabled,
     serviceManagementMode,
+    canManagePartnerWide,
     previewFeatures,
-  }), [isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+  }), [isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,
@@ -685,7 +692,7 @@ export default function CommandPalette() {
     const resultOrgs = new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
     // The organization record's tabs this user would see there (#14527), from
     // the record's own registry and gate, minus Overview: the result opens it.
-    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode).filter((tab) => tab !== 'overview');
+    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode, fullPartnerAccess).filter((tab) => tab !== 'overview');
     const showOrgLabels = !narrowed && (customerCount > 1 || resultOrgs.size > 1);
 
     // Tickets are offered only while the nav offers Tickets (#12752).
@@ -748,7 +755,7 @@ export default function CommandPalette() {
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, gateCtx, t]);
+  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];

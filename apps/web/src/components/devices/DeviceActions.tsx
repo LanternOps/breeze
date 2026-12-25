@@ -4,6 +4,7 @@ import { usePermissions } from "../../lib/permissions";
 import { ChevronDown, MoreHorizontal, Power, Wrench } from "lucide-react";
 import type { OemLane } from "@breeze/shared";
 import type { Device } from "./deviceTypes";
+import { connectionStatus, useRedrawAtMaintenanceEnd, withConnection } from "./deviceConnection";
 import ConnectDesktopButton, { type ConnectDesktopItem } from "../remote/ConnectDesktopButton";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -94,7 +95,8 @@ import "../../lib/i18n";
 // (`deviceLiveSessionReason`) is the one the list's Connect gives.
 //
 // The `!online` gates on Connect Desktop and Remote Tools are correct — those
-// are live sessions.
+// are live sessions. "Online" is the connection state (`connectionStatus`):
+// maintenance is shown beside it and takes no action away.
 // Do not copy the queued-command gates to new surfaces, and do not "fix" a
 // missing gate by adding one; gate queued commands on `decommissioned`
 // (see DeviceList.tsx). Wake (Wake-on-LAN) targets offline devices by design
@@ -105,10 +107,6 @@ const HEADER_BUTTON =
   "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition";
 const FILLED_BUTTON = `${HEADER_BUTTON} bg-primary text-primary-foreground hover:opacity-90 aria-disabled:cursor-progress`;
 const OUTLINE_BUTTON = `${HEADER_BUTTON} border bg-background hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-background`;
-
-function isDeviceOnline(device: Device): boolean {
-  return device.status === "online";
-}
 
 type DeviceTranslation = ReturnType<typeof useTranslation<"devices">>["t"];
 
@@ -125,6 +123,10 @@ const ASKED_ENTRY: Partial<Record<ModalType, DeviceRegistryActionId>> = {
   reboot_safe_mode: "reboot-safe-mode",
   maintenance: "maintenance-off",
 };
+/** What the server refuses with "not online" until a device in maintenance has reported again. */
+const NEEDS_STORED_ONLINE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
+  "connect-desktop", "force-reboot", "vendor-updates",
+]);
 /** Actions whose question is asked here and waits for the device's state itself. */
 const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
   "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
@@ -359,8 +361,14 @@ function DeviceRecordActions({
   const isPhone = useMediaQuery("(max-width: 767px)");
 
   const asksForVendorLane = vendorLanePossible && menuWanted;
-  const online = isDeviceOnline(device);
-  const offlineTitle = deviceLiveSessionReason(device.status, t);
+  useRedrawAtMaintenanceEnd(device);
+  // Maintenance refuses no queued command. The connection state decides, as it does once the device reports again.
+  const connection = connectionStatus(device);
+  const online = connection === "online";
+  const offlineTitle = deviceLiveSessionReason(connection, t);
+  // `NEEDS_STORED_ONLINE` are the exception: the server takes them only while the stored status is `online`.
+  // Remote tools open; one that needs such a session says so itself until the next heartbeat.
+  const sessionTitle = deviceLiveSessionReason(device.status, t);
   const facts: DeviceRecordFacts = {
     os: device.os,
     agentVersion: device.agentVersion,
@@ -371,14 +379,15 @@ function DeviceRecordActions({
   // until the device is read. `isolation`: which of Isolate and Release it is.
   const [waiting, setWaiting] = useState<{ id: DeviceRegistryActionId; label: string; press: NextStepWatch; isolation?: string } | null>(null);
   const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen || waiting?.isolation !== undefined, onActed);
-  const entries = deviceMenuEntries(actions, { ...deviceMenuFacts(device), record: facts }, "record")
+  const entries = deviceMenuEntries(actions, { ...withConnection(deviceMenuFacts(device), device), record: facts }, "record")
     // The server's refusals of Start chat are stated in its dialog; who may start one is this page's to ask (#14316).
     .filter(({ id }) => (id !== START_CHAT_ACTION_ID || canStartChat) && (id !== "reboot-safe-mode" || device.os === "windows"))
     .filter(({ id }) => !leftOut(id))
     // Isolation is an item only with its dialog behind it.
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // See "Left online-only on purpose" above.
-    .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry));
+    .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
+    .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
   const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
   const checking = menuOnly?.checking ?? false;
@@ -650,8 +659,8 @@ function DeviceRecordActions({
   );
   const connect = {
     deviceId: device.id,
-    disabled: !online,
-    disabledTitle: offlineTitle,
+    disabled: sessionTitle !== undefined,
+    disabledTitle: sessionTitle,
     isHeadless: device.isHeadless,
     desktopAccess: device.desktopAccess,
     remoteAccessPolicy: device.remoteAccessPolicy,
@@ -731,10 +740,8 @@ function DeviceRecordActions({
 
   return (
     <>
-      {/* Desktop row is right-aligned so a second row of buttons ends flush
-          with the first instead of leaving a ragged right edge beside the title. */}
       {menuOnly ? moreMenu() : isPhone ? phoneRow : (
-      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2 2xl:justify-end">
+      <div data-testid="device-header-actions" className="flex flex-wrap items-center gap-2">
         {reasonSpans}
         {extraActions}
         {/* When the device is offline, Wake is the one action that matters —

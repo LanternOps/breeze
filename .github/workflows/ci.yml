@@ -3914,7 +3914,7 @@ jobs:
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # -race requires cgo, which remote/desktop cannot satisfy on Windows, so
       # this covers only packages that do not import it (heartbeat, agentapp and
@@ -4160,7 +4160,9 @@ jobs:
         working-directory: agent
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: golangci-lint run --new-from-rev="refs/remotes/origin/${BASE_REF}" ./...
+        # The merge base, not the tip: the tip can be newer than the merge commit
+        # under test, and lines that were fixed there would count as new here.
+        run: golangci-lint run --new-from-merge-base="refs/remotes/origin/${BASE_REF}" ./...
 
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the

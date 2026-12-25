@@ -1,52 +1,38 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import ReadFailed from '../shared/ReadFailed';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { EmptyState, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const profileLabelKey: Record<string, string> = { cis_l1: 'cisL1', cis_l2: 'cisL2', custom: 'custom' };
 const osBadge: Record<string, string> = {
-  windows: 'bg-blue-500/15 text-blue-700 border-blue-500/30',
-  macos: 'bg-purple-500/15 text-purple-700 border-purple-500/30',
-  linux: 'bg-orange-500/15 text-orange-700 border-orange-500/30',
+  windows: CHIP_TONE.neutral,
+  macos: CHIP_TONE.neutral,
+  linux: CHIP_TONE.neutral,
 };
 
+async function loadBaselines(url: string): Promise<{ baselines: Baseline[]; canManage: boolean }> {
+  const body = await readBody<Baseline[] | { data?: Baseline[]; canManage?: boolean } | null>(await fetchWithAuth(url));
+  const baselines = Array.isArray(body) ? body : body?.data;
+  if (!Array.isArray(baselines)) throw new Error('The baselines came without a list');
+  return { baselines, canManage: Array.isArray(body) || body?.canManage !== false };
+}
+
 export default function BaselineList() {
-  const { t } = useTranslation(['security', 'flows']);
+  const { t } = useTranslation(['security', 'flows', 'common']);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const [baselines, setBaselines] = useState<Baseline[]>([]);
-  // False when the API says the caller may not change baselines.
-  const [canManage, setCanManage] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
-
-  const fetchBaselines = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
-      if (currentOrgId) params.set('orgId', currentOrgId);
-      const response = await fetchWithAuth(`/audit-baselines?${params.toString()}`);
-      if (!response.ok) throw new Error(t('auditBaselinesBaselineList.messages.fetchFailed'));
-      const data = await response.json();
-      setBaselines(Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : []);
-      setCanManage(data.canManage !== false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineList.messages.genericError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentOrgId]);
-
-  useEffect(() => {
-    fetchBaselines();
-  }, [fetchBaselines]);
+  const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadBaselines, {
+    keepOnFailure: (data) => data.baselines.length > 0,
+  });
 
   const handleToggleActive = async (baseline: Baseline) => {
     // Only the new value: the route keeps every field an update leaves out, and
@@ -71,53 +57,60 @@ export default function BaselineList() {
         errorFallback: t('auditBaselinesBaselineList.messages.toggleFailed'),
         onUnauthorized: handleSessionExpired,
       });
-      await fetchBaselines();
+      read.reload();
     } catch (err) {
       handleActionError(err, t('auditBaselinesBaselineList.messages.toggleFailed'));
     }
   };
 
-  if (loading) {
+  if (!read.data) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('auditBaselinesBaselineList.loading')}</p>
-        </div>
-      </div>
+      <StateRegion label={t('auditBaselinesAuditBaselinesPage.tabs.baselines')}>
+        {read.error ? (
+          <LoadErrorState
+            error={read.error}
+            onRetry={read.reload}
+            title={t('auditBaselinesBaselineList.messages.fetchFailed')}
+            testId="audit-baselines-failed"
+          />
+        ) : (
+          <LoadingState layout="rows" label={t('auditBaselinesBaselineList.loading')} testId="audit-baselines-loading" />
+        )}
+      </StateRegion>
     );
   }
+  // `canManage` is false when the API says the caller may not change baselines.
+  const { baselines, canManage } = read.data;
 
-  if (error && baselines.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchBaselines}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('auditBaselinesBaselineList.actions.tryAgain')}
-        </button>
-      </div>
-    );
-  }
+  const newButton = (
+    <button
+      type="button"
+      onClick={() => setModalBaseline(null)}
+      className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+    >
+      <Plus className="h-4 w-4" />
+      {t('auditBaselinesBaselineList.actions.newBaseline')}
+    </button>
+  );
 
   return (
-    <div className="space-y-4">
+    <StateRegion label={t('auditBaselinesAuditBaselinesPage.tabs.baselines')} className="space-y-4">
+      {read.error && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="audit-baselines-stale"
+          retryTestId="audit-baselines-stale-retry"
+        />
+      )}
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
           {t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })}
         </p>
         {canManage ? (
-          <button
-            type="button"
-            onClick={() => setModalBaseline(null)}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('auditBaselinesBaselineList.actions.newBaseline')}
-          </button>
+          baselines.length > 0 && newButton
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="audit-baselines-read-only">
             {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
@@ -125,12 +118,14 @@ export default function BaselineList() {
         )}
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
+      {baselines.length === 0 ? (
+        <EmptyState
+          title={t('cisHardeningCisBaselinesTab.empty')}
+          description={canManage ? t('auditBaselinesBaselineList.emptyHint') : undefined}
+          action={canManage ? newButton : undefined}
+          testId="audit-baselines-empty"
+        />
+      ) : (
       <div className="rounded-lg border bg-card shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
@@ -144,14 +139,7 @@ export default function BaselineList() {
             </tr>
           </thead>
           <tbody>
-            {baselines.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                  {canManage ? t('auditBaselinesBaselineList.empty') : t('cisHardeningCisBaselinesTab.empty')}
-                </td>
-              </tr>
-            ) : (
-              baselines.map((bl) => (
+            {baselines.map((bl) => (
                 <tr key={bl.id} className="border-b last:border-0 hover:bg-muted/20">
                   <td className="px-4 py-3">
                     <a
@@ -184,8 +172,8 @@ export default function BaselineList() {
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
                         bl.isActive
-                          ? 'bg-green-500/15 text-green-700 border-green-500/30'
-                          : 'bg-gray-500/15 text-gray-600 border-gray-500/30'
+                          ? 'bg-success/15 text-success-ink border-success/30'
+                          : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
                       )}
                     >
                       <span
@@ -217,11 +205,11 @@ export default function BaselineList() {
                     </div>
                   </td>
                 </tr>
-              ))
-            )}
+            ))}
           </tbody>
         </table>
       </div>
+      )}
 
       {modalBaseline !== undefined && (
         <BaselineFormModal
@@ -229,10 +217,10 @@ export default function BaselineList() {
           onClose={() => setModalBaseline(undefined)}
           onSaved={() => {
             setModalBaseline(undefined);
-            fetchBaselines();
+            read.reload();
           }}
         />
       )}
-    </div>
+    </StateRegion>
   );
 }

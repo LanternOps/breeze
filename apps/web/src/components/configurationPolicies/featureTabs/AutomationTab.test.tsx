@@ -520,7 +520,7 @@ describe('AutomationTab — save refused for device-acting automations', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /reset/i }));
-    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1'));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1', { toParent: true }));
     await waitFor(() =>
       expect(screen.getByTestId('automation-execute-required').textContent).toBe(
         i18n.t('policies:configurationPolicies.featureTabs.automationTab.revertExecuteRequired'),
@@ -670,6 +670,40 @@ describe('AutomationTab — trigger list save payload (#13824)', () => {
     for (const legacy of ['triggerType', 'cronExpression', 'timezone', 'eventType']) {
       expect(item).not.toHaveProperty(legacy);
     }
+  });
+
+  it('shows an existing automation its 0 and saves it unchanged, also with a second trigger; a new one starts with 60', async () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{
+              name: 'Hourly', enabled: true,
+              triggers: [{ id: TRIGGER_ID, kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' }],
+              quietPeriodMinutes: 0, actions: [command], onFailure: 'stop',
+            }],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
+    expect(screen.getByTestId('automation-0-quiet-period')).toHaveValue(0);
+    fireEvent.click(screen.getByTestId('automation-0-add-event'));
+    expect(screen.getByTestId('automation-0-quiet-period')).toHaveValue(0);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [saved] = saveMock.mock.calls[0][1].inlineSettings.items;
+    expect(saved.quietPeriodMinutes).toBe(0);
+    expect(saved.triggers).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Add Automation$/i }));
+    expect(screen.getByTestId('automation-1-quiet-period')).toHaveValue(60);
   });
 
   it('derives the list from legacy fields on load and writes triggers on save (manual stays empty)', async () => {

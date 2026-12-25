@@ -22,6 +22,7 @@
  * needs its synthetic rule id AND a per-alert subject key, so it stages the
  * envelope itself (listed in alertTriggeredWriters.contract.test.ts).
  */
+import { deviceOrgNow, followMergedOrg } from './foldedAlertRules';
 import { randomUUID } from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
@@ -166,9 +167,10 @@ export async function createAutomationStyleAlert(input: AutomationStyleAlertInpu
       context: { ...attribution, deviceId: input.deviceId, _subjectDispatch: dispatch },
       triggeredAt: new Date(),
     })
-    .returning({ id: alerts.id });
+    .returning({ id: alerts.id, deviceOrg: deviceOrgNow(input.deviceId) });
 
   if (!createdAlert?.id) return null;
+  await followMergedOrg(createdAlert.id, input.orgId, createdAlert.deviceOrg);
 
   // Announced after the outermost transaction commits; a rollback drops it
   // with the row. `createdAlert.id` is the `alertId` staged above.

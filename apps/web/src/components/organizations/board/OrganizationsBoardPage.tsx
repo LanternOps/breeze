@@ -13,7 +13,7 @@ import { Dialog } from '@/components/shared/Dialog';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
-import { ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
+import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
@@ -21,6 +21,7 @@ import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
@@ -125,6 +126,7 @@ const CHIP_BUTTON = (pressed: boolean) =>
   }`;
 
 export default function OrganizationsBoardPage() {
+  usePageHistory();
   const { t } = useTranslation('organizations');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { t: tSettings } = useTranslation('settings');
@@ -140,6 +142,7 @@ export default function OrganizationsBoardPage() {
   const [organizations, setOrganizations] = useState<BoardOrganization[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -189,6 +192,8 @@ export default function OrganizationsBoardPage() {
         setError(undefined);
         const list = await fetchAllOrganizations<BoardOrganization>(async (page, limit) => {
           const response = await fetchWithAuth(`/orgs/organizations?page=${page}&limit=${limit}`);
+          setDenied(response.status === 403);
+          if (response.status === 403) return null;
           if (!response.ok) {
             if (response.status === 401) {
               // Idempotent: either no-ops into the redirect fetchWithAuth already
@@ -378,7 +383,7 @@ export default function OrganizationsBoardPage() {
               key,
               count: counts.openTickets,
               atLeast: figuresPartial,
-              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { count: checkedFigure(counts.slaBreached) }) : null,
+              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { open: checkedFigure(counts.openTicketTotal), breached: checkedFigure(counts.slaBreached) }) : null,
               subTone: counts.slaBreached > 0 ? 'destructive' : 'muted',
               pressed,
               onPress,
@@ -565,6 +570,8 @@ export default function OrganizationsBoardPage() {
   // ---- Render ----
   const initialLoading = loading && organizations.length === 0;
 
+  if (denied) return <AccessDenied testId="org-board-denied" />;
+
   if (error && organizations.length === 0) {
     return (
       <div data-testid="org-board-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
@@ -670,9 +677,9 @@ export default function OrganizationsBoardPage() {
     const uncheckedNotice = omitted.failed > 0 && (
       <ErrorState
         testId="org-board-unchecked"
-        title={t('orgBoard.unchecked.title', { count: omitted.failed })}
+        title={readiness.denied ? t('orgBoard.band.denied') : t('orgBoard.unchecked.title', { count: omitted.failed })}
         hint={t('orgBoard.unchecked.hint')}
-        onRetry={readiness.retry}
+        onRetry={readiness.denied ? undefined : readiness.retry}
       />
     );
     if (filteredRows.length === 0) {
@@ -765,10 +772,10 @@ export default function OrganizationsBoardPage() {
         </div>
       )}
 
-      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} connectors={readiness.connectors} />
+      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} denied={readiness.denied} connectors={readiness.connectors} />
 
-      {/* Toolbar: search · filter chips · lens · sort */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      {/* Toolbar: search · filter chips · lens · sort. The chips take their own line until everything fits in one. */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:flex-wrap lg:items-center lg:justify-between 2xl:flex-nowrap">
         <input
           type="search"
           data-testid="org-board-search"
@@ -778,7 +785,7 @@ export default function OrganizationsBoardPage() {
           onChange={(e) => setSearchQuery(e.target.value)}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring lg:w-72"
         />
-        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex min-w-0 flex-wrap gap-1">
+        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex w-full min-w-0 flex-wrap gap-1 lg:order-last 2xl:order-none 2xl:w-auto">
           {filters.map((key) => {
             const count = filterCount(key);
             return (

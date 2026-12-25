@@ -15,17 +15,16 @@
  * danger = lost/overdue). The text label carries the finer distinction (Sent vs
  * Viewed, Accepted vs Converted), so colour stays scannable.
  *
- * `info`/`success` base tokens are dark enough (L≈37-38%) to read on their own
- * 10% tint; `warning`/`danger` base tokens (amber L50% / red L56%) fail WCAG as
- * text on a light tint, so light mode uses a darker shade of the SAME token hue
- * and dark mode (where the bg is dark) uses the token directly.
+ * The text is the ink token of its hue (DESIGN.md, "Ink Rule"). `info` has no
+ * ink token; its base token is dark enough on a 5% tint. All are measured at
+ * 4.5:1 or more in both themes (components/shared/chipContrast.test.ts).
  */
 export const STATUS_PILL = {
-  neutral: 'border-border bg-muted text-muted-foreground',
-  info: 'border-info/30 bg-info/10 text-info',
-  success: 'border-success/30 bg-success/10 text-success',
-  warning: 'border-warning/40 bg-warning/15 text-[hsl(36_92%_28%)] dark:text-warning',
-  danger: 'border-destructive/40 bg-destructive/10 text-[hsl(4_74%_42%)] dark:text-destructive',
+  neutral: 'border-border bg-muted text-foreground/70 dark:text-muted-foreground',
+  info: 'border-info/30 bg-info/5 text-info',
+  success: 'border-success/30 bg-success/10 text-success-ink',
+  warning: 'border-warning/40 bg-warning/15 text-warning-ink',
+  danger: 'border-destructive/40 bg-destructive/10 text-destructive-ink',
 } as const;
 
 /** The five semantic pill roles (keys of STATUS_PILL). Consumed by the shared

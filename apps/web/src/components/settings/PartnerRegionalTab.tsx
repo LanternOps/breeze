@@ -13,13 +13,14 @@ const DATE_FORMATS: { value: DateFormat; labelKey: string }[] = [
 
 type PartnerRegionalTabProps = {
   timezone: string;
-  dateFormat: DateFormat;
-  timeFormat: TimeFormat;
-  language: SupportedLocale;
+  /** `undefined` is "not set" for these three. */
+  dateFormat: DateFormat | undefined;
+  timeFormat: TimeFormat | undefined;
+  language: SupportedLocale | undefined;
   onTimezoneChange: (value: string) => void;
-  onDateFormatChange: (value: DateFormat) => void;
-  onTimeFormatChange: (value: TimeFormat) => void;
-  onLanguageChange: (value: SupportedLocale) => void;
+  onDateFormatChange: (value: DateFormat | undefined) => void;
+  onTimeFormatChange: (value: TimeFormat | undefined) => void;
+  onLanguageChange: (value: SupportedLocale | undefined) => void;
 };
 
 export default function PartnerRegionalTab({
@@ -53,15 +54,22 @@ export default function PartnerRegionalTab({
           </div>
           <div className="space-y-2">
             <FieldLabel htmlFor="partner-date-format" fieldId="regional.dateFormat">{t('partner.regional.dateFormat')}</FieldLabel>
-            <select id="partner-date-format" value={dateFormat} onChange={e => onDateFormatChange(e.target.value as DateFormat)}
+            <select id="partner-date-format" value={dateFormat ?? ''}
+              onChange={e => onDateFormatChange((e.target.value || undefined) as DateFormat | undefined)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+              <option value="">{t('partner.regional.notSet')}</option>
               {DATE_FORMATS.map(fmt => <option key={fmt.value} value={fmt.value}>{fmt.value} ({t(/* i18n-dynamic */ `partner.regional.dateFormats.${fmt.labelKey}`)})</option>)}
             </select>
             <InheritanceLine fieldId="regional.dateFormat" />
           </div>
           <div className="space-y-2">
             <FieldLabel fieldId="regional.timeFormat">{t('partner.regional.timeFormat')}</FieldLabel>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="timeFormat" checked={timeFormat === undefined}
+                  onChange={() => onTimeFormatChange(undefined)} className="h-4 w-4" />
+                <span className="text-sm">{t('partner.regional.notSet')}</span>
+              </label>
               <label className="flex items-center gap-2">
                 <input type="radio" name="timeFormat" checked={timeFormat === '12h'}
                   onChange={() => onTimeFormatChange('12h')} className="h-4 w-4" />
@@ -77,9 +85,10 @@ export default function PartnerRegionalTab({
           </div>
           <div className="space-y-2">
             <label htmlFor="partner-language" className="text-sm font-medium">{t('partner.regional.language')}</label>
-            <select id="partner-language" value={language}
-              onChange={e => onLanguageChange(e.target.value as SupportedLocale)}
+            <select id="partner-language" value={language ?? ''}
+              onChange={e => onLanguageChange((e.target.value || undefined) as SupportedLocale | undefined)}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+              <option value="">{t('partner.regional.notSet')}</option>
               <option value="en">{t('language.englishLabel')}</option>
               <option value="pt-BR">{t('language.ptBRLabel')}</option>
               <option value="es-419">{t('language.es419Label')}</option>

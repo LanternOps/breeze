@@ -1449,7 +1449,8 @@ Use `GET /api/v1/incidents/{id}/report` to generate a stakeholder-ready summary 
 Incident workflows emit:
 
 - `incident.created`
-- `incident.contained`
+- `incident.status_changed` (`previousStatus`, `status`)
+- `incident.contained` (from a containment action, with `actionId`, `actionType` and the status of the action; or from a person who marks the incident as contained, with `previousStatus` and `status`)
 - `incident.escalated`
 - `incident.closed`
 

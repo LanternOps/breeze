@@ -394,17 +394,9 @@ func runNetworkDnsCheck(cmd Command, n monitorNet) tools.CommandResult {
 	var records []string
 	var lookupErr error
 
-	switch strings.ToUpper(recordType) {
+	switch kind := strings.ToUpper(recordType); kind {
 	case "A", "AAAA":
-		ips, err := resolver.LookupIPAddr(ctx, hostname)
-		lookupErr = err
-		for _, ip := range ips {
-			if recordType == "A" && ip.IP.To4() != nil {
-				records = append(records, ip.IP.String())
-			} else if recordType == "AAAA" && ip.IP.To4() == nil {
-				records = append(records, ip.IP.String())
-			}
-		}
+		records, lookupErr = lookupAddresses(ctx, resolver, hostname, kind)
 	case "MX":
 		mxs, err := resolver.LookupMX(ctx, hostname)
 		lookupErr = err

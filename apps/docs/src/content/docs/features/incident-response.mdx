@@ -50,6 +50,51 @@ Incidents progress through five statuses with enforced transitions:
 
 ---
 
+## Working on an Incident
+
+Open an incident from **Security Response**. Its header shows the severity, the status, the classification, the organization, the person it is assigned to and its dates. The tabs hold the rest: **Overview** (the summary, what was learned, and the affected devices), **Timeline**, **Actions** and **Evidence**. The open tab is part of the address, so you can send a colleague a link to it.
+
+The header offers what can be done next. One action is the button in front; the others are under **More actions**.
+
+| Status | Button in front | Under More actions |
+|--------|-----------------|--------------------|
+| Detected | **Start analysis** | Mark as contained, Add note, Report |
+| Analyzing | **Mark as contained** | Start recovery, Add note, Report |
+| Contained | **Start recovery** | Close incident, Add note, Report |
+| Recovering | **Close incident** | Mark as contained, Add note, Report |
+| Closed | **Report** | Add note |
+
+Changing the status, closing and adding a note need permission to change alerts, and multi-factor authentication (MFA) when your MFA policy requires it. The report needs only permission to view alerts.
+
+Marking an incident as contained records that it is contained. Breeze asks before it does this, because an incident cannot go back to the analysis afterwards. It does not act on a device: to cut one off, use [network isolation](/features/network-isolation/).
+
+### Add a note
+
+<Steps>
+1. Choose **More actions**, then **Add note**.
+2. Write the note and choose **Add note**.
+</Steps>
+
+The note is on the **Timeline** tab with your name and the time. It cannot be changed or removed later. A note has at most 4,000 characters, and an incident takes up to 500 notes. A closed incident takes notes too.
+
+### Close an incident
+
+<Steps>
+1. Bring the incident to **Contained** or **Recovering**. Until then **Close incident** is listed but cannot be used, and says why.
+2. Choose **Close incident**.
+3. Write the summary: what happened and what was done. It takes the place of the summary on the record.
+4. If you like, write what was learned.
+5. Choose **Close incident**.
+</Steps>
+
+If the request fails, or you leave the dialog, both texts stay until the incident is closed or you leave the page. A closed incident cannot be opened again.
+
+### Read the report
+
+Choose **Report** to read the summary, what was learned, the number of actions and pieces of evidence, and the timeline. Its times name their time zone. **Download report** saves it as a text file and **Copy report** copies the same text.
+
+---
+
 ## Unified Incident Feed
 
 The Incidents view shows a single feed that mixes two kinds of rows:
@@ -184,6 +229,32 @@ Evidence integrity is validated using SHA-256 hashes. Storage paths must use app
 
 ---
 
+## Changing the Status
+
+```bash
+POST /incidents/:id/status
+Content-Type: application/json
+
+{ "status": "analyzing" }
+```
+
+`status` is `analyzing`, `contained` or `recovering`, and has to be an allowed transition from the present status (see [Incident Lifecycle](#incident-lifecycle)); anything else returns `400`. Sending the present status again returns the incident unchanged. `closed` is refused: [close the incident](#closing-an-incident) with a summary instead. The first change to `contained` sets `containedAt`. The response is the incident without its timeline.
+
+---
+
+## Adding a Note
+
+```bash
+POST /incidents/:id/notes
+Content-Type: application/json
+
+{ "text": "Called the customer. They have a clean backup from last night." }
+```
+
+`text` has 1 to 4,000 characters. The note is added to the timeline with your name, whatever the status of the incident. An incident takes up to 500 notes; the next one returns `400` with the code `INCIDENT_NOTE_LIMIT`. Entries that Breeze writes do not count. The response is the incident without its timeline.
+
+---
+
 ## Incident Timeline
 
 Every incident maintains a timeline that records all events:
@@ -191,12 +262,14 @@ Every incident maintains a timeline that records all events:
 | Entry Type | Description |
 |------------|-------------|
 | `incident_created` | Incident was opened |
+| `status_changed` | The status was changed; the metadata has `previousStatus` and `status` |
+| `note` | A person wrote a note; the summary is its text |
 | `containment_executed` | Containment action completed successfully |
 | `containment_attempted` | Containment action was attempted but failed |
 | `evidence_collected` | Evidence was attached |
 | `incident_closed` | Incident was closed with summary |
 
-Each entry includes a timestamp, actor (`user`, `brain`, or `system`), summary, and type-specific metadata.
+Each entry includes a timestamp, actor (`user`, `brain`, or `system`), summary, and type-specific metadata. For a status change, a note and a close, the metadata also says which person did it (`userId`, `userName`).
 
 View the full timeline:
 
@@ -204,7 +277,7 @@ View the full timeline:
 GET /incidents/:id
 ```
 
-The response includes the incident details, timeline array, all containment actions, and all collected evidence.
+The response has `incident` (with `assigneeName`, or `null` when nobody is assigned or you cannot see that person), and beside it `timeline`, `actions` and `evidence`. The list, `GET /incidents`, does not include timelines.
 
 ---
 
@@ -220,7 +293,7 @@ POST /incidents/:id/close
 }
 ```
 
-Closing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline.
+Closing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline. `resolvedAt` can be at most 5 minutes in the future, for a client whose clock is ahead; the time of the server is stored then. An incident that is already closed returns `400`, and its summary stays as it is. Evidence cannot be attached to a closed incident.
 
 ---
 
@@ -233,10 +306,11 @@ GET /incidents/:id/report
 ```
 
 Returns:
-- **Report metadata** — title, classification, severity, duration
-- **Actions summary** — total, completed, failed, pending, action types used
+- **Incident details** — title, classification, severity, status, summary, and dates
+- **Actions summary** — total, completed, failed, reversible
 - **Evidence summary** — total count, breakdown by type
 - **Full timeline** — chronological event list
+- **Lessons learned** — as written when the incident was closed
 
 ---
 
@@ -249,7 +323,7 @@ The AI assistant provides five tools for incident management:
 | `create_incident` | Tier 2 | Create a new incident with classification and severity |
 | `execute_containment` | Tier 3 | Run a containment action on a device (requires approval) |
 | `collect_evidence` | Tier 2 | Collect forensic evidence from a device |
-| `get_incident_timeline` | Tier 1 | View the full incident timeline |
+| `get_incident_timeline` | Tier 1 | View the incident timeline: the newest 100 entries, and how many came before them |
 | `generate_incident_report` | Tier 1 | Generate a structured incident report |
 
 The AI can also trigger playbooks as part of incident response. Ask the AI to run a playbook against an affected device, and it will execute the playbook with the incident ID in the execution context for traceability.
@@ -268,6 +342,8 @@ The AI can also trigger playbooks as part of incident response. Ask the AI to ru
 | GET | `/incidents` | List incidents (`?status=&severity=&classification=&assignedTo=&startDate=&endDate=&page=&limit=`) |
 | GET | `/incidents/feed` | Unified feed of tracked incidents and EDR findings (`?kind=&source=&orgId=&page=&limit=`) |
 | GET | `/incidents/:id` | Get incident with timeline, actions, and evidence |
+| POST | `/incidents/:id/status` | Move an incident to `analyzing`, `contained` or `recovering` |
+| POST | `/incidents/:id/notes` | Add a note to the timeline |
 | POST | `/incidents/:id/close` | Close an incident |
 | GET | `/incidents/:id/report` | Generate incident report |
 | POST | `/incidents/:id/contain` | Record a containment action (does not execute it) |
@@ -286,7 +362,7 @@ This is expected when the target device is offline: `execute_containment` (like 
 The storage path must use an approved URI scheme (`s3://`, `gs://`, `r2://`, `azblob://`, `immutable://`, `https://`). Path traversal sequences (`..`) are blocked.
 
 **Cannot close incident.**
-Only incidents in `contained` or `recovering` status can be closed. Progress the incident through containment before closing.
+Only incidents in `contained` or `recovering` status can be closed. Use **Mark as contained** on the incident first.
 
 **AI containment not executing.**
 `execute_containment` is Tier 3 and requires human approval. Check **Action approvals** for pending requests.

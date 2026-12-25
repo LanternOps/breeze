@@ -416,7 +416,7 @@ describe('RestoreWizard', () => {
             resource: { snapshotId: 'snap-1', targetDeviceId: 'device-1', commandType: 'backup_restore' },
           },
         }, false, 403);
-        return makeJsonResponse({ error: 'Restore service unavailable' }, false, 500);
+        return makeJsonResponse({ error: 'Restore service unavailable', code: 'restore_job_not_created' }, false, 500);
       }
       return makeJsonResponse({}, false, 404);
     });
@@ -1215,6 +1215,21 @@ describe('RestoreWizard', () => {
 
     expect(screen.queryByText('Ready')).toBeNull();
     expect(screen.getByText(formatDateTime(createdAt))).toBeTruthy();
+  });
+
+  it('names a chosen snapshot without a label on Review by its time, and draws a part of a long list', async () => {
+    const createdAt = (i: number) => new Date(Date.UTC(2026, 2, 28, 10) - i * 3_600_000).toISOString();
+    fetchMock.mockImplementation(async (input) => (String(input) === '/backup/snapshots'
+      ? makeJsonResponse({ data: Array.from({ length: 40 }, (_, i) => ({ id: `s-${i}`, label: null, deviceId: 'dev-a', deviceName: 'SRV-A', createdAt: createdAt(i) })) })
+      : makeJsonResponse({ data: [] })));
+    render(<RestoreWizard orgId="org-1" initialSnapshotId="s-20" />);
+    // The snapshot the wizard was opened with is on screen, whatever its place in the list.
+    expect(await screen.findAllByTestId('restore-snapshot')).toHaveLength(24);
+    fireEvent.click(screen.getByTestId('snapshots-show-more'));
+    expect(screen.getAllByTestId('restore-snapshot')).toHaveLength(36);
+    fireEvent.click(screen.getByRole('button', { name: /5\. Review/i }));
+    expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent(formatDateTime(createdAt(20)));
+    expect(screen.getByTestId('restore-review-snapshot')).not.toHaveTextContent('No snapshot selected');
   });
 
   it('renders no status text when the snapshot has no createdAt (#6496)', async () => {

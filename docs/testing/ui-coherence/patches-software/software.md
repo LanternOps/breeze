@@ -61,7 +61,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/software/SoftwareVersionManager.tsx:288-308` has no branch for a refused answer; the text is at `:1537-1546`. Only a request that fails on the way is reported (`:309-310`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
-- Fix: the shared error state with Retry. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: #15225.
 
 ### F4. The last step of the wizard shows things that are not true: "Change window: Standard" and "Notifications enabled" are fixed text, and "Starts after approval." describes an approval that does not exist.
 - Rule: 9. Mark: Partial.
@@ -173,7 +173,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/software/SoftwareCatalog.tsx:427` and `:440-443`; `components/software/BuiltinPackagesPanel.tsx:167-171`; `components/software/fleetDeployment/FleetDeploymentReview.tsx:23-30`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared error state. Filed: . Fixed: .
+- Fix: the shared error state. Filed: . Fixed: #15225.
 
 ### F20. The numbers above the deployments (active, scheduled, completed, failed) do not open the deployments they count.
 - Rule: 5. Mark: Partial.
@@ -236,4 +236,4 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: The list treats every refusal as a failure: `components/software/DeploymentList.tsx:159-168`; the server asks for one organization (`apps/api/src/services/softwareVersionShared.ts:128-133`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared "organization required" state. Filed: . Fixed: .
+- Fix: the shared "organization required" state. Filed: . Fixed: #15225.

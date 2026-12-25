@@ -170,6 +170,7 @@ func newDeliveryHeartbeat(t *testing.T, url, root string, run func() tools.Comma
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	h.seenCommands = make(map[string]time.Time)
 	h.accepting.Store(true)
+	awaitTwins(t, h)
 	return h
 }
 

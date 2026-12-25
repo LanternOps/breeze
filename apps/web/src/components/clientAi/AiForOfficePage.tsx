@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { Loader2 } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
@@ -42,6 +43,7 @@ export function getStateFromHash(hash: string): TabState {
 }
 
 export default function AiForOfficePage() {
+  usePageHistory();
   const { t } = useTranslation("ai");
   // The policy editor's unsaved edits. Its own guard covers links and leaving
   // the page; the tabs and the browser's Back swap it out here.

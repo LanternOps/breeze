@@ -752,9 +752,11 @@ const partnerSettingsSchema = z.object({
   // Partner tz is the canonical default for every downstream tz field (#1318),
   // so police it as a real IANA zone on write (was previously unvalidated).
   timezone: z.string().refine(isValidIanaTimezone, 'Invalid IANA timezone').optional(),
-  dateFormat: z.enum(['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD']).optional(),
-  timeFormat: z.enum(['12h', '24h']).optional(),
-  language: z.enum(supportedLocales).optional(),
+  // An explicit null unsets these three (PARTNER_CLEARABLE_KEYS); an omitted
+  // key keeps what is stored.
+  dateFormat: z.enum(['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD']).nullable().optional(),
+  timeFormat: z.enum(['12h', '24h']).nullable().optional(),
+  language: z.enum(supportedLocales).nullable().optional(),
   // businessHours retired (#8973 W4, Gate B5): business hours are business
   // calendars now (routes/businessCalendars.ts). Zod strips the key, so a stale
   // client's value never reaches the shallow merge below and the stored blob
@@ -779,15 +781,16 @@ const partnerSettingsSchema = z.object({
     country: z.string().length(2).optional().or(z.literal('')),
   }).optional(),
   security: z.object({
-    // The scalar limits below accept an explicit `null` meaning "clear back to
-    // the inherited default" (#8976). The handler deep-merges `security`, so an
-    // omitted key keeps the stored value; `null` is the only way to unset one.
+    // The scalar limits, `requireMfa` and `ipAllowlist` accept an explicit `null`
+    // meaning "clear back to the inherited default" (#8976). The handler
+    // deep-merges `security`, so an omitted key keeps the stored value; `null`
+    // is the only way to unset one.
     // The numeric bounds live in @breeze/shared (securityLimits.ts) so the
     // partner settings form validates against the same limits (#10081).
     minLength: securityLimitSchemas.minLength.nullable().optional(),
     complexity: z.enum(['standard', 'strict', 'passphrase']).nullable().optional(),
     expirationDays: securityLimitSchemas.expirationDays.nullable().optional(),
-    requireMfa: z.boolean().optional(),
+    requireMfa: z.boolean().nullable().optional(),
     allowIdpStepUp: z.boolean().optional(),
     // #5306 — how long a user whose ROLE forces MFA (roles.force_mfa) may keep
     // working before enrolment is enforced. Optional on purpose: a PATCH that
@@ -811,6 +814,7 @@ const partnerSettingsSchema = z.object({
     maxSessions: securityLimitSchemas.maxSessions.nullable().optional(),
     ipAllowlist: z
       .array(z.string())
+      .nullable()
       .optional()
       .refine(
         (list) => !list || list.every((entry) => isValidIpOrCidr(entry)),
@@ -1028,13 +1032,18 @@ const partnerSettingsSchema = z.object({
   networkProxy: z.object({ dedicatedTunnelOrigin: z.boolean().optional() }).strict().optional(),
 });
 
-// Scalar security limits a partner can clear back to "inherit" by sending null.
+// Top-level settings a partner can unset by sending null.
+const PARTNER_CLEARABLE_KEYS = ['dateFormat', 'timeFormat', 'language'] as const;
+
+// Security fields a partner can clear back to "inherit" by sending null.
 const PARTNER_SECURITY_CLEARABLE_KEYS = [
   'minLength',
   'complexity',
   'expirationDays',
+  'requireMfa',
   'sessionTimeout',
   'maxSessions',
+  'ipAllowlist',
 ] as const;
 
 // #11823: brand colour / logo rules, enforced only on a value that CHANGES. Existing stored
@@ -1208,6 +1217,9 @@ orgRoutes.patch(
   const newSettings: Record<string, unknown> = body.settings
     ? { ...currentSettings, ...body.settings }
     : { ...currentSettings };
+  for (const key of PARTNER_CLEARABLE_KEYS) {
+    if (newSettings[key] === null) delete newSettings[key];
+  }
 
   // Older Company tabs replace contact without the support fields. Keep those
   // two values on omission; a blank string explicitly restores the fallback.
@@ -3325,7 +3337,7 @@ orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requir
   const permissions = c.get('permissions') as UserPermissions | undefined;
   const allowedSiteIds = permissions?.allowedSiteIds;
   if (allowedSiteIds?.length === 0) {
-    return c.json({ data: [], pagination: { page, limit, total: 0 } });
+    return c.json({ data: [], pagination: { page, limit, total: 0 }, limitedToSites: true });
   }
 
   const baseCondition = conditions ?? sql`true`;
@@ -3444,7 +3456,10 @@ orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requir
   return c.json({
     data: dataWithCounts,
     pagination: { page, limit, total: Number(count) },
-    ...(enrollmentDefaults && { enrollmentDefaults })
+    ...(enrollmentDefaults && { enrollmentDefaults }),
+    // The list holds the caller's own sites only. A form that must send one of
+    // them (a new device group) asks for it.
+    ...(allowedSiteIds && { limitedToSites: true }),
   });
 });
 

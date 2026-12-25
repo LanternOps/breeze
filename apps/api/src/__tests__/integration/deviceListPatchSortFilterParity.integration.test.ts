@@ -46,7 +46,8 @@ const at = (hoursAgo: number) => new Date(Math.floor(Date.now() / 1000) * 1000 -
 /** The value a sort key orders by, from the projection's values. */
 function sortValue(key: string, value: PatchValue): number | null {
   if (key === 'patch.attention') {
-    return Number(value.critical) * 1_000_000 + Number(value.pending) * 2 + (value.compliant ? 0 : 1);
+    // Null, not scanned, is no reason to come first: it ties with compliant.
+    return Number(value.critical) * 1_000_000 + Number(value.pending) * 2 + (value.compliant === false ? 1 : 0);
   }
   const raw = value[key.slice('patch.'.length)]!;
   return typeof raw === 'string' ? Date.parse(raw) : raw === null ? null : Number(raw);
@@ -77,7 +78,9 @@ async function seed() {
     { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA2 }, { orgId: f.p1.orgB, siteId: f.p1.siteB1 },
   ];
   // Names tie too: the default order of a filtered page falls to the id.
-  const rows = Array.from({ length: 36 }, (_, i) => ({ id: randomUUID(), ...places[i % 3]!, hostname: `parity-${i % 10}` }));
+  const rows = Array.from({ length: 36 }, (_, i) => ({ id: randomUUID(), ...places[i % 3]!, hostname: `parity-${i % 10}`,
+    // A full scan's own time: on devices without a row, and older and newer than the rows of others.
+    lastPatchScanAt: i % 5 === 0 ? at([0.5, 36, 400][(i / 5) % 3]!) : null }));
   await insertDevices(rows);
   const jobOf: Record<string, string> = {};
   for (const orgId of [f.p1.orgA, f.p1.orgB]) {
@@ -86,7 +89,7 @@ async function seed() {
   }
   for (const [i, device] of rows.entries()) {
     const other = device.orgId === f.p1.orgA ? f.p1.orgB : f.p1.orgA;
-    // Every sixth device has no patch rows at all.
+    // Every sixth device has no patch rows at all: not scanned. Every other of these has one installed: compliant.
     for (let k = 0; i % 6 !== 5 && k < 4 + (i % 7); k++) {
       const status = (['pending', 'pending', 'installed', 'pending', 'skipped', 'missing', 'pending'] as const)[(i + k) % 7]!;
       await admin.insert(devicePatches).values({
@@ -94,6 +97,11 @@ async function seed() {
         reportedSeverity: (['critical', 'important', null] as const)[(i + 2 * k) % 3]!,
         installedAt: status === 'installed' || k === 4 ? at(24 * (1 + (i % 5))) : null,
         lastCheckedAt: i % 4 === 3 ? null : at(1 + (i % 5) * 12 + (k % 3)),
+      });
+    }
+    if (i % 12 === 11) {
+      await admin.insert(devicePatches).values({
+        deviceId: device.id, orgId: device.orgId, patchId: catalog[0]!, status: 'installed', installedAt: at(48), lastCheckedAt: at(1),
       });
     }
     const job = (patchId: string, status: 'failed' | 'completed' | 'running', hoursAgo: number, orgId = device.orgId) =>
@@ -191,8 +199,10 @@ describe('POST /devices/query: patch sorts and filters equal the projection\'s v
           }
         }
         for (const value of [true, false]) {
-          cases.push(['compliant', 'equals', value, (v) => v === value], ['compliant', 'notEquals', value, (v) => v !== value]);
+          cases.push(['compliant', 'equals', value, (v) => v === value], ['compliant', 'notEquals', value, (v) => v === !value]);
         }
+        // A device that was not scanned is on neither side; only these find it.
+        cases.push(['compliant', 'isNull', undefined, (v) => v === null], ['compliant', 'isNotNull', undefined, (v) => v !== null]);
         for (const field of TIMES) {
           // A bound equal to a stored instant separates "before" from "at".
           const instants = [...new Set([...all.patch.values()].map((value) => value[field]))].filter((v): v is string => v !== null).sort();
@@ -223,7 +233,7 @@ describe('POST /devices/query: patch sorts and filters equal the projection\'s v
       const values = [...seen.get(field)!].map(Number);
       expect([values.includes(0), values.includes(1), values.some((n) => n > 1)], field).toEqual([true, true, true]);
     }
-    expect([...seen.get('compliant')!].sort()).toEqual([false, true]);
+    expect(seen.get('compliant')).toEqual(new Set([false, true, null]));
     for (const field of TIMES) expect(seen.get(field)!.has(null) && seen.get(field)!.size > 2, field).toBe(true);
   }, 300_000);
 

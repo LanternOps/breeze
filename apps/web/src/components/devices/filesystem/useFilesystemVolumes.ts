@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "../../../stores/auth";
-import "../../../lib/i18n";
-import { useStableT } from '@/lib/i18n/useStableT';
+import { loadErrorFromThrown, type LoadError } from "@/components/shared/states/loadError";
+import { readBody } from "@/components/shared/states/useRead";
 
 /** Mirrors `FilesystemVolume` in `apps/api/src/services/filesystemVolumes.ts`. */
 export type FilesystemVolume = {
@@ -39,14 +38,12 @@ export type FilesystemVolume = {
 export function useFilesystemVolumes(deviceId: string): {
   volumes: FilesystemVolume[];
   loading: boolean;
-  error?: string;
+  error: LoadError | null;
   reload: () => Promise<void>;
 } {
-  const { t } = useTranslation("devices");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [volumes, setVolumes] = useState<FilesystemVolume[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>();
+  const [error, setError] = useState<LoadError | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const reload = useCallback(async () => {
@@ -59,30 +56,18 @@ export function useFilesystemVolumes(deviceId: string): {
         `/devices/${deviceId}/filesystem/volumes`,
         { signal: controller.signal },
       );
-      if (!response.ok) {
-        const body = await response
-          .json()
-          .catch(() => ({ error: stableT("deviceFilesystemTab.failedToFetchVolumes") }));
-        throw new Error(body.error || stableT("deviceFilesystemTab.failedToFetchVolumes"));
-      }
-      const body = await response.json();
+      const body = await readBody<{ data?: FilesystemVolume[] }>(response);
       if (controller.signal.aborted) return;
-      setVolumes(Array.isArray(body?.data) ? (body.data as FilesystemVolume[]) : []);
-      setError(undefined);
+      setVolumes(Array.isArray(body?.data) ? body.data : []);
+      setError(null);
     } catch (err) {
       if (controller.signal.aborted) return;
-      setError(
-        err instanceof Error ? err.message : stableT("deviceFilesystemTab.failedToFetchVolumes"),
-      );
+      setError(loadErrorFromThrown(err));
       setVolumes([]);
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-    // Translate through `stableT`, not a captured `t`: a captured `t` left a
-    // stale English fallback after a locale switch (defect 9), while listing
-    // `t` as a dependency re-ran this load on every locale change (#3632).
-    // `stableT` never changes identity and always calls the current `t`.
-  }, [deviceId, stableT]);
+  }, [deviceId]);
 
   useEffect(() => {
     void reload();

@@ -5,14 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveredAssetList, { mapAsset, toDetail, type ApiDiscoveryAsset } from './DiscoveredAssetList';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-const navigateMock = vi.mocked(navigateTo);
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const jsonResponse = (payload: unknown, ok = true): Response =>
@@ -174,29 +173,45 @@ describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)
 
   beforeEach(() => {
     fetchMock.mockReset();
-    navigateMock.mockReset();
     fetchMock.mockResolvedValue(jsonResponse({ data: [listAsset] }));
   });
 
-  it('opens the device page on the Monitoring section from the row action', async () => {
+  const openMenu = async () => fireEvent.click((await screen.findAllByTestId('network-row-menu-asset-7'))[0]!);
+
+  it('has the standard row menu and the web page of the asset on the row', async () => {
     render(<DiscoveredAssetList />);
-    const button = (await screen.findAllByTestId('discovered-asset-settings-asset-7'))[0]!;
+    expect((await screen.findAllByTestId('network-row-open-web-ui-asset-7')).length).toBeGreaterThan(0);
+    await openMenu();
 
-    fireEvent.click(button);
-
-    expect(navigateMock).toHaveBeenCalledWith('/devices/network/asset-7#overview/settings/monitoring');
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('data-testid'))).toEqual(
+      ['open', 'web-ui', 'details', 'settings', 'approve', 'dismiss'].map((id) => `network-row-${id}-asset-7`),
+    );
+    expect(screen.getByTestId('network-row-open-asset-7')).toHaveAttribute('href', '/devices/network/asset-7');
+    expect(screen.getByTestId('network-row-settings-asset-7')).toHaveAttribute('href', '/devices/network/asset-7#overview/settings/monitoring');
+    // Neither the press on the menu nor its items open the peek of the row.
+    expect(screen.queryByTestId('asset-modal-open-device-page')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/discovery/assets']);
   });
 
-  it('does not open the peek modal when the settings action is clicked', async () => {
+  it('opens the peek from the menu', async () => {
     render(<DiscoveredAssetList />);
-    fireEvent.click((await screen.findAllByTestId('discovered-asset-settings-asset-7'))[0]!);
+    await openMenu();
+    fireEvent.click(screen.getByTestId('network-row-details-asset-7'));
+    expect(await screen.findByTestId('asset-modal-open-device-page')).toBeInTheDocument();
+  });
 
-    expect(screen.queryByTestId('asset-modal-open-device-page')).not.toBeInTheDocument();
+  it('offers no web page for an asset without an address', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, ipAddress: null }] }));
+    render(<DiscoveredAssetList />);
+    await openMenu();
+    expect(screen.queryByTestId('network-row-web-ui-asset-7')).toBeNull();
+    expect(screen.queryByTestId('network-row-open-web-ui-asset-7')).toBeNull();
   });
 
   it('approves through the mutation hook and refetches the list', async () => {
     render(<DiscoveredAssetList />);
-    fireEvent.click((await screen.findAllByTestId('discovered-asset-approve-asset-7'))[0]!);
+    await openMenu();
+    fireEvent.click(screen.getByTestId('network-row-approve-asset-7'));
 
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url, init]) =>
@@ -210,7 +225,8 @@ describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)
 
   it('dismisses through the mutation hook', async () => {
     render(<DiscoveredAssetList />);
-    fireEvent.click((await screen.findAllByTestId('discovered-asset-dismiss-asset-7'))[0]!);
+    await openMenu();
+    fireEvent.click(screen.getByTestId('network-row-dismiss-asset-7'));
 
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url, init]) =>
@@ -251,6 +267,37 @@ describe('DiscoveredAssetList — site filter (#14519)', () => {
     render(<DiscoveredAssetList siteId={SITE} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/discovery/assets?siteId=${SITE}`]);
+  });
+
+  it('a change that ends under another site reads that site, and a late answer for the first one is dropped', async () => {
+    const OTHER = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    let finish!: (r: Response) => void;
+    let late!: (r: Response) => void;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return new Promise((resolve) => { finish = resolve; });
+      return Promise.resolve(jsonResponse({ data: [{ ...apiAsset, id: url.includes(OTHER) ? 'b' : 'a', hostname: url.includes(OTHER) ? 'host-b' : 'host-a', approvalStatus: 'pending' }] }));
+    });
+    const { rerender } = render(<DiscoveredAssetList siteId={SITE} />);
+    fireEvent.click((await screen.findAllByTestId('network-row-menu-a'))[0]!);
+    fireEvent.click(screen.getByTestId('network-row-approve-a'));
+    rerender(<DiscoveredAssetList siteId={OTHER} />);
+    await screen.findAllByText('host-b');
+    const before = fetchMock.mock.calls.length;
+    finish(jsonResponse({ success: true }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1));
+    expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${OTHER}`);
+
+    fetchMock.mockImplementation((url: string) => (url.includes(SITE)
+      ? new Promise((resolve) => { late = resolve; })
+      : Promise.resolve(jsonResponse({ data: [{ ...apiAsset, id: 'b', hostname: 'host-b' }] }))));
+    rerender(<DiscoveredAssetList siteId={SITE} />);
+    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${SITE}`));
+    rerender(<DiscoveredAssetList siteId={OTHER} />);
+    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe(`/discovery/assets?siteId=${OTHER}`));
+    late(jsonResponse({ data: [{ ...apiAsset, id: 'a', hostname: 'host-a' }] }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryAllByText('host-a')).toHaveLength(0);
+    expect(screen.getAllByText('host-b').length).toBeGreaterThan(0);
   });
 
   it('without siteId it requests the whole list', async () => {

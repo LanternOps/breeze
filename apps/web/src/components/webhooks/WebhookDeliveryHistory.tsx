@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle, XCircle, Clock, RotateCcw } from 'lucide-react';
+import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
@@ -57,9 +58,9 @@ type WebhookDeliveryHistoryProps = {
 };
 
 const statusStyles: Record<WebhookDeliveryStatus, string> = {
-  success: 'bg-emerald-500/10 text-emerald-700',
-  failed: 'bg-destructive/10 text-destructive',
-  pending: 'bg-amber-500/10 text-amber-700'
+  success: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
+  pending: CHIP_TONE.warning
 };
 
 const statusIcons: Record<WebhookDeliveryStatus, typeof CheckCircle> = {

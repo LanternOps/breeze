@@ -70,6 +70,11 @@ export interface DeviceBulkActionLimits {
   /** Whether the action may target "all matching the filter" instead of a page selection. */
   matching: boolean;
   /**
+   * Skips devices that are not in maintenance, by the rule of `isInMaintenance`
+   * (status, or a running lease), which no status list can state.
+   */
+  inMaintenance?: true;
+  /**
    * Skips devices whose agent cannot lock the signed-in session, by the one
    * rule in utils/deviceLock.ts (OS, then minimum agent version), so "all
    * matching" counts and caps only devices Lock can run on (#14375).
@@ -86,11 +91,6 @@ export interface DeviceBulkActionLimits {
 // Statuses that are not `decommissioned`: restore and permanent delete act only
 // on removed devices.
 const NOT_REMOVED = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'];
-
-// Wake has nothing to do for a device already online; Disable maintenance acts
-// only on a device in maintenance. Both skip the rest, so "all matching" counts
-// the same devices the ticked-row menu does (#14307).
-const NOT_IN_MAINTENANCE = [...NOT_REMOVED.filter((s) => s !== 'maintenance'), 'decommissioned'];
 
 const command = (maxTargets = 500): DeviceBulkActionLimits => ({
   minTargets: 1,
@@ -113,13 +113,16 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   lock: { ...command(), lockable: true },
   'send-message': command(),
   'run-script': command(),
-  'deploy-software': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
-  'maintenance-on': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
-  'maintenance-off': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: NOT_IN_MAINTENANCE, matching: true },
+  'deploy-software': command(),
+  // End maintenance acts only on a device in maintenance and Wake has nothing to
+  // do for one already online. Both skip the rest, so "all matching" counts the
+  // same devices the ticked-row menu does (#14307).
+  'maintenance-on': command(),
+  'maintenance-off': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: ['decommissioned'], inMaintenance: true, matching: true },
   'move-site': { minTargets: 1, maxTargets: 100, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'add-to-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'remove-from-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
-  wake: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: ['online'], matching: true },
+  wake: { ...command(), excludeStatuses: ['online', 'decommissioned'] },
   'link-multiboot': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   'link-vm-host': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   decommission: command(),

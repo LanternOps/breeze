@@ -155,7 +155,10 @@ describe('the list\'s rules these cases rely on', () => {
   });
 });
 
-describe.each(STATUSES)('a %s agent: the record page gives the list\'s reason', (status) => {
+/** Maintenance is no connection state: the record decides by when the device was last seen (DeviceActions.maintenance.test.tsx). */
+const CONNECTION_STATES = STATUSES.filter((status) => status !== 'maintenance');
+
+describe.each(CONNECTION_STATES)('a %s agent: the record page gives the list\'s reason', (status) => {
   it('Run script is disabled exactly when the list disables it, with the same reason (#13116)', () => {
     render(<DeviceActions device={{ ...base, status }} />);
     const reason = listReason('run-script', status);
@@ -184,7 +187,7 @@ describe.each(STATUSES)('a %s agent: the record page gives the list\'s reason', 
   });
 });
 
-describe.each(STATUSES)('a %s agent at phone width', (status) => {
+describe.each(CONNECTION_STATES)('a %s agent at phone width', (status) => {
   it('live actions and the power commands give the reason the list\'s Connect gives', async () => {
     h.phone = true;
     render(<DeviceActions device={{ ...base, status }} />);

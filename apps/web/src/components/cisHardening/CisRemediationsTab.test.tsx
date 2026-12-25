@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
     ok: true,
     status: 200,
     statusText: 'OK',
-    json: vi.fn().mockResolvedValue({ data: [] }),
+    json: vi.fn().mockResolvedValue({ data: [], pagination: { total: 0 } }),
   }),
   useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
   registerOrgIdProvider: vi.fn(),
@@ -29,7 +29,7 @@ describe('CisRemediationsTab device cell (#14760)', () => {
       ok: true,
       status: 200,
       statusText: 'OK',
-      json: vi.fn().mockResolvedValue({ data: [{
+      json: vi.fn().mockResolvedValue({ pagination: { total: 1 }, data: [{
         id: 'rem-1', deviceId: 'dev-1', deviceHostname: 'fd-01', deviceDisplayName: 'Front desk', checkId: '1.1.1',
         status: 'pending_approval', approvalStatus: 'pending', createdAt: '2026-10-01T00:00:00.000Z',
       }] }),

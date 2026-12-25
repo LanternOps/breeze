@@ -242,7 +242,13 @@ async function drainUnit(unit: Unit, options: Options, windowMs: number, counts:
     ...claims.unitRetainedSnapshotIds, ...claims.markedOtherOrgIds, ...state.nullIdentityRows.map(row => row.snapshotId),
   ]);
   const own = new Map([...groups].filter(([id]) => !foreign.has(id)));
-  const young = gc.orphanManifestSnapshotIds(own, retained, claims.unitRetiredSnapshotIds, now, windowMs);
+  // Finished backups this database does not know may use the files of a retired one.
+  const givenUp = new Set(reservations.reclaimable.map(row => row.snapshotId));
+  const ended = await withSystemDbAccessContext(() => gc.loadEndedSnapshotIds(identity,
+    new Map([...own].filter(([id, group]) => group.manifestItem && !retained.has(id) && !claims.unitRetiredSnapshotIds.has(id))), givenUp));
+  const unrecorded = gc.unrecordedManifestSnapshotIds(own, retained, claims.unitRetiredSnapshotIds, ended, now, windowMs);
+  // Reserved with a manifest: perhaps finished, with the result still to come.
+  const reserved = [...reservations.protectedIds].filter(id => groups.get(id)?.manifestItem && !crossRoot.has(id));
   const live = newLiveSet();
   let guard = gc.originGuardFor(root, roots);
   // Only successful scans count. Membership in the requested set alone
@@ -268,7 +274,7 @@ async function drainUnit(unit: Unit, options: Options, windowMs: number, counts:
     }, deadline(), id => marked.add(id));
     if (result instanceof gc.MarkFailure) throw result;
   }
-  await mark(new Set([...retained, ...young]));
+  await mark(new Set([...retained, ...unrecorded, ...reserved]));
   for (const key of fenceProtection.extraLiveKeys) live.addExtra(key);
   live.seal();
   const skippedKeys = await gc.loadGcFailedKeySkipSet(storage.skipSetKey);

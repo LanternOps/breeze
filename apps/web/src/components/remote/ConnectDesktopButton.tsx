@@ -3,7 +3,7 @@ import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } fr
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
-import { fetchWithAuth } from '@/stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
@@ -143,6 +143,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
 }
 
 export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange, autoStart = false, onConnected, showReason = false }: Props) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -181,6 +182,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const [vncFallback, setVncFallback] = useState<{ tunnelId: string } | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const readyAgainTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const goneRef = useRef(false);
   const sessionIdRef = useRef<string | null>(null);
   const onPreparingChangeRef = useRef(onPreparingChange);
   onPreparingChangeRef.current = onPreparingChange;
@@ -211,9 +214,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   // Clean up timers on unmount
   useEffect(() => {
+    goneRef.current = false;
     return () => {
+      goneRef.current = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
       if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
+      clearTimeout(readyAgainTimerRef.current);
     };
   }, []);
 
@@ -377,7 +383,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         } else {
           tryDeepLink(url);
         }
-        setTimeout(() => setStatus('idle'), 1500);
+        // The answer may come after the button has gone: then no timer is left behind.
+        if (!goneRef.current) readyAgainTimerRef.current = setTimeout(() => setStatus('idle'), 1500);
         onConnectedRef.current?.(inTab ? 'tab' : undefined);
         return;
       }

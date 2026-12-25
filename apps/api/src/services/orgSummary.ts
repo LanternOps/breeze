@@ -18,6 +18,7 @@
  * so it carries the same visibility requirement as the audit trail itself.
  */
 import { and, asc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { shownDeviceStatusSql } from './deviceMaintenanceStatus';
 import { INVOICE_OPEN_STATUSES, TICKET_OPEN_STATUSES, sqlStatusList } from './openWorkStatuses';
 import { db } from '../db';
 import {
@@ -131,15 +132,17 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
   };
 
   if (can(PERMISSIONS.DEVICES_READ)) {
+    // The status the Devices list shows: the strip opens that list.
+    const status = shownDeviceStatusSql();
     const [row] = await db
       .select({
         total: sql<string>`count(*)`,
-        online: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'online')`,
-        offline: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'offline')`,
-        maintenance: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'maintenance')`,
-        quarantined: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'quarantined')`,
-        updating: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'updating')`,
-        pending: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'pending')`,
+        online: sql<string>`count(*) FILTER (WHERE ${status} = 'online')`,
+        offline: sql<string>`count(*) FILTER (WHERE ${status} = 'offline')`,
+        maintenance: sql<string>`count(*) FILTER (WHERE ${status} = 'maintenance')`,
+        quarantined: sql<string>`count(*) FILTER (WHERE ${status} = 'quarantined')`,
+        updating: sql<string>`count(*) FILTER (WHERE ${status} = 'updating')`,
+        pending: sql<string>`count(*) FILTER (WHERE ${status} = 'pending')`,
       })
       .from(devices)
       // Removed (decommissioned) devices are excluded from EVERY count here,

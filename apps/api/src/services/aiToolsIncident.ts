@@ -7,7 +7,7 @@
  * - execute_containment (Tier 3): Execute containment actions on a device
  * - release_containment (Tier 3, four-eyes): Release a network isolation through the isolation service
  * - collect_evidence (Tier 2; Tier 3 supervised when evidenceTypes includes screenshot): Collect forensic evidence from a device
- * - get_incident_timeline (Tier 1): View full incident timeline
+ * - get_incident_timeline (Tier 1): View the newest entries of an incident's timeline
  * - generate_incident_report (Tier 1): Generate structured incident report
  */
 
@@ -50,6 +50,22 @@ const listIncidentInputSchema = listIncidentsSchema.omit({ page: true }).extend(
   limit: z.number().int().min(1).max(100).default(25),
   offset: z.number().int().min(0).default(0),
 });
+
+const MAX_TIMELINE_ENTRIES = 100;
+
+/**
+ * The newest entries in the order of time: they say where the incident stands.
+ * Stored entries can be in another order, because a result can arrive late.
+ */
+function newestTimeline(stored: (typeof incidents.$inferSelect)['timeline'] | null) {
+  const timeline = [...(stored ?? [])].sort((a, b) => a.at.localeCompare(b.at));
+  const older = Math.max(0, timeline.length - MAX_TIMELINE_ENTRIES);
+  return {
+    timeline: timeline.slice(-MAX_TIMELINE_ENTRIES),
+    ...(older > 0 ? { olderTimelineEntries: older } : {}),
+    timelineCount: timeline.length,
+  };
+}
 
 /**
  * Org axis + exact-device axis + SITE axis, through the shared incident rules
@@ -592,7 +608,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'get_incident_timeline',
       description:
-        'Get the full timeline of an incident including all actions and evidence. Returns the incident details, actions sorted by execution time, and collected evidence.',
+        'Get the timeline of an incident with its actions and evidence. Returns the incident details, the newest 100 timeline entries in the order of time (olderTimelineEntries says how many came before them), actions sorted by execution time, and collected evidence.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -642,7 +658,6 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
 
       // A-W05 (5c): cap actions/evidence/timeline so a long-running incident
       // can't blow the page budget; each carries the real count.
-      const timeline = incident.timeline ?? [];
       return JSON.stringify({
         incident: {
           id: incident.id,
@@ -658,8 +673,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           resolvedAt: incident.resolvedAt,
           closedAt: incident.closedAt,
         },
-        timeline: timeline.slice(0, 100),
-        timelineCount: timeline.length,
+        ...newestTimeline(incident.timeline),
         actions: actions.slice(0, 50).map((a) => ({
           id: a.id,
           actionType: a.actionType,
@@ -697,7 +711,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'generate_incident_report',
       description:
-        'Generate a structured incident report with summaries, action counts, evidence breakdown, and full timeline. Useful for post-incident review and documentation.',
+        'Generate a structured incident report with summaries, action counts, evidence breakdown, and the newest 100 timeline entries in the order of time (olderTimelineEntries says how many came before them). Useful for post-incident review and documentation.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -790,7 +804,7 @@ export function registerIncidentTools(aiTools: Map<string, AiTool>): void {
           total: evidence.length,
           byType: evidenceByType,
         },
-        timeline: incident.timeline,
+        ...newestTimeline(incident.timeline),
         actions: actions.map((a) => ({
           id: a.id,
           actionType: a.actionType,

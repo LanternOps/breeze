@@ -274,9 +274,9 @@ export default function RemediationScriptPicker({
         {/* Footer */}
         <div className="flex items-center justify-between border-t px-6 py-4">
           <p className="text-sm text-muted-foreground">
-            {filteredScripts.length}
             {i18n.t(
-              "policies:configurationPolicies.featureTabs.remediationScriptPicker.scriptSAvailable",
+              "policies:configurationPolicies.featureTabs.remediationScriptPicker.scriptsAvailable",
+              { count: filteredScripts.length },
             )}
           </p>
           <button

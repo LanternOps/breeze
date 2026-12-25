@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '../../lib/permissions';
 import ResolveButton from '../alerts/ResolveButton';
+import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
 import type { ActionableAlert, AlertActions } from '../alerts/useAlertActions';
 
-export type TicketAlertActions = Pick<AlertActions<ActionableAlert>, 'acknowledge' | 'requestResolve' | 'submittingIds'>;
+export type TicketAlertActions = Pick<AlertActions<ActionableAlert>, 'acknowledge' | 'requestResolve' | 'requestSuppress' | 'unsuppress' | 'requestDismiss' | 'submittingIds'>;
 
 interface Props {
   alert: { id: string; title: string | null; severity: string | null; status: string | null };
@@ -41,6 +42,23 @@ export default function TicketAlertRow({ alert, fallbackTitle, testId, actions }
   // As on the alerts page: who may, and in which state.
   const canAcknowledge = actions && can('alerts', 'acknowledge') && status === 'active';
   const canResolve = actions && can('alerts', 'write') && (status === 'active' || status === 'acknowledged');
+
+  // The rarer ones are in the row's menu.
+  const more: ActionMenuItem[] = [];
+  if (actions && can('alerts', 'write') && STATUSES.has(status) && status !== 'dismissed') {
+    if (status === 'suppressed') {
+      more.push({
+        id: 'unsuppress', label: t('alertActions.endSuppression'), hint: t('alertActions.endSuppressionHint'),
+        onSelect: () => void actions.unsuppress(target),
+      });
+    } else if (status !== 'resolved') {
+      more.push({
+        id: 'suppress', label: t('alertList.suppress'), hint: t('alertList.silenceThisAlertStopsNotificationsWithoutResolving'),
+        onSelect: () => actions.requestSuppress(target),
+      });
+    }
+    more.push({ id: 'dismiss', label: t('alertList.dismissPermanently'), tone: 'destructive', onSelect: () => actions.requestDismiss(target) });
+  }
 
   return (
     <li className="min-w-0 text-xs" data-testid={`${testId}-${alert.id}`}>
@@ -87,6 +105,12 @@ export default function TicketAlertRow({ alert, fallbackTitle, testId, actions }
               testId={`${testId}-resolve-${alert.id}`}
             />
           )}
+          <ActionMenu
+            label={t('tickets:ticketFocus.endpoint.alertMenu', { title })}
+            items={more.map((item) => ({ ...item, disabled: busy, testId: `${testId}-${item.id}-${alert.id}` }))}
+            testId={`${testId}-menu-${alert.id}`}
+            triggerClassName="inline-flex items-center rounded-md px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          />
         </div>
       )}
     </li>

@@ -7,12 +7,10 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
-import { fetchWithAuth } from "../../../stores/auth";
+import { LinkedPolicyReadFailed, useLinkedPolicySummary } from "./useLinkedPolicySummary";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
-  /** The policy it was read for: the selection can have moved on. */
-  id: string;
   name: string;
   deviceClass: string;
   action: string;
@@ -41,6 +39,7 @@ export default function PeripheralControlTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
@@ -50,8 +49,6 @@ export default function PeripheralControlTab({
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
   );
-  const [linkedPolicySummary, setLinkedPolicySummary] =
-    useState<PolicySummary | null>(null);
   // #5080: the initializer above only runs once, at mount — if `parentLink`
   // arrives afterward (or `existingLink` is cleared, e.g. by handleLinkChanged
   // after a revert on this or another tab causing a re-render), the selection
@@ -60,41 +57,8 @@ export default function PeripheralControlTab({
     if (!existingLink) setSelectedPolicyId(parentLink?.featurePolicyId ?? null);
   }, [existingLink, parentLink]);
   const meta = FEATURE_META.peripheral_control;
-  useEffect(() => {
-    if (!selectedPolicyId || !meta.fetchUrl) {
-      setLinkedPolicySummary(null);
-      return;
-    }
-    let cancelled = false;
-    fetchWithAuth(`${meta.fetchUrl}/${selectedPolicyId}`)
-      .then(async (res) => {
-        if (!res.ok || cancelled) return;
-        const json = await res.json();
-        const data = json.data ?? json;
-        if (!cancelled) {
-          setLinkedPolicySummary({
-            id: selectedPolicyId,
-            name: data.name,
-            deviceClass: data.deviceClass,
-            action: data.action,
-            targetType: data.targetType,
-            isActive: data.isActive,
-            exceptions: data.exceptions,
-          });
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          console.warn(
-            `[PeripheralControlTab] Failed to load linked policy ${selectedPolicyId}:`,
-            err,
-          );
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedPolicyId, meta.fetchUrl]);
+  const linkedPolicy = useLinkedPolicySummary<PolicySummary>(meta.fetchUrl, selectedPolicyId);
+  const linkedPolicySummary = linkedPolicy.data;
   const handleSave = async () => {
     if (!selectedPolicyId) return;
     clearError();
@@ -106,16 +70,15 @@ export default function PeripheralControlTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(null);
-      setLinkedPolicySummary(null);
     }
   };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(parentLink.featurePolicyId ?? null);
@@ -151,16 +114,14 @@ export default function PeripheralControlTab({
             <PolicyLinkSelector
               fetchUrl={meta.fetchUrl}
               selectedId={selectedPolicyId}
-              selectedName={
-                linkedPolicySummary?.id === selectedPolicyId
-                  ? linkedPolicySummary?.name
-                  : undefined
-              }
+              selectedName={linkedPolicySummary?.name}
               onSelect={setSelectedPolicyId}
+              policyOrgId={orgId}
             />
           )}
         </div>
 
+        <LinkedPolicyReadFailed read={linkedPolicy} />
         {linkedPolicySummary && (
           <div className="rounded-md border bg-muted/20 p-4">
             <div className="flex items-center justify-between">

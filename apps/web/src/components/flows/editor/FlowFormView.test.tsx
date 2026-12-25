@@ -4,12 +4,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pickEntity } from '../../configurationPolicies/featureTabs/entityPickerTestUtils';
 import { compileFlowForm, triggersAllowTriggerDevice, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues } from '@breeze/shared';
 import { CHANNEL, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth }));
 
 import { FlowFormView, targetForTriggers } from './FlowFormView';
 import { resetFlowLookups } from '../flowLookups';
@@ -60,8 +61,7 @@ describe('FlowFormView', () => {
     fireEvent.change(screen.getByTestId('flow-form-name'), { target: { value: 'Nightly cleanup' } });
     fireEvent.change(screen.getByTestId('flow-form-trigger-0-cron'), { target: { value: '30 3 * * 1' } });
     fireEvent.click(screen.getByTestId('mock-target-groups'));
-    await waitFor(() => expect(screen.getByTestId('flow-form-action-0-script')).toHaveTextContent('Cleanup'));
-    fireEvent.change(screen.getByTestId('flow-form-action-0-script'), { target: { value: SCRIPT } });
+    await pickEntity(screen.getByTestId('flow-form-action-0-script'), 'Cleanup');
     fireEvent.change(screen.getByTestId('flow-form-action-0-offline'), { target: { value: 'skip' } });
     await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('flow-form-onfailure-notify'));
@@ -267,9 +267,49 @@ describe('FlowFormView', () => {
     errSpy.mockRestore();
   });
 
+  it.each([
+    ['a fault', 500],
+    ['a refusal', 403],
+  ])('%s of the channels is not "there are none" under On failure', async (_name, status) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let failing = true;
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') ? json({ data: [] }) : failing ? new Response('{}', { status }) : json({ data: [{ id: CHANNEL, name: 'Ops', type: 'email' }] }),
+    );
+    render(<Harness initial={base} onValues={() => {}} />);
+    expect(screen.queryByTestId('flow-form-onfailure-no-channels')).toBeNull(); // not known yet
+    if (status === 403) {
+      expect(await screen.findByTestId('flow-form-onfailure-channels-denied')).toHaveTextContent(/permission/i);
+      expect(screen.queryByTestId('flow-form-onfailure-channels-retry')).toBeNull();
+    } else {
+      expect(await screen.findByTestId('flow-form-onfailure-channels-failed')).toBeInTheDocument();
+      failing = false;
+      fireEvent.click(screen.getByTestId('flow-form-onfailure-channels-retry'));
+      await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
+      expect(screen.queryByTestId('flow-form-onfailure-channels-failed')).toBeNull();
+    }
+    expect(screen.queryByTestId('flow-form-onfailure-no-channels')).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  it('a read list without channels still says so', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ data: [] }));
+    render(<Harness initial={base} onValues={() => {}} />);
+    expect(await screen.findByTestId('flow-form-onfailure-no-channels')).toBeInTheDocument();
+  });
+
   it('requests the script list with built-in scripts included', async () => {
     render(<Harness initial={base} onValues={() => {}} />);
     await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => /^\/scripts\?.*includeSystem=true/.test(u))).toBe(true));
+  });
+
+  it('offers a Retry that can be pressed in a flow that is only read, and nothing else', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/scripts') ? json({ data: [] }) : new Response('{}', { status: 500 })));
+    render(<FlowFormView values={base} onChange={vi.fn()} partnerWide={false} issues={[]} readOnly />);
+    expect(await screen.findByTestId('flow-form-onfailure-channels-retry')).toBeEnabled();
+    for (const mode of ['stop', 'continue', 'notify']) expect(screen.getByTestId(`flow-form-onfailure-${mode}`)).toBeDisabled();
+    errSpy.mockRestore();
   });
 
   it('read-only renders every field disabled', () => {

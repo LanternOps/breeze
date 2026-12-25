@@ -205,6 +205,52 @@ describe('DesktopViewer with a host that fails', () => {
       await toggle(/^Exit fullscreen/);
       expect(keyboard.unlock).toHaveBeenCalled();
     });
+
+    // Windows would never see these keys go up (#15227).
+    it('entered by the shortcut, the lock waits until its keys are up', async () => {
+      const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
+      Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
+      await connect(fakeHost());
+      const video = document.querySelector('video')!;
+      const f = { key: 'F', code: 'KeyF', ctrlKey: true, altKey: true, shiftKey: true };
+      await act(async () => { fireEvent.keyDown(video, f); });
+      expect(document.fullscreenElement).toBe(document.documentElement);
+      await act(async () => {
+        fireEvent.keyUp(video, f);
+        fireEvent.keyUp(video, { key: 'Control', code: 'ControlLeft', altKey: true, shiftKey: true });
+      });
+      expect(keyboard.lock).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.keyUp(video, { key: 'Alt', code: 'AltLeft', shiftKey: true }); });
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a release that was not seen does not hold the lock back after a click', async () => {
+      const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
+      Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
+      await connect(fakeHost());
+      await act(async () => {
+        fireEvent.keyDown(document.querySelector('video')!, { key: 'Alt', code: 'AltLeft', altKey: true });
+        fireEvent.pointerDown(screen.getByTitle(/^Fullscreen/));
+      });
+      await toggle(/^Fullscreen/);
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
+    });
+
+    // Windows key and a number: the page sees only the release (#15229).
+    it('back in full screen with a key still down, the lock waits until it is up', async () => {
+      const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
+      Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
+      await connect(fakeHost());
+      await toggle(/^Fullscreen/);
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        window.dispatchEvent(new Event('blur'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.keyUp(document.querySelector('video')!, { key: 'Meta', code: 'MetaLeft' }); });
+      expect(keyboard.lock).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('saveScreenshot rejecting shows an error toast, session continues', async () => {

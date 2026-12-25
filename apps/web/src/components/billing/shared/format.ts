@@ -8,6 +8,7 @@
 // (e.g. '123.40') — these format dollars, NOT cents.
 
 import { formatMoney as sharedFormatMoney } from '@breeze/shared';
+import { formatDateOnly } from '@/lib/dateOnly';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
 
 /** Currency-aware money formatter — the web's single entry point onto the
@@ -38,12 +39,9 @@ export function sumByCurrency(
   return order.map((code) => ({ code, amount: totals.get(code) ?? 0 }));
 }
 
-/** Render an ISO date (YYYY-MM-DD or timestamp) as a short locale date, '—' if absent. */
+/** Render an ISO date (YYYY-MM-DD or timestamp) as a short date in the console's language, '—' if absent. */
 export function formatDate(value: string | null | undefined): string {
-  if (!value) return '—';
-  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleDateString();
+  return value ? formatDateOnly(value) : '—';
 }
 
 /** The per-currency amounts of a totals answer in the shape `sumByCurrency` returns, order kept. */

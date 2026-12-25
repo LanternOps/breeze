@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Folder, ChevronRight, ArrowUp, X, Loader2, AlertCircle } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchSystemTools } from '@/lib/systemToolsFetch';
 import { buildBreadcrumbs, getParentPath, isPathRoot } from './filePathUtils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -59,7 +59,7 @@ export default function FolderPickerDialog({
 
     try {
       const params = new URLSearchParams({ path });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
+      const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files?${params}`);
       if (!response.ok) {
         const json = await response.json().catch(() => ({ error: stableT('folderPickerDialog.errors.loadDirectory') }));
         throw new Error(json.error || stableT('folderPickerDialog.errors.loadDirectory'));

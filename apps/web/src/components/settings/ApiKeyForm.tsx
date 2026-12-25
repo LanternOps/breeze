@@ -4,6 +4,9 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
 import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
+import { Dialog } from '../shared/Dialog';
+import { STATUS_CHIP } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
 import McpDomainPicker, { isMcpDomainSelectionValid } from '../shared/McpDomainPicker';
 import McpToolListModeField from '../shared/McpToolListModeField';
 
@@ -65,11 +68,22 @@ type CreatedKeyModalProps = {
 
 export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: copiedKey !== apiKey,
+    onClose,
+    question: {
+      title: i18n.t('settings:apiKeyForm.closeWithoutCopying'),
+      message: i18n.t('settings:apiKeyForm.thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely'),
+      confirmLabel: i18n.t('common:actions.close'),
+    },
+  });
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(apiKey);
       setCopied(true);
+      setCopiedKey(apiKey);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
       console.error('Failed to copy:', err);
@@ -79,12 +93,19 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={i18n.t('settings:apiKeyForm.aPIKeyCreated')}
+        labelledBy="api-key-created-title"
+        dismissOnBackdrop={false}
+        className="p-6"
+      >
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-success/15">
             <svg
-              className="h-5 w-5 text-emerald-600"
+              className="h-5 w-5 text-success-ink"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -93,16 +114,16 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
             </svg>
           </div>
           <div className="flex-1">
-            <h2 className="text-lg font-semibold">{i18n.t('settings:apiKeyForm.aPIKeyCreated')}</h2>
+            <h2 id="api-key-created-title" className="text-lg font-semibold">{i18n.t('settings:apiKeyForm.aPIKeyCreated')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {i18n.t('settings:apiKeyForm.yourNewAPIKeyHasBeenCreatedSuccessfully')}</p>
           </div>
         </div>
 
-        <div className="mt-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-4">
+        <div className="mt-6 rounded-md border border-warning/40 bg-warning/10 p-4">
           <div className="flex items-start gap-2">
             <svg
-              className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -114,7 +135,7 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
                 d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
               />
             </svg>
-            <p className="text-sm font-medium text-amber-800">
+            <p className="text-sm font-medium text-warning-ink">
               {i18n.t('settings:apiKeyForm.thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely')}</p>
           </div>
         </div>
@@ -136,7 +157,7 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition',
                 copied
-                  ? 'bg-emerald-500 text-white'
+                  ? STATUS_CHIP.success
                   : 'bg-primary text-primary-foreground hover:opacity-90'
               )}
             >
@@ -170,8 +191,9 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
           >
             {i18n.t('settings:apiKeyForm.done')}</button>
         </div>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }
 
@@ -200,6 +222,9 @@ export default function ApiKeyForm({
   const [mcpToolListMode, setMcpToolListMode] = useState<McpToolListMode | null>(initialValues?.mcpToolListMode ?? null);
   const [orgId, setOrgId] = useState(initialValues?.orgId ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const draft = JSON.stringify([name, expiresAt, neverExpires, rateLimit, [...scopes].sort(), mcpDomains, mcpToolListMode, orgId]);
+  const [initialDraft] = useState(draft);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: draft !== initialDraft, busy: loading, onClose: onCancel });
   const needsOrgPick = !!organizations && organizations.length > 0;
   // Tool domains only mean something for the AI/MCP interface, so the picker
   // (and a non-null selection) exists only while an `ai:*` scope is checked.
@@ -280,10 +305,18 @@ export default function ApiKeyForm({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
-      <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs my-8">
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={title}
+        labelledBy="api-key-form-title"
+        alignTop
+        dismissOnBackdrop={false}
+        className="my-auto p-6"
+      >
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id="api-key-form-title" className="text-lg font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">{description}</p>
         </div>
 
@@ -429,7 +462,7 @@ export default function ApiKeyForm({
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">{t(/* i18n-dynamic */ scope.labelKey)}</span>
                         {scope.adminOnly && (
-                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                          <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', STATUS_CHIP.neutral)}>
                             {t('apiKeyForm.adminOnly')}</span>
                         )}
                       </div>
@@ -485,7 +518,8 @@ export default function ApiKeyForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

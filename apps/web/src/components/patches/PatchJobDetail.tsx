@@ -1,36 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Drawer } from '../shared/Drawer';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
 import type { PatchJobStatus } from './PatchJobsList';
+import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
+import { PATCH_SKIP_REASONS } from './patchSkipReasons';
 
-/**
- * Skip reasons that get a sentence on the device row: an update ring deleted or
- * disabled under a queued job (#8909), nothing approved, everything left to a
- * vendor lane, the two a job that names its updates (an AI-initiated install)
- * records at dispatch, and the one it records when its queued install is
- * cancelled at delivery (#12493), and the version-hold skips and delivery cancel (#14133). Other skip codes are internal and stay unshown.
- */
-const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
-  'ring_deleted',
-  'ring_disabled',
-  'ring_unavailable',
-  'all_managed_by_vendor_updates',
-  'no_approved_patches',
-  'requested_patches_not_eligible',
-  'invalid_patch_ids',
-  'requested_patches_no_longer_eligible',
-  'held_version',
-  'agent_too_old_for_held_package',
-  'all_patches_held',
-  'held_versions_changed',
-]);
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */
 type RestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed' | (string & {});
@@ -98,7 +77,9 @@ function isHoldOnlyRow(row: PatchJobResultRow): boolean {
 }
 
 function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
-  const rawResults = Array.isArray(row.results) ? row.results : [];
+  // Without its list the job would read as "no results yet".
+  if (!Array.isArray(row.results)) throw new Error('patch job: the answer has no results');
+  const rawResults: unknown[] = row.results;
   return {
     id: String(row.id ?? ''),
     name: typeof row.name === 'string' ? row.name : '',
@@ -111,6 +92,12 @@ function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
   };
 }
 
+async function loadJob(url: string): Promise<PatchJobDetailPayload> {
+  const row = (await readBody<{ data?: unknown } | null>(await fetchWithAuth(url)))?.data;
+  if (!row || typeof row !== 'object') throw new Error('patch job: the answer has no job');
+  return normalizeJob(row as Record<string, unknown>);
+}
+
 type PatchJobDetailProps = {
   jobId: string;
   onClose: () => void;
@@ -120,37 +107,8 @@ type ListedEntry = { row: PatchJobResultRow; holdOnly: boolean };
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [job, setJob] = useState<PatchJobDetailPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [notFound, setNotFound] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    setNotFound(false);
-    try {
-      const response = await fetchWithAuth(`/patches/jobs/${jobId}`);
-      if (!response.ok) {
-        if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        if (response.status === 404) { setNotFound(true); return; }
-        throw new Error(stableT('patchJobDetail.errors.load'));
-      }
-      const data = await response.json();
-      const row = data && typeof data === 'object' ? (data as { data?: unknown }).data : null;
-      setJob(row && typeof row === 'object' ? normalizeJob(row as Record<string, unknown>) : null);
-    } catch (err) {
-      setJob(null);
-      setError(err instanceof Error ? err.message : stableT('patchJobDetail.errors.load'));
-    } finally {
-      setLoading(false);
-    }
-  }, [jobId, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useRead(`/patches/jobs/${jobId}`, loadJob);
+  const job = read.data;
 
   // One hold line per device, on the first entry listed for it; a device whose
   // only row is the hold gets a bare device entry (no status chip, no "—" patch).
@@ -187,36 +145,27 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   };
 
   return (
-    <Drawer open onClose={onClose} title={job?.name ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
+    <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {loading && (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center">
-              <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-              <p className="mt-4 text-sm text-muted-foreground">{t('patchJobDetail.loading')}</p>
-            </div>
-          </div>
-        )}
-
-        {!loading && notFound && (
-          <div data-testid="patch-job-detail-not-found" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-            {t('patchJobDetail.notFound')}
-          </div>
-        )}
-
-        {!loading && error && !notFound && (
-          <div
-            data-testid="patch-job-detail-error"
-            className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-          >
-            <p>{error}</p>
-            <button type="button" data-testid="patch-job-detail-retry" className="mt-2 text-sm font-medium underline" onClick={() => void load()}>
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        )}
-
-        {!loading && job && (
+        <StateRegion label={t('patchJobDetail.title')} className="space-y-5">
+        {read.error?.kind === 'notFound' ? (
+          <NotFoundState
+            object={t('patchJobDetail.object')}
+            detail={<p>{t('patchJobDetail.notFound')}</p>}
+            homeHref="/patches#jobs"
+            testId="patch-job-detail-not-found"
+          />
+        ) : read.error ? (
+          <LoadErrorState
+            error={read.error}
+            onRetry={read.reload}
+            title={t('patchJobDetail.errors.load')}
+            size="sm"
+            testId="patch-job-detail-error"
+          />
+        ) : !job ? (
+          <LoadingState layout="rows" label={t('patchJobDetail.loading')} testId="patch-job-detail-loading" />
+        ) : (
           <>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t('patchJobDetail.summary.status')}</dt>
@@ -253,10 +202,10 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                         <span
                           className={cn(
                             'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
-                            result.status === 'completed' && 'border-green-500/40 bg-green-500/20 text-green-700',
-                            result.status === 'failed' && 'border-red-500/40 bg-red-500/20 text-red-700',
-                            (result.status === 'running' || result.status === 'queued') && 'border-amber-500/40 bg-amber-500/20 text-amber-700',
-                            (result.status === 'pending' || result.status === 'skipped') && 'border-border bg-muted text-muted-foreground',
+                            result.status === 'completed' && PATCH_CHIP.good,
+                            result.status === 'failed' && PATCH_CHIP.bad,
+                            (result.status === 'running' || result.status === 'queued') && PATCH_CHIP.warn,
+                            (result.status === 'pending' || result.status === 'skipped') && PATCH_CHIP.neutral,
                           )}
                         >
                           {result.status}
@@ -268,7 +217,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                           {result.errorMessage}
                         </span>
                       )}
-                      {result.status === 'skipped' && result.errorMessage && RING_SKIP_REASONS.has(result.errorMessage) && (
+                      {result.status === 'skipped' && result.errorMessage && PATCH_SKIP_REASONS.has(result.errorMessage) && (
                         <span data-testid={`patch-job-result-skip-reason-${result.id}`} className="break-words text-xs text-muted-foreground">
                           {t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.errorMessage}`)}
                         </span>
@@ -290,6 +239,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
             </section>
           </>
         )}
+        </StateRegion>
       </div>
     </Drawer>
   );

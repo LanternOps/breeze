@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Lock, Save, ShieldCheck, ShieldOff, Timer, Fingerprint } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
 import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
+import { useReportDirty } from './useReportDirty';
 
 type SecurityData = {
   minLength?: number;
@@ -27,11 +28,11 @@ type OrgSecuritySettingsProps = {
   orgId: string;
   security?: SecurityData;
   mtls?: MtlsSettings;
-  onDirty?: () => void;
+  onDirty?: (dirty?: boolean) => void;
   /** Saves the edited fields; `false` when they were not stored. */
   onSave?: (changes: SettingsPatch<SecurityData>) => Promise<boolean> | boolean | void;
   /** The mTLS policy saves through its own route, so it is reported by itself. */
-  onMtlsDirty?: () => void;
+  onMtlsDirty?: (dirty?: boolean) => void;
   onMtlsSaving?: () => void;
   onMtlsSaved?: () => void;
   locked?: string[];
@@ -39,16 +40,11 @@ type OrgSecuritySettingsProps = {
   effective?: SecurityData;
 };
 
-// Shown where nothing is stored. The two MFA fields are what the server applies
-// then (services/mfaPolicy.ts).
+// What the server applies where nothing is stored (services/mfaPolicy.ts). The
+// password and session limits have no such value, so they show "Not set".
 const defaultSecurity: SecurityData = {
-  minLength: 12,
-  complexity: 'standard',
-  expirationDays: 90,
   requireMfa: false,
   allowedMethods: { totp: true, sms: true },
-  sessionTimeout: 60,
-  maxSessions: 3,
   ipAllowlist: ''
 };
 
@@ -61,15 +57,26 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
     ...form.shown,
     ...Object.fromEntries(Object.entries(effective ?? {}).filter(([field, value]) => isLocked(field) && value !== undefined)),
   };
-  const { minLength, complexity, expirationDays, requireMfa, maxSessions, ipAllowlist } = shown;
+  const { complexity, requireMfa, ipAllowlist } = shown;
   // A method that is not named is allowed, also in the partner's own rule.
   const allowedMethods = { ...defaultSecurity.allowedMethods!, ...shown.allowedMethods };
   // #6111 — the org record is read raw: a legacy value above the ceiling shows as the ceiling.
-  const sessionTimeout = Math.min(SESSION_TIMEOUT_MAX_MINUTES, shown.sessionTimeout ?? 60);
+  const sessionTimeout = shown.sessionTimeout === undefined ? undefined : Math.min(SESSION_TIMEOUT_MAX_MINUTES, shown.sessionTimeout);
+
+  /** A limit that may be unset: an emptied input removes the stored value. */
+  const limitInput = (value: number | undefined, change: (next: number | null) => SettingsPatch<SecurityData>) => ({
+    type: 'number',
+    value: value ?? '',
+    placeholder: t('orgSecuritySettings.notSet'),
+    onChange: (event: ChangeEvent<HTMLInputElement>) => form.edit(change(event.target.value === '' ? null : Number(event.target.value))),
+  });
 
   // mTLS state
-  const [certLifetimeDays, setCertLifetimeDays] = useState(mtls?.certLifetimeDays ?? 90);
-  const [expiredCertPolicy, setExpiredCertPolicy] = useState<'auto_reissue' | 'quarantine'>(mtls?.expiredCertPolicy ?? 'auto_reissue');
+  const [savedMtls, setSavedMtls] = useState({ days: mtls?.certLifetimeDays ?? 90, policy: mtls?.expiredCertPolicy ?? 'auto_reissue' });
+  const [certLifetimeDays, setCertLifetimeDays] = useState(savedMtls.days);
+  const [expiredCertPolicy, setExpiredCertPolicy] = useState<'auto_reissue' | 'quarantine'>(savedMtls.policy);
+  useReportDirty(form.hasEdits, onDirty);
+  useReportDirty(certLifetimeDays !== savedMtls.days || expiredCertPolicy !== savedMtls.policy, onMtlsDirty);
   const [mtlsSaving, setMtlsSaving] = useState(false);
   const [mtlsError, setMtlsError] = useState<string>();
   const [mtlsSuccess, setMtlsSuccess] = useState(false);
@@ -78,10 +85,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
     // The partner can lock a field after it was edited here; sent along, it
     // would get the whole save refused.
     ...Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field))),
-    // A cleared input reads as 0; the API rejects <1 and >720, so fall back to
-    // the default / clamp rather than submit a value that fails the whole save.
+    // The API rejects <1 and >720, which would fail the whole save.
     ...(typeof changes.sessionTimeout === 'number' && !isLocked('sessionTimeout')
-      ? { sessionTimeout: Math.min(SESSION_TIMEOUT_MAX_MINUTES, Math.max(1, changes.sessionTimeout || 60)) }
+      ? { sessionTimeout: changes.sessionTimeout < 1 ? null : Math.min(SESSION_TIMEOUT_MAX_MINUTES, changes.sessionTimeout) }
       : {}),
   }));
 
@@ -105,6 +111,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
         throw new Error(body.error || t('orgSecuritySettings.mtls.errors.save'));
       }
 
+      setSavedMtls({ days: certLifetimeDays, policy: expiredCertPolicy });
       setMtlsSuccess(true);
       setTimeout(() => setMtlsSuccess(false), 3000);
       onMtlsSaved?.();
@@ -145,14 +152,10 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             <div className="space-y-2">
               <label className="text-sm font-medium">{t('orgSecuritySettings.password.minLength')}</label>
               <input
-                type="number"
+                {...limitInput(shown.minLength, next => ({ minLength: next }))}
                 min={8}
                 max={32}
-                value={minLength}
                 disabled={isLocked('minLength')}
-                onChange={event => {
-                  form.edit({ minLength: Number(event.target.value) });
-                }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('minLength') ? 'opacity-60' : ''}`}
               />
               {isLocked('minLength') && (
@@ -162,13 +165,14 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             <div className="space-y-2">
               <label className="text-sm font-medium">{t('orgSecuritySettings.password.complexity')}</label>
               <select
-                value={complexity}
+                value={complexity ?? ''}
                 disabled={isLocked('complexity')}
                 onChange={event => {
-                  form.edit({ complexity: event.target.value });
+                  form.edit({ complexity: event.target.value || null });
                 }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('complexity') ? 'opacity-60' : ''}`}
               >
+                <option value="">{t('orgSecuritySettings.notSet')}</option>
                 <option value="standard">{t('orgSecuritySettings.password.complexityOptions.standard')}</option>
                 <option value="strict">{t('orgSecuritySettings.password.complexityOptions.strict')}</option>
                 <option value="passphrase">{t('orgSecuritySettings.password.complexityOptions.passphrase')}</option>
@@ -180,14 +184,10 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             <div className="space-y-2">
               <label className="text-sm font-medium">{t('orgSecuritySettings.password.expirationDays')}</label>
               <input
-                type="number"
+                {...limitInput(shown.expirationDays, next => ({ expirationDays: next }))}
                 min={30}
                 max={365}
-                value={expirationDays}
                 disabled={isLocked('expirationDays')}
-                onChange={event => {
-                  form.edit({ expirationDays: Number(event.target.value) });
-                }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('expirationDays') ? 'opacity-60' : ''}`}
               />
               {isLocked('expirationDays') && (
@@ -263,14 +263,10 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             <div className="space-y-2">
               <label className="text-sm font-medium">{t('orgSecuritySettings.sessions.timeout')}</label>
               <input
-                type="number"
+                {...limitInput(sessionTimeout, next => ({ sessionTimeout: next }))}
                 min={15}
                 max={SESSION_TIMEOUT_MAX_MINUTES}
-                value={sessionTimeout}
                 disabled={isLocked('sessionTimeout')}
-                onChange={event => {
-                  form.edit({ sessionTimeout: Number(event.target.value) });
-                }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('sessionTimeout') ? 'opacity-60' : ''}`}
               />
               {isLocked('sessionTimeout') && (
@@ -280,14 +276,10 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
             <div className="space-y-2">
               <label className="text-sm font-medium">{t('orgSecuritySettings.sessions.maxSessions')}</label>
               <input
-                type="number"
+                {...limitInput(shown.maxSessions, next => ({ maxSessions: next }))}
                 min={1}
                 max={10}
-                value={maxSessions}
                 disabled={isLocked('maxSessions')}
-                onChange={event => {
-                  form.edit({ maxSessions: Number(event.target.value) });
-                }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('maxSessions') ? 'opacity-60' : ''}`}
               />
               {isLocked('maxSessions') && (
@@ -374,7 +366,6 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               onChange={event => {
                 const val = Number(event.target.value);
                 setCertLifetimeDays(Math.max(1, Math.min(365, val || 90)));
-                onMtlsDirty?.();
               }}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
@@ -395,7 +386,6 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               value={expiredCertPolicy}
               onChange={event => {
                 setExpiredCertPolicy(event.target.value as 'auto_reissue' | 'quarantine');
-                onMtlsDirty?.();
               }}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             >

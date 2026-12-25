@@ -43,9 +43,9 @@ describe('export projection columns', () => {
       agent({ onedrive: { signedIn: null, mountedCount: null, lastReportedAt: null } }),
     ], {}, cols);
     expect(csv.split('\n')).toEqual([
-      '"Device","Sign-in","Mounted","Last reported"',
-      '"qa-01","Yes","2","2026-12-01T10:00:00.000Z"',
-      '"qa-01","","",""',
+      '"Device","Hostname","Sign-in","Mounted","Last reported"',
+      '"qa-01","qa-01","Yes","2","2026-12-01T10:00:00.000Z"',
+      '"qa-01","qa-01","","",""',
     ]);
   });
 
@@ -63,12 +63,12 @@ describe('export projection columns', () => {
       agent({}),
     ], {}, cols);
     expect(csv.split('\n')).toEqual([
-      '"Device","Firewall"',
-      '"qa-01","Yes"',
-      '"qa-01","No"',
-      '"qa-01","Unknown"',
-      '"qa-01",""',
-      '"qa-01",""',
+      '"Device","Hostname","Firewall"',
+      '"qa-01","qa-01","Yes"',
+      '"qa-01","qa-01","No"',
+      '"qa-01","qa-01","Unknown"',
+      '"qa-01","qa-01",""',
+      '"qa-01","qa-01",""',
     ]);
   });
 
@@ -84,7 +84,7 @@ describe('export projection columns', () => {
       agent({}),
     ], {}, cols);
     expect(csv.split('\n').slice(1)).toEqual([
-      '"qa-01","unencrypted","No"', '"qa-01","unknown","Unknown"', '"qa-01","Not reported","Not reported"', '"qa-01","",""',
+      '"qa-01","qa-01","unencrypted","No"', '"qa-01","qa-01","unknown","Unknown"', '"qa-01","qa-01","Not reported","Not reported"', '"qa-01","qa-01","",""',
     ]);
   });
 
@@ -93,7 +93,7 @@ describe('export projection columns', () => {
       { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },
     ]);
     const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { reported: true, localAccounts: null } })], {}, cols);
-    expect(csv.split('\n')[1]).toBe('"qa-01",""');
+    expect(csv.split('\n')[1]).toBe('"qa-01","qa-01",""');
   });
 
   // The Removal column draws the removal's state and, on its own line, an
@@ -108,15 +108,15 @@ describe('export projection columns', () => {
       removal(null, 'waiting'), removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
     ], {}, cols);
     expect(csv.split('\n')).toEqual([
-      '"Device","Removal"',
-      '"qa-01","automatic uninstall queued"',
-      '"qa-01","automatic uninstall running"',
-      '"qa-01","automatic uninstall failed"',
-      '"qa-01","automatic uninstall waiting for a maintenance window"',
-      '"qa-01","found_again, automatic uninstall queued"',
-      '"qa-01","failed"',
-      '"qa-01",""',
-      '"qa-01",""',
+      '"Device","Hostname","Removal"',
+      '"qa-01","qa-01","automatic uninstall queued"',
+      '"qa-01","qa-01","automatic uninstall running"',
+      '"qa-01","qa-01","automatic uninstall failed"',
+      '"qa-01","qa-01","automatic uninstall waiting for a maintenance window"',
+      '"qa-01","qa-01","found_again, automatic uninstall queued"',
+      '"qa-01","qa-01","failed"',
+      '"qa-01","qa-01",""',
+      '"qa-01","qa-01",""',
     ]);
   });
 
@@ -126,7 +126,7 @@ describe('export projection columns', () => {
       { header: 'Version', projection: 'software', field: 'versions' },
     ]);
     const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { provider: { id: 'defender', name: 'Defender' } }, software: { versions: ['1.0', '2.0'] } })], {}, cols);
-    expect(csv.split('\n')[1]).toBe('"qa-01","Defender","1.0, 2.0"');
+    expect(csv.split('\n')[1]).toBe('"qa-01","qa-01","Defender","1.0, 2.0"');
   });
 
   it('refuses a projection the query does not include and a field the projection does not read', () => {

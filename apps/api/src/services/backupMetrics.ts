@@ -34,6 +34,14 @@ const retiredSkips = new Gauge({
   registers: [metricsRegistry],
 });
 
+const unrecordedBackups = gcGauge('unrecorded_backups', 'Finished backups in storage that this database does not know, kept by the last cleanup');
+// Not 0 before a cleanup has looked: that would say that there are none.
+unrecordedBackups.set(NaN);
+
+export function recordBackupGcUnrecorded(count: number): void {
+  unrecordedBackups.set(count);
+}
+
 export function recordBackupGcCounts(counts: {
   objects: number;
   snapshots: number;

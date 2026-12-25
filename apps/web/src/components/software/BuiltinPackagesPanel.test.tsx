@@ -1,7 +1,7 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import BuiltinPackagesPanel, { type BuiltinPackageRow } from './BuiltinPackagesPanel';
@@ -128,6 +128,13 @@ describe('BuiltinPackagesPanel (#6958)', () => {
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     // initial GET + POST + re-fetch GET
     expect(fetchMock.mock.calls.filter(([, init]) => !init || (init as RequestInit).method !== 'POST')).toHaveLength(2);
+  });
+
+  it('shows what is on offer without a way to add it to a user who may not add it', async () => {
+    serve([CONTROLD]);
+    render(<BuiltinPackagesPanel canAdd={false} />);
+    const row = await screen.findByTestId('builtin-package-row-controld_windows');
+    expect(row.querySelector('button')).toBeNull();
   });
 
   it('an archived row offers Restore, which re-provisions', async () => {

@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { acquireScrollLock } from './scrollLock';
+import { modalAbove, useOverlayFocusRecovery } from './overlayFocus';
+import { useToastDrawerOffset } from './toastDrawerOffset';
 
 // Reference counter for stacked dialogs — only restore scroll when all dialogs close
 
@@ -271,6 +273,9 @@ export function Dialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<Element | null>(null);
 
+  // As with a Drawer: a toast bottom right would cover the buttons of a wide dialog.
+  useToastDrawerOffset(open);
+
   useEffect(() => {
     if (!open) return;
     triggerRef.current = document.activeElement;
@@ -294,6 +299,30 @@ export function Dialog({
     const release = acquireScrollLock();
     return release;
   }, [open]);
+
+  // The control the person used last, by focus or by press (Safari does not focus a pressed button).
+  const lastUsedRef = useRef<Element | null>(null);
+  const noteUsed = useCallback((target: EventTarget) => {
+    const control = target instanceof Element ? target.closest('button,input,select,textarea,a') : null;
+    if (control && !control.matches(':disabled') && panelRef.current?.contains(control)) lastUsedRef.current = control;
+  }, []);
+
+  // Disabled since it was used: its request is under way. Closed now, the window
+  // would take the answer with it. Focus on any other control ends the wait.
+  const closeOnEscape = useCallback(() => {
+    const used = lastUsedRef.current;
+    if (used?.isConnected && used.matches(':disabled')) return;
+    onClose();
+  }, [onClose]);
+
+  // A pressed button that is disabled while its request runs drops focus to the
+  // page, where the key handler below hears nothing: Escape did nothing after a
+  // refused request. Focus comes back to the panel, and Escape closes again.
+  useOverlayFocusRecovery(panelRef, {
+    active: open,
+    isTopLayer: () => !!panelRef.current && !modalAbove(panelRef.current, false),
+    onEscape: closeOnEscape,
+  });
 
   // #3705: arm the guard as the portal is torn out — but ONLY when a completed
   // click inside the dialog could plausibly have caused the teardown (Confirm,
@@ -321,7 +350,7 @@ export function Dialog({
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        closeOnEscape();
         return;
       }
       if (e.key === 'Tab' && panelRef.current) {
@@ -343,7 +372,7 @@ export function Dialog({
         }
       }
     },
-    [onClose],
+    [closeOnEscape],
   );
 
   const handleBackdropClick = useCallback(
@@ -363,8 +392,10 @@ export function Dialog({
       style={{ animation: 'dialog-backdrop-in 150ms ease-out' }}
       onClick={handleBackdropClick}
       onKeyDown={handleKeyDown}
-      onClickCapture={() => {
+      onFocusCapture={(e) => noteUsed(e.target)}
+      onClickCapture={(e) => {
         lastClickInsideAtRef.current = Date.now();
+        noteUsed(e.target);
       }}
     >
       <div

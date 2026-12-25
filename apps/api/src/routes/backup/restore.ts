@@ -385,7 +385,7 @@ restoreRoutes.post(
     );
 
     if (!row) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     let responseRow = row;

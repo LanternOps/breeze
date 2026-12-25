@@ -12,6 +12,12 @@ vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: 'org-1', allOrgs: false, error: null, organizationsLoaded: true, organizations: [] };
   return { useOrgStore: (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state) };
 });
+const claims = vi.hoisted(() => ({ scope: null as string | null }));
+vi.mock('../../lib/authScope', async (original) => ({
+  ...(await original<typeof import('../../lib/authScope')>()),
+  getJwtClaims: () => ({ scope: claims.scope, partnerId: 'p-1', orgId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: claims.scope, partnerId: 'p-1', orgId: null } }),
+}));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),
 }));
@@ -32,6 +38,7 @@ let failChannels: (page: number) => boolean;
 let saved: Record<string, unknown> | null;
 
 beforeEach(() => {
+  claims.scope = null;
   stored = GONE;
   onFailure = 'notify';
   targets = null;
@@ -113,7 +120,7 @@ describe('Automation editor channels (#14908)', () => {
       actions: [{ type: 'send_notification', notificationChannelId: GONE }],
       notificationTargets: { channelIds: [GONE] },
     });
-    expect(shown(failureChannel())).toBe(`Unknown channel (${GONE})`);
+    expect(shown(failureChannel())).toBe(`${GONE} (not in the list)`);
   });
 
   it('removes it on purpose', async () => {
@@ -180,5 +187,64 @@ describe('Automation editor channels (#14908)', () => {
     fireEvent.click(screen.getAllByTestId('automation-channels-retry')[0]);
     await waitFor(() => expect(shown(failureChannel())).toContain('Channel 120'));
     expect(screen.queryByTestId('automation-channels-failed')).toBeNull();
+  });
+});
+
+describe('a job that names a channel that does not exist any more, seen by one who is shown every channel', () => {
+  beforeEach(() => {
+    claims.scope = 'partner';
+  });
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+  it('says so at the action, holds the save there, and saves once it is replaced', async () => {
+    onFailure = 'stop';
+    await open();
+    expect(await screen.findByTestId('action-0-channel-removed')).toHaveTextContent('no longer exists');
+    expect(actionChannel()).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(screen.getByDisplayValue('Nightly'), { target: { value: 'Nightly 2' } });
+    press();
+    await waitFor(() => expect(actionChannel()).toHaveFocus());
+    expect(saved).toBeNull();
+
+    fireEvent.change(actionChannel(), { target: { value: channelId(1) } });
+    expect(screen.queryByTestId('action-0-channel-removed')).toBeNull();
+    await save();
+    expect(saved).toMatchObject({ actions: [{ notificationChannelId: channelId(1) }] });
+  });
+
+  it('says so at the failure channel too, and at each further one', async () => {
+    targets = { channelIds: [GONE, channelId(998)] };
+    stored = channelId(1);
+    await open();
+    expect(await screen.findByTestId('automation-failure-channel-error')).toHaveTextContent('no longer exists');
+    press();
+    await waitFor(() => expect(failureChannel()).toHaveFocus());
+    fireEvent.change(failureChannel(), { target: { value: channelId(2) } });
+    expect(screen.queryByTestId('automation-failure-channel-error')).toBeNull();
+    press();
+    const remove = document.getElementById(`failure-channel-remove-${channelId(998)}`)!;
+    await waitFor(() => expect(remove).toHaveFocus());
+    expect(saved).toBeNull();
+    fireEvent.click(remove);
+    await save();
+    expect(saved).toMatchObject({ notificationTargets: { channelIds: [channelId(2)] } });
+  });
+
+  it('holds nothing while the channels were not read, or for one who is not shown the channels of all organizations', async () => {
+    failChannels = () => true;
+    await open();
+    await screen.findAllByTestId('automation-channels-failed');
+    expect(screen.queryByTestId('action-0-channel-removed')).toBeNull();
+    await save();
+    expect(saved).toMatchObject({ actions: [{ notificationChannelId: GONE }] });
+  });
+
+  it('leaves it to the server for a user of one organization', async () => {
+    claims.scope = 'organization';
+    await open();
+    await waitFor(() => expect(actionChannel().options.length).toBeGreaterThan(50));
+    expect(screen.queryByTestId('action-0-channel-removed')).toBeNull();
+    await save();
+    expect(saved).toMatchObject({ actions: [{ notificationChannelId: GONE }] });
   });
 });

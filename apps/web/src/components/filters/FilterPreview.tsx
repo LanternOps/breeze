@@ -1,23 +1,35 @@
-import { RefreshCw, Monitor, AlertCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { RefreshCw, Monitor } from 'lucide-react';
 import type { FilterPreviewResult } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 
 interface FilterPreviewProps {
   preview: FilterPreviewResult | null;
   loading: boolean;
   error: string | null;
+  /** A condition still lacks its value, so there is nothing to match yet. */
+  incomplete?: boolean;
   onRefresh: () => void;
+  /** Says how many devices match, in place of the plain number: a target picker names whose devices they are. */
+  summary?: ReactNode;
 }
 
 export function FilterPreview({
   preview,
   loading,
   error,
-  onRefresh
+  incomplete = false,
+  onRefresh,
+  summary
 }: FilterPreviewProps) {
   const { t } = useTranslation('common');
+  const failed = t('filters.preview.loadFailed');
   return (
     <div className="rounded-lg border bg-card p-4">
+      <StateRegion label={t('filters.preview.title')}>
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Monitor className="h-4 w-4 text-muted-foreground" />
@@ -35,22 +47,24 @@ export function FilterPreview({
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <ErrorState
+          size="sm"
+          title={failed}
+          message={error === failed ? undefined : error}
+          onRetry={onRefresh}
+          busy={loading}
+          testId="filter-preview-error"
+        />
       )}
 
       {loading && !preview && (
-        <div className="flex items-center justify-center py-6">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        </div>
+        <LoadingState layout="block" label={t('filters.targets.count.loading')} testId="filter-preview-loading" />
       )}
 
       {!loading && !preview && !error && (
         <div className="text-center py-6">
           <p className="text-sm text-muted-foreground">
-            {t('filters.preview.addConditions')}
+            {incomplete ? t('filters.preview.finishCondition') : t('filters.preview.addConditions')}
           </p>
         </div>
       )}
@@ -67,10 +81,14 @@ export function FilterPreview({
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold">{totalCount}</span>
-              <span className="text-sm text-muted-foreground">
-                {t('filters.preview.matchCount', { count: totalCount })}
-              </span>
+              {summary ? <span className="font-medium">{summary}</span> : (
+                <>
+                  <span className="text-2xl font-bold">{totalCount}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {t('filters.preview.matchCount', { count: totalCount })}
+                  </span>
+                </>
+              )}
             </div>
             {totalCount > devices.length && (
               <span className="text-xs text-muted-foreground">
@@ -108,7 +126,7 @@ export function FilterPreview({
             </div>
           )}
 
-          {totalCount === 0 && (
+          {totalCount === 0 && !preview.runRefused && (
             <div className="text-center py-4 text-sm text-muted-foreground">
               {t('filters.preview.noMatches')}
             </div>
@@ -116,6 +134,7 @@ export function FilterPreview({
         </div>
         );
       })()}
+      </StateRegion>
     </div>
   );
 }

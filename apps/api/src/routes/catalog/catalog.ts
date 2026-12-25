@@ -8,7 +8,7 @@ import {
   createCatalogItemSchema, updateCatalogItemSchema, listCatalogQuerySchema
 } from '@breeze/shared';
 import {
-  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, listCatalogItemsPage, getCatalogItem,
+  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, listCatalogItemsPage, getCatalogItem, getCatalogCurrency,
   CatalogServiceError, type CatalogActor
 } from '../../services/catalogService';
 import {
@@ -44,7 +44,8 @@ catalogItemRoutes.get('/', scopes, readPerm, zValidator('query', listCatalogQuer
     const query = c.req.valid('query');
     if (query.page !== undefined) {
       const { rows, total } = await listCatalogItemsPage({ ...query, page: query.page }, catalogActorFrom(c));
-      return c.json({ data: rows, nextCursor: null, pagination: { page: query.page, limit: query.limit, total } });
+      const partnerCurrencyCode = await getCatalogCurrency(catalogActorFrom(c));
+      return c.json({ data: rows, nextCursor: null, partnerCurrencyCode, pagination: { page: query.page, limit: query.limit, total } });
     }
     // Pass the entire validated query through, including currencyCode; the service applies
     // the currency filter and returns the matching prices with each catalog item.
@@ -54,7 +55,8 @@ catalogItemRoutes.get('/', scopes, readPerm, zValidator('query', listCatalogQuer
     // The cursor walks the id order, so a page in relevance order has none.
     const hasMore = rows.length === query.limit;
     const nextCursor = hasMore && query.order !== 'relevance' ? rows[rows.length - 1]!.id : null;
-    return c.json({ data: rows, nextCursor, hasMore });
+    const partnerCurrencyCode = await getCatalogCurrency(catalogActorFrom(c));
+    return c.json({ data: rows, nextCursor, hasMore, partnerCurrencyCode });
   } catch (err) { return handleServiceError(c, err); }
 });
 

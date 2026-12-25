@@ -121,7 +121,8 @@
     "tryAgain": "Riprova",
     "activeInstantBoots": "Avvii istantanei attivi",
     "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione.",
-    "tabsNeedOrganization": "La tabella qui sopra comprende tutte le organizzazioni. Snapshot, ripristini, SQL Server, Hyper-V, vault, SLA e le altre schede di backup riguardano una sola organizzazione alla volta. Scegline una per aprirle."
+    "tabsNeedOrganization": "La tabella qui sopra comprende tutte le organizzazioni. Snapshot, ripristini, SQL Server, Hyper-V, vault, SLA e le altre schede di backup riguardano una sola organizzazione alla volta. Scegline una per aprirle.",
+    "tabNeedsOrganization": "La scheda {{tab}} riguarda una sola organizzazione alla volta. Scegline una per aprirla."
   },
   "backupJobList": {
     "loadingBackupJobs": "Caricamento processi di backup...",
@@ -156,7 +157,6 @@
     "failedToCancelJob": "Impossibile annullare il processo",
     "notStoppable": "Solo i processi in coda e in esecuzione possono essere interrotti",
     "viewDetails": "Mostra dettagli",
-    "stopManyTitle": "Interrompere {{count}} processi di backup?",
     "stopManyMessage": "{{count}} processi di backup in coda o in esecuzione verranno interrotti. I processi già terminati restano invariati.",
     "jobDetailsTitle": "Processo di backup su {{device}}",
     "bulkCode": {
@@ -188,7 +188,27 @@
     "failedCount_other": "{{count}} non riusciti",
     "failedFilesTooltip": "File non riusciti durante questo backup",
     "filesNotBackedUp_one": "{{count}} file non salvato",
-    "filesNotBackedUp_other": "{{count}} file non salvati"
+    "filesNotBackedUp_other": "{{count}} file non salvati",
+    "kind": {
+      "file": "File",
+      "system_image": "Immagine di sistema",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Stato del sistema"
+    },
+    "trigger": {
+      "scheduled": "Pianificato",
+      "manual": "Avviato manualmente",
+      "incremental": "Incrementale"
+    },
+    "stopTitle_one": "Interrompere {{count}} processo di backup?",
+    "stopTitle_other": "Interrompere {{count}} processi di backup?",
+    "stopOneMessage": "Il backup di {{device}}, in coda o in esecuzione, verrà interrotto.",
+    "stopped_one": "{{formatted}} interrotto",
+    "stopped_other": "{{formatted}} interrotti",
+    "stoppedOf": "{{stopped}} di {{total}} interrotti",
+    "alreadyStopped": "Già interrotti",
+    "linkedJobNotFound": "Il processo di backup di questo link non è stato trovato. Potrebbe essere stato eliminato o appartenere a un'altra organizzazione."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",
@@ -213,6 +233,16 @@
     "allDevicesAreOnScheduleNothingOverdue": "Tutti i dispositivi rispettano la pianificazione. Nessun ritardo.",
     "lastBackup": "Ultimo backup",
     "runOverdueBackups": "Esegui backup in ritardo",
+    "runOverdueTitle": "Avviare un backup su {{count}} dispositivi in ritardo che sono online?",
+    "runOverdueTitle_one": "Avviare un backup su {{count}} dispositivo in ritardo che è online?",
+    "runOverdueTitle_other": "Avviare un backup su {{count}} dispositivi in ritardo che sono online?",
+    "runOverdueTitleFirst": "Avviare un backup su {{shown}} dei {{total}} dispositivi in ritardo che sono online?",
+    "runOverdueMessage": "Breeze prova ad avviare ora un backup su ciascuno di questi dispositivi, a partire da quelli più in ritardo. Un dispositivo che va offline prima del suo turno viene saltato.",
+    "runOverdueApart": "Non fanno parte di questa esecuzione: {{offline}} offline, {{running}} con un backup già in corso.",
+    "runOverdueBlocked": "{{count}} dispositivi in ritardo non hanno una configurazione di backup utilizzabile.",
+    "runOverdueBlocked_one": "{{count}} dispositivo in ritardo non ha una configurazione di backup utilizzabile.",
+    "runOverdueBlocked_other": "{{count}} dispositivi in ritardo non hanno una configurazione di backup utilizzabile.",
+    "runOverdueChanged": "Il numero di dispositivi che possono avviarsi è cambiato dopo l’apertura della domanda. Nessun backup è stato ancora avviato.",
     "attentionNeeded": "Richiede attenzione",
     "alertsForBackupPerformanceAndCoverage": "Avvisi su prestazioni e copertura del backup.",
     "noActiveAlertsBackupHealthLooksGood": "Nessun avviso attivo. Lo stato dei backup è corretto.",
@@ -236,13 +266,11 @@
     "cancel": "Annulla",
     "runBackups": "Esegui backup",
     "overdueShown": "Sono mostrati {{shown}} dispositivi in ritardo su {{total}}.",
+    "overdueSeeAll": "Mostra tutti",
+    "overdueAllTitle": "Dispositivi in ritardo",
     "attentionShown": "Sono mostrati {{shown}} avvisi su {{total}}.",
     "attentionShownAtLeast": "Sono mostrati {{shown}} avvisi su almeno {{total}}.",
-    "runOverdueTitle": "Eseguire i backup in ritardo?",
-    "runOverdueMessage": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
-    "runOverdueMessage_one": "Breeze prova ad avviare ora un backup su {{count}} dispositivo. Viene saltato se è offline o ha già un backup in corso.",
-    "runOverdueMessage_other": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
-    "runOverdueCut": "{{total}} dispositivi sono in ritardo. Vengono avviati solo quelli elencati in questa pagina.",
+    "runOverdueUnread": "Breeze non ha potuto leggere quali dispositivi sono in ritardo. Nessun backup è stato avviato.",
     "overdueUnknown": "Breeze non ha potuto verificare quali dispositivi sono in ritardo. Questo non significa che non ce ne siano.",
     "attentionUnknown": "Breeze non ha potuto cercare problemi di backup. Questo non significa che non ce ne siano.",
     "attentionPartial": "Alcuni controlli non sono stati possibili. Potrebbero esserci più problemi di quelli in questo elenco.",
@@ -252,6 +280,31 @@
       "started_one": "{{count}} processo di backup avviato.",
       "started_other": "{{count}} processi di backup avviati.",
       "noneStarted": "Nessun processo di backup è stato avviato.",
+      "noneOverdue": "Nessun dispositivo è più in ritardo.",
+      "noneReady": "Nessun dispositivo in ritardo può avviare un backup ora: ognuno è offline, ha già un backup in corso o non ha una configurazione di backup utilizzabile.",
+      "overdueDevices": "Dispositivi in ritardo: {{started}} avviati, {{refused}} rifiutati, {{unknown}} non noti.",
+      "overdueDevicesEnded": "Dispositivi in ritardo: {{started}} avviati, {{refused}} rifiutati, {{unknown}} non noti, {{notSent}} non inviati.",
+      "overdueLeft": "Altri {{count}} dispositivi in ritardo non facevano parte di questa esecuzione.",
+      "overdueLeft_one": "{{count}} altro dispositivo in ritardo non faceva parte di questa esecuzione.",
+      "overdueLeft_other": "Altri {{count}} dispositivi in ritardo non facevano parte di questa esecuzione.",
+      "partly": "{{count}} dispositivi sono stati avviati solo in parte:",
+      "partly_one": "{{count}} dispositivo è stato avviato solo in parte:",
+      "partly_other": "{{count}} dispositivi sono stati avviati solo in parte:",
+      "progress": "Avvio dei backup: {{done}} dispositivi su {{total}}.",
+      "keepOpen": "Tenga aperta e visibile questa scheda del browser fino alla fine dell’esecuzione.",
+      "stop": "Interrompi",
+      "stopping": "Interruzione in corso…",
+      "ended": {
+        "stopped": "L’esecuzione è stata interrotta.",
+        "timeUp": "L’esecuzione è terminata dopo dieci minuti.",
+        "outage": "L’esecuzione è terminata perché il server non ha risposto più volte di seguito.",
+        "signedOut": "L’esecuzione è terminata in anticipo perché non è stato possibile confermare la sessione. Acceda di nuovo per avviare il resto.",
+        "sessionPending": "L’esecuzione è terminata in anticipo perché al momento non è stato possibile rinnovare la sessione. Riprovi tra poco per avviare il resto.",
+        "mfa": "L’esecuzione è terminata in anticipo perché per avviare i backup serve l’autenticazione a più fattori (MFA) in questa sessione."
+      },
+      "unknown": "Nessuna risposta per {{count}} dispositivi; i backup potrebbero essere stati avviati:",
+      "unknown_one": "Nessuna risposta per {{count}} dispositivo; il backup potrebbe essere stato avviato:",
+      "unknown_other": "Nessuna risposta per {{count}} dispositivi; i backup potrebbero essere stati avviati:",
       "notStartedHeading": "Non avviati:",
       "group": "{{reason}}: {{count}}",
       "more": "e altri {{count}}",
@@ -265,11 +318,22 @@
         "request_failed": "La richiesta non è riuscita",
         "seed_not_due": "La prossima parte del primo backup non è ancora prevista"
       },
-      "leftOutHeading": "Esclusi:",
-      "overdueNotStarted": "{{count}} dispositivi in ritardo non sono stati avviati.",
-      "overdueNotStarted_one": "{{count}} dispositivo in ritardo non è stato avviato.",
-      "overdueNotStarted_other": "{{count}} dispositivi in ritardo non sono stati avviati.",
-      "overdueNotListed": "{{count}} di questi non sono nell’elenco di questa pagina. Puoi avviarne il backup dalla pagina del dispositivo."
+      "leftOutHeading": "Esclusi:"
+    },
+    "showRecent": "Mostra recenti",
+    "viewAll": "Mostra tutti",
+    "nothingBackedUpYet": "Non è ancora stato eseguito alcun backup.",
+    "setUpBackup": "Configura il backup",
+    "success": "Riuscito",
+    "failing": {
+      "partial": "Ultimo backup completato solo in parte",
+      "fileErrors": "Ultimo backup completato con errori nei file",
+      "failures_one": "{{count}} backup non riuscito",
+      "failures_other": "{{count}} backup non riusciti di seguito",
+      "unsuccessful_one": "{{count}} backup senza esito positivo",
+      "unsuccessful_other": "{{count}} backup senza esito positivo di seguito",
+      "lastUnsuccessful": "Ultimo senza esito positivo: {{date}}",
+      "completedAt": "Completato: {{date}}"
     }
   },
   "backupVerificationOverview": {
@@ -328,6 +392,9 @@
   "deviceBackupTab": {
     "loadingBackupData": "Caricamento dati di backup...",
     "noBackupConfigured": "Nessun backup configurato",
+    "statusLoadFailed": "Impossibile leggere lo stato del backup di questo dispositivo.",
+    "seedingLoadFailed": "Impossibile leggere l’avanzamento del backup iniziale in più fasi di questo dispositivo.",
+    "statusUnknownRunBackup": "Lo stato del backup è sconosciuto. Leggilo di nuovo prima di avviare un backup.",
     "assignABackupPolicyToProtectThisDevice": "Assegna un criterio di backup per proteggere questo dispositivo.",
     "lastBackup": "Ultimo backup",
     "lastBackupEnded": "terminato {{time}}",
@@ -346,6 +413,7 @@
     "fullLog": "Log completo",
     "refresh": "Aggiorna",
     "jobHistory": "Cronologia processi",
+    "jobsLoadFailed": "Impossibile leggere la cronologia dei processi.",
     "type": "Tipo",
     "status": "Stato",
     "started": "Avviato",
@@ -361,10 +429,10 @@
     "lastBackupCompletedWithWarnings": "Ultimo backup completato con avvisi",
     "warningLabel": "Avviso",
     "lastBackupCompletedWithErrors": "Ultimo backup completato con errori",
-    "writer": "Writer",
     "state": "Stato",
     "noVssWriterDetailsWereReportedForThe": "Non sono stati riportati dettagli dei writer VSS per l'ultimo backup.",
     "restorePoints": "Punti di ripristino",
+    "restorePointsLoadFailed": "Impossibile leggere i punti di ripristino.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Gestisci la protezione degli snapshot per questo dispositivo senza uscire dalla scheda del dispositivo.",
     "restorePoint": "punto di ripristino",
     "legalHold": "Blocco legale",
@@ -405,13 +473,15 @@
     "filesScanned": "File analizzati: {{files}}",
     "filesChecked": "File controllati: {{files}}",
     "activePhase": {
-      "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
+      "waiting_for_device": "In attesa che il dispositivo si connetta",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
       "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
       "checking": "Controllo dei dati già caricati",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
-      "backing_up": "Backup in esecuzione"
+      "backing_up": "Backup in esecuzione",
+      "waiting_for_turn": "In attesa del proprio turno",
+      "sent": "Inviato al dispositivo, in attesa dell'avvio"
     },
     "activeJobs": {
       "title": "Backup in corso",
@@ -427,7 +497,37 @@
         "mssql": "Backup di SQL Server",
         "hyperv": "Backup di Hyper-V"
       }
-    }
+    },
+    "protectionWords": {
+      "legalHoldProvider": "Blocco legale + immutabilità del provider",
+      "legalHoldApp": "Blocco legale + immutabilità dell’applicazione",
+      "provider": "Immutabilità del provider",
+      "app": "Immutabilità dell’applicazione",
+      "application": "Immutabilità dell’applicazione",
+      "standard": "Conservazione standard",
+      "fromPolicy": "Ereditato dal criterio di backup",
+      "manually": "Applicato manualmente",
+      "worm": "WORM applicato dal provider",
+      "appCleanup": "Protezione dalla pulizia a livello di applicazione",
+      "providerLock": "Blocco del provider",
+      "appLock": "Blocco dell’applicazione",
+      "working": "Operazione in corso...",
+      "applyHold": "Applica blocco legale",
+      "extend": "Estendi l’immutabilità",
+      "apply": "Applica l’immutabilità",
+      "holdApplied": "Blocco legale applicato al punto di ripristino selezionato.",
+      "holdReleased": "Blocco legale rimosso dal punto di ripristino selezionato.",
+      "immutabilityApplied": "Immutabilità applicata al punto di ripristino selezionato: {{kind}}.",
+      "immutabilityExtended": "Immutabilità estesa per il punto di ripristino selezionato: {{kind}}.",
+      "immutabilityReleased": "Immutabilità dell’applicazione rimossa dal punto di ripristino selezionato.",
+      "updateFailed": "Impossibile aggiornare la protezione del punto di ripristino"
+    },
+    "cancelJobFailed": "Impossibile annullare il processo",
+    "noJobsYet": "Ancora nessun processo. Il primo backup verrà eseguito al prossimo orario pianificato.",
+    "noJobs": "Nessun processo registrato.",
+    "writer": "Writer",
+    "lastBackupCancelled": "L'ultimo backup è stato annullato",
+    "lastBackupSkipped": "L'ultimo backup pianificato è stato saltato"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Caricamento stato vault...",
@@ -445,7 +545,12 @@
     "snapshot": "snapshot",
     "stored": "archiviato",
     "snapshotCount_one": "{{count}} snapshot archiviato",
-    "snapshotCount_other": "{{count}} snapshot archiviati"
+    "snapshotCount_other": "{{count}} snapshot archiviati",
+    "types": {
+      "local": "Disco locale",
+      "usb": "USB",
+      "smb": "Condivisione di rete (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Caricamento chiavi di crittografia...",
@@ -459,7 +564,8 @@
     "unavailableNotice": "Le chiavi di crittografia lato client non sono ancora disponibili. Le chiavi elencate qui non vengono usate per crittografare alcun backup.",
     "providerEncryptionNote": "Oggi i backup sono crittografati a riposo dal provider di archiviazione, quando la destinazione lo supporta (crittografia lato server di Amazon S3).",
     "statusActive": "Attiva",
-    "statusInactive": "Inattiva"
+    "statusInactive": "Inattiva",
+    "loadFailed": "Impossibile caricare le chiavi di crittografia"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Caricamento VM Hyper-V...",
@@ -481,7 +587,7 @@
     "filterByState": "Filtra per stato",
     "allStates": "Tutti gli stati",
     "running": "In esecuzione",
-    "off": "Spento",
+    "off": "Non attivo",
     "saved": "Salvato",
     "paused": "In pausa",
     "filterByHost": "Filtra per host",
@@ -496,7 +602,7 @@
     "warnings": "Avvisi",
     "actions": "Azioni",
     "noVmsMatchYourFilters": "Nessuna VM corrisponde ai filtri.",
-    "on": "Acceso",
+    "on": "Attivo",
     "passThrough": "Pass-through",
     "manage": "Gestisci",
     "checkpoints": "Checkpoint",
@@ -508,7 +614,12 @@
     "stateNotRefreshed": "Dopo un’azione non è stato possibile leggere il nuovo stato dall’host. La tabella mostra ancora lo stato all’ora indicata accanto. Esegui un rilevamento per aggiornarlo.",
     "discoveryUnreadable": "L'host ha risposto, ma non è stato possibile leggere il suo elenco di macchine virtuali. La tabella non è stata aggiornata.",
     "discoveryFailed": "Il rilevamento non è riuscito. Riprova.",
-    "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata."
+    "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata.",
+    "earlyAccess": "Il backup e il ripristino delle VM Hyper-V sono in accesso anticipato. Esportazione, importazione e gestione dei checkpoint funzionano, ma potrebbero non coprire tutte le configurazioni delle VM.",
+    "vmState": {
+      "starting": "In avvio",
+      "stopping": "In arresto"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Controlli alimentazione",
@@ -560,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "I controlli di completamento migrazione sono nascosti finche il backend non li supporta end-to-end.",
     "host": "Host:",
     "backgroundSync": "Sincronizzazione in background",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "I controlli di completamento migrazione restano nascosti finche il backend non supporta un comando di completamento reale."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "I controlli di completamento migrazione restano nascosti finche il backend non supporta un comando di completamento reale.",
+    "booting": "In avvio"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Caricamento istanze SQL Server...",
@@ -596,8 +708,9 @@
       },
       "continuity": {
         "missing_full_backup": "Manca un backup completo su cui si basano i backup successivi. Esegui un backup completo per ricominciare.",
-        "database_backup_lsn_mismatch": "Questo backup non corrisponde al backup completo della catena. Esegui un backup completo per ricominciare."
+        "database_backup_lsn_mismatch": "Un backup differenziale non corrisponde al backup completo della catena, quindi i differenziali successivi non si basano su di esso. I backup del log non sono interessati. Esegui un backup completo per iniziare una nuova catena."
       },
+      "fullBackupKept": "Il backup completo della catena viene conservato fino al backup completo successivo.",
       "activeMeaning": "“Nessuna interruzione registrata” significa solo che Breeze non ha registrato interruzioni. Non verifica che ogni backup successivo a quello completo sia ancora archiviato.",
       "inUse": "Attiva",
       "notInUse": "Non attiva",
@@ -635,7 +748,8 @@
     "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
     "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato.",
     "discoveryUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. L’elenco è stato riletto.",
-    "discoveryUnknownUnread": "Non è arrivata alcuna risposta, quindi il risultato non è noto. Impossibile rileggere l’elenco."
+    "discoveryUnknownUnread": "Non è arrivata alcuna risposta, quindi il risultato non è noto. Impossibile rileggere l’elenco.",
+    "earlyAccess": "Il backup di SQL Server è in accesso anticipato. Il rilevamento e le catene di backup funzionano, ma il ripristino richiede ancora l'uso diretto dell'API o l'intervento di un operatore."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Caricamento strumenti di bootstrap ripristino...",
@@ -863,7 +977,22 @@
     "cancelRestoreMessage": "Il ripristino si interrompe. I file già scritti restano sul dispositivo, quindi quanto ripristinato può essere incompleto.",
     "keepRestoreRunning": "Lascia continuare",
     "historyLoadFailed": "Impossibile leggere la cronologia dei ripristini, quindi Breeze non può dire quali sono stati eseguiti.",
-    "filesLoadFailed": "Impossibile leggere i file di questa cartella."
+    "filesLoadFailed": "Impossibile leggere i file di questa cartella.",
+    "noSnapshotSelected": "Nessuno snapshot selezionato",
+    "earlyAccess": "Il ripristino di file con cartella intermedia e percorsi selezionati è in accesso anticipato. È possibile riprendere i ripristini interrotti, ma la funzione non è stata testata a fondo.",
+    "steps": {
+      "snapshot": "Seleziona snapshot",
+      "files": "Seleziona file",
+      "review": "Riepilogo"
+    },
+    "up": "Livello superiore",
+    "loadMore": "Carica altri",
+    "loadingContents": "Caricamento del contenuto dello snapshot...",
+    "noFiles": "Nessun file disponibile per questo snapshot.",
+    "alternatePathReview": "Percorso alternativo: {{path}}",
+    "noPathEntered": "(non indicato)",
+    "startRestore": "Avvia ripristino",
+    "startFailed": "Impossibile avviare il ripristino"
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
@@ -924,7 +1053,8 @@
     "figuresFailed": "Impossibile caricare i dati SLA.",
     "configsFailed": "Impossibile caricare le configurazioni SLA.",
     "eventsFailed": "Impossibile caricare gli eventi di violazione.",
-    "updateFailed": "Impossibile modificare la configurazione SLA. Riprova."
+    "updateFailed": "Impossibile modificare la configurazione SLA. Riprova.",
+    "earlyAccess": "Il monitoraggio degli SLA di backup è in accesso anticipato. Il controllo della conformità RPO/RTO e gli avvisi di violazione funzionano, ma le soglie e i tempi di rilevamento potrebbero richiedere una regolazione."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Caricamento snapshot...",
@@ -1005,13 +1135,15 @@
     "cpu": "CPU,",
     "mbRam": "MB RAM,",
     "gbDisk": "GB disco",
-    "mode": "Modalita",
+    "mode": "Modalità",
     "rebuildHost": "Host di ricostruzione",
     "outputPath": "Percorso di output",
     "rebuildEngine": "Motore di ricostruzione",
     "manualAttachNote": "Collega manualmente il VHDX a una VM Hyper-V. Breeze crea la VM al posto tuo solo quando uno snapshot Windows viene ricostruito su un host Windows con un nome VM indicato.",
     "hypervVmNote": "Breeze crea la VM Hyper-V \"{{vmName}}\" sull'host di ricostruzione non appena l'immagine viene convalidata.",
-    "newIdentityNote": "L'immagine ricostruita riceve sempre una nuova identità macchina e non riprende mai l'identità del dispositivo originale."
+    "newIdentityNote": "L'immagine ricostruita riceve sempre una nuova identità macchina e non riprende mai l'identità del dispositivo originale.",
+    "noneSelected": "Nessuna selezione",
+    "noOutputPath": "Non indicato"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "Specifiche VM",
@@ -1080,7 +1212,21 @@
     "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
     "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot.",
     "snapshotsLoadFailed": "Impossibile caricare gli snapshot.",
-    "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup."
+    "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup.",
+    "snapshotNotVmRestorable": "Questo backup non può diventare una macchina virtuale. Scegli un backup di file o di immagine del sistema.",
+    "noSuitableBackup": "Nessuno di questi backup può essere ripristinato come macchina virtuale.",
+    "unsuitableBackups_one": "{{formatted}} backup non è elencato perché qui non può diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "unsuitableBackups_other": "{{formatted}} backup non sono elencati perché qui non possono diventare una macchina virtuale. I backup di SQL Server e Hyper-V si ripristinano nelle rispettive schede.",
+    "chooseASnapshotToContinue": "Scegli uno snapshot per continuare.",
+    "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
+    "chooseARebuildHostToContinue": "Scegli un host di ricostruzione per continuare.",
+    "enterAnOutputPathToContinue": "Inserisci il percorso di output per continuare.",
+    "allDevices": "Tutti i dispositivi",
+    "earlyAccess": "Il ripristino dei backup come VM Hyper-V e l'avvio istantaneo sono in accesso anticipato. Queste funzioni creano nuove VM da backup a livello di file e, per alcune configurazioni hardware, possono richiedere l'installazione manuale dei driver.",
+    "startFullRestore": "Avvia ripristino completo",
+    "startInstantBoot": "Avvia l'avvio istantaneo",
+    "fullRestoreStarted": "Ripristino della VM avviato.",
+    "instantBootStarted": "Avvio istantaneo in corso. La VM sarà disponibile a breve."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1125,7 +1271,15 @@
     "deactivated": "Vault disattivato. Il dispositivo smette di copiarvi quando riceve la modifica.",
     "activate": "Attiva",
     "activated": "Vault attivato. Un dispositivo usa un solo vault alla volta: quello attivo aggiunto più di recente.",
-    "failedToActivate": "Impossibile attivare il vault. Riprova."
+    "failedToActivate": "Impossibile attivare il vault. Riprova.",
+    "earlyAccess": "I vault locali (disco locale/USB) sono in accesso anticipato. Sincronizzazione, conservazione e ripristino di riserva funzionano, ma non sono stati provati con tutte le configurazioni di archiviazione. Le condivisioni di rete non sono supportate come vault.",
+    "state": {
+      "syncing": "Sincronizzazione in corso",
+      "completed": "Completato",
+      "failed": "Non riuscito",
+      "never": "Mai sincronizzato"
+    },
+    "smbUnsupported": "SMB (non supportato)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Caricamento disaster recovery...",
@@ -1697,7 +1851,8 @@
     "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
     "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
     "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
-    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza affinché esista sempre un punto di ripristino per questo dispositivo e questa configurazione.",
+    "lastComplete": "La conservazione mantiene questo snapshot oltre la scadenza finché un backup completo più recente, creato da un criterio di backup, non può sostituirlo o finché nessun criterio di backup copre più questi dati.",
     "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   },
   "restoreStartUnknown": {
@@ -1711,5 +1866,45 @@
     "confirmVm": "Il primo ripristino potrebbe essere già stato eseguito o essere ancora in corso. Un secondo crea un’altra volta la macchina virtuale o il suo file disco e può sovrascrivere ciò che ha scritto il primo.",
     "confirm": "Consenti un altro ripristino",
     "waiting": "In attesa della risposta per il ripristino di {{device}} avviato il {{time}}. Fino ad allora qui non è possibile avviare un altro ripristino."
+  },
+  "recordStatus": {
+    "checkpointed": "Punto di controllo salvato",
+    "completed": "Completato",
+    "running": "In corso",
+    "failed": "Non riuscito",
+    "partial": "Parziale",
+    "completed_with_errors": "Completato con errori",
+    "pending": "In attesa",
+    "cancelled": "Annullato",
+    "passed": "Superata",
+    "syncing": "Sincronizzazione in corso",
+    "never": "Mai sincronizzato",
+    "stable": "Stabile",
+    "waiting": "In attesa",
+    "unknown": "Sconosciuto"
+  },
+  "stats": {
+    "total_backups": "Processi totali",
+    "snapshots": "Snapshot",
+    "success_rate": "Tasso di successo (24 ore)",
+    "devices_covered": "Dispositivi con un punto di ripristino",
+    "storage_used": "Spazio utilizzato"
+  },
+  "snapshotCards": {
+    "shown": "{{shown}} di {{total}} mostrati",
+    "showMore": "Mostra altri"
+  },
+  "backupTabs": {
+    "overview": "Panoramica",
+    "verification": "Verifica",
+    "profiles": "Profili",
+    "restore": "Ripristino",
+    "vault": "Vault",
+    "sla": "SLA",
+    "encryption": "Crittografia"
+  },
+  "verificationTypes": {
+    "integrity": "Controllo integrità",
+    "test_restore": "Ripristino di prova"
   }
 }

@@ -5,6 +5,7 @@ import { backupJobs, devices } from '../db/schema';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import type { CheckAlerts } from './backupSeedContinuation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
+import { isOnDemandTarget, type SelectionIdentity } from './backupSelection';
 
 export const ACTIVE_BACKUP_JOB_STATUSES = ['pending', 'running'] as const;
 
@@ -66,14 +67,6 @@ async function withBackupJobLock<T>(lockKey: string, fn: (tx: Tx) => Promise<T>)
   });
 }
 
-type SelectionIdentity = {
-  orgId: string;
-  deviceId: string;
-  configId: string;
-  featureLinkId: string | null;
-  backupMode?: BackupModeValue | null;
-};
-
 /**
  * Advisory-lock key of one backup selection: every path that decides whether
  * the selection already has an active job holds it while it decides and
@@ -95,6 +88,10 @@ export function selectionLockKey(input: SelectionIdentity, helperQueues: boolean
  * relaxation is only safe when the device's helper actually has the queue: an
  * older helper runs every dispatched job concurrently, so for it the
  * pre-queue scope stays — one active job per device+mode.
+ *
+ * One database or virtual machine backed up by hand is not a run of the
+ * selection, so it does not stand in for one. The older helper still counts
+ * it: there the two would run side by side.
  */
 function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
   return [
@@ -106,6 +103,7 @@ function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
           input.featureLinkId
             ? eq(backupJobs.featureLinkId, input.featureLinkId)
             : sql`${backupJobs.featureLinkId} IS NULL`,
+          sql`NOT ${isOnDemandTarget()}`,
         ]
       : []),
     input.backupMode
@@ -130,6 +128,7 @@ export async function loadActiveBackupSelections(
       featureLinkId: backupJobs.featureLinkId,
       backupMode: backupJobs.backupMode,
       catchUpUntil: backupJobs.catchUpUntil,
+      onDemand: isOnDemandTarget(),
     })
     .from(backupJobs)
     .where(and(eq(backupJobs.orgId, orgId), inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES)));
@@ -143,7 +142,7 @@ export async function loadActiveBackupSelections(
     && a.configId === b.configId && (a.featureLinkId ?? null) === (b.featureLinkId ?? null);
   return (selection, helperQueues) => {
     const waitingCounts = !helperQueues || gates.some((gate) => same(gate, selection));
-    return active.some((job) => (helperQueues ? same(job, selection) : sameMode(job, selection))
+    return active.some((job) => (helperQueues ? !job.onDemand && same(job, selection) : sameMode(job, selection))
       && (waitingCounts || !job.catchUpUntil));
   };
 }

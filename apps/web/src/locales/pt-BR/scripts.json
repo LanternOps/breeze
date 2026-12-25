@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Falha ao buscar automação",
+      "fetch": "Falha ao carregar o job",
       "generic": "Ocorreu um erro",
-      "save": "Falha ao salvar automação",
+      "save": "Falha ao salvar o job",
       "invalidTarget": "O alvo de dispositivos é inválido: {{detail}}"
     },
-    "loading": "Carregando automação...",
+    "loading": "Carregando job...",
     "breadcrumb": {
       "automations": "Jobs",
-      "new": "Nova automação",
-      "edit": "Editar automação"
+      "new": "Novo job",
+      "edit": "Editar job"
     },
     "title": {
-      "create": "Criar automação",
-      "edit": "Editar automação"
+      "create": "Criar job",
+      "edit": "Editar job"
     },
     "description": {
-      "create": "Crie um fluxo automatizado com gatilhos, condições e ações.",
-      "edit": "Modifique a configuração da automação."
+      "create": "Crie um job com um gatilho, condições e ações.",
+      "edit": "Altere o que o job faz e quando é executado."
     },
     "managed": {
       "title": "Gerenciada por um agente de IA",
-      "description": "Esta automação é mantida pelo seu agente de IA. Configure o agente em vez desta automação."
+      "description": "Este job é mantido pelo seu agente de IA. Configure o agente em vez dele."
     },
     "actions": {
-      "create": "Criar automação",
+      "create": "Criar job",
       "saveChanges": "Salvar alterações",
       "backToAutomations": "Voltar para tarefas"
-    }
+    },
+    "saved": "Job “{{name}}” salvo"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "O valor é obrigatório",
-      "nameRequired": "O nome da automação é obrigatório",
+      "nameRequired": "O nome do job é obrigatório",
       "actionRequired": "Pelo menos uma ação é obrigatória",
       "failureChannelRequired": "“Parar e notificar” precisa de um canal. Escolha um ou selecione outra opção acima."
     },
@@ -139,13 +140,12 @@
         "label": "Parar e notificar",
         "description": "Se uma ação não puder ser iniciada em um dispositivo, as ações restantes não serão executadas nesse dispositivo e o canal abaixo será avisado.",
         "alsoNotified": "Também notificados:",
-        "unknownChannel": "Canal desconhecido ({{id}})",
         "removeChannel": "Parar de notificar {{name}}"
       },
       "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
     },
     "actions": {
-      "saveAutomation": "Salvar automação",
+      "saveAutomation": "Salvar job",
       "copyUrl": "Copiar URL",
       "addCondition": "Adicionar condição",
       "addAction": "Adicionar ação",
@@ -154,12 +154,12 @@
     "scope": {
       "title": "Escopo",
       "allOrganizations": "Todas as organizações",
-      "partnerWide": "(automação em todo o parceiro)",
+      "partnerWide": "(job de todo o parceiro)",
       "organizationOnly": "Somente esta organização",
       "orgUnset": "Antes de salvar, escolha a organização à qual este job pertence."
     },
     "fields": {
-      "name": "Nome da automação",
+      "name": "Nome do job",
       "cronExpression": "Expressão cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL do webhook",
@@ -224,8 +224,17 @@
     "partnerTargetBlocked": "Esta automação de todo o parceiro tem dispositivos específicos ou grupos de dispositivos de uma organização como alvo, o que não é compatível. Remova-os ou altere o alvo para Todos os dispositivos, os grupos de dispositivos do parceiro ou um filtro avançado antes de salvar.",
     "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar.",
     "channels": {
-      "loadFailed": "Não foi possível carregar os canais de notificação."
-    }
+      "loadFailed": "Não foi possível carregar os canais de notificação.",
+      "removedAction": "Este canal de notificação não existe mais. Escolha outro ou remova a ação antes de salvar.",
+      "removedFailure": "Este canal de notificação não existe mais. Escolha outro antes de salvar.",
+      "removedOther": "Não existe mais: remova-o antes de salvar."
+    },
+    "lists": {
+      "reading": "Lendo mais itens: {{shown}} de {{total}} até agora.",
+      "failedPart": "Só foi possível ler {{shown}} de {{total}} itens. Os demais não são oferecidos aqui.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um item."
+    },
+    "notInList": "{{name}} (não está na lista)"
   },
   "automationList": {
     "elevated": "Privilégios elevados",
@@ -235,9 +244,9 @@
       "hoursAgo": "há {{count}} h",
       "daysAgo": "há {{count}} d"
     },
-    "title": "Automações",
-    "summary": "{{shown}} de {{total}} automações",
-    "searchPlaceholder": "Pesquisar automações...",
+    "title": "Jobs",
+    "summary": "{{shown}} de {{total}} jobs",
+    "searchPlaceholder": "Pesquisar jobs...",
     "filters": {
       "allTriggers": "Todos os gatilhos",
       "allStatus": "Todos os status",
@@ -254,20 +263,41 @@
       "trigger": "Gatilho",
       "lastRun": "Última execução"
     },
-    "empty": "Nenhuma automação encontrada. Tente ajustar a busca ou os filtros.",
-    "partnerWideTitle": "Automação em todo o parceiro — aplica-se a todas as organizações",
+    "empty": "Nenhum job encontrado. Tente ajustar a busca ou os filtros.",
+    "read": {
+      "reading": "Lendo os jobs: {{read}} de {{total}} até agora.",
+      "limit": "Os {{read}} jobs alterados mais recentemente, de {{total}}. A busca, as abas e os filtros procuram só nestes.",
+      "monitors": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "monitors_one": "{{count}} deles pertence a um monitor e não aparece aqui.",
+      "monitors_other": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "failed": "Só foi possível ler {{read}} de {{total}} jobs. A busca, as abas e os filtros procuram só nestes.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um job.",
+      "emptySoFar": "Nenhum resultado nos {{read}} jobs lidos até agora. O restante ainda está sendo lido.",
+      "emptyPart": "Nenhum resultado nos {{read}} jobs lidos. Pode haver um nos demais."
+    },
+    "partnerWideTitle": "Job de todo o parceiro: aplica-se a todas as organizações",
     "allOrgs": "Todo o parceiro",
     "managedByAgent": "Gerenciada por um agente de IA",
-    "managedByAgentHint": "Esta automação é mantida pelo seu agente de IA. Configure o agente em vez desta automação.",
+    "managedByAgentHint": "Este job é mantido pelo seu agente de IA. Configure o agente em vez dele.",
     "never": "Nunca",
     "actions": {
       "runNow": "Executar agora",
-      "runHistory": "Histórico de execução"
+      "runHistory": "Histórico de execução",
+      "runNowNamed": "Executar “{{name}}” agora",
+      "editNamed": "Editar “{{name}}”",
+      "moreNamed": "Mais ações para “{{name}}”",
+      "enabledNamed": "“{{name}}” está ativado"
     },
     "pagination": {
       "showing": "Mostrando {{start}} a {{end}} de {{total}}",
       "page": "Página {{page}} de {{total}}"
-    }
+    },
+    "movedToFlows": "Mais {{formatted}} movidos para Fluxos",
+    "movedToFlows_one": "Mais {{formatted}} movido para Fluxos",
+    "movedToFlows_other": "Mais {{formatted}} movidos para Fluxos",
+    "managedByAgents": "Mais {{formatted}} gerenciados por agentes de IA",
+    "managedByAgents_one": "Mais {{formatted}} gerenciado por um agente de IA",
+    "managedByAgents_other": "Mais {{formatted}} gerenciados por agentes de IA"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -396,25 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automação sem título"
+      "untitled": "Job sem título"
     },
     "errors": {
-      "fetch": "Falha ao buscar automações",
+      "fetch": "Falha ao carregar os jobs",
       "generic": "Ocorreu um erro",
-      "run": "Falha ao executar automação",
-      "enable": "Falha ao habilitar automação",
-      "disable": "Falha ao desabilitar automação",
-      "delete": "Falha ao excluir automação"
+      "run": "Falha ao executar o job",
+      "enable": "Falha ao ativar o job",
+      "disable": "Falha ao desativar o job",
+      "delete": "Falha ao excluir o job"
     },
-    "loading": "Carregando automações...",
+    "loading": "Carregando jobs...",
+    "refreshFailed": "Não foi possível ler a lista de novo. Ela mostra os jobs como estavam antes.",
+    "link": {
+      "missing": "O job deste link não está aqui. Ele foi excluído, pertence a um monitor ou você não tem acesso a ele.",
+      "failed": "Não foi possível ler o job deste link."
+    },
     "title": "Jobs",
-    "description": "Automações agendadas, sob demanda, por webhook e por evento.",
+    "description": "Jobs agendados, sob demanda, por webhook e por evento.",
     "actions": {
-      "new": "Nova automação",
+      "new": "Novo job",
       "deleting": "Excluindo..."
     },
     "deleteDialog": {
-      "title": "Excluir automação",
+      "title": "Excluir job",
       "confirmPrefix": "Tem certeza de que deseja excluir",
       "confirmSuffix": "Esta ação não pode ser desfeita."
     },
@@ -432,6 +467,11 @@
       "view": "Ver execução",
       "noAnswer": "Não houve resposta para a execução de “{{name}}”. Ela pode ter sido iniciada: confira o histórico de execuções antes de executar de novo.",
       "viewHistory": "Ver histórico de execuções"
+    },
+    "toast": {
+      "enabled": "“{{name}}” ativado",
+      "disabled": "“{{name}}” desativado",
+      "deleted": "“{{name}}” excluído"
     }
   },
   "executionDetails": {
@@ -520,7 +560,7 @@
     "relativeTime": {
       "yesterday": "Ontem {{time}}"
     },
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Buscar nesta página…",
     "filters": {
       "allStatus": "Todos os status",
       "allTime": "Todo o período",
@@ -547,7 +587,6 @@
       "queuedOffline": "Na fila — dispositivo offline",
       "queuedAwaitingPickup": "Na fila — aguardando retirada"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "script": "Script",
       "started": "Iniciado",
@@ -555,16 +594,16 @@
       "exitCode": "Código de saída"
     },
     "empty": "Nenhuma execução encontrada. Tente ajustar os filtros.",
+    "pageOnly": {
+      "note": "A busca, o período, a ordenação e “Interrompendo” consideram só as {{count}} execuções desta página: {{shown}} exibidas. Os demais status são procurados em todas as execuções.",
+      "empty": "Nenhuma execução desta página corresponde. Pode haver uma nas outras páginas."
+    },
     "actions": {
       "viewDetails": "Ver detalhes",
       "stop": "Interromper",
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
       "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",
@@ -663,7 +702,7 @@
       "created": "Script criado",
       "saved": "Script salvo"
     },
-    "loading": "Carregando script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Voltar para scripts",
       "executionHistory": "Histórico de execuções",
@@ -794,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Executa quando o dispositivo estiver online"
+      "runsWhenOnline": "Executa quando o dispositivo estiver online",
+      "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos não estão online: o script será executado neles quando estiverem",
+      "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos não está online: o script será executado nele quando estiver",
+      "someRunWhenOnline_other": "{{formatted}} de {{total}} dispositivos não estão online: o script será executado neles quando estiverem"
     },
     "targetMode": {
       "label": "Executar em",
@@ -843,7 +885,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Falha ao buscar script",
-      "generic": "Ocorreu um erro",
       "fetchExecutions": "Falha ao buscar execuções",
       "execute": "Falha ao executar script"
     },
@@ -1202,7 +1243,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
       "execute": "Falha ao executar script",
       "delete": "Falha ao excluir script",
       "deleteTryAgain": "Falha ao excluir script. Tente novamente.",
@@ -1353,6 +1393,7 @@
   "scriptProposalDetail": {
     "loading": "Carregando…",
     "loadError": "Não foi possível carregar esta proposta.",
+    "object": "proposta de script",
     "evidenceErased": "As evidências de revisão desta proposta foram apagadas (a organização de origem foi mesclada ou o período de retenção expirou). A execução de script resultante ainda é visível no histórico do dispositivo.",
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",

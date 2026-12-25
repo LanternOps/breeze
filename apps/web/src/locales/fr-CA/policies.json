@@ -27,16 +27,25 @@
       "complianceStatus": "Statut de conformité",
       "perDeviceEvaluationOfThisPolicyS": "Évaluation par appareil des règles de conformité de cette politique (réévaluée automatiquement).",
       "coverageNote": "Les chiffres sont les derniers résultats des règles actuelles de la politique. Un appareil qui n’est plus visé par la politique garde ici son dernier résultat.",
+      "coverageMspOwnRules": "Cette politique est gérée par le MSP : les chiffres portent sur les appareils que vous pouvez voir ici. Les appareils des politiques qui héritent de ces règles comptent aussi.",
+      "coverageMspInheritedRules": "Cette politique est gérée par le MSP : les chiffres portent sur les appareils que vous pouvez voir ici. Les règles sont héritées : les appareils de la politique parente et des autres politiques qui en héritent comptent aussi.",
+      "noRulesTitle": "Cette politique n’a aucune règle de conformité",
+      "noRulesDescription": "Ajoutez des règles dans la fonction Conformité de cette politique. Leurs résultats s’afficheront ici.",
+      "notEvaluatedTitle": "Rien n’a encore été évalué",
+      "notEvaluatedDescription": "Attribuez cette politique à des appareils si elle n’en vise encore aucun. Les résultats s’affichent ici après leur prochaine évaluation.",
+      "noneHereTitle": "Aucun résultat pour les appareils que vous pouvez voir ici",
+      "noneHereDescription": "Attribuez-leur cette politique si elle ne les vise pas encore. Les résultats s’affichent ici après leur prochaine évaluation.",
+      "statuses": {
+        "compliant": "Conforme",
+        "non_compliant": "Non conforme",
+        "pending": "En attente",
+        "error": "Erreur"
+      },
       "total": "Total",
-      "compliant": "Conformes",
-      "nonCompliant": "Non conforme",
       "check": "Vérifié",
       "lastChecked": "Dernière vérification",
-      "noComplianceResultsYetAssignThisPolicy": "Aucun résultat de conformité pour l’instant. Attribuer cette politique aux dispositifs et ajouter des règles de conformité ; Le statut apparaît après la prochaine évaluation.",
-      "summary": "La liste affiche les {{shown}} premiers résultats sur {{total}}. Les chiffres portent sur tous les résultats.",
       "notCollectedProbeLimit": "Non collecté (limite de sondes)",
-      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place.",
-      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une politique gérée par le MSP. Pour voir les résultats d'un appareil pour cette politique, ouvrez l'onglet Conformité de l'appareil."
+      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place."
     },
     "configPolicyDetailPage": {
       "archived": "Archivé",
@@ -79,12 +88,12 @@
       "allStatus": "Tous les statuts",
       "archived2": "Archivé",
       "features": "Caractéristiques",
-      "noPoliciesFoundTryAdjustingYourSearch": "Aucune stratégie n’a été trouvée. Essayez d’ajuster votre recherche.",
       "noPoliciesYet": "Aucune politique de configuration pour l’instant. Créez-en une, puis choisissez où elle s’applique.",
       "page": "Page",
       "of2": "de",
       "itsOwningOrganization": "son organisation propriétaire",
       "rangeSummary": "{{from}}-{{to}} sur {{total}} politiques",
+      "deviceCountsFailed": "Le nombre d'appareils par politique n'a pas pu être lu.",
       "organizationFilterLabel": "Organisation",
       "allOrganizations": "Toutes les organisations",
       "notAppliedFilterLabel": "Non appliquée",
@@ -101,7 +110,6 @@
       "failedToDeletePolicy": "Impossible de supprimer la politique",
       "orgFilterForbidden": "Vous ne pouvez pas utiliser cette organisation comme filtre. Choisissez une autre organisation.",
       "loadingConfigurationPolicies": "Chargement des politiques de configuration...",
-      "tryAgain": "Réessayer",
       "configurationPolicies": "Politiques de configuration",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Regroupez les paramètres de fonctionnalités dans des politiques réutilisables et attribuez-les à travers votre hiérarchie.",
       "breezeDefaults": "Valeurs par défaut Breeze",
@@ -203,7 +211,7 @@
         "unknownTriggerType": "Cette automatisation a un type de déclencheur que cette version ne reconnaît pas (« {{type}} »). Il est conservé tel qu'enregistré; ajoutez un déclencheur pour le remplacer.",
         "removeLastConfirm": "Supprimer le déclencheur",
         "quietPeriod": "Période de silence (minutes)",
-        "quietPeriodHelp": "Minutes d’attente après une exécution sur un appareil avant qu’un déclencheur puisse y relancer cette automatisation. 0 désactive la période.",
+        "quietPeriodHelp": "Un appareil exécute cette automatisation au plus une fois pendant ce nombre de minutes, compté à partir de l’heure planifiée ou de l’événement. 0 : chaque déclencheur lance une exécution.",
         "errTriggerLimit": "Une automatisation peut avoir jusqu’à {{max}} déclencheurs.",
         "errScheduleLimit": "Une automatisation peut avoir jusqu’à {{max}} déclencheurs de calendrier.",
         "errCron": "Saisissez une expression cron à cinq champs, par exemple 0 */6 * * *.",
@@ -217,7 +225,9 @@
         "continueHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes s’exécutent quand même sur cet appareil.",
         "stopAndNotify": "Arrêter et notifier",
         "stopAndNotifyHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes ne s’exécutent pas sur cet appareil et les canaux des étapes « Envoyer une notification » de cette automatisation sont avertis. Sans une telle étape, personne n’est averti.",
-        "failedStepMeaning": "Seule une étape qui ne peut pas être lancée ou envoyée compte comme un échec ; une étape ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une étape fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
+        "failedStepMeaning": "Seule une étape qui ne peut pas être lancée ou envoyée compte comme un échec ; une étape ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une étape fait ensuite sur l’appareil n’arrête rien et n’avertit personne.",
+        "quietPeriodSkipsRuns": "Deux exécutions de la planification peuvent n'être séparées que de {{distance}}. Un appareil ignore chaque exécution qui arrive avant la fin de la période de silence.",
+        "quietPeriodSetZero": "Mettre la période de silence à 0"
       },
       "backupTab": {
         "daily": "Quotidien",
@@ -545,7 +555,17 @@
         "lockDestinationsDenied": "Vous n’êtes pas autorisé à lire les destinations de sauvegarde, on ne sait donc pas si le fournisseur prend en charge le verrouillage choisi. Le verrouillage reste tel qu’il est enregistré.",
         "providerLockOnceRead": "On saura si le WORM imposé par le fournisseur peut être choisi une fois les destinations de sauvegarde lues.",
         "destinationsNotReadNotSaved": "Les destinations de sauvegarde n’étaient pas lues au moment de l’enregistrement, la destination et le verrouillage choisis n’ont donc pas pu être vérifiés. Enregistrez de nouveau une fois qu’elles sont lues.",
-        "lockPerOrganization": "La destination par défaut de chaque organisation détermine si son fournisseur prend en charge le verrouillage choisi. Cela n’est pas vérifié ici."
+        "lockPerOrganization": "La destination par défaut de chaque organisation détermine si son fournisseur prend en charge le verrouillage choisi. Cela n’est pas vérifié ici.",
+        "lastTestFailed": "Échec du dernier test",
+        "testReason": {
+          "host_not_found": "Le nom du serveur du point de terminaison est introuvable. Vérifiez qu'il est bien écrit.",
+          "refused": "Le serveur de stockage a refusé la connexion. Vérifiez le point de terminaison et son port.",
+          "unreachable": "Le serveur de stockage est injoignable.",
+          "timeout": "Le serveur de stockage n'a pas répondu à temps.",
+          "certificate": "Le certificat du serveur de stockage n'a pas pu être vérifié.",
+          "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
+          "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
+        }
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",
@@ -568,7 +588,6 @@
         "addComplianceRule": "Ajouter une règle de conformité",
         "noComplianceRuleSetsConfiguredYet": "Aucun ensemble de règles de conformité n’a encore été configuré.",
         "addComplianceRule2": "Ajouter une règle de conformité",
-        "rule": "Règle",
         "ruleSetName": "Nom de l’ensemble de règles",
         "eGRequiredSecuritySoftware": "par exemple : Logiciel de sécurité requis",
         "complianceRules": "Règles de conformité",
@@ -605,7 +624,6 @@
         "checkIntervalMinutes": "Intervalle de vérification (minutes)",
         "untitledRuleSet": "Ensemble de règles sans titre",
         "duplicateRuleSetName": "Plus d’un ensemble de règles s’appelle « {{name}} ». Donnez à chaque ensemble de règles son propre nom.",
-        "s": "s",
         "script": "Script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -621,7 +639,9 @@
         "ruleVersionRequired": "Entrez une version ou choisissez « N’importe quelle version ».",
         "ruleNumberRequired": "Entrez un nombre. Sans lui, cette règle échoue sur tous les appareils.",
         "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} », qui ne pourrait qu’échouer. Remplissez les champs marqués.",
-        "ruleSetIncomplete": "Incomplet"
+        "ruleSetIncomplete": "Incomplet",
+        "ruleCount_one": "{{count}} règle",
+        "ruleCount_other": "{{count}} règles"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Supprimer définitivement les appareils retirés",
@@ -825,6 +845,7 @@
         "overrideValue": "Valeur de remplacement",
         "overridesLabel": "Remplacements :",
         "failedToLoadMonitors": "Échec du chargement des moniteurs",
+        "monitorsUnread": "Les moniteurs disponibles n'ont pas pu être chargés.",
         "createMonitor": "Créer un moniteur",
         "helpText": "Les définitions des moniteurs se trouvent dans Alertes > Moniteurs. Cet onglet choisit les moniteurs qui s'appliquent à cette politique et permet de remplacer la valeur d'un moniteur.",
         "notAttachable": "Ce moniteur ne peut pas être associé à cette politique. Les politiques du partenaire ne peuvent utiliser que des moniteurs à l'échelle du partenaire.",
@@ -959,7 +980,8 @@
         "rebootPreviewPostponeUntil": "Reporter à {{time}}",
         "rebootPreviewDeadline": "Reporter ne repousse jamais le redémarrage après {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "L'anneau lié à cette politique est conservé."
+        "linkedRingKept": "L'anneau lié à cette politique est conservé.",
+        "updateRingsDenied": "Vous n'avez pas accès aux anneaux de mise à jour. Votre prestataire de services les gère."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Politique de périphériques de lien",
@@ -988,10 +1010,11 @@
         "chooseAScriptToRunWhenThis": "Choisissez un script à exécuter lorsque cette règle ne respecte pas",
         "searchScripts": "Rechercher des scripts...",
         "allCategories": "Toutes les catégories",
-        "scriptSAvailable": "Script(s) disponible",
         "noScriptsAvailable": "Aucun script disponible",
         "noScriptsMatchYourSearch": "Aucun script ne correspond à votre recherche",
-        "partial": "Affiche les {{shown}} premiers scripts. Les autres ne peuvent pas être choisis ici."
+        "partial": "Affiche les {{shown}} premiers scripts. Les autres ne peuvent pas être choisis ici.",
+        "scriptsAvailable_one": "{{count}} script disponible",
+        "scriptsAvailable_other": "{{count}} scripts disponibles"
       },
       "remoteAccessTab": {
         "desktopAccess": "Accès au bureau",
@@ -1221,6 +1244,7 @@
           "chipAll": "Tous ({{count}})",
           "loading": "Chargement de l'état des appareils...",
           "loadFailed": "Impossible de charger l'état des appareils.",
+          "loadStale": "L'état des appareils n'a pas pu être relu. Les lignes ci-dessous peuvent être périmées.",
           "empty": "Aucun appareil de cette politique ne correspond.",
           "noAttempts": "Aucune tentative de réveil",
           "flagged": "Signalé : {{count}} délais dépassés de suite",
@@ -1393,7 +1417,7 @@
         "gateClosedRefusal": "L’une des catégories de mise à jour sélectionnées n’est pas encore disponible; la politique n’a donc pas été enregistrée. Retirez-la, puis enregistrez de nouveau.",
         "invalid": "Vérifiez l’horaire : la fenêtre dure de 1 à 8 heures entières, le rattrapage de 0 à 14 nuits, et l’heure de début est au format HH:MM.",
         "storedInvalid": "Les paramètres enregistrés de cette politique ne sont pas valides : les mises à jour fabricant sont donc désactivées sur les appareils visés. Vérifiez les paramètres ci-dessous et enregistrez pour les corriger.",
-        "gatesError": "Impossible de charger les catégories de mise à jour disponibles : l’enregistrement est donc désactivé. Rechargez la page pour réessayer.",
+        "gatesError": "Impossible de charger les catégories de mise à jour disponibles : l’enregistrement est donc désactivé.",
         "stillGated": "Aucune catégorie de mise à jour n’est encore disponible; cette politique n’installe donc rien pour l’instant. Les catégories s’ouvrent ici à mesure que chaque fabricant termine la validation.",
         "armingNotice": "Breeze exécute l’outil signé du fabricant et n’héberge jamais de fichiers fabricant. Un appareil qui ne s’est pas reconnecté après une mise à jour du BIOS déclenche une alerte."
       },
@@ -1455,65 +1479,87 @@
         "notInList": "Choix enregistré, absent de cette liste",
         "notInFirst": "Choix enregistré {{id}}, absent des {{shown}} premiers",
         "nameNotRead": "Choix enregistré, son nom n’a pas pu être lu"
-      }
+      },
+      "removedDone": "Retiré de cette politique",
+      "resetToParentDone": "Réinitialisé : les paramètres de la politique parente s'appliquent à nouveau",
+      "linkedPolicyFailed": "La politique liée n’a pas pu être chargée."
     },
     "featureNames": {
       "patch": {
-        "label": "Correctifs"
+        "label": "Correctifs",
+        "description": "Paramètres de gestion des correctifs"
       },
       "monitors": {
-        "label": "Moniteurs"
+        "label": "Moniteurs",
+        "description": "Moniteurs de cette politique : condition, réponse, envoi et escalade en un seul objet"
       },
       "backup": {
-        "label": "Sauvegarde"
+        "label": "Sauvegarde",
+        "description": "Planification et conservation des sauvegardes"
       },
       "security": {
-        "label": "Sécurité"
+        "label": "Sécurité",
+        "description": "Paramètres de sécurité"
       },
       "maintenance": {
-        "label": "Maintenance"
+        "label": "Maintenance",
+        "description": "Paramètres de la fenêtre de maintenance"
       },
       "compliance": {
-        "label": "Conformité"
+        "label": "Conformité",
+        "description": "Règles de conformité et leur application"
       },
       "automation": {
-        "label": "Automatisations"
+        "label": "Automatisations",
+        "description": "Tâches et réponses automatisées"
       },
       "event_log": {
-        "label": "Journaux d’événements"
+        "label": "Journaux d’événements",
+        "description": "Collecte et conservation des journaux d’événements"
       },
       "software_policy": {
-        "label": "Politique logicielle"
+        "label": "Politique logicielle",
+        "description": "Règles des logiciels autorisés et bloqués"
       },
       "sensitive_data": {
-        "label": "Découverte de données"
+        "label": "Découverte de données",
+        "description": "Recherche de données sensibles"
       },
       "peripheral_control": {
-        "label": "Contrôle des périphériques"
+        "label": "Contrôle des périphériques",
+        "description": "Politiques des périphériques USB, Bluetooth et Thunderbolt"
       },
       "warranty": {
-        "label": "Garantie"
+        "label": "Garantie",
+        "description": "Seuils d’alerte d’expiration de la garantie"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Application Breeze Assist dans la zone de notification de l’utilisateur"
       },
       "remote_access": {
-        "label": "Accès à distance"
+        "label": "Accès à distance",
+        "description": "Bureau à distance, tunnels proxy et limites de session"
       },
       "pam": {
-        "label": "Accès privilégié"
+        "label": "Accès privilégié",
+        "description": "Capture des demandes d’élévation UAC de Windows (PAM)"
       },
       "vulnerability": {
-        "label": "Analyse des vulnérabilités"
+        "label": "Analyse des vulnérabilités",
+        "description": "Corrélation CVE par appareil (détection des vulnérabilités)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Connexion silencieuse à OneDrive, Fichiers à la demande et déplacement des dossiers connus imposés, bibliothèques SharePoint montées par utilisateur."
       },
       "device_lifecycle": {
-        "label": "Cycle de vie des appareils"
+        "label": "Cycle de vie des appareils",
+        "description": "Supprimer définitivement les appareils retirés après un délai de conservation"
       },
       "hardware_monitoring": {
-        "label": "Surveillance du matériel"
+        "label": "Surveillance du matériel",
+        "description": "Intervalles de collecte de l’état RAID et des disques"
       }
     },
     "levelNames": {
@@ -1770,7 +1816,8 @@
       "fixedAtFirstSave": "« Gérée par » et « Basée sur » sont fixés au premier enregistrement de la politique.",
       "fixedNote": "« Gérée par » et « Basée sur » ont été fixés au premier enregistrement de cette politique.",
       "firstSaveFailed": "La politique a été enregistrée comme Inactive et ne s’applique à aucun appareil, mais {{feature}} n’a pas été enregistré. Corrigez le problème ci-dessous et enregistrez de nouveau.",
-      "savedInactiveToast": "Enregistrée comme Inactive. Elle ne s’applique encore à aucun appareil."
+      "savedInactiveToast": "Enregistrée comme Inactive. Elle ne s’applique encore à aucun appareil.",
+      "noPermission": "Votre rôle permet de consulter les politiques de configuration, mais pas d’en créer."
     },
     "activation": {
       "drawerTitle": "Activer cette politique",
@@ -1965,6 +2012,22 @@
       "issueScriptTooLarge": "Chaque script d’installation doit faire 64 KiB ou moins.",
       "issueArgsUnsupportedForFileType": "Les arguments d’installation silencieuse ne sont pas pris en charge pour ce type d’installateur."
     },
+    "editPackageDialog": {
+      "title": "Modifier le paquet",
+      "editNamed": "Modifier {{name}}",
+      "sharedByAll": "Toutes les organisations partagent ce paquet. La modification s’applique à chacune.",
+      "noCategory": "Aucune catégorie",
+      "nameHint": "Les flux comparent ce nom aux logiciels installés. Tant qu’aucun logiciel installé ne porte le nouveau nom, un flux réinstalle le paquet à chaque exécution.",
+      "website": "Site Web",
+      "icon": "Adresse de l’icône",
+      "iconHint": "Conservée avec le paquet. La bibliothèque n’affiche pas encore l’icône.",
+      "managed": "Paquet géré",
+      "managedHint": "Une marque pour vos dossiers. Elle n’installe et ne met à jour rien.",
+      "addressInvalid": "Entrez une adresse qui commence par https:// ou http://",
+      "addressCannotBeRemoved": "L’adresse peut être modifiée, mais pas supprimée.",
+      "saved": "« {{name}} » enregistré",
+      "failed": "Échec de l’enregistrement du paquet"
+    },
     "builtinPackageDetail": {
       "website": "Site web",
       "checkingSetup": "Vérification de l’installation...",
@@ -2127,7 +2190,8 @@
       "deploymentCancelled": "Déploiement annulé",
       "pageOf": "Page {{page}} sur {{pages}}",
       "policyOwned": "Géré par une politique",
-      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle"
+      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle",
+      "waitingForWindow": "En attente de la fenêtre de maintenance"
     },
     "deploymentProgress": {
       "queued": "En file d’attente",
@@ -2177,7 +2241,8 @@
       "managerUnavailableSummary_other": "Le gestionnaire de paquets est absent sur {{count}} appareils. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS); d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "countedOnThisPage": "Compté sur cette page seulement.",
       "managerUnavailableNoneOnPage": "Aucun appareil de cette page n’est sans gestionnaire de paquets. Les autres pages ne sont pas comptées.",
-      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
+      "deviceOutputTail": "Sortie de l’appareil (dernières lignes)",
+      "object": "déploiement"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} appareil présélectionné a été exclu : il est en quarantaine.",
@@ -2331,7 +2396,9 @@
         "unnamedDevices_other": "Impossible de lire les noms de {{count}} appareils.",
         "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
         "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
-      }
+      },
+      "startInThePast": "Cette heure est déjà passée. Choisissez-en une plus tardive.",
+      "noFleetPackageOnPage": "Aucun paquet de cette page ne peut être utilisé dans un déploiement de flotte."
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
@@ -2487,6 +2554,7 @@
       "catalogTab": "Catalogue",
       "summaryCompleted7d": "Terminés (7 j)",
       "summaryFailed7d": "Échoués (7 j)",
+      "summaryFailedToLoad": "Les chiffres des déploiements n'ont pas pu être chargés.",
       "categoryFilterLabel": "Catégorie",
       "sourceFilterLabel": "Source",
       "allSources": "Toutes les sources",
@@ -2583,10 +2651,8 @@
       "policies2": "Politiques"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Impossible d’accéder au catalogue logiciel",
       "failedToCreateVersion": "Impossible de créer une version",
       "loadingSoftwareVersions": "Chargement des versions logicielles...",
-      "tryAgain": "Réessayer",
       "softwareVersionManager": "Gestionnaire de versions logicielles",
       "manageVersionHistoryLatestBuildsAndRelease": "Gérez l’historique des versions, les dernières versions et les notes de version.",
       "addVersion": "Ajouter la version",
@@ -2623,6 +2689,8 @@
       "architecture2": "Architecture",
       "latest2": "Dernières nouvelles",
       "noVersionsFound": "Aucune version trouvée.",
+      "versionsFailedToLoad": "Les versions n'ont pas pu être chargées",
+      "versionsStale": "Les versions n'ont pas pu être relues. Celles ci-dessous peuvent être périmées.",
       "v": "v",
       "whatSNew": "Quoi de neuf",
       "selectedReleaseHighlights": "Points forts sélectionnés de la sortie.",
@@ -2683,6 +2751,8 @@
       "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à retirer : activé",
       "recentFailures": "{{formatted}} en échec dans les dernières 24 heures",
+      "region": "État de la suppression",
+      "failedToLoad": "L'état de la suppression n'a pas pu être lu.",
       "counts": {
         "queued": "{{formatted}} en file d'attente",
         "running": "{{formatted}} en cours",
@@ -2695,7 +2765,15 @@
         "cancelled": "{{formatted}} annulées"
       },
       "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
-      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})",
+      "listInactive": "La liste de blocage par défaut n'est pas active : rien n'est retiré tant qu'elle n'est pas de nouveau active.",
+      "givenUpRestarted_one": "La désinstallation automatique avait abandonné sur {{count}} appareil et y recommence.",
+      "givenUpRestarted_other": "La désinstallation automatique avait abandonné sur {{count}} appareils et y recommence.",
+      "keepRemovingNotEnforced": "Continuer à retirer : activé, mais l'application des règles est désactivée : rien n'est retiré",
+      "keepRemovingGaveUp_one": "Continuer à retirer : activé, abandon sur {{formatted}} appareil",
+      "keepRemovingGaveUp_other": "Continuer à retirer : activé, abandon sur {{formatted}} appareils",
+      "notKept": "« Continuer à retirer » n'est pas activé",
+      "keepRemovingInactive": "Continuer à retirer : activé, mais la liste de blocage par défaut n’est pas active, donc rien n’est retiré"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2729,8 +2807,7 @@
       "modeAllowlist": "liste d'autorisation",
       "modeBlocklist": "liste de blocage",
       "queuedNone": "Rien n'a été mis en file d'attente : les appareils de l'aperçu n'ont plus besoin d'assainissement ou en ont déjà un en attente.",
-      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente.",
-      "previewFailedWithReason": "Impossible de charger l'aperçu de l'assainissement : {{reason}}"
+      "queuedPartial": "Assainissement mis en file d'attente pour {{queued}} appareil(s) sur {{requested}} de l'aperçu ; les autres n'en ont plus besoin ou en ont déjà un en attente."
     },
     "builtinPackagesPanel": {
       "title": "Packages intégrés",
@@ -2775,7 +2852,7 @@
       "review": {
         "title": "Portée",
         "loading": "Vérification de la portée de cette demande…",
-        "failed": "Impossible de vérifier la portée de cette demande. Revenez en arrière et réessayez."
+        "failed": "Impossible de vérifier la portée de cette demande."
       },
       "outcome": {
         "title": "Demande de déploiement de flotte",
@@ -2898,18 +2975,22 @@
       "stopFailed": "Impossible d'arrêter la suppression",
       "summaryFailed": "Impossible de lire la progression de la suppression.",
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
-      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "allSkipped": "Tous les appareils ayant cette application ont été ignorés. Les raisons figurent ci-dessous."
     },
     "cancelDeployment": {
       "title": "Annuler {{name}}?",
-      "waiting_one": "{{count}} appareil n’a pas encore de résultat. Il sera affiché comme annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
-      "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
+      "waiting_one": "{{count}} appareil est encore en attente. Il est annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
+      "waiting_other": "{{count}} appareils sont encore en attente. Ils sont annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
       "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
       "confirm": "Annuler le déploiement",
       "keep": "Conserver le déploiement",
       "nothingEnded": "Rien n’a été annulé : le déploiement était déjà terminé.",
       "nothingAllStarted": "Rien n’a été annulé : toutes les installations restantes ont déjà commencé.",
-      "notKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
+      "notKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le déploiement a été annulé. Son état est relu.",
+      "running_one": "{{count}} appareil exécute déjà l’installation et n’est pas annulé.",
+      "running_other": "{{count}} appareils exécutent déjà l’installation et ne sont pas annulés.",
+      "nonePending": "Plus aucun appareil n’est en attente : il ne reste rien à annuler."
     },
     "switchOnPolicy": {
       "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
@@ -2928,11 +3009,28 @@
       "versionLimits": "Une version hors des limites de sa liste est considérée comme absente de la liste.",
       "approvesRequests": "Elle approuve automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste.",
       "deniesRequests": "Elle refuse automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste."
+    },
+    "installRefusal": {
+      "decommissioned": "L’appareil est mis hors service : rien ne lui a été envoyé.",
+      "quarantined": "L’appareil est en quarantaine : rien ne lui a été envoyé.",
+      "offline": "L’appareil était hors ligne : rien ne lui a été envoyé.",
+      "notFound": "L’appareil est introuvable : rien ne lui a été envoyé.",
+      "unassigned": "L’appareil n’est pas encore attribué à une organisation : rien ne lui a été envoyé.",
+      "tenantInactive": "L’organisation ou le partenaire de l’appareil n’est pas actif : rien ne lui a été envoyé.",
+      "trustDenied": "Le compte partenaire n’est pas autorisé à exécuter des commandes sur les appareils : rien n’a été envoyé à celui-ci.",
+      "deviceNotEligible": "L’appareil ne pouvait plus recevoir d’installation quand son tour est venu : rien ne lui a été envoyé.",
+      "movedOrganization": "L’appareil a été déplacé vers une autre organisation : rien ne lui a été envoyé.",
+      "requesterInactive": "L’utilisateur qui a créé le déploiement n’est plus actif : rien n’a été envoyé à l’appareil."
     }
   },
   "policyRecord": {
     "object": "politique de configuration",
     "changingState": "L’état de la politique est en cours de modification.",
     "unsavedKept": "Vos modifications non enregistrées sont conservées."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Impossible de lire la connexion Microsoft 365.",
+    "librariesFailed": "Impossible de lire les bibliothèques SharePoint.",
+    "label": "Bibliothèques SharePoint"
   }
 }

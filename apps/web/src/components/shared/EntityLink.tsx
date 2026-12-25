@@ -2,7 +2,7 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow';
+export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
@@ -14,11 +14,17 @@ const ENTITY_PATHS: Record<EntityKind, string> = {
   alert: '/alerts',
   policy: '/configuration-policies',
   flow: '/flows',
+  incident: '/incidents',
+  script: '/scripts',
+  notificationChannel: '/alerts/delivery',
 };
+
+/** Kinds without a record of their own: the link opens the page that lists and edits them. */
+const LISTED_ONLY: ReadonlySet<EntityKind> = new Set<EntityKind>(['notificationChannel']);
 
 /** Canonical record URL for an entity. `id` is encoded as a single path segment. */
 export function entityHref(kind: EntityKind, id: string, hash?: string): string {
-  const base = `${ENTITY_PATHS[kind]}/${encodeURIComponent(id)}`;
+  const base = LISTED_ONLY.has(kind) ? ENTITY_PATHS[kind] : `${ENTITY_PATHS[kind]}/${encodeURIComponent(id)}`;
   if (!hash) return base;
   return `${base}#${hash.startsWith('#') ? hash.slice(1) : hash}`;
 }
@@ -63,7 +69,8 @@ export interface EntityLinkProps {
 }
 
 /**
- * A quiet link to an org / site / device / ticket / alert / policy / flow record.
+ * A quiet link to an org / site / device / ticket / alert / policy / flow / script record,
+ * or to the page where a notification channel is set up.
  *
  * Safe inside any clickable row: it always stops propagation so the row
  * handler does not fire. Because React's stopPropagation also halts the native

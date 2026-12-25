@@ -112,3 +112,26 @@ describe('matchingAction', () => {
     }
   });
 });
+
+describe('maintenance skip rule', () => {
+  const compiled = () => compileDeviceListQuery(auth, undefined, query('agent'));
+
+  it('End maintenance takes a device whose lease runs, whatever its status column says, except a removed one', () => {
+    const { sql } = render(resolutionStatement(compiled(), DEVICE_BULK_ACTIONS['maintenance-off'], []));
+    expect(sql).toContain('"devices"."maintenance_until" > now()');
+    expect(sql).toContain("WHEN NOT matching.in_maintenance THEN 'status'");
+    expect(sql).toContain("matching.status = 'decommissioned'");
+  });
+
+  it('the preflight count applies the same rule', () => {
+    const { sql } = render(preflightStatement(compiled(), [{ limits: DEVICE_BULK_ACTIONS['maintenance-off'] }], []));
+    expect(sql).toContain("WHEN NOT matching.in_maintenance THEN 'status'");
+  });
+
+  it('no other action skips on the lease, Start maintenance included (it extends one)', () => {
+    for (const [id, limits] of Object.entries(DEVICE_BULK_ACTIONS)) {
+      if (id === 'maintenance-off') continue;
+      expect(render(preflightStatement(compiled(), [{ limits }], [])).sql, id).not.toContain('WHEN NOT matching.in_maintenance');
+    }
+  });
+});

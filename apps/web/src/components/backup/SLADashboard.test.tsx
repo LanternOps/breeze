@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SLADashboard from './SLADashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -22,6 +22,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('SLADashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'organizations', action: '*' }] } as never });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/sla/dashboard') {
@@ -47,6 +48,27 @@ describe('SLADashboard', () => {
 
     await screen.findByText('No SLA configurations defined.');
     expect(screen.getByText('No breach events recorded.')).toBeTruthy();
+  });
+
+  it.each([
+    ['the role may not write organizations', [{ resource: 'organizations', action: 'read' }], {}],
+    ['the server refuses a user limited to sites', [{ resource: 'organizations', action: '*' }], { canWrite: false }],
+  ])('offers no change of SLA rules when %s', async (_name, permissions, extra) => {
+    useAuthStore.setState({ user: { id: 'u', permissions } as never });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
+      ? { data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 45, rtoTargetMinutes: 99, isActive: true, targetDevices: ['a'], targetGroups: [] }], ...extra }
+      : { data: String(input).endsWith('dashboard') ? {} : [] }));
+    render(<SLADashboard />);
+    await screen.findByText('Gold');
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.getByTestId('sla-config-active')).toHaveTextContent('Active');
+  });
+
+  it('says once that access is missing, without Retry, when the reads are refused', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<SLADashboard />);
+    expect(await screen.findAllByText(/have permission/i)).toHaveLength(1);
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('renders alpha banner', async () => {

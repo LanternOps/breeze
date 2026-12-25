@@ -459,7 +459,7 @@
       "title": "Conformité aux correctifs",
       "installed": "Installé",
       "failed": "Échec",
-      "devicesCompliant": "{{compliant}} appareils sur {{total}} entièrement patchés",
+      "devicesCompliant": "{{compliant}} appareils analysés sur {{total}} entièrement patchés",
       "criticalPending": "{{count}} correctifs critiques en attente",
       "criticalPending_one": "{{count}} correctif critique en attente",
       "criticalPending_other": "{{count}} correctifs critiques en attente",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} appareils ont besoin de correctifs",
       "viewPendingDevices": "Voir les appareils avec des correctifs en attente",
       "viewFailedDevices": "Voir les appareils avec des correctifs échoués",
-      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques"
+      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques",
+      "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
+      "devicesNotScanned_one": "{{count}} appareil non analysé",
+      "devicesNotScanned_other": "{{count}} appareils non analysés"
     },
     "vuln": {
       "title": "Vulnérabilités",
@@ -531,8 +534,7 @@
         "filter": "Filtre avancé"
       },
       "allManaged": "Cible tous les appareils gérés",
-      "totalDevices": "{{count}} appareils au total",
-      "selectedDevices": "{{count}} dispositifs sélectionnés",
+      "selectedDevices": "{{count}} appareils sélectionnés",
       "searchDevices": "Rechercher des appareils...",
       "noDevices": "Aucun appareil trouvé",
       "selectedGroups": "{{count}} groupes sélectionnés",
@@ -544,7 +546,33 @@
       "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici.",
       "conditionRequired": "Ajoutez au moins une condition de filtre ou choisissez une autre cible.",
       "conditionIncompleteNext": "Complétez ou retirez la condition « {{field}} » avant de continuer.",
-      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant de continuer."
+      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou retirez le groupe avant de continuer.",
+      "selectedGroups_one": "{{count}} groupe sélectionné",
+      "selectedGroups_other": "{{count}} groupes sélectionnés",
+      "selectedDevices_one": "{{count}} appareil sélectionné",
+      "selectedDevices_other": "{{count}} appareils sélectionnés",
+      "count": {
+        "label": "Nombre d’appareils",
+        "loading": "Comptage des appareils…",
+        "devices_one": "{{count}} appareil",
+        "devices_other": "{{count}} appareils",
+        "inOrganizations_one": "{{devices}} dans {{count}} organisation",
+        "inOrganizations_other": "{{devices}} dans {{count}} organisations",
+        "atLeastOrganizations": "Au moins {{devices}}, dans les organisations que vous pouvez voir",
+        "atLeastSites": "Au moins {{devices}}, dans les sites que vous pouvez voir",
+        "failed": "Impossible de charger le nombre d’appareils",
+        "chooseOrganization": "Choisissez une organisation pour voir combien d’appareils sont atteints.",
+        "refusedFields": "Ce filtre n’atteint aucun appareil lors de l’exécution : {{fields}} est signalé par l’appareil lui-même, une exécution ne l’utilise donc pas.",
+        "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
+        "runReaches": "Une exécution lancée maintenant atteint :"
+      },
+      "groupsLoading": "Chargement des groupes d’appareils…",
+      "groupsFailed": "Impossible de charger les groupes d’appareils",
+      "ownerChange": {
+        "title": "Changer le propriétaire ?",
+        "message": "Les appareils, groupes d’appareils et sites choisis comme cible appartiennent au propriétaire actuel. Ils sont retirés et vous les choisissez à nouveau.",
+        "confirm": "Changer et retirer"
+      }
     },
     "preview": {
       "title": "Dispositifs de correspondance",
@@ -553,7 +581,9 @@
       "matchCount_one": "Correspondance de dispositifs",
       "matchCount_other": "Les dispositifs correspondent",
       "showing": "Affichage de {{shown}} sur {{total}}",
-      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage"
+      "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage",
+      "loadFailed": "Impossible de charger les appareils correspondants",
+      "finishCondition": "Terminez la condition ouverte pour voir les appareils correspondants"
     },
     "operators": {
       "equals": "est",
@@ -2080,6 +2110,7 @@
         },
         "title": "Feuille de temps",
         "selectTechnician": "Technicien sélectionné",
+        "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
         "previousWeek": "Semaine précédente",
         "weekOf": "Semaine de {{week}}",
@@ -2220,7 +2251,6 @@
         },
         "errors": {
           "fetchAssets": "Impossible de récupérer les ressources de surveillance",
-          "generic": "Une erreur s’est produite",
           "loadDetails": "Impossible de charger les détails de surveillance",
           "update": "Impossible de mettre à jour",
           "disableMonitoring": "Impossible de désactiver la surveillance",
@@ -2234,9 +2264,6 @@
         "everyInterval": "chaque {{interval}}",
         "lastPolled": "Dernier sondage {{time}}",
         "configureMonitoring": "Configurer la surveillance",
-        "pauseSnmpPolling": "Pause SNMP sondage",
-        "resumeSnmpPolling": "Reprendre l’interrogation SNMP",
-        "disableSnmpMonitoring": "Désactiver la surveillance SNMP",
         "needsOrgSelection": "Les actifs de surveillance réseau sont limités à une seule organisation.",
         "loadingAssets": "Chargement des moyens de surveillance...",
         "showingAllDiscoveredAssets": "Affichage de tous les actifs découverts",
@@ -2311,7 +2338,6 @@
         "yesDisable": "Oui, désactiver",
         "monitoringNotActive": "La surveillance n’est pas active pour cet actif.",
         "saving": "Enregistrement...",
-        "openSettings": "Paramètres…",
         "reachability": {
           "responding": "Répond",
           "notResponding": "Ne répond pas",
@@ -2583,8 +2609,6 @@
         "errors": {
           "fetchFailed": "Impossible de récupérer des incidents"
         },
-        "loading": "Incidents de chargement...",
-        "tryAgain": "Réessayer",
         "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
@@ -2593,7 +2617,6 @@
           "kindLabel": "Genre"
         },
         "emptyTitle": "Aucun incident trouvé",
-        "emptyFiltered": "Aucun incident ne correspond aux filtres actuels.",
         "emptyDescription": "Aucun incident suivi ni constat EDR n’a encore été enregistré.",
         "table": {
           "title": "Titre",
@@ -2624,13 +2647,9 @@
           "user": "Technicien",
           "system": "Système"
         },
-        "errors": {
-          "notFound": "Incident non trouvé",
-          "fetchFailed": "Impossible de charger l’incident"
-        },
-        "loading": "Incident de chargement...",
-        "backToIncidents": "← Retour aux incidents",
-        "tryAgain": "Réessayer",
+        "backToIncidents": "Retour aux incidents",
+        "severity": "Gravité",
+        "assignedTo": "Assigné à",
         "dates": {
           "detected": "Détecté",
           "contained": "Contenu",
@@ -2638,30 +2657,103 @@
           "closed": "Fermé"
         },
         "tabs": {
+          "overview": "Vue d’ensemble",
           "timeline": "Chronologie",
           "evidence": "Preuves"
         },
         "status": {
-          "detected": "détecté",
-          "analyzing": "analyse",
-          "contained": "contenu",
-          "recovering": "Récupération",
-          "closed": "fermé"
+          "detected": "Détecté",
+          "analyzing": "En analyse",
+          "contained": "Contenu",
+          "recovering": "En rétablissement",
+          "closed": "Fermé"
+        },
+        "classification": {
+          "malware": "Logiciel malveillant",
+          "ransomware": "Rançongiciel",
+          "phishing": "Hameçonnage",
+          "data_breach": "Violation de données",
+          "unauthorized_access": "Accès non autorisé",
+          "denial_of_service": "Déni de service",
+          "insider_threat": "Menace interne",
+          "other": "Autre"
+        },
+        "steps": {
+          "analyzing": "Commencer l’analyse",
+          "contained": "Marquer comme contenu",
+          "containedConfirm": "Cette étape consigne que l’incident est contenu et n’a aucun effet sur les appareils. Vous ne pourrez plus revenir à l’analyse ensuite.",
+          "recovering": "Commencer le rétablissement",
+          "done": "État passé à {{status}}",
+          "failed": "L’état n’a pas pu être changé"
+        },
+        "close": {
+          "action": "Fermer l’incident",
+          "notYet": "Un incident ne peut être fermé que lorsqu’il est contenu ou en rétablissement.",
+          "already": "Cet incident est déjà fermé.",
+          "summaryHelp": "Ce qui s’est passé et ce qui a été fait, en au moins 3 caractères. Ce texte remplace le résumé de l’incident.",
+          "lessons": "Ce qui a été appris (facultatif)",
+          "done": "Incident fermé",
+          "failed": "L’incident n’a pas pu être fermé"
+        },
+        "note": {
+          "action": "Ajouter une note",
+          "kind": "Note",
+          "help": "Elle figure dans la chronologie avec votre nom et ne peut pas être modifiée ensuite.",
+          "done": "Note ajoutée",
+          "failed": "La note n’a pas pu être ajoutée"
+        },
+        "maybeSaved": "Aucune réponse n’est arrivée : le texte a peut-être été enregistré malgré tout. Fermez cette boîte et consultez la chronologie avant de l’envoyer à nouveau. Le texte reste ici.",
+        "report": {
+          "action": "Rapport",
+          "title": "Rapport d’incident",
+          "classification": "Catégorie",
+          "generated": "Rapport créé le {{date}}",
+          "actions": "{{total}} au total, {{completed}} terminées, {{failed}} échouées, {{reversible}} réversibles",
+          "loadFailed": "Le rapport n’a pas pu être chargé",
+          "download": "Télécharger le rapport",
+          "copy": "Copier le rapport",
+          "copied": "Rapport copié",
+          "copyFailed": "Le rapport n’a pas pu être copié. Téléchargez-le plutôt."
         },
         "summary": "Résumé",
+        "lessonsLearned": "Ce qui a été appris",
         "timeline": {
-          "empty": "Pas encore d’entrées dans la chronologie."
+          "empty": "Pas encore d’entrées dans la chronologie.",
+          "statusChanged": "État passé de {{from}} à {{to}}"
         },
         "actions": {
           "empty": "Aucune action enregistrée.",
           "action": "Action",
           "by": "Par",
-          "when": "Quand"
+          "when": "Quand",
+          "reversed": "Annulée",
+          "reversedAt": "Annulée le {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Arrêter le processus",
+          "network_isolation": "Isolement réseau",
+          "account_disable": "Désactiver le compte",
+          "usb_block": "Bloquer les appareils USB"
+        },
+        "actionStatus": {
+          "pending": "En attente",
+          "in_progress": "En cours",
+          "completed": "Terminée",
+          "failed": "Échouée",
+          "cancelled": "Annulée"
         },
         "evidence": {
           "empty": "Aucune preuve recueillie.",
           "collectedBy": "Recueilli par",
-          "hash": "Hachch"
+          "hash": "Hachch",
+          "hashNotCopied": "Le hachage n’a pas pu être copié"
+        },
+        "evidenceType": {
+          "file": "Fichier",
+          "log": "Journal",
+          "screenshot": "Capture d’écran",
+          "memory": "Mémoire",
+          "network": "Réseau"
         },
         "affectedDevices": {
           "heading": "Appareils concernés que vous pouvez voir ({{total}})",
@@ -3105,6 +3197,9 @@
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
       "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la politique.",
+      "deviceLoading": "Chargement de l’état OneDrive…",
+      "deviceLoadFailed": "Impossible de charger l’état OneDrive",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",
@@ -3347,7 +3442,28 @@
       "failed_other": "{{formatted}} n’ont pas pu être modifiés",
       "unchanged": "{{formatted}} déjà configurés ainsi",
       "unchanged_one": "{{formatted}} déjà configuré ainsi",
-      "unchanged_other": "{{formatted}} déjà configurés ainsi"
+      "unchanged_other": "{{formatted}} déjà configurés ainsi",
+      "done": {
+        "deleted_one": "{{formatted}} supprimé",
+        "deleted_other": "{{formatted}} supprimés",
+        "enabled_one": "{{formatted}} activé",
+        "enabled_other": "{{formatted}} activés",
+        "disabled_one": "{{formatted}} désactivé",
+        "disabled_other": "{{formatted}} désactivés",
+        "moved_one": "{{formatted}} déplacé dans la catégorie",
+        "moved_other": "{{formatted}} déplacés dans la catégorie",
+        "deleted": "{{formatted}} supprimés",
+        "enabled": "{{formatted}} activés",
+        "disabled": "{{formatted}} désactivés",
+        "moved": "{{formatted}} déplacés dans la catégorie"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} sur {{total}} supprimés",
+        "enabled": "{{changed}} sur {{total}} activés",
+        "disabled": "{{changed}} sur {{total}} désactivés",
+        "moved": "{{changed}} sur {{total}} déplacés dans la catégorie"
+      },
+      "namesMore": "{{names}} et {{more}} de plus"
     }
   },
   "stateParts": {
@@ -3356,7 +3472,8 @@
       "title": "Impossible de charger ce contenu",
       "timeoutTitle": "Le chargement a pris trop de temps",
       "timeoutHint": "Réessayez dans un instant.",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
     },
     "noMatch": {
       "title": "Aucun résultat ne correspond",
@@ -3424,6 +3541,10 @@
       "gone": "{{action}} n'est plus disponible pour {{name}}.",
       "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
     },
+    "incidentObject": "incident de sécurité",
     "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
   }
 }

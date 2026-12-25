@@ -1,5 +1,6 @@
 import { useMemo, useState, type MouseEvent } from 'react';
 import { Pencil, Trash2, Play, ToggleLeft, ToggleRight } from 'lucide-react';
+import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -66,8 +67,8 @@ type WebhookListProps = {
 };
 
 const statusStyles: Record<DisplayStatus, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  disabled: 'bg-muted text-muted-foreground'
+  active: CHIP_TONE.success,
+  disabled: CHIP_TONE.neutral
 };
 
 const getStatus = (webhook: Webhook): DisplayStatus => (isWebhookActive(webhook) ? 'active' : 'disabled');
@@ -294,10 +295,10 @@ export default function WebhookList({
                         <p className="text-sm text-muted-foreground">{formatTimestamp(lastTriggered, timezone, t)}</p>
                         {(webhook.successCount != null || webhook.failureCount != null) && (
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                            <span className="inline-flex items-center rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink">
                               {t('longTail.webhooks.WebhookList.successCount', { count: webhook.successCount ?? 0 })}
                             </span>
-                            <span className="inline-flex items-center rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                            <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive-ink">
                               {t('longTail.webhooks.WebhookList.failedCount', { count: webhook.failureCount ?? 0 })}
                             </span>
                           </div>

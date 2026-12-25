@@ -120,7 +120,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     const remediate = vi.mocked(api.remediateVuln).mockResolvedValue({ scheduled: 2, installs: 2, alreadyQueued: [], skipped: [] });
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
-    await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b']));
+    await waitFor(() => expect(remediate).toHaveBeenCalledWith(['a', 'b'], undefined));
   });
 
   it('disables Remediate all when the group has no patch-ready findings', async () => {
@@ -135,7 +135,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('remediate-a'));
-    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a']));
+    await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['a'], undefined));
   });
 
   it('shows the empty state when the device has no findings', async () => {
@@ -155,7 +155,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     // Wait for initial load
     await screen.findByTestId('device-vulnerabilities-empty');
-    expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'open' });
+    expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'open' }, undefined);
 
     // Change filter to "accepted"
     fireEvent.change(screen.getByTestId('vulnerability-device-status-filter'), {
@@ -163,7 +163,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'accepted' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'accepted' }, undefined),
     );
   });
 
@@ -177,7 +177,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'all' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'all' }, undefined),
     );
   });
 
@@ -192,7 +192,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(reopenBtn).toBeInTheDocument();
 
     fireEvent.click(reopenBtn);
-    await waitFor(() => expect(api.reopenVuln).toHaveBeenCalledWith('acc1'));
+    await waitFor(() => expect(api.reopenVuln).toHaveBeenCalledWith('acc1', undefined));
   });
 
   it('does not show Remediate/Accept/Mitigate buttons for accepted findings', async () => {
@@ -263,7 +263,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     });
 
     await waitFor(() =>
-      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'patched' }),
+      expect(api.fetchDeviceSoftwareGroups).toHaveBeenCalledWith('d1', { status: 'patched' }, undefined),
     );
   });
 

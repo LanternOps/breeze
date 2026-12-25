@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionHistory from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -40,10 +41,96 @@ const answer = (rows: unknown[], total = rows.length, stats: Record<string, unkn
 const lastQuery = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchMock.mockReset();
   claims.scope = 'organization';
 });
 afterEach(() => vi.useRealTimers());
+
+describe('SessionHistory in the address', () => {
+  afterEach(() => { window.location.hash = ''; });
+
+  it('opens a link with its filters and page, in one request', async () => {
+    window.location.hash = '#q=desk&page=2&type=desktop&date=week';
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(lastQuery())).toMatchObject({ search: 'desk', page: '2', type: 'desktop', startDate: expect.any(String) });
+    expect(screen.getByRole('searchbox')).toHaveValue('desk');
+  });
+
+  it('writes filters and page, and starts at page 1 after another filter', async () => {
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.click(screen.getByTestId('session-history-pager-next'));
+    await waitFor(() => expect(window.location.hash).toBe('#page=2'));
+    fireEvent.change(screen.getByLabelText('Session type'), { target: { value: 'terminal' } });
+    await waitFor(() => expect(window.location.hash).toBe('#type=terminal'));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+  });
+
+  it('shows the user a link filters by, who can be the only one in the list', async () => {
+    claims.scope = 'system';
+    window.location.hash = '#user=0a1b2c3d-0000-4000-8000-000000000001';
+    fetchMock.mockImplementation(async () => answer([row('a', { userId: '0a1b2c3d-0000-4000-8000-000000000001' })]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(lastQuery().get('userId')).toBe('0a1b2c3d-0000-4000-8000-000000000001');
+    const select = screen.getByLabelText('User');
+    expect(select).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+    fireEvent.change(select, { target: { value: 'all' } });
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
+  it('ignores what no filter has', async () => {
+    window.location.hash = '#type=nonsense&date=soon&page=x';
+    fetchMock.mockImplementation(async () => answer([row('a')]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(Object.fromEntries(lastQuery())).toEqual({ limit: '25', page: '1' });
+  });
+
+  it('gives no duration without a session', async () => {
+    fetchMock.mockImplementation(async () => answer([], 0, { totalDurationSeconds: 0, avgDurationSeconds: 0 }));
+    render(<SessionHistory />);
+    const stats = await screen.findByTestId('session-stats');
+    expect(stats).not.toHaveTextContent('<1s');
+    expect(stats).toHaveTextContent('Total Duration-');
+  });
+});
+
+describe('SessionHistory and the organization in the header', () => {
+  it('reads the list again from its first page when another organization is chosen', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a' });
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('2'));
+
+    fetchMock.mockImplementation(async () => answer([row('b')]));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    await screen.findByText('host-b');
+    expect(lastQuery().get('page')).toBe('1');
+    expect(screen.queryByText('host-a')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps the page of a link when the first organization arrives after the page', async () => {
+    window.location.hash = '#page=2&type=desktop';
+    useOrgStore.setState({ currentOrgId: null });
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await screen.findByText('host-a');
+    expect(Object.fromEntries(lastQuery())).toMatchObject({ type: 'desktop', page: '2' });
+    expect(window.location.hash).toBe('#page=2&type=desktop');
+  });
+});
 
 describe('SessionHistory when the sessions cannot be read', () => {
   it.each([

@@ -46,6 +46,7 @@ import type { CommandResultAfterCommit, CommandResultHandler } from './commandRe
 import { applyOutcomeToPatchStatus, type PatchRowStatus } from './patchOutcomes/statusRule';
 import { isPatchOutcome } from './patchOutcomes/outcomeVocabulary';
 import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
+import { patchesLeftOutByDecision, type PatchLeftOutReason } from './patchDecisionLeftOut';
 
 /**
  * Anything that can run the finalizer's statements: the ambient `db`, or a
@@ -277,6 +278,12 @@ export type FinalizePatchJobDeviceInput = {
   patchJobId: string;
   deviceId: string;
   commandId: string;
+  /**
+   * The command's stored payload, null when its row is gone. It says which
+   * patches a claim left out for a later decision (patchDecisionLeftOut.ts);
+   * without it a patch the agent never got would take the install's outcome.
+   */
+  commandPayload: unknown;
   terminal: PatchDeviceTerminal;
   completedAt: Date;
   /** Which door is calling — see `PatchFinalizeSource`. */
@@ -467,16 +474,34 @@ async function applyDeviceTransition(
   // come back out of `devices_queued`.
   const wasQueued = active.some((row) => row.status === 'queued');
 
-  const context =
+  const loaded =
     source.kind === 'synchronous'
       ? source.context
       : await loadDeviceContext(executor, patchJobId, active, terminal);
-  if (!context) {
+  if (!loaded) {
     // No job row: the job was hard-deleted under us. Nothing to count.
     return { applied: false, reboot: null, failureAlert: null };
   }
 
-  const writes = buildRowWrites(terminal, context, active);
+  // A patch a claim left out of the command keeps its own reason, whatever became
+  // of the install. The claim closed its row already when there was one; a row
+  // written since (the hand-off of a running install) or not yet (the job's own
+  // task) is closed here.
+  const leftOut = patchesLeftOutByDecision(input.commandPayload);
+  const wasLeftOut = (patchId: string | null) => patchId !== null && leftOut.has(patchId);
+  const leftOutRows = [...leftOut].filter(([patchId]) =>
+    active.some((row) => row.patchId === patchId)
+    || (source.kind === 'synchronous' && !existing.some((row) => row.patchId === patchId)),
+  ).map(([patchId, reason]) => leftOutRow(patchId, reason));
+  const context = { ...loaded, approvedPatches: loaded.approvedPatches.filter((p) => !wasLeftOut(p.patchId)) };
+
+  const writes = buildRowWrites(
+    terminal,
+    context,
+    active.filter((row) => !wasLeftOut(row.patchId)),
+    leftOut.size > 0,
+  );
+  writes.rows.push(...leftOutRows);
 
   const written = await applyRowWrites(executor, patchJobId, deviceId, active, writes.rows, completedAt);
 
@@ -609,10 +634,16 @@ async function loadDeviceContext(
   };
 }
 
+function leftOutRow(patchId: string, reason: PatchLeftOutReason): RowWrite {
+  return { patchId, status: 'skipped', exitCode: null, output: null, errorMessage: reason, rebootRequired: false };
+}
+
+/** `othersRecorded`: the device has rows for patches left out, so it needs no summary row when nothing else is left. */
 function buildRowWrites(
   terminal: PatchDeviceTerminal,
   context: PatchDeviceContext,
   active: ExistingResultRow[],
+  othersRecorded: boolean,
 ): {
   rows: RowWrite[];
   countsAsCompleted: boolean;
@@ -646,7 +677,9 @@ function buildRowWrites(
               patchId: p.patchId,
               rebootRequired: p.requiresReboot,
             }))
-          : [{ patchId: null, rebootRequired: false }];
+          : othersRecorded
+            ? []
+            : [{ patchId: null, rebootRequired: false }];
 
     return {
       rows: targets.map((t) => ({
@@ -999,6 +1032,38 @@ export function patchJobIdFromPayload(payload: unknown): string | null {
 }
 
 /**
+ * A claim delivers an install without some of its patches: their waiting result
+ * rows are `skipped` with the reason, in the claim's transaction. The device
+ * itself still waits for the rest, so no counter moves here; the terminal that
+ * closes the device does that. No rows (the job's own task has yet to write
+ * them): the finalizer reads the same record from the command.
+ */
+export async function recordPatchesLeftOutByDecision(params: {
+  deviceId: string;
+  payload: Readonly<Record<string, unknown>>;
+  completedAt: Date;
+  executor: PatchFinalizerExecutor;
+}): Promise<void> {
+  const patchJobId = patchJobIdFromPayload(params.payload);
+  if (!patchJobId) return;
+  const byReason = new Map<PatchLeftOutReason, string[]>();
+  for (const [patchId, reason] of patchesLeftOutByDecision(params.payload)) {
+    byReason.set(reason, [...(byReason.get(reason) ?? []), patchId]);
+  }
+  for (const [reason, patchIds] of byReason) {
+    await params.executor
+      .update(patchJobResults)
+      .set({ status: 'skipped', completedAt: params.completedAt, errorMessage: reason, rebootRequired: false })
+      .where(and(
+        eq(patchJobResults.jobId, patchJobId),
+        eq(patchJobResults.deviceId, params.deviceId),
+        inArray(patchJobResults.patchId, patchIds),
+        inArray(patchJobResults.status, [...NON_TERMINAL_RESULT_STATUSES]),
+      ));
+  }
+}
+
+/**
  * Finalise the patch device that owns `commandId`.
  *
  * The reaper and the cancel propagator hold a command, not a device: neither
@@ -1034,6 +1099,7 @@ export async function finalizePatchDeviceForCommand(params: {
     patchJobId,
     deviceId: row.deviceId,
     commandId: params.commandId,
+    commandPayload: params.payload,
     terminal: params.terminal,
     completedAt: params.completedAt,
     source: { kind: 'deferred' },
@@ -1065,6 +1131,7 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     patchJobId,
     deviceId: resolvedDeviceId,
     commandId,
+    commandPayload: command.payload,
     terminal: {
       kind: 'result',
       commandResult: {

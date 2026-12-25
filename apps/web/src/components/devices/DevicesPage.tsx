@@ -51,6 +51,7 @@ import {
 } from './list/DeviceListView';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
+import { useShowRemovedDevices } from './list/removedDevices';
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
@@ -69,7 +70,12 @@ import {
 import ChangeSiteModal from './ChangeSiteModal';
 import { useDeviceConnect } from '../remote/useDeviceConnect';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
+import { purgeSkipReason } from './purgeSkipReason';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { readBody } from '../shared/states/useRead';
+import { StateRegion } from '../shared/states/StateRegion';
 import { asList } from '@/lib/asList';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -86,6 +92,10 @@ const VIEW_HASH_KEY = 'view';
 function viewModeInHash(hash: string): ViewMode {
   return parseHashGrammar(hash, DEVICES_DIALOG_TOKENS).params[VIEW_HASH_KEY]?.[0] === 'grid' ? 'grid' : 'list';
 }
+
+/** What the filter bar's pickers offer. */
+const SUPPORT_PARTS = ['orgs', 'sites', 'groups'] as const;
+type SupportPart = (typeof SUPPORT_PARTS)[number];
 
 type Org = {
   id: string;
@@ -445,6 +455,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   // A pinned or hosted list draws at once; its pickers fill in when their reads land.
   const [loading, setLoading] = useState(!pinnedOrgId && !hosted);
+  // Which of the filter bar's choices could not be read, and why.
+  const [supportFailures, setSupportFailures] = useState<ReadonlyMap<SupportPart, LoadError>>(() => new Map());
+  const supportSignal = useRef<AbortSignal | null>(null);
   // Inside another page the hash is the host's and there is no toggle: always the list.
   const [viewMode, setViewMode] = useHashState<ViewMode>('list', (h) => (inHost ? 'list' : viewModeInHash(h)));
   const chooseViewMode = (mode: ViewMode) => {
@@ -512,6 +525,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // this time" box. It lives in the pending object, so every opening (a new
   // object) starts unticked and the answer cannot reach another command.
   const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[]; skipBitLockerSuspend?: boolean } | null>(null);
+  // Which ticked devices the pending bulk Lock leaves out, and why.
+  const [lockSkippedNote, setLockSkippedNote] = useState<string | null>(null);
   // #3698: single-device destructive actions from the row kebab. The device
   // DETAIL page has always confirmed these (DeviceActions.tsx); the list did
   // not, so whether rebooting a production box asked "are you sure?" depended
@@ -600,38 +615,35 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
    * toolbar and Agent Version column need: organizations, sites and groups
    * (without memberships). The rows themselves are the list's own reads.
    */
-  const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
-    try {
-      const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
-        // A pinned list names its one organization itself.
-        pinnedOrgId ? null : fetchWithAuth('/orgs', { signal }),
-        fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit }).catch((err) => {
-          if (err instanceof Error && err.name === 'AbortError') throw err;
-          console.warn('Failed to fetch sites:', err);
-          return [] as Site[];
-        }),
-        fetchWithAuth('/device-groups', { signal, ...pinnedReadInit }).catch((err) => {
-          if (err instanceof Error && err.name === 'AbortError') throw err;
-          console.warn('Failed to fetch device groups:', err);
-          return null;
-        }),
-      ]);
-      let orgsList: Org[] = [];
-      if (!orgsResponse) orgsList = pinnedOrgId ? [{ id: pinnedOrgId, name: pinnedOrgName }] : [];
-      else if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
-      else console.warn('Failed to fetch orgs:', orgsResponse.status);
-      let groupsList: DeviceGroup[] = [];
-      if (groupsResponse?.ok) {
-        const groupsData = await groupsResponse.json();
-        groupsList = groupsData.data ?? groupsData.groups ?? [];
-      } else if (groupsResponse) {
-        console.warn('Failed to fetch device groups:', groupsResponse.status);
+  const fetchListV2Support = useCallback(async (signal: AbortSignal, parts: readonly SupportPart[] = SUPPORT_PARTS) => {
+    const failures = new Map<SupportPart, LoadError>();
+    // Null for a part that is not asked for; a part that fails has no choices and is named at the filter bar.
+    const read = async <T,>(part: SupportPart, load: () => Promise<T[]>): Promise<T[] | null> => {
+      if (!parts.includes(part)) return null;
+      try {
+        return await load();
+      } catch (err) {
+        const failure = signal.aborted ? null : loadErrorFromThrown(err);
+        if (failure) failures.set(part, failure);
+        return [];
       }
+    };
+    try {
+      const [orgsList, sitesList, groupsList] = await Promise.all([
+        // A pinned list names its one organization itself.
+        read<Org>('orgs', async () => pinnedOrgId
+          ? [{ id: pinnedOrgId, name: pinnedOrgName }]
+          : asList(await readBody(await fetchWithAuth('/orgs', { signal })), 'orgs')),
+        read<Site>('sites', () => fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit })),
+        read<DeviceGroup>('groups', async () =>
+          asList(await readBody(await fetchWithAuth('/device-groups', { signal, ...pinnedReadInit })), 'groups')),
+      ]);
       if (signal.aborted) return;
-      setOrgs(orgsList);
-      setSites(sitesResult);
-      setDeviceGroups(groupsList);
-      const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
+      if (orgsList) setOrgs(orgsList);
+      if (sitesList) setSites(sitesList);
+      if (groupsList) setDeviceGroups(groupsList);
+      setSupportFailures((prev) => new Map([...[...prev].filter(([part]) => !parts.includes(part)), ...failures]));
+      const orgIdsForVersions = [...new Set((orgsList ?? []).map((o) => o.id))];
       if (orgIdsForVersions.length > 0) {
         const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal, ...pinnedReadInit });
         const data = res.ok ? (await res.json())?.data : null;
@@ -639,8 +651,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
-      // The list still loads; only the toolbar's value pickers and the version tint go without.
-      console.warn('Failed to load the device list filter options:', err);
+      // The list still loads; only the version tint goes without.
+      console.warn('Failed to load the agent version targets:', err);
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -665,6 +677,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // via orgScopeKey, which re-runs this effect.
     if (orgScopeResolving || orgContextFailed) return;
     const controller = new AbortController();
+    supportSignal.current = controller.signal;
+    // What failed for another scope says nothing about this one.
+    setSupportFailures((prev) => (prev.size === 0 ? prev : new Map()));
     void fetchListV2Support(controller.signal);
     return () => controller.abort();
   }, [fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey]);
@@ -1310,11 +1325,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         });
         return;
       }
-      if (skippedCount > 0) {
-        showToast({
-          type: 'warning',
-          message: t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) }),
-        });
+      const skippedNote = skippedCount > 0
+        ? t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) })
+        : null;
+      // Also said in the confirm, which covers the toast.
+      setLockSkippedNote(skippedNote);
+      if (skippedNote) {
+        showToast({ type: 'warning', message: skippedNote });
       }
       selectedDevices = eligible;
     }
@@ -1721,7 +1738,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         .map(([code, count]) =>
           code === 'UNINSTALL_NOT_CONFIRMED'
             ? t('devicesPage.toasts.bulkPurgeSkipUninstallNotConfirmed', { count })
-            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, code }),
+            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, reason: purgeSkipReason(code) }),
         )
         .join(' '),
     [t],
@@ -1961,6 +1978,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
   const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
+  const showRemoved = useShowRemovedDevices({ hashPrefix: pinned?.list.hashPrefix, enabled: !hosted, testId: 'devices-page-show-removed' });
   // Offline boot profiles fold out of sight only where the earlier list
   // folded them: this page and an organization's Devices list (#14464), and a
   // site's (#14516), both pinned lists.
@@ -1972,7 +1990,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       label={t('devicesPage.moreActions')}
       testId="devices-page-more"
       triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-muted"
-      items={[collapseLinkedItem]}
+      items={[showRemoved.item, collapseLinkedItem]}
     />
   ) : undefined;
   const viewToggle = (
@@ -2109,6 +2127,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // asked the restart's BitLocker question (#13204).
     await runBulkAction(gatingActionId(id), targets, bitLockerChoice ? { bitLockerChoice } : undefined);
   };
+  const partsWith = (denied: boolean) =>
+    SUPPORT_PARTS.filter((part) => {
+      const failure = supportFailures.get(part);
+      return failure !== undefined && (failure.kind === 'forbidden') === denied;
+    });
+  const failedParts = partsWith(false);
+  const deniedParts = partsWith(true);
+  const partNames = (parts: readonly SupportPart[]) =>
+    parts.map((part) => t(/* i18n-dynamic */ `devicesPage.filterChoices.${part}`)).join(', ');
   const headingScope =
     orgScope.status !== 'resolved'
       ? null
@@ -2246,7 +2273,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               label={t('devicesPage.moreActions')}
               testId="devices-page-more"
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
-              items={[collapseLinkedItem]}
+              items={[showRemoved.item, collapseLinkedItem]}
             />
           </div>
         )}
@@ -2263,6 +2290,21 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         </div>
       )}
 
+      <StateRegion label={t('devicesPage.title')} className="space-y-6">
+      {!listV2Denied && failedParts.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('devicesPage.filterChoices.failed', { names: partNames(failedParts) })}
+          onRetry={() => (supportSignal.current ? fetchListV2Support(supportSignal.current, failedParts) : undefined)}
+          testId="devices-filter-choices-failed"
+          retryTestId="devices-filter-choices-retry"
+        />
+      )}
+      {!listV2Denied && deniedParts.length > 0 && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="devices-filter-choices-denied">
+          {t('devicesPage.filterChoices.denied', { names: partNames(deniedParts) })}
+        </p>
+      )}
       <DeviceListView
         context={listV2Context}
         handlers={listV2Handlers}
@@ -2272,6 +2314,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
+        includeDecommissioned={showRemoved.shown}
         multibootGroups={multibootGroups}
         toolbarEnd={inHost ? pinnedListMenu : viewToggle}
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
@@ -2311,6 +2354,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         {...pinned?.list}
         {...hostedListProps(hosted)}
       />
+      </StateRegion>
 
       {!inHost && <AddDeviceModal isOpen={showAddDevice} initialSiteId={addDeviceSiteId} onClose={() => {
         setShowAddDevice(false);
@@ -2459,7 +2503,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               })}
             isLoading={actionInProgress}
           >
-            {bitLockerBoxVisible ? (
+            {action === 'lock' && lockSkippedNote ? (
+              <p className="text-sm text-muted-foreground" data-testid="confirm-bulk-command-skipped">{lockSkippedNote}</p>
+            ) : bitLockerBoxVisible ? (
               <RestartBitLockerChoiceBox
                 visible
                 checked={pendingBulkCommand.skipBitLockerSuspend === true}

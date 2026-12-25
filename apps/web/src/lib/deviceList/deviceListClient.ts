@@ -17,6 +17,7 @@ export type DeviceListContext = { scope: 'all'; orgId?: null } | { scope: 'org';
 
 export interface DeviceListQueryOptions {
   preset?: FilterConditionGroup | null;
+  /** Add removed devices. A filter that names their status asks for them without it. */
   includeDecommissioned?: boolean;
   siteIds?: string[];
   /**
@@ -56,6 +57,18 @@ export function combinePresetFilter(
   return undefined;
 }
 
+/** Whether a condition asks for the removed status (is, in), at any depth. An exclusion does not. */
+function namesRemovedStatus(group: FilterConditionGroup): boolean {
+  return group.conditions.some((condition) => {
+    if ('conditions' in condition) return namesRemovedStatus(condition);
+    if (condition.field !== 'status') return false;
+    if (condition.operator !== 'equals' && condition.operator !== 'in') return false;
+    // The API reads a one-item list where one value is expected as that value.
+    const values: unknown[] = Array.isArray(condition.value) ? condition.value : [condition.value];
+    return values.includes('decommissioned');
+  });
+}
+
 export function toDeviceListQuery(
   state: ListQueryState,
   ctx: DeviceListContext,
@@ -84,7 +97,7 @@ export function toDeviceListQuery(
     query.sort = { key: state.sort.key, dir: state.sort.dir };
   }
   if (state.includeTotal === false) query.includeTotal = false;
-  if (opts.includeDecommissioned) query.includeDecommissioned = true;
+  if (opts.includeDecommissioned || (filter && namesRemovedStatus(filter))) query.includeDecommissioned = true;
   if (opts.include?.length) query.include = opts.include;
 
   const fields: NonNullable<DeviceListQuery['fields']> = [];

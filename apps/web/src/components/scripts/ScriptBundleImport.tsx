@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2, Upload, X
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
@@ -270,8 +270,8 @@ export function ScriptBundleImportModal({
   // partner scope only for users with the partner-wide capability (absent =
   // capable; the server enforces regardless).
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const showPartnerWide = jwtScope === 'partner' && !!jwtPartnerId && canManagePartnerWide;
+  const jwt = useJwtClaims();
+  const showPartnerWide = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId && canManagePartnerWide;
   const currentOrgId = useOrgStore(s => s.currentOrgId);
 
   if (!isOpen) return null;

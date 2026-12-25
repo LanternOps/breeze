@@ -2340,7 +2340,7 @@ async function cascadeDeleteOrgInternal(
   // Compute the FK-safe order from the actual catalog. If a cycle is
   // detected we throw and abort BEFORE deleting anything.
   const order = await topologicalCascadeOrder();
-  assertAssignmentClearsFollowSnapshots(order);
+  assertHoldInputsFollowSnapshots(order);
 
   // 0. Fence the org's backup storage BEFORE the first destructive step.
   //    Erasure deletes backup rows but never backup OBJECTS — deleting backup
@@ -2659,7 +2659,9 @@ async function cascadeDeleteOrgInternal(
     // Held shell: the evidence the hold retains, and the shell's own row.
     if (retainedTables.has(table)) continue;
     const assignmentClear = CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS[table];
+    const linkClear = FEATURE_LINK_CLEARS[table];
     let assignmentsCleared = 0;
+    let linksCleared = 0;
     try {
       if (table === 'ai_run_workspaces') {
         const pending = await countOrgSandboxesPendingDestroy(orgId);
@@ -2712,6 +2714,8 @@ async function cascadeDeleteOrgInternal(
             if (assignmentClear) {
               assignmentsCleared = extractRowCount(await dbModule.db.execute(assignmentClear(orgId)));
             }
+            // Same rule: the links that name these rows go with them (FEATURE_LINK_CLEARS).
+            if (linkClear) linksCleared = extractRowCount(await dbModule.db.execute(linkClear(orgId)));
             if (table === 'device_network_isolations' || table === 'devices' || table === 'organizations') {
               await assertIsolationErasureSafe(orgId);
             }
@@ -2724,6 +2728,11 @@ async function cascadeDeleteOrgInternal(
         stats.tablesDeleted.config_policy_assignments =
           (stats.tablesDeleted.config_policy_assignments ?? 0) + assignmentsCleared;
         stats.totalRowsDeleted += assignmentsCleared;
+      }
+      if (linksCleared > 0) {
+        stats.tablesDeleted.config_policy_feature_links =
+          (stats.tablesDeleted.config_policy_feature_links ?? 0) + linksCleared;
+        stats.totalRowsDeleted += linksCleared;
       }
       await __tenantCascadeTestHooks.afterTableStep?.(table, orgId);
     } catch (err) {
@@ -2955,18 +2964,63 @@ const CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS: Readonly<Record<string, (orgId: st
   });
 
 /**
- * Fail closed if the computed walk order would delete an assignment target
- * (and so its assignments) before `backup_snapshots`, where the legal-hold
- * re-check runs. Checked before anything is deleted.
+ * config_policy_feature_links rows that name what a walk step deletes, keyed
+ * by that step's table.
+ *
+ * A link has no org_id: it goes with its policy at the `configuration_policies`
+ * step (config_policy_id is ON DELETE CASCADE). Its `feature_policy_id` names a
+ * library policy, a backup profile or (older links) a backup destination, with
+ * no FK the walk order could follow, and triggers check that reference whenever
+ * the named row goes (23503/23514). A table that the walk reaches before
+ * `configuration_policies` therefore stopped the erasure, every time. Clearing
+ * the links in the SAME transaction as the DELETE keeps every trigger as it is
+ * and makes the walk independent of where such a table lands in the order.
+ *
+ * `config_policy_backup_settings` repeats what its backup link names, and the
+ * two must agree at every commit, so that step takes every backup link of the
+ * org's policies; the settings rows go with them (ON DELETE CASCADE).
+ * `backup_profiles` and `backup_configs` come after it (FK order), so their
+ * links are gone by then. The backup legal-hold check reads backup links: that
+ * step runs after `backup_snapshots`, and cascadeDeleteOrg refuses to walk an
+ * order where it does not. The library tables may run before
+ * it; no backup link names them.
+ *
+ * Only links of this org's own policies are cleared. A link of anyone else's
+ * policy that named one of these rows would be a cross-tenant reference: the
+ * trigger still refuses that delete.
  */
-function assertAssignmentClearsFollowSnapshots(order: ReadonlyArray<string>): void {
+/** Exported for the test that compares it with the live triggers. */
+export const FEATURE_LINK_LIBRARY_TABLES = [
+  'alert_rules', 'automation_policies', 'maintenance_windows', 'peripheral_policies',
+  'security_policies', 'sensitive_data_policies', 'software_policies',
+] as const;
+const FEATURE_LINK_CLEARS: Readonly<Record<string, (orgId: string) => ReturnType<typeof sql>>> = Object.freeze({
+  config_policy_backup_settings: (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_type = 'backup'
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `,
+  ...Object.fromEntries(FEATURE_LINK_LIBRARY_TABLES.map((table) => [table, (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_policy_id IN (SELECT id FROM ${sql.identifier(table)} WHERE org_id = ${orgId}::uuid)
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `])),
+});
+
+/**
+ * Fail closed if the computed walk order would delete an assignment target
+ * (and so its assignments) or the backup settings (and so their links) before
+ * `backup_snapshots`, where the legal-hold re-check runs. Checked before
+ * anything is deleted.
+ */
+function assertHoldInputsFollowSnapshots(order: ReadonlyArray<string>): void {
   const snapshotsAt = order.indexOf('backup_snapshots');
-  const early = Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS)
+  const early = [...Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS), 'config_policy_backup_settings']
     .filter((table) => order.includes(table) && (snapshotsAt < 0 || order.indexOf(table) < snapshotsAt));
   if (early.length > 0) {
     throw new Error(
       `[tenantCascade] cascade order deletes ${early.join(', ')} before backup_snapshots; `
-      + 'their config_policy_assignments feed the legal-hold re-check, refusing to erase',
+      + 'their configuration policy rows feed the legal-hold re-check, refusing to erase',
     );
   }
 }
@@ -3244,6 +3298,16 @@ export async function cascadeDeletePartner(
         DELETE FROM config_policy_assignments
         WHERE level = 'device_group'
           AND target_id IN (SELECT id FROM device_groups WHERE partner_id = ${partnerId})
+      `,
+    },
+    // The partner's own policies: their links name rows the sweep deletes table
+    // by table, and triggers refuse that while the link is there (the org-axis
+    // twin is FEATURE_LINK_CLEARS). Partner-owned policies go below anyway.
+    {
+      table: 'config_policy_feature_links',
+      clearSql: sql`
+        DELETE FROM config_policy_feature_links
+        WHERE config_policy_id IN (SELECT id FROM configuration_policies WHERE partner_id = ${partnerId})
       `,
     },
     {

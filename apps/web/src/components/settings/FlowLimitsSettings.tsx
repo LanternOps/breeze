@@ -3,15 +3,26 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { FLOW_LIMIT_KEYS, type FlowLimitKey, type FlowLimitsUpdate, type FlowLimitsViewDto } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
+import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { FlowsUnavailable } from '../flows/FlowsUnavailable';
 import { getFlowLimits, saveFlowLimits } from '../flows/api';
+import { useUnsavedForms } from './unsavedForms';
 
 type Drafts = Record<FlowLimitKey, string>;
 type FieldErrors = Partial<Record<FlowLimitKey, string>>;
 
 const PARTNER = '__partner__';
+
+/** The chosen level is `#org=<id>`; no such part means the partner default. */
+const levelFromHash = (hash: string): string | undefined => new URLSearchParams(hash).get('org') || undefined;
 
 function draftsFrom(view: FlowLimitsViewDto): Drafts {
   const out = {} as Drafts;
@@ -29,13 +40,18 @@ function draftsFrom(view: FlowLimitsViewDto): Drafts {
  * The server re-checks the ceiling (`limit_above_partner_ceiling`).
  */
 export default function FlowLimitsSettings() {
+  usePageHistory();
   const { t, i18n } = useTranslation('flows');
   const { enabled } = useFlowsGate();
   const orgs = useOrgStore((s) => s.organizations) as Array<{ id: string; name: string }>;
   const [partnerLevel, setPartnerLevel] = useState<boolean | null>(null);
-  const [selected, setSelected] = useState<string>(PARTNER);
+  const [chosen, setChosen] = useHashState<string>(PARTNER, levelFromHash);
+  // An organization that is not (or no longer) in the list cannot be shown in
+  // the picker, so an old link falls back to the partner default.
+  const selected = chosen === PARTNER || !orgs?.length || orgs.some((o) => o.id === chosen) ? chosen : PARTNER;
   const [view, setView] = useState<FlowLimitsViewDto | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
@@ -48,26 +64,28 @@ export default function FlowLimitsSettings() {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    setLoadFailed(false);
+    setLoadError(null);
     setView(null);
     getFlowLimits(selected === PARTNER ? undefined : selected)
       .then((v) => {
+        // The server decides the caller's level: a read that names no org gives
+        // a partner caller the partner default, and an org caller its own org.
+        // True of a superseded read too: with an org in the hash, the first
+        // read is the only one that names none.
+        if (selected === PARTNER) setPartnerLevel(v.level === 'partner');
         if (cancelled) return;
-        // The server decides the caller's level: a partner caller's first read
-        // is the partner default; an org caller always gets its own org.
-        setPartnerLevel((prev) => (prev === null ? v.level === 'partner' : prev));
         setView(v);
         setDrafts(draftsFrom(v));
         setServerErrors({});
       })
       .catch((err: unknown) => {
         console.error('[FlowLimitsSettings] could not load flow limits', err);
-        if (!cancelled) setLoadFailed(true);
+        if (!cancelled) setLoadError(loadErrorFromThrown(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [enabled, selected]);
+  }, [enabled, selected, attempt]);
 
   const clientErrors = useMemo<FieldErrors>(() => {
     if (!view || !drafts) return {};
@@ -86,8 +104,6 @@ export default function FlowLimitsSettings() {
     return out;
   }, [view, drafts, t, fmt]);
 
-  if (!enabled) return null;
-
   const changes = (): FlowLimitsUpdate['limits'] => {
     const out: FlowLimitsUpdate['limits'] = {};
     if (!view || !drafts) return out;
@@ -98,6 +114,17 @@ export default function FlowLimitsSettings() {
     }
     return out;
   };
+  const dirty = Object.keys(changes()).length > 0;
+  // Another level replaces this form, so its edits belong to the view the hash shows.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: chosen,
+    viewOf: (hash) => levelFromHash(hash) ?? PARTNER,
+  });
+  useEffect(() => register('limits', dirty), [register, dirty]);
+
+  if (!enabled) {
+    return <StateRegion label={t('limits.title')}><FlowsUnavailable offText={t('runDetail.error.flows_disabled')} /></StateRegion>;
+  }
 
   const save = async () => {
     if (!view || saving) return;
@@ -134,7 +161,6 @@ export default function FlowLimitsSettings() {
 
   const errors: FieldErrors = { ...clientErrors, ...serverErrors };
   const hasErrors = Object.values(errors).some(Boolean);
-  const dirty = Object.keys(changes()).length > 0;
 
   return (
     <div className="max-w-3xl space-y-6 p-4" data-testid="flow-limits">
@@ -143,7 +169,7 @@ export default function FlowLimitsSettings() {
         <p className="text-sm text-muted-foreground">{t('limits.subtitle')}</p>
       </header>
 
-      {partnerLevel && (
+      {(partnerLevel ?? selected !== PARTNER) && (
         <label className="flex flex-col gap-1 text-sm sm:max-w-xs">
           <span className="font-medium">{t('limits.level.label')}</span>
           <select
@@ -151,10 +177,14 @@ export default function FlowLimitsSettings() {
             value={selected}
             disabled={saving}
             onChange={(e) => {
-              // Drop the previous level's form at once, so nothing is typed into it.
-              setView(null);
-              setDrafts(null);
-              setSelected(e.target.value);
+              const level = e.target.value;
+              leaveView(() => {
+                // Drop the previous level's form at once, so nothing is typed into it.
+                setView(null);
+                setDrafts(null);
+                setChosen(level);
+                window.location.hash = level === PARTNER ? '' : `org=${encodeURIComponent(level)}`;
+              });
             }}
             data-testid="flow-limits-level"
           >
@@ -164,8 +194,11 @@ export default function FlowLimitsSettings() {
         </label>
       )}
 
-      {loadFailed && <p className="text-sm text-destructive" data-testid="flow-limits-error">{t('limits.loadFailed')}</p>}
-
+      <StateRegion label={t('limits.title')}>
+      {loadError && (
+        <LoadErrorState error={loadError} onRetry={() => setAttempt((n) => n + 1)} title={t('limits.loadFailed')} testId="flow-limits-error" />
+      )}
+      {!view && !loadError && <LoadingState layout="block" testId="flow-limits-loading" />}
       {view && drafts && (
         <form
           className="space-y-5"
@@ -252,6 +285,8 @@ export default function FlowLimitsSettings() {
           )}
         </form>
       )}
+      </StateRegion>
+      {leaveViewDialog}
     </div>
   );
 }

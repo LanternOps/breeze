@@ -120,6 +120,16 @@ Partner staff and customer organisation members are meant to be separate account
 
 A partner member can invite people into one of the partner's organisations, and manage that organisation's members, without signing in to the organisation. You need a partner membership with access to **every** organisation (`orgAccess: all`). A member limited to selected organisations, or with no organisation access, is refused with `403`, even for an organisation they can reach. API keys and other non-interactive callers are refused too.
 
+In the console, open **Organizations**, choose the organisation, and open its **Users** tab. It lists the people who sign in for that organisation, with their role and the sites they can reach. The tab appears only if you have access to every organisation and `users:read`, and not for an archived organisation. From there you can:
+
+- **Invite user.** Give a name, an email address and an organisation role. Under **Site access**, keep **All sites** or choose **Specific sites**; this part needs `sites:read`. A member's sites can't be changed later from this tab.
+- **Resend invite** to someone who hasn't accepted yet. The link sent before stops working.
+- **Change role.** The member is signed out everywhere.
+- **Reset MFA.** See [Admin MFA Reset](#admin-mfa-reset-lost-authenticator).
+- **Remove.** The member loses access to the organisation and is signed out everywhere. You can invite them again later.
+
+You see only the actions your role allows. When one is refused, Breeze says why and what to do next. The rest of this section gives the rules behind each refusal.
+
 The routes take the organisation in the path (`/orgs/:orgId/users/...`) and ask for the same permissions as their `/users` counterparts: `users:read` to list, `users:invite` to invite or resend, `users:write` to change a role or reset MFA, `users:delete` to remove. Every change needs an MFA-satisfied session. An organisation you can't reach, or one that is suspended, answers `404`.
 
 ```json
@@ -139,6 +149,47 @@ The routes take the organisation in the path (`/orgs/:orgId/users/...`) and ask 
 Role changes, removals, MFA resets and resent invites from these routes follow the rules in [Changes that affect the whole account](#changes-that-affect-the-whole-account), at organisation scope: they are refused with `403` for anyone who also has a partner membership (your own colleagues included), belongs to another organisation, or is a platform administrator. You can remove an organisation's only Org Admin, then invite a new one.
 
 These changes are recorded in the organisation's audit log under the usual actions (`user.invite`, `user.invite.resend`, `user.role.assign`, `user.remove`, `user.mfa_reset`), with `actorScope: "partner"` in the details. The organisation's own administrators with `audit:read` see them.
+
+### Move a team member into an organisation
+
+A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step.
+
+**In the web console.** On **Settings → Users**, open the person's row and choose **Move to organization…**. The dialog asks for the organisation, the role and the sites, and shows what the move ends before anything is sent, including the active API keys the person created. The same dialog opens from an organisation's **Users** tab: inviting a colleague there is refused, and the refusal offers to move them into that organisation. The action appears only with access to every organisation and both `users:invite` and `users:delete`. When two-factor authentication is on, you confirm with a passkey or an authenticator code; the dialog does not offer SMS codes.
+
+**Through the API.** `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
+
+```json
+{
+  "orgId": "<org-uuid>",
+  "roleId": "<org-role-uuid>",
+  "siteIds": ["<site-uuid>"],
+  "stepUpGrant": "<grant-uuid>"
+}
+```
+
+Roles and sites follow the same rules as an [invite into an organisation](#invite-someone-into-an-organisation). The answer is `200 { userId, orgId, roleId, siteIds }`.
+
+**What changes.** The person's partner membership is deleted and an organisation membership is created; their account is homed in the organisation. They are signed out everywhere: sessions, refresh tokens, MCP OAuth grants and live remote sessions end. Their password, MFA factors and passkeys stay, so they sign in as before and land in the organisation (under its SSO when the organisation enforces it). Every human API key they created, on any organisation of your partner, is revoked. Keys of organisation service principals they created are left working; the audit row lists them so they can be rotated. Open tickets of other organisations assigned to them are unassigned when they can no longer work them. There is no single call that undoes a move.
+
+**When the move is refused.** Nothing is written, and the response carries a `code`:
+
+| Status | Code | When |
+|---|---|---|
+| `403` | `USER_MOVE_SELF` | You named yourself. |
+| `404` | `NOT_FOUND` | The person is not on your partner team, or you can't reach the organisation. |
+| `403` | `USER_MOVE_PLATFORM_ADMIN` | The person is a platform administrator. |
+| `409` | `USER_MOVE_OTHER_PARTNER` | The person also belongs to another partner, or to an organisation of another partner. |
+| `409` | `USER_MOVE_PARTNER_MISMATCH` | The account is homed under another partner. |
+| `409` | `USER_MOVE_HAS_ORG_MEMBERSHIP` | The person is already a member of one of your organisations (`orgIds` lists them). |
+| `409` | `USER_MOVE_OWNS_SERVICE_PRINCIPALS` | The person owns active partner service principals (`servicePrincipals` lists them). Disable them first: once the owner leaves the team, no key of theirs works. |
+| `409` | `USER_MOVE_NOT_ACTIVE` | The account is invited or disabled. Remove an invited person and invite them into the organisation instead. |
+| `409` | `USER_MOVE_NO_SIGN_IN` | The person has no password and the organisation has no active SSO provider, so they could not sign in. |
+| `403` | `USER_MOVE_OUTRANKED` | The person's partner role is above yours. |
+| `400` / `403` | `VALIDATION_FAILED` / `ACCESS_DENIED` | The role is not an organisation role of this organisation, or is above your own permissions; or `siteIds` is empty or names a site of another organisation. |
+| `403` | `STEP_UP_REQUIRED` | No grant, or one that is stale, used or bound to something else. |
+| `409` | `CONFLICT` | The person's role or your own access changed while the request ran, or the organisation can't take members now. Retry. |
+
+**Audit.** The partner's log gets `user.move_to_org.source`, with the previous partner role and organisation access and the revoked keys. The organisation's log gets `user.move_to_org.target`, with the role, sites and the number of revoked keys on that organisation, and nothing about your other customers. Each revoked key gets an `api_key.revoke` row on its own organisation. A refused move records `user.move_to_org.refused` in the partner's log, except the first request of a step-up flow that carries no grant yet.
 
 ### Self-Service Profile
 
@@ -353,7 +404,7 @@ To replace the codes for an active MFA configuration, call `POST /auth/mfa/recov
 
 ### Admin MFA Reset (Lost Authenticator)
 
-When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`).
+When a user has lost their authenticator **and** has no recovery codes, an administrator can reset their MFA so they can sign in again: open **Settings → Users**, find the user, and choose **Reset MFA** (also available as `POST /users/:id/mfa/reset`). For a member of one of a partner's organisations, a partner administrator can use the **Users** tab on the organisation's page instead (see [Invite someone into an organisation](#invite-someone-into-an-organisation)).
 
 The reset:
 
@@ -740,6 +791,8 @@ Mounted under `/api/v1/orgs`. Partner token with access to every organisation, i
 | `POST` | `/orgs/:orgId/users/:userId/role` | `users:write` + MFA | Give a member another organisation role. |
 | `DELETE` | `/orgs/:orgId/users/:userId` | `users:delete` + MFA | Remove a member from the organisation. |
 | `POST` | `/orgs/:orgId/users/:userId/mfa/reset` | `users:write` + MFA | Clear a member's MFA so they re-enroll at next login. |
+
+`POST /users/:id/move-to-org` (`users:invite` + `users:delete` + MFA + a `user_move_org` step-up grant) moves a partner team member into one of these organisations. See [Move a team member into an organisation](#move-a-team-member-into-an-organisation).
 
 ### Role Endpoints
 

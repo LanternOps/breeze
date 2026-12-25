@@ -40,6 +40,7 @@ vi.mock('../../lib/mfaStepUp', () => ({
 }));
 
 import ScriptAuthoringPage from './ScriptAuthoringPage';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 function renderPage() {
   const { container, ...utils } = render(<ScriptAuthoringPage />);
@@ -755,6 +756,20 @@ describe('ScriptAuthoringPage', () => {
       expect(putCalls('/partner/ai/script-policy')[1]).toMatchObject({ stepUpGrant: 'grant-1' });
     });
 
+    it('Enter in the code field saves, and a wrong code is said in words', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      mintStepUpGrant.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code');
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(getByTestId('script-partner-error')).toHaveTextContent(/^This code is wrong\./));
+    });
+
     it('binds a widening save of an already-allowed ceiling to the widening delta, and omits the unchanged switch', async () => {
       mockRoutes({ partner: partnerGetBody(true, PARTNER_POLICY_ALLOWED), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
       const { getByTestId } = renderPage();
@@ -1086,5 +1101,29 @@ describe('ScriptAuthoringPage maturity label', () => {
     const { getByTestId, getByRole, findByTestId } = renderPage();
     await findByTestId('maturity-badge-script_ai');
     expect(getByRole('heading', { level: 1 })).toContainElement(getByTestId('maturity-badge-script_ai'));
+  });
+});
+
+describe('ScriptAuthoringPage: leaving the page', () => {
+  it('asks while a setting is changed, and not once it is put back', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const page = renderPage();
+    const resources = await page.findAllByRole('textbox');
+    expect(asksBeforeLeaving()).toBe(false);
+    const before = (resources[0] as HTMLTextAreaElement).value;
+    fireEvent.change(resources[0]!, { target: { value: 'example-service' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(resources[0]!, { target: { value: before } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('asks while the MCP ceiling is changed', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const page = renderPage();
+    const ceiling = await page.findByTestId('script-mcp-ceiling-select');
+    fireEvent.change(ceiling, { target: { value: 'low' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(ceiling, { target: { value: 'none' } });
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

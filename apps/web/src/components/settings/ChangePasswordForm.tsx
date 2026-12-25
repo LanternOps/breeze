@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { useUnsavedForm } from './unsavedForms';
 
 const createChangePasswordSchema = (t: TFunction) => z
   .object({
@@ -93,6 +94,8 @@ export default function ChangePasswordForm({
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   const newPasswordValue = watch('newPassword');
+  // Not the current password: the browser may fill that in by itself.
+  useUnsavedForm(Boolean(newPasswordValue || watch('confirmPassword')));
 
   const strength = useMemo(() => {
     if (!newPasswordValue) {

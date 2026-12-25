@@ -21,6 +21,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Drawer } from '../shared/Drawer';
 import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { ErrorState } from '@/components/shared/states';
 import { useTranslation } from 'react-i18next';
@@ -884,46 +885,30 @@ export default function EventViewer({
       </div>
 
       {/* Event Detail Panel */}
-      <div
-        className={cn(
-          'fixed inset-y-0 right-0 w-full max-w-lg border-l bg-card shadow-xl transform transition-transform duration-300 ease-in-out z-50',
-          detailPanelOpen ? 'translate-x-0' : 'translate-x-full'
-        )}
+      <Drawer
+        open={detailPanelOpen && selectedEvent !== null}
+        onClose={() => setDetailPanelOpen(false)}
+        title={t('eventViewer.detailsTitle')}
+        width="max-w-lg"
+        dataTestId="event-detail"
       >
         {selectedEvent && (
-          <div className="flex flex-col h-full">
-            {/* Panel Header */}
-            <div className="flex items-center justify-between p-4 border-b bg-muted/30">
-              <div className="flex items-center gap-3">
-                {(() => {
-                  const normalized = normalizeLevel(selectedEvent.level);
-                  const config = levelConfig[normalized];
-                  const Icon = config.icon;
-                  return (
-                    <div className={cn(
-                      'flex items-center justify-center h-10 w-10 rounded-full',
-                      config.bgColor
-                    )}>
-                      <Icon className={cn('h-5 w-5', config.color)} />
-                    </div>
-                  );
-                })()}
-                <div>
-                  <h3 className="text-sm font-semibold">{t('eventViewer.detailsTitle')}</h3>
-                  <p className="text-sm text-muted-foreground">{t('eventViewer.recordId', { id: selectedEvent.recordId })}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailPanelOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted"
-              >
-                <X className="h-5 w-5" />
-              </button>
+          <div className="flex min-h-full flex-col">
+            <div className="flex items-center gap-3 border-b bg-muted/30 p-4">
+              {(() => {
+                const config = levelConfig[normalizeLevel(selectedEvent.level)];
+                const Icon = config.icon;
+                return (
+                  <div className={cn('flex h-10 w-10 items-center justify-center rounded-full', config.bgColor)}>
+                    <Icon className={cn('h-5 w-5', config.color)} />
+                  </div>
+                );
+              })()}
+              <p className="text-sm text-muted-foreground">{t('eventViewer.recordId', { id: selectedEvent.recordId })}</p>
             </div>
 
             {/* Panel Content */}
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="flex-1 p-4">
               <div className="space-y-4">
                 {detailError?.recordId === selectedEvent.recordId && (
                   <ErrorState
@@ -1093,15 +1078,7 @@ export default function EventViewer({
             </div>
           </div>
         )}
-      </div>
-
-      {/* Overlay */}
-      {detailPanelOpen && (
-        <div
-          className="fixed inset-0 bg-black/20 z-40"
-          onClick={() => setDetailPanelOpen(false)}
-        />
-      )}
+      </Drawer>
     </div>
   );
 }

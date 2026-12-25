@@ -40,6 +40,7 @@ import {
   Bot,
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
+import { formatLastSeen } from "@/lib/formatTime";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
@@ -75,7 +76,7 @@ import WispTalkButton from "@/components/wisp/WispTalkButton";
 import DeviceUserIdleStat from "./DeviceUserIdleStat";
 import DeviceHeaderFacts from "./DeviceHeaderFacts";
 import DeviceAssetRecord from "./DeviceAssetRecord";
-import { DEVICE_HEADER_CLASS, deviceName, hasLastSeen, useDeviceHeader } from "./DeviceRecordHeader";
+import { deviceName, hasLastSeen, useDeviceHeader } from "./DeviceRecordHeader";
 import { DEVICE_WARRANTY_SECTION_ID, revealDeviceTab } from "./revealDeviceTab";
 import { navigateTo } from "@/lib/navigation";
 import { decodeScriptExecutionId } from "@/lib/deviceScriptsLink";
@@ -96,6 +97,7 @@ import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
 import DeviceAnomaliesPanel from "./DeviceAnomaliesPanel";
 import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import type { DeviceTabCounts } from "./deviceTabCounts";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
 import DeviceMonitoringTab from "./DeviceMonitoringTab";
@@ -108,7 +110,7 @@ import ExtensionSlotHost, {
   useExtensionSlotDescriptors,
 } from "../extensions/ExtensionSlotHost";
 
-type CoreTab =
+export type CoreTab =
   | "overview"
   | "details"
   | "hardware"
@@ -203,23 +205,6 @@ export function metricsAreCurrent(
   if (!sampledAt) return false;
   const at = Date.parse(sampledAt);
   return Number.isFinite(at) && now - at <= METRIC_SAMPLE_FRESH_MS;
-}
-
-function formatLastSeen(dateString: string, timezone?: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-  if (diffMins < 1) return "Just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return formatDate(date, timezone ? { timeZone: timezone } : undefined);
 }
 
 const VALID_TABS: CoreTab[] = [
@@ -446,7 +431,7 @@ export default function DeviceDetails({
   // badge here instead, using the SAME client-side signal
   // DeviceAnomaliesPanel already uses to render "Anomaly detection
   // disabled".
-  const mlFlags = useMlFeatureFlags();
+  const mlFlags = useMlFeatureFlags(device.orgId || undefined);
   const anomaliesDisabled = mlFlags.isDisabled("ml.anomalies.enabled");
   useEffect(() => {
     setTabCounts(null);
@@ -989,7 +974,7 @@ export default function DeviceDetails({
       )}
 
       {tab === "alerts" && (
-        <DeviceAlertHistory deviceId={device.id} timezone={effectiveTimezone} />
+        <DeviceAlertHistory deviceId={device.id} timezone={effectiveTimezone} onChanged={refreshTabCounts} />
       )}
 
       {tab === "anomalies" && (
@@ -1147,7 +1132,6 @@ export default function DeviceDetails({
     id: device.id,
     object: t("deviceRecord.object"),
     testId: "device",
-    headerClassName: DEVICE_HEADER_CLASS,
     // Drawn by the page, above the banner for active sessions.
     breadcrumbs: () => [],
     header: () => header,
@@ -1156,14 +1140,19 @@ export default function DeviceDetails({
     onTabChange: switchTab,
   };
 
-  return renderRecord ? (
-    renderRecord(layout)
-  ) : (
-    <RecordPage<Device>
-      {...layout}
-      record={device}
-      status="ready"
-      home={{ href: "/devices", label: t("deviceDetailPage.backToDevices") }}
-    />
+  // Every tab and action below asks for the device's organization, whatever the header stands on.
+  return (
+    <RecordOrgProvider value={device.orgId || undefined}>
+      {renderRecord ? (
+        renderRecord(layout)
+      ) : (
+        <RecordPage<Device>
+          {...layout}
+          record={device}
+          status="ready"
+          home={{ href: "/devices", label: t("deviceDetailPage.backToDevices") }}
+        />
+      )}
+    </RecordOrgProvider>
   );
 }

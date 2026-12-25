@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SoftwareVersionManager from './SoftwareVersionManager';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 vi.mock('./DetectionRulesEditor', () => ({ default: () => null }));
 
@@ -30,7 +30,7 @@ const EXISTING_VERSION = {
 async function renderLoaded() {
   render(<SoftwareVersionManager catalogId="cat-1" embedded />);
   await waitFor(() =>
-    expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
   );
 }
 
@@ -64,6 +64,15 @@ describe('SoftwareVersionManager edit & prefill', () => {
     expect(
       (screen.getByPlaceholderText(/one item per line/i) as HTMLTextAreaElement).value,
     ).toBe('');
+  });
+
+  it('shows the versions but no way to change them without the permission', async () => {
+    render(<SoftwareVersionManager catalogId="cat-1" embedded canWrite={false} />);
+    expect(await screen.findByRole('button', { name: /1\.2\.3$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add version/i })).toBeNull();
+    expect(screen.queryByTestId('version-edit-ver-1')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByTestId('builtin-versions-readonly')).toBeNull();
   });
 
   it('edits a version in place via PATCH and updates the row', async () => {

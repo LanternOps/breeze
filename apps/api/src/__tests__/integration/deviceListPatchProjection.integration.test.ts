@@ -45,13 +45,13 @@ type Severity = 'critical' | 'important' | 'moderate' | 'low' | 'unknown';
 interface PatchValue {
   pending: number; approved: number; awaitingApproval: number; failed: number;
   critical: number; important: number; os: number; thirdParty: number;
-  staleImages: number; compliant: boolean; installable: boolean;
+  staleImages: number; compliant: boolean | null; installable: boolean;
   lastInstalledAt: string | null; lastScannedAt: string | null; lastActivity: string | null;
 }
 
 const ZERO: PatchValue = {
   pending: 0, approved: 0, awaitingApproval: 0, failed: 0, critical: 0, important: 0, os: 0, thirdParty: 0,
-  staleImages: 0, compliant: true, installable: false, lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
+  staleImages: 0, compliant: null, installable: false, lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
 };
 
 async function catalogPatch(source: Source = 'microsoft', severity: Severity = 'unknown'): Promise<string> {
@@ -74,6 +74,18 @@ async function devicePatch(opts: {
 
 async function approve(partnerId: string, patchId: string, ringId: string | null = null, status: 'approved' | 'pending' | 'rejected' = 'approved') {
   await getTestDb().insert(patchApprovals).values({ partnerId, patchId, ringId, status, approvedAt: status === 'approved' ? new Date() : null });
+}
+
+async function defer(partnerId: string, patchId: string, ringId: string | null, days: number | null) {
+  const later = new Date(Date.now() + 60_000);
+  await getTestDb().insert(patchApprovals).values({
+    partnerId, patchId, ringId, status: 'deferred', updatedAt: later,
+    deferUntil: days === null ? null : new Date(Date.now() + days * 86_400_000),
+  });
+}
+
+async function declineLater(partnerId: string, patchId: string, ringId: string | null) {
+  await getTestDb().insert(patchApprovals).values({ partnerId, patchId, ringId, status: 'rejected', updatedAt: new Date(Date.now() + 60_000) });
 }
 
 async function ring(partnerId: string, kind: 'ring' | 'legacy' = 'ring'): Promise<string> {
@@ -129,7 +141,7 @@ const include = (args: Record<string, unknown> = {}) => [{ name: 'patch', args }
 const where = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
 
 describe('POST /devices/query: patch projection', () => {
-  runDb('one row per device: thirty patch rows are one row, and a device with none has zeros and is compliant', async () => {
+  runDb('one row per device: thirty patch rows are one row, and a device with none has zeros and was not measured', async () => {
     const f = await seedTwoPartners();
     const [busy, none] = await insertDevices([
       { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'patch-busy' },
@@ -204,6 +216,43 @@ describe('POST /devices/query: patch projection', () => {
     expect(value).toMatchObject({ pending: 3, critical: 1, important: 1, os: 2, thirdParty: 1 });
   });
 
+  runDb('an approval deferred since does not count until its date; another ring\'s deferral changes nothing', async () => {
+    const f = await seedTwoPartners();
+    const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [ringId, other] = [await ring(f.p1.id), await ring(f.p1.id)];
+    const [running, undated, over, elsewhere] = await Promise.all(Array.from({ length: 4 }, () => catalogPatch()));
+    for (const patchId of [running!, undated!, over!, elsewhere!]) {
+      await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId });
+      await approve(f.p1.id, patchId, ringId);
+    }
+    await defer(f.p1.id, running!, null, 3);
+    await defer(f.p1.id, undated!, null, null);
+    await defer(f.p1.id, over!, null, -1);
+    await defer(f.p1.id, elsewhere!, other, 3);
+    const partner = await partnerCaller(f.p1.id);
+    // The ring's view holds the patches approved for it; without a ring, the two deferred ones await approval.
+    expect((await ok(partner, { include: include({ ringId }) })).patch[device!]).toMatchObject({ pending: 2, approved: 2 });
+    expect((await ok(partner, { include: include() })).patch[device!]).toMatchObject({ pending: 4, approved: 2, awaitingApproval: 2 });
+  });
+
+  runDb('an approval ends with a newer decline in the other scope: a ring against all rings, and all rings against a ring', async () => {
+    const f = await seedTwoPartners();
+    const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [ringId, other] = [await ring(f.p1.id), await ring(f.p1.id)];
+    const [ringThenAll, allThenRing, allThenOther, both] = await Promise.all(Array.from({ length: 4 }, () => catalogPatch()));
+    for (const [patchId, approvedIn] of [[ringThenAll!, ringId], [allThenRing!, null], [allThenOther!, null], [both!, ringId]] as const) {
+      await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId });
+      await approve(f.p1.id, patchId, approvedIn);
+    }
+    await declineLater(f.p1.id, ringThenAll!, null);
+    await declineLater(f.p1.id, allThenRing!, ringId);
+    await declineLater(f.p1.id, allThenOther!, other);
+    const partner = await partnerCaller(f.p1.id);
+    // In the ring: only its own standing approval. Without a ring, the newest decision of any ring.
+    expect((await ok(partner, { include: include({ ringId }) })).patch[device!]).toMatchObject({ pending: 1, approved: 1 });
+    expect((await ok(partner, { include: include() })).patch[device!]).toMatchObject({ pending: 4, approved: 1, awaitingApproval: 3 });
+  });
+
   runDb('a ring counts only its exact approvals, never awaiting approval or images; foreign and unknown rings are 404', async () => {
     const f = await seedTwoPartners();
     const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
@@ -244,14 +293,15 @@ describe('POST /devices/query: patch projection', () => {
 
   runDb('a stale image alone makes a device non-compliant; replicas of one image count once', async () => {
     const f = await seedTwoPartners();
-    const [staleOnly, clean] = await insertDevices([
-      { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
+    const [staleOnly, clean, neverScanned] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 },
     ]);
     await image(staleOnly!, f.p1.orgA, 'redis', '7', 'behind');
     await image(staleOnly!, f.p1.orgA, 'redis', '7', 'current');
     await image(staleOnly!, f.p1.orgA, 'postgres', '16', 'behind');
     await image(staleOnly!, f.p1.orgA, 'caddy', '2', 'current');
     await image(clean!, f.p1.orgA, 'caddy', '2', 'current');
+    await devicePatch({ deviceId: clean!, orgId: f.p1.orgA, patchId: await catalogPatch(), status: 'installed' });
     const partner = await partnerCaller(f.p1.id);
     const all = await ok(partner, { include: include() });
     expect(all.patch[staleOnly!]).toMatchObject({ pending: 0, staleImages: 2, compliant: false });
@@ -259,6 +309,10 @@ describe('POST /devices/query: patch projection', () => {
     expect(compliant.ids).toEqual([clean]);
     const needs = await ok(partner, { include: include(), filter: where({ field: 'patch.compliant', operator: 'equals', value: false }) });
     expect(needs.ids).toEqual([staleOnly]);
+    // Never scanned, no stale image: on neither side of the filter, and found by its own.
+    expect(all.patch[neverScanned!]).toMatchObject({ compliant: null });
+    const notScanned = await ok(partner, { include: include(), filter: where({ field: 'patch.compliant', operator: 'isNull' }) });
+    expect(notScanned.ids).toEqual([neverScanned]);
   });
 
   runDb('a moved device: rows, jobs and commands of its previous organization never count', async () => {
@@ -344,7 +398,8 @@ describe('POST /devices/query: patch projection', () => {
         if ((i + k) % 2 === 0) await approve(f.p1.id, patchId, k === 1 ? ringId : null);
         if (i === 5 && k === 0) await failedJob(f.p1.orgA, deviceId, patchId);
       }
-      if (i % 4 === 0) {
+      // The first device never sent a scan.
+      if (i % 4 === 0 && i > 0) {
         await devicePatch({ deviceId, orgId: f.p1.orgA, patchId: await catalogPatch(), status: 'installed',
           installedAt: new Date(Date.now() - (i + 1) * 5 * day), lastCheckedAt: new Date(Date.now() - day) });
       }
@@ -369,8 +424,10 @@ describe('POST /devices/query: patch projection', () => {
       }
       for (const value of [true, false]) {
         cases.push({ condition: { field: 'patch.compliant', operator: 'equals', value }, match: (v) => v.compliant === value });
-        cases.push({ condition: { field: 'patch.compliant', operator: 'notEquals', value }, match: (v) => v.compliant !== value });
+        cases.push({ condition: { field: 'patch.compliant', operator: 'notEquals', value }, match: (v) => v.compliant === !value });
       }
+      cases.push({ condition: { field: 'patch.compliant', operator: 'isNull' }, match: (v) => v.compliant === null });
+      cases.push({ condition: { field: 'patch.compliant', operator: 'isNotNull' }, match: (v) => v.compliant !== null });
       for (const field of ['lastInstalledAt', 'lastScannedAt', 'lastActivity'] as const) {
         const recent = Date.now() - 4.5 * day;
         cases.push({ condition: { field: `patch.${field}`, operator: 'isNull' }, match: (v) => v[field] === null });
@@ -457,6 +514,12 @@ describe('POST /devices/query: patch projection', () => {
         if (k % 3 === 0) await approve(f.p1.id, patchId, ringId);
         else if (k % 3 === 1) await approve(f.p1.id, patchId, null);
         if (k === 2) await failedJob(f.p1.orgA, deviceId, patchId);
+        // Approved, then deferred: one with days to go, one whose date has passed.
+        if (k === 3) await defer(f.p1.id, patchId, null, 3);
+        if (k === 4) await defer(f.p1.id, patchId, ringId, -1);
+        // Approved in one scope, then declined in the other.
+        if (k === 0 && i % 2 === 0) await declineLater(f.p1.id, patchId, null);
+        if (k === 1 && i % 2 === 1) await declineLater(f.p1.id, patchId, ringId);
       }
       if (i === 1) await image(deviceId, f.p1.orgA, 'nginx', '1', 'behind');
     }
@@ -469,12 +532,19 @@ describe('POST /devices/query: patch projection', () => {
       const qs = new URLSearchParams({ orgId: f.p1.orgA, ...(args.ringId ? { ringId: args.ringId } : {}) });
       const res = await app.request(`/patches/compliance?${qs}`, { headers: { Authorization: `Bearer ${token}` } });
       expect(res.status).toBe(200);
-      const body = await res.json() as { data: { devicesNeedingPatches: Array<Record<string, number | string | undefined>> } };
+      const body = await res.json() as { data: { devicesNeedingPatches: Array<Record<string, number | string | undefined>>; deviceCounts: Record<string, number> } };
+      const listed = Object.values(list.patch);
+      expect(body.data.deviceCounts, JSON.stringify(args)).toMatchObject({
+        compliant: listed.filter((v) => v.compliant === true).length,
+        needsPatches: listed.filter((v) => v.compliant === false).length,
+        // The first device has no patch row, in the ring or not.
+        notScanned: 1,
+      });
       const needing = new Map(body.data.devicesNeedingPatches.map((row) => [row.id as string, row]));
       for (const id of ids) {
         const value = list.patch[id]!;
         const row = needing.get(id);
-        if (value.compliant) {
+        if (value.compliant !== false) {
           expect(row, `${JSON.stringify(args)} ${id} compliant`).toBeUndefined();
           continue;
         }
@@ -539,8 +609,8 @@ describe('POST /devices/query/targets and /export: the patch projection', () => 
     }, '/query/export');
     expect(file.status).toBe(200);
     const [header, ...rows] = parseCsv(await file.text());
-    expect(header).toEqual(['Device']);
-    expect(rows.slice(0, 2)).toEqual([['tp-two'], ['tp-one']]);
+    expect(header).toEqual(['Device', 'Hostname']);
+    expect(rows.slice(0, 2)).toEqual([['tp-two', 'tp-two'], ['tp-one', 'tp-one']]);
     expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['tp-clean', 'tp-net']));
 
     const column = await partner.post({ query: listQuery({ include: include() }), columns: ['hostname', 'patch.pending'] }, '/query/export');
@@ -577,7 +647,7 @@ describe('POST /devices/query/targets and /export: the patch projection', () => 
     expect(await own.json()).toMatchObject({ eligibleIds: [device], eligibleCount: 1 });
     const file = await partner.post({ query: inRing(ringId), columns: ['hostname'] }, '/query/export');
     expect(file.status).toBe(200);
-    expect(parseCsv(await file.text())).toEqual([['Device'], ['tp-ring']]);
+    expect(parseCsv(await file.text())).toEqual([['Device', 'Hostname'], ['tp-ring', 'tp-ring']]);
   });
 });
 

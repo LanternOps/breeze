@@ -9,7 +9,7 @@ import { fetchAllSites, ListFetchError } from "../../../lib/fetchAllSites";
 import { fetchAllOrganizationsFrom } from "../../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../../lib/runAction";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../../lib/authScope";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
@@ -94,8 +94,8 @@ const emptyControllerDraft: ControllerDraft = {
 
 export function useUnifiIntegration() {
   const { t } = useTranslation("integrations");
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
   const [status, setStatus] = useState<UnifiStatus | null>(null);
   const [apiKey, setApiKey] = useState("");

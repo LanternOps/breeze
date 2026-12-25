@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { Search, XCircle, AlertTriangle } from "lucide-react";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
+import { useExecutionErrorText } from "./useExecutionErrorText";
 interface Props {
   executions: ToolExecution[];
   /** Action requests that no tool execution stands for. */
@@ -39,6 +40,7 @@ export function RejectionDenialLog({
   onFilterChange,
 }: Props) {
   const { t } = useTranslation("security");
+  const errorText = useExecutionErrorText();
   const [search, setSearch] = useState("");
   const entries = useMemo(() => {
     const result: LogEntry[] = [];
@@ -106,11 +108,12 @@ export function RejectionDenialLog({
         (e) =>
           e.tool.toLowerCase().includes(q) ||
           e.errorMessage?.toLowerCase().includes(q) ||
+          (e.errorMessage && errorText(e.errorMessage).toLowerCase().includes(q)) ||
           e.sessionId?.toLowerCase().includes(q),
       );
     }
     return result;
-  }, [entries, statusFilter, search]);
+  }, [entries, statusFilter, search, errorText]);
   const statusBadge: Record<string, string> = {
     failed: "bg-red-500/15 text-red-700 border-red-500/30",
     rejected: "bg-amber-500/15 text-amber-700 border-amber-500/30",
@@ -236,7 +239,7 @@ export function RejectionDenialLog({
                     </span>
                   </td>
                   <td className="max-w-xs truncate px-4 py-2.5 text-xs text-muted-foreground">
-                    {entry.errorMessage ?? "—"}
+                    {entry.errorMessage ? errorText(entry.errorMessage) : "—"}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
                     {entry.source === "request" ? (

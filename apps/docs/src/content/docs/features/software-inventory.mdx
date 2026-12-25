@@ -151,6 +151,10 @@ Search the catalog by name or enter an ID directly (for example `Google.Chrome` 
 
 Auto-install policies use a package's enabled install method before its latest version, so changing what an existing package installs needs the `devices:execute` permission: adding, changing or removing an install method, adding a version (a new version becomes the package's latest, even with no installer), uploading an installer, editing a version's download URL or silent arguments, and promoting a version. Site-restricted users cannot make these changes.
 
+### Editing a package
+
+Choose **Edit** on a package's card, or open the package and choose **Edit** there, to change its name, vendor, category, description, website, icon address and the *managed* mark. Its versions and installers are not touched. You need the `devices:write` permission. A website or icon address can be changed, but not removed. Flows compare the package's name with the installed software: after a new name, a flow that deploys the package installs it again on each run while no installed software has that name. Built-in packages have no **Edit**, and a package shared by all organizations can only be changed by a partner admin with access to every organization.
+
 ### Sharing packages across customers
 
 A package can be scoped to **All organizations** (partner-wide) or to a single organization. Partner-wide packages let you define software once and deploy it to every customer you manage, which is usually what you want for standard applications.
@@ -251,7 +255,7 @@ Deployments support two scheduling modes:
 - **Immediate**: When no `scheduleAt` field is provided, the deployment enters `pending` status and begins execution as soon as targeted devices check in.
 - **Scheduled**: When `scheduleAt` is set to an ISO 8601 datetime string, the deployment enters `queued` status and waits until the scheduled time.
 
-The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
+The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range. Until its installs are sent, the deployment shows as **Waiting for the maintenance window**, in the list and on its own page. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
 
 ### Deployment Schema Fields
 
@@ -336,13 +340,23 @@ Returns the full deployment object including all fields.
 }
 ```
 
-Cancellation is only allowed when the deployment status is `pending` or `queued`. Attempting to cancel a deployment in any other state returns a `409 Conflict` response. When cancelled:
+Cancelling ends the devices that are still pending, and only those:
 
-- The deployment status changes to `cancelled`.
-- The `cancelReason` and `completedAt` fields are populated.
-- All associated deployment results that have not yet completed are also set to `cancelled`.
+- Every device result with status `pending` is set to `cancelled`. A result with any other status stays as it is.
+- An install that has not been sent to such a device is not sent.
+- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`.
+
+The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
 
 The operation is audit-logged with the `software.deployment.cancel` action.
+
+### Deploying in the console
+
+The first step of the deploy wizard shows 50 packages of the library at a time, with pages below the list. Its search covers the whole library, not only the page in view.
+
+**Schedule for later** takes a time that is still ahead. A time in the past is refused at the field.
+
+In the **Deployments** list, the name of a deployment is a link to its page. The filters and the page of the list are part of the address, so a copied link opens the same view. When a device received nothing, its line on the deployment's page says why, for example that the device is decommissioned or was offline.
 
 ### Deploying to a partner-wide group
 
@@ -358,7 +372,7 @@ The limits of a fleet deployment:
 - Immediate or scheduled. A maintenance window is not available.
 - At most 500 devices per request. A request over the limit is refused with the device count, and nothing is deployed.
 
-If some organizations fail, the result shows each organization's outcome and a button to retry only the organizations that were not created. The retry reuses the same request id, so an organization that already has its deployment is not deployed twice. In the **Deployments** list, the **All organizations** view shows one row per fleet request. Open a request to see its deployments grouped by organization. Inside one organization, a deployment that belongs to a fleet request carries a **Fleet request** chip that opens the request.
+If some organizations fail, the result shows each organization's outcome and a button to retry only the organizations that were not created. The retry reuses the same request id, so an organization that already has its deployment is not deployed twice. In the **Deployments** list, the **All organizations** view shows one row per fleet request. Open a request to see its deployments grouped by organization, and open one of them to see its devices; **Back** returns to the request. Inside one organization, a deployment that belongs to a fleet request carries a **Fleet request** chip that opens the request.
 
 A fleet deployment is a one-time push. To keep a package installed, including on devices that join the group later, use a software policy on the group instead. Use a fleet deployment for an urgent install, a one-time rollout, or a test before you arm a policy.
 
@@ -530,6 +544,23 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
 
+Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered.
+
+### Keep removing
+
+**Keep removing** blocks an application on the organization's **Default Blocklist** and has Breeze uninstall it again whenever a compliance check finds it. The line under the application says what is true now:
+
+- **On**: Breeze uninstalls the application where it finds it.
+- **On, but the Default Blocklist is not active**: nothing is removed until the list is active again.
+- **On, but enforcement is off** for the Default Blocklist: nothing is removed until enforcement is on.
+- **Gave up** on a number of devices: the automatic uninstall failed there too often and is not tried again by itself.
+
+Nothing is removed either while the configuration policy of the Default Blocklist is not assigned, or on devices that follow another software policy. The message after **Keep removing** warns when the list is not active and when its configuration policy could not be assigned, and it names the policies that the Default Blocklist now overrides.
+
+Failed attempts are counted per device for the whole policy, not per application. When you use **Keep removing** on an application that was not kept removed before, the devices where the automatic uninstall had given up start again, with new attempts for the application that failed as well. The message says on how many devices. Using it again on an application that is already kept removed does not start them again.
+
+**Stop removing** is offered only when at least one chosen application is kept removed. **Clear status** ends Keep removing too, and asks first.
+
 ### Removing an application and maintenance windows
 
 **Remove from devices** on a row, or on devices selected in the drawer, uninstalls the application from those devices. A removal a person starts is not held by a maintenance window. An automatic uninstall, which a software policy queues by itself (**Keep removing**, or the policy's automatic uninstall), is: while a maintenance window that suppresses automations is open on the device, the uninstall stays queued until the window ends.
@@ -609,7 +640,7 @@ All software endpoints require authentication and are scoped to `organization`, 
 | `GET` | `/software/deployments` | List deployments with status, action, software, device, and requester filters. Paginated. |
 | `POST` | `/software/deployments` | Create a new deployment (install, uninstall, or update). |
 | `GET` | `/software/deployments/:id` | Get deployment details. |
-| `POST` | `/software/deployments/:id/cancel` | Cancel a pending or queued deployment. |
+| `POST` | `/software/deployments/:id/cancel` | Cancel the devices of a deployment that are still pending. |
 | `GET` | `/software/deployments/:id/results` | Get per-device deployment results. |
 
 ### Inventory Endpoints
@@ -655,8 +686,8 @@ The search matches against name, vendor, description, category, and tags. Verify
 **"orgId is required for this scope" error on every request.**
 All software endpoints require an organization context. If you are authenticating with a partner-scoped token that has access to multiple organizations, the API cannot automatically determine which organization to query. Either use an organization-scoped token or ensure your partner token has access to exactly one organization.
 
-**Cannot cancel a deployment -- receiving 409 Conflict.**
-Only deployments with status `pending` or `queued` can be cancelled. If the deployment has already moved to `running`, `completed`, or `failed`, cancellation is not permitted. Check the deployment status with `GET /software/deployments/:id` first.
+**A cancelled deployment still installs on some devices.**
+Cancelling holds back the installs that have not been sent to a device. An install that was already sent is not stopped, so it can still finish on that device.
 
 **Device inventory shows software as installed but the uninstall deployment completed.**
 The inventory record remains until the agent performs its next scan and confirms the software is no longer present. The `pendingUninstall` flag will be set to `true` while the removal is in progress. If the flag persists after the deployment shows `completed`, the agent may not have performed a fresh scan yet.

@@ -173,7 +173,7 @@
         "title": "Accordi firmati",
         "subtitle": "Accettati insieme al preventivo e fissati alla versione del modello vista dal cliente.",
         "columns": {
-          "template": "Template",
+          "template": "Modello",
           "signer": "Firmatario",
           "signedAt": "Firmato",
           "quote": "Preventivo"
@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Il prezzo in {{currency}} salvato per questo articolo non è valido in {{currency}}: correggilo nel catalogo oppure rimuovi il collegamento al catalogo e inserisci una riga manuale.",
         "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}",
         "catalogUnread": "Non è stato possibile leggere il catalogo.",
-        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura."
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "priceInvalid": "Inserisci un prezzo pari o superiore a 0, con al massimo 2 decimali (ad esempio 12.50) e al massimo 10 cifre prima."
       },
       "editLine": {
         "save": "Salva riga",
@@ -509,10 +510,14 @@
       "versionLabel": "v{{number}} · {{status}}",
       "archive": "Archivia",
       "loadError": "Impossibile caricare i modelli di accordo",
-      "createError": "Impossibile creare il template",
-      "created": "Template creato",
-      "archiveError": "Impossibile archiviare il template",
-      "archiveSuccess": "Template archiviato",
+      "createError": "Impossibile creare il modello",
+      "created": "Modello creato",
+      "archiveError": "Impossibile archiviare il modello",
+      "archiveSuccess": "Modello archiviato",
+      "restore": "Ripristina",
+      "restoreNamed": "Ripristina {{name}}",
+      "restoreError": "Impossibile ripristinare il modello",
+      "restoreSuccess": "“{{name}}” è di nuovo attivo",
       "columns": {
         "name": "Nome",
         "owner": "Proprietario",
@@ -532,15 +537,15 @@
         "name": "Nome",
         "namePlaceholder": "es. Accordo quadro per servizi",
         "description": "Descrizione",
-        "descriptionPlaceholder": "Riepilogo facoltativo di questo template",
+        "descriptionPlaceholder": "Riepilogo facoltativo di questo modello",
         "scope": "Proprietà",
         "allOrganizations": "Tutte le organizzazioni",
         "partnerWide": "Modello a livello partner",
         "thisOrgOnly": "Solo questa organizzazione",
         "organization": "Organizzazione",
         "selectOrg": "Seleziona un'organizzazione",
-        "orgRequired": "Seleziona un'organizzazione per un template di proprietà dell'organizzazione.",
-        "nameRequired": "Inserisci un nome per il template.",
+        "orgRequired": "Seleziona un'organizzazione per un modello di proprietà dell'organizzazione.",
+        "nameRequired": "Inserisci un nome per il modello.",
         "cancel": "Annulla",
         "create": "Crea modello di accordo",
         "creating": "Creazione…",
@@ -556,7 +561,7 @@
       },
       "loadError": "Impossibile caricare gli accordi firmati.",
       "columns": {
-        "template": "Template",
+        "template": "Modello",
         "signer": "Firmatario",
         "signedAt": "Firmato",
         "quote": "Preventivo",
@@ -581,7 +586,7 @@
     },
     "templateEditor": {
       "back": "Indietro",
-      "loadError": "Impossibile caricare il template",
+      "loadError": "Impossibile caricare il modello",
       "newVersion": "Nuova versione",
       "newVersionConfirm": {
         "title": "Iniziare una nuova versione?",
@@ -619,7 +624,7 @@
       "autoVariables": "Variabili automatiche",
       "manualVariables": "Variabili manuali",
       "noManualVariables": "Nessuna rilevata",
-      "archivedNotice": "Questo template è archiviato. Non è possibile aggiungere nuove versioni.",
+      "archivedNotice": "Questo modello è archiviato. Non è possibile aggiungere nuove versioni finché non lo ripristini.",
       "saveError": "Impossibile salvare la versione in bozza",
       "saveSuccess": "Versione in bozza salvata",
       "uploadError": "Impossibile caricare il PDF",
@@ -773,7 +778,7 @@
       "oneOrganization": "Una organizzazione",
       "archiveConfirm": {
         "title": "Archiviare questo modello di accordo?",
-        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Al momento Breeze non può ripristinare un modello archiviato.",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Potrai ripristinarlo in seguito.",
         "usageReading": "Verifica di cosa usa questo modello…",
         "usageNotCounted": "Le richieste di accordo in attesa di firma non sono conteggiate.",
         "usageUnknown": "Impossibile verificare dove viene usato questo modello.",
@@ -1192,7 +1197,8 @@
         "sectionAddedListStale": "Sezione aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "lineAddedListStale": "Riga aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "saveExpiry": "Impossibile salvare la data di scadenza.",
-        "saveIntroNotes": "Impossibile salvare le note introduttive."
+        "saveIntroNotes": "Impossibile salvare le note introduttive.",
+        "atMostTwoDecimals": "Usa al massimo 2 decimali."
       },
       "image": {
         "alt": "Immagine del preventivo",
@@ -1338,7 +1344,7 @@
       },
       "contract": {
         "templateLabel": "Modello di accordo",
-        "templatePlaceholder": "Seleziona un template…",
+        "templatePlaceholder": "Seleziona un modello…",
         "noTemplates": "Nessun modello di accordo. <templatesLink>Creane uno</templatesLink> in Contratti → Modelli di accordo.",
         "noPublishedVersion": "Questo modello non ha ancora una versione pubblicata. Pubblicalo prima di aggiungerlo a un preventivo.",
         "pinnedVersion": "Fissato a v{{version}}",
@@ -1351,7 +1357,7 @@
         "variableRequired": "Inserisci un valore",
         "variableUnresolved": "Questa variabile è ancora non risolta",
         "untitledTemplate": "Accordo",
-        "readOnlyHint": "Rimuovi e riaggiungi questa sezione per cambiare template, versione o variabili.",
+        "readOnlyHint": "Rimuovi e riaggiungi questa sezione per cambiare modello, versione o variabili.",
         "updateToVersion": "Aggiorna a v{{version}}",
         "saveVariables": "Salva variabili",
         "unresolvedWarning": "Variabili non risolte (bloccheranno l'invio): {{names}}",
@@ -2065,7 +2071,8 @@
       "saveTerms": "Impossibile salvare i termini.",
       "updateLine": "Impossibile aggiornare la riga.",
       "noPriceForCurrency": "Nessun prezzo in {{currency}} per questo elemento. Aggiungine uno nel catalogo o inserisci una riga manuale.",
-      "saveLineDetail": "Impossibile aggiornare la stampa dei tempi registrati"
+      "saveLineDetail": "Impossibile aggiornare la stampa dei tempi registrati",
+      "atMostTwoDecimals": "Usa al massimo 2 decimali."
     },
     "fields": {
       "descriptionOptional": "Descrizione (facoltativa)",
@@ -2360,7 +2367,8 @@
       "fillDeposit": "Acconto ({{amount}})",
       "fillBalance": "Saldo totale ({{amount}})",
       "refreshFailed": "Non è stato possibile rileggere i pagamenti. Questo elenco potrebbe non essere aggiornato.",
-      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato."
+      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato.",
+      "amountInvalid": "Inserisci un importo maggiore di 0, con al massimo 2 decimali."
     },
     "requestPayment": {
       "invoiceSent": "Fattura inviata",
@@ -2381,6 +2389,7 @@
     "terms": "Termini e condizioni",
     "void": {
       "button": "Storna fattura",
+      "contractDescription": "Questa fattura riguarda un contratto. Lo storno libera il tempo e i ricambi che contiene, ma il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare di nuovo il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "error": "Impossibile stornare la fattura.",
       "reason": "Motivo",
@@ -2481,6 +2490,7 @@
       "confirm": "Emetti fatture"
     },
     "bulkVoid": {
+      "contractNote": "Il periodo di fatturazione di un contratto resta fatturato. Per fatturarlo di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\".",
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "reason": "Motivo",
       "submit": "Storna fatture",

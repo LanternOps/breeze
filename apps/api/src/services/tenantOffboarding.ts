@@ -31,6 +31,7 @@ import { UNINSTALL_REASON_TENANT_OFFBOARDING } from './deviceUninstallDrain';
 import { isReusableState } from './bullmqUtils';
 import { envInt } from '../utils/envInt';
 import { enqueueTenantErasure } from '../jobs/tenantErasure';
+import { followRecentFoldedAlertRules } from './foldedAlertRules';
 import { clearLapsedOrgJobRequestConfirmations, ensureSystemErasureRequest } from './orgJobRequests';
 import { getOrgMergeQueue } from '../jobs/orgMerge';
 import { MERGE_PRIOR_STATUS_KEY } from './orgMerge';
@@ -2251,6 +2252,15 @@ export async function sweepOffboardingTenants(
         captureException(err instanceof Error ? err : new Error(String(err)));
       }
     }
+  }
+
+  // --- What a merge combined may still be named by something saved late ------
+  try {
+    await followRecentFoldedAlertRules();
+  } catch (err) {
+    failures++;
+    console.error('[tenantOffboarding] Failed to look for settings that name a combined alert rule:', err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
   }
 
   return {

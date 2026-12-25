@@ -20,6 +20,7 @@ import MssqlBackupChains, { readMssqlChains, type MssqlChainsRead } from './Mssq
 import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import MaturityBadge from '../shared/MaturityBadge';
+import { MissingValue } from '../shared/states/MissingValue';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -71,10 +72,10 @@ type Notice = {
 };
 
 const NOTICE_CLASS: Record<Notice['tone'], string> = {
-  success: 'border-success/40 bg-success/10 text-success',
+  success: 'border-success/40 bg-success/10 text-success-ink',
   info: 'bg-muted/40 text-foreground',
   warning: 'border-warning/40 bg-warning/10 text-foreground',
-  error: 'border-destructive/40 bg-destructive/10 text-destructive',
+  error: 'border-destructive/40 bg-destructive/10 text-destructive-ink',
 };
 
 /** The route waits up to 60 seconds for the device, longer than a request normally may take. */
@@ -94,8 +95,8 @@ const deviceName = (device: DeviceSummary) => device.displayName ?? device.hostn
 type InstanceStatus = 'online' | 'offline' | 'unknown';
 
 const instanceStatusConfig: Record<InstanceStatus, { label: string; className: string }> = {
-  online: { label: 'Online', className: 'text-success bg-success/10' },
-  offline: { label: 'Offline', className: 'text-destructive bg-destructive/10' },
+  online: { label: 'Online', className: 'text-success-ink bg-success/10' },
+  offline: { label: 'Offline', className: 'text-destructive-ink bg-destructive/10' },
   unknown: { label: 'Unknown', className: 'text-muted-foreground bg-muted' },
 };
 
@@ -469,7 +470,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
 
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="backup_mssql" variant="banner" disclaimer={"SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling."} />
+      <MaturityBadge feature="backup_mssql" variant="banner" disclaimer={t('mssqlDashboard.earlyAccess')} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-foreground">{t('mssqlDashboard.sqlServerBackup')}</h2>
@@ -517,7 +518,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -648,7 +649,7 @@ function InstanceRow({
         </td>
         <td className="px-4 py-3 text-muted-foreground">{instance.version ?? '--'}</td>
         <td className="px-4 py-3 text-muted-foreground">{instance.edition ?? '--'}</td>
-        <td className="px-4 py-3 text-muted-foreground">{instance.port ?? 1433}</td>
+        <td className="px-4 py-3 text-muted-foreground">{instance.port || <MissingValue reason="unknown" />}</td>
         <td className="px-4 py-3">
           <span
             className={cn(
@@ -707,7 +708,7 @@ function InstanceRow({
                       </td>
                       <td className="py-2 pr-4">
                         {db.tdeEnabled ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                             <ShieldCheck className="h-3 w-3" />
                             {t('mssqlDashboard.enabled')} </span>
                         ) : (

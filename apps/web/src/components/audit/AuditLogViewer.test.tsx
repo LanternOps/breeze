@@ -43,6 +43,7 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 
 describe('AuditLogViewer', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/audit');
     fetchMock.mockReset();
     vi.mocked(showToast).mockReset();
     fetchMock.mockResolvedValue(jsonResponse({ data: [], pagination: { total: 0, totalPages: 1 } }));
@@ -132,6 +133,7 @@ describe('AuditLogViewer', () => {
       userEmail: 'dana@example.com',
       actions: ['login'],
       resources: ['device'],
+      results: [],
       search: 'abc',
     });
   });

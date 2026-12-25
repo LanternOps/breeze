@@ -5,6 +5,7 @@ type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({
   perms: [] as Perm[],
   scope: 'partner' as string | null,
+  partnerWide: undefined as boolean | undefined,
   toolSources: false,
   flows: false,
   wisp: false,
@@ -15,11 +16,11 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(async()=>Response.json({autopayEnabled:false})),
   useAuthStore: Object.assign(
-    (sel: (s: unknown) => unknown) => sel({ user: { isPlatformAdmin: false, permissions: state.perms } }),
+    (sel: (s: unknown) => unknown) => sel({ user: { isPlatformAdmin: false, permissions: state.perms, canManagePartnerWide: state.partnerWide } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
-vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: state.scope }) }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: state.scope }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: state.scope } }) }));
 vi.mock('../../stores/featuresStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/featuresStore')>()),
   useToolSourcesGate: () => ({ enabled: state.toolSources, loaded: true }),
@@ -40,6 +41,7 @@ describe('SettingsCatalog', () => {
   beforeEach(() => {
     state.perms = [{ resource: '*', action: '*' }];
     state.scope = 'partner';
+    state.partnerWide = undefined;
     state.toolSources = false;
     state.flows = false;
     state.wisp = false;
@@ -54,6 +56,31 @@ describe('SettingsCatalog', () => {
     state.flows = true;
     const { container } = render(<SettingsCatalog />);
     expect(hrefs(container)).toContain('/settings/flow-limits');
+  });
+
+  it('leaves out the pages that refuse a partner user who is limited to some organizations', () => {
+    const refused = [
+      '/settings/users', '/settings/roles', '/settings/access-reviews',
+      '/settings/connected-apps', '/settings/office-addin-bindings', '/settings/partner#ai-provider',
+    ];
+    const shown = () => {
+      const { container, unmount } = render(<SettingsCatalog />);
+      const found = hrefs(container);
+      unmount();
+      return refused.filter((href) => found.includes(href));
+    };
+    // Not known yet: the server's answer decides.
+    const offered = shown();
+    expect(offered).toEqual(expect.arrayContaining(['/settings/users', '/settings/roles', '/settings/access-reviews']));
+    state.partnerWide = true;
+    expect(shown()).toEqual(offered);
+    state.partnerWide = false;
+    expect(shown()).toEqual([]);
+    // Ticketing is open to that person in part: the routing rules and forms of an organization.
+    expect(hrefs(render(<SettingsCatalog />).container)).toContain('/settings/ticketing');
+    // A user of one organization manages that organization's people there.
+    state.scope = 'organization';
+    expect(shown()).toEqual(['/settings/users', '/settings/roles', '/settings/access-reviews']);
   });
 
   it('renders a grouped card per entry the user may see', () => {
@@ -78,6 +105,34 @@ describe('SettingsCatalog', () => {
     expect(h).not.toContain('/settings/sso'); // needs sso:admin
     expect(h).not.toContain('/settings/billing'); // partner scope only
     expect(h).not.toContain('/settings/tool-sources'); // server flag off
+  });
+
+  // Each card needs what its page's read needs, so no card opens a refusal.
+  it.each([
+    ['api-keys', 'organizations:read'],
+    ['partner-service-principals', 'organizations:read'],
+    ['enrollment-keys', 'organizations:read'],
+    ['custom-fields', 'devices:read'],
+    ['ticket-checklist-templates', 'tickets:read'],
+    ['deliverable-templates', 'contracts:read'],
+    ['ai-usage', 'ai_sessions:use'],
+    ['connected-apps', 'connected_apps:read'],
+  ])('shows the %s card only with %s', (id, grant) => {
+    state.perms = [{ resource: 'users', action: 'read' }];
+    const without = render(<SettingsCatalog />);
+    expect(screen.queryByTestId(`settings-card-${id}`)).toBeNull();
+    without.unmount();
+    const [resource, action] = grant.split(':') as [string, string];
+    state.perms = [{ resource, action }];
+    render(<SettingsCatalog />);
+    expect(screen.getByTestId(`settings-card-${id}`)).toBeTruthy();
+  });
+
+  it('keeps the partner-level integration pages from an organization user', () => {
+    state.scope = 'organization';
+    render(<SettingsCatalog />);
+    expect(screen.queryByTestId('settings-card-connected-apps')).toBeNull();
+    expect(screen.queryByTestId('settings-card-office-addin-bindings')).toBeNull();
   });
 
   it('shows SSO and Access Reviews once the role holds the grants (moved out of the sidebar)', () => {

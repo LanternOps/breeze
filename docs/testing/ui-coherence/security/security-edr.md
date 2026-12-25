@@ -59,7 +59,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/security/S1ThreatList.tsx:385`; a search for `integration` in `components/security/EdrPage.tsx` finds no check, verified in code.
 - Cost: B. Size: S.
-- Fix: `FeatureOffState` with a link to the integration. Filed: . Fixed: .
+- Fix: `FeatureOffState` with a link to the integration. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F5. "Promote to incident" does not show that a SentinelOne or Huntress finding was already promoted; the third tab does.

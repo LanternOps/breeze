@@ -8,6 +8,12 @@
  * - For most of these models the id IS the value a client presents, so the key
  *   holds its sha256 and the payload's copy of it (`jti`) is left out and put
  *   back on read, as for refresh tokens.
+ * - A record is sealed by the API and bound to its key (`serverSealedGrant`,
+ *   purpose `oauth-provider-model`). A value that does not open reads as no
+ *   record, so the provider treats its token as unknown. A replay record still
+ *   refuses its second save, which looks at the key alone. A registration
+ *   access token has no lifetime: it opens until the encryption key it was
+ *   sealed under leaves the keyring, and the client then registers again.
  * - A model with a cap also has an index of its records in insertion order, so
  *   the oldest are dropped beyond the cap, whichever process wrote them, and an
  *   index of when each expires, so expired records leave first.
@@ -19,6 +25,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { errors } from 'oidc-provider';
 import type Redis from 'ioredis';
 import { getRedis } from '../services/redis';
+import { openServerSealedGrant, sealServerSealedGrant } from '../services/serverSealedGrant';
 import { warnRedisStoreError } from '../services/redisStoreWarning';
 
 type Payload = Record<string, unknown>;
@@ -154,14 +161,15 @@ export async function saveRedisModel(
   // Already expired: no read would return it.
   if (ttlMs !== null && ttlMs <= 0) return;
   const { jti, ...rest } = payload;
-  const value = JSON.stringify({
+  const hash = idHash(id);
+  const key = entryPrefix(model) + hash;
+  // The record's own deadline is `expiresAt`; the seal's is the next whole second.
+  const value = sealServerSealedGrant('oauth-provider-model', key, {
     payload: jti === id ? rest : payload,
     restoreJti: jti === id,
     save: randomUUID(),
     expiresAt: ttlMs === null ? null : Date.now() + ttlMs,
-  });
-  const hash = idHash(id);
-  const key = entryPrefix(model) + hash;
+  }, { ttlSeconds: ttlMs === null ? null : Math.ceil(ttlMs / 1000) + 1 });
   if (options.cap !== null) {
     const { cap } = options;
     await withRedis((redis) => redis.eval(
@@ -174,11 +182,15 @@ export async function saveRedisModel(
 }
 
 export async function findRedisModel(model: string, id: string): Promise<StoredModel | undefined> {
-  const stored = await withRedis(async (redis) => {
-    const raw = await redis.get(entryPrefix(model) + idHash(id));
-    return raw === null ? null : JSON.parse(raw) as { payload: Payload; restoreJti: boolean; expiresAt: number | null };
-  });
-  if (stored === null) return undefined;
+  const key = entryPrefix(model) + idHash(id);
+  const raw = await withRedis((redis) => redis.get(key));
+  if (raw === null) return undefined;
+  const opened = openServerSealedGrant('oauth-provider-model', key, raw);
+  if (!opened.ok) {
+    if (opened.reason !== 'expired') console.warn(`[oauth] a stored ${model} record was refused: ${opened.reason}`);
+    return undefined;
+  }
+  const stored = opened.claims as { payload: Payload; restoreJti: boolean; expiresAt: number | null };
   return {
     payload: stored.restoreJti ? { ...stored.payload, jti: id } : stored.payload,
     expiresAt: stored.expiresAt === null ? null : new Date(stored.expiresAt),

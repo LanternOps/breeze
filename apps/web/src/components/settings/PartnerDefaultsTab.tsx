@@ -11,6 +11,7 @@ import AgentVersionPinSelectors, { type PinnableVersions } from './AgentVersionP
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -26,7 +27,7 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
   const set = (patch: Partial<InheritableDefaultSettings>) =>
     onChange({ ...data, ...patch });
 
-  const autoEnrollment = data.autoEnrollment ?? { enabled: false, requireApproval: true };
+  const { autoEnrollment } = data;
 
   const maintenanceWindow = data.maintenanceWindow ?? '';
   const maintenanceWindowInvalid = maintenanceWindow.trim() !== '' && !isValidMaintenanceWindow(maintenanceWindow);
@@ -127,28 +128,30 @@ export default function PartnerDefaultsTab({ data, onChange, pinnableVersions }:
       <div className="space-y-4 border-t pt-6">
         <h3 className="text-sm font-semibold">{t('partnerDefaults.autoEnrollment.title')}</h3>
         <div className="space-y-3">
-          <label className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              checked={autoEnrollment.enabled}
-              onChange={e =>
-                set({ autoEnrollment: { ...autoEnrollment, enabled: e.target.checked } })
-              }
-              className="h-4 w-4 rounded border"
+          <div className="space-y-2">
+            <label htmlFor="partner-defaults-auto-enrollment" className="block text-sm font-medium">{t('partnerDefaults.autoEnrollment.enable')}</label>
+            <OrgChoiceSelect
+              id="partner-defaults-auto-enrollment"
+              value={autoEnrollment?.enabled}
+              onChange={enabled => set({
+                autoEnrollment: enabled === undefined ? undefined : { requireApproval: true, ...autoEnrollment, enabled },
+              })}
+              className="sm:max-w-xs"
             />
-            <span className="text-sm font-medium">{t('partnerDefaults.autoEnrollment.enable')}</span>
-          </label>
-          <label className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              checked={autoEnrollment.requireApproval}
-              onChange={e =>
-                set({ autoEnrollment: { ...autoEnrollment, requireApproval: e.target.checked } })
-              }
-              className="h-4 w-4 rounded border"
-            />
-            <span className="text-sm font-medium">{t('partnerDefaults.autoEnrollment.requireApproval')}</span>
-          </label>
+          </div>
+          {autoEnrollment && (
+            <label className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={autoEnrollment.requireApproval}
+                onChange={e =>
+                  set({ autoEnrollment: { ...autoEnrollment, requireApproval: e.target.checked } })
+                }
+                className="h-4 w-4 rounded border"
+              />
+              <span className="text-sm font-medium">{t('partnerDefaults.autoEnrollment.requireApproval')}</span>
+            </label>
+          )}
         </div>
       </div>
 
