@@ -41,6 +41,8 @@ func (f *fakeYum) key(args []string) string {
 		return "security"
 	case slices.Contains(args, "repoquery"):
 		return "release"
+	case slices.Contains(args, "repolist"):
+		return "addresses"
 	case slices.Contains(args, "--releasever=latest"):
 		return "latest"
 	case slices.Contains(args, "--setopt=*.timestamp_check="):
@@ -106,7 +108,7 @@ func TestYumScanNothingToUpdate(t *testing.T) {
 	}{
 		{name: "dnf", mgr: "dnf", calls: []string{"strict", "release"},
 			responses: map[string]fakeYumResponse{"release": {out: yumOSRelease}}},
-		{name: "yum 3 has no repoquery", mgr: "yum", calls: []string{"strict"}},
+		{name: "yum 3 has no repoquery", mgr: "yum", calls: []string{"strict", "addresses"}},
 		{name: "Amazon Linux 2023 on its newest release", mgr: "dnf", calls: []string{"strict", "release", "latest"},
 			responses: map[string]fakeYumResponse{"release": {out: "system-release-0:2023.12.20261217-0.amzn2023.noarch\n"}}},
 	} {
@@ -304,10 +306,10 @@ func TestYum3DeadMirrorIsNotAnUnreadRepository(t *testing.T) {
 		calls         []string
 	}{
 		{name: "another mirror answered", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index},
-			complete: true, calls: []string{"strict", "no old index"}},
+			complete: true, calls: []string{"strict", "no old index", "addresses"}},
 		// The list that counts is the one that was read for certain.
 		{name: "the repository came back", first: fakeYumResponse{stderr: index}, second: updates,
-			complete: true, patches: 2, calls: []string{"strict", "no old index", "security"}},
+			complete: true, patches: 2, calls: []string{"strict", "no old index", "addresses", "security"}},
 		{name: "the repository is away", first: updates, second: fakeYumResponse{stderr: index, err: fakeYumExit(1)},
 			patches: 2, calls: []string{"strict", "no old index", "security"}},
 		{name: "a sign-in page the second time", first: fakeYumResponse{stderr: index}, second: fakeYumResponse{stderr: index + page},
@@ -326,6 +328,70 @@ func TestYum3DeadMirrorIsNotAnUnreadRepository(t *testing.T) {
 				t.Fatalf("commands = %v, want %v", f.calls, tc.calls)
 			}
 		})
+	}
+}
+
+// yum of Amazon Linux 2 ends well when a repository has no address at all: its
+// mirror list could not be read and no older one is kept. Only repolist fails.
+func TestYum3RepositoryWithoutAnAddressIsNotClean(t *testing.T) {
+	const (
+		lost = "Could not retrieve mirrorlist http://user:secret@repo.example/mirror.list error was\n14: curl#6 - \"Could not resolve host\"\n"
+		help = "\n\n One of the configured repositories failed (Unknown),\n and yum doesn't have enough cached data to continue.\n\n"
+		none = "Cannot find a valid baseurl for repo: amzn2-core/2/x86_64\n"
+	)
+	for _, tc := range []struct {
+		name      string
+		check     fakeYumResponse
+		addresses fakeYumResponse
+		patches   int
+		want      string // empty: a complete scan
+	}{
+		{name: "every repository has one", addresses: fakeYumResponse{out: "Repo-id      : amzn2-core/2/x86_64\n"}},
+		// The mirrors of the list that is kept answered.
+		{name: "the mirror list is away, an older one is kept", check: fakeYumResponse{out: lost}, addresses: fakeYumResponse{out: lost}},
+		{name: "the mirror list is away", check: fakeYumResponse{out: lost},
+			addresses: fakeYumResponse{out: "Loaded plugins: priorities\n" + lost, stderr: help + none, err: fakeYumExit(1)},
+			want:      `Could not retrieve mirrorlist http://repo.example/mirror.list error was 14: curl#6 - "Could not resolve host" Cannot find a valid baseurl for repo: amzn2-core/2/x86_64`},
+		{name: "a sign-in page came back", addresses: fakeYumResponse{stderr: help + none, err: fakeYumExit(1)},
+			want: "Cannot find a valid baseurl for repo: amzn2-core/2/x86_64"},
+		{name: "another repository has updates", check: fakeYumResponse{out: lost + yumTwoUpdates, err: fakeYumExit(100)},
+			addresses: fakeYumResponse{stderr: none, err: fakeYumExit(1)}, patches: 2,
+			want: "Cannot find a valid baseurl for repo: amzn2-core/2/x86_64"},
+		{name: "repolist fails with something else", addresses: fakeYumResponse{stderr: "No space left on device\n", err: fakeYumExit(1)},
+			want: "No space left on device"},
+		{name: "repolist does not end", addresses: fakeYumResponse{err: errors.New("yum timed out")}, want: "yum timed out"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeYum{responses: map[string]fakeYumResponse{"strict": tc.check, "addresses": tc.addresses}}
+			patches, covered, err := NewPatchManager(newTestYum("yum", f)).ScanWithCoverage()
+			if len(patches) != tc.patches {
+				t.Fatalf("patches = %v, want %d", patches, tc.patches)
+			}
+			// A repository with skip_if_unavailable would be left out in silence.
+			if argv := f.argv[1]; !slices.Contains(argv, yumEveryRepository) || !slices.Contains(argv, "-v") {
+				t.Fatalf("argv = %v, want every repository in full", argv)
+			}
+			if tc.want == "" {
+				if err != nil || len(covered) != 1 {
+					t.Fatalf("covered = %v, error = %v, want a complete scan", covered, err)
+				}
+				return
+			}
+			if _, degraded := errors.AsType[*ScanDegradedError](err); !degraded || len(covered) != 0 {
+				t.Fatalf("covered = %v, error = %v, want a degraded scan", covered, err)
+			}
+			if !strings.HasSuffix(err.Error(), "updates may be missing: "+tc.want) {
+				t.Fatalf("error = %q, want it to end with %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// dnf fails by itself in this case.
+func TestDnfScanDoesNotAskForAddresses(t *testing.T) {
+	f := &fakeYum{responses: map[string]fakeYumResponse{"release": {out: yumOSRelease}}}
+	if _, err := newTestYum("dnf", f).Scan(); err != nil || slices.Contains(f.calls, "addresses") {
+		t.Fatalf("commands = %v, error = %v", f.calls, err)
 	}
 }
 

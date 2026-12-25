@@ -42,7 +42,12 @@ func TestChocoOutdated(t *testing.T) {
 		{name: "nothing to upgrade"},
 		{name: "one update", output: chocoOneUpdate, want: []string{"chocolatey-core.extension@1.4.0"}},
 		// choco lists a package that no source has with its own version.
-		{name: "a package from no source", output: "in-house|2.0.0|2.0.0|false\r\n", want: []string{"in-house@2.0.0"}},
+		{name: "a package from no source", output: "in-house|2.0.0|2.0.0|false\r\n"},
+		{name: "a package from no source beside an update", output: "in-house|2.0.0|2.0.0|false\r\n" + chocoOneUpdate,
+			want: []string{"chocolatey-core.extension@1.4.0"}},
+		// It does the same with every package when its source gave no answer.
+		{name: "source failed", output: chocoSourceFailed + "7zip.install|24.8.0|24.8.0|false\r\n", degraded: true},
+		{name: "choco 1, source failed", output: choco1SourceFailed + "7zip.install|24.8.0|24.8.0|false\r\n", degraded: true},
 		// With the feature ignoreUnfoundPackagesOnUpgradeOutdated choco leaves out
 		// every package it did not find, so that a failed source gives no row.
 		{name: "source failed, no row", output: chocoSourceFailed, degraded: true},
