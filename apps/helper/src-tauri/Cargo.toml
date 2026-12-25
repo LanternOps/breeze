@@ -47,7 +47,7 @@ base64 = "=0.23.1"
 # the build hosts meet, and it uses the `windows` 0.62 already in this tree.
 # Default features off: no `component`/`user` (and no rayon); only what the
 # tab reads.
-sysinfo = { version = "=0.38.4", default-features = false, features = ["system", "disk", "network"] }
+sysinfo = { version = "=0.40.5", default-features = false, features = ["system", "disk", "network"] }
 # The first-run notice (#13240 W03): one OS notification raised from Rust.
 # Pinned exactly after supply-chain review: the official Tauri plugin
 # (tauri-apps/plugins-workspace, Apache-2.0 OR MIT), built on notify-rust.
