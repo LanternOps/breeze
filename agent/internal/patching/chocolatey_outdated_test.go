@@ -41,6 +41,7 @@ func TestChocoOutdated(t *testing.T) {
 	}{
 		{name: "nothing to upgrade"},
 		{name: "one update", output: chocoOneUpdate, want: []string{"chocolatey-core.extension@1.4.0"}},
+		{name: "a version that starts with the installed one", output: "nuget|1.3|1.3.1|false\r\n", want: []string{"nuget@1.3.1"}},
 		// choco lists a package that no source has with its own version.
 		{name: "a package from no source", output: "in-house|2.0.0|2.0.0|false\r\n"},
 		{name: "a package from no source beside an update", output: "in-house|2.0.0|2.0.0|false\r\n" + chocoOneUpdate,
