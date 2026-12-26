@@ -5,7 +5,7 @@ import { TICKET_FOCUS_SUBJECT_ID } from './TicketFocusHeader';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { runLogoutHooks } from '@/stores/logoutHooks';
-import { jsonResponse as json, makeTicketDetail as makeTicket, setViewport } from './ticketRecordTestHelpers';
+import { jsonResponse as json, makeTicketDetail as makeTicket, resizeViewport, setViewport } from './ticketRecordTestHelpers';
 
 // The ticket as a record: the shared states, header and tab strip.
 
@@ -393,4 +393,138 @@ describe('answers out of order', () => {
     expect(screen.getByTestId('ticket-workbench-forbidden')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-subject')).toBeNull();
   });
+});
+
+describe('a status saved while the next ticket is opened', () => {
+  const FORMS: Array<[kind: string, status: string, field: string, submit: string, saved: string]> = [
+    ['resolve', 'resolved', 'ticket-workbench-resolve-note', 'ticket-workbench-resolve-submit', 'Ticket resolved'],
+    ['pending', 'pending', 'ticket-workbench-pending-reason', 'ticket-workbench-pending-submit', 'Status updated'],
+  ];
+  const start = async (status: string, field: string, submit: string) => {
+    let answer!: (r: Response) => void;
+    api((url, init) => {
+      if (reads(url, init)) { const id = url.split('/')[2]!; return json({ data: makeTicket({ id, internalNumber: id === 'tk-a' ? 'T-7' : 'T-8', subject: id }) }); }
+      return init?.method === 'POST' && url.endsWith('/status') ? new Promise<Response>((r) => { answer = r; }) : undefined;
+    });
+    // As in the queue: the page expects to offer the next ticket, so it asks for no toast.
+    const view = render(<TicketWorkbench ticketId="tk-a" assignees={[]} resolveToast={() => false} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: status } });
+    fireEvent.change(screen.getByTestId(field), { target: { value: 'Because' } });
+    fireEvent.click(screen.getByTestId(submit));
+    await waitFor(() => expect(answer).toBeDefined());
+    const next = async () => {
+      view.rerender(<TicketWorkbench ticketId="tk-b" assignees={[]} resolveToast={() => false} />);
+      await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('tk-b'));
+    };
+    return { ...view, next, answer: (r: Response) => act(async () => answer(r)) };
+  };
+  const toasts = () => showToast.mock.calls.map(([toast]) => toast as { type: string; message: string });
+
+  it.each(FORMS)('%s: no warning, and the message that it was saved names the ticket', async (_kind, status, field, submit, saved) => {
+    const view = await start(status, field, submit);
+    await view.next();
+    expect(toasts()).toEqual([]);
+    await view.answer(json({ success: true }));
+    expect(toasts()).toEqual([{ type: 'success', message: `Ticket T-7: ${saved}` }]);
+  });
+
+  it.each(FORMS)('%s: the same when the ticket was closed', async (_kind, status, field, submit, saved) => {
+    const view = await start(status, field, submit);
+    view.unmount();
+    expect(toasts()).toEqual([]);
+    await view.answer(json({ success: true }));
+    expect(toasts()).toEqual([{ type: 'success', message: `Ticket T-7: ${saved}` }]);
+  });
+
+  it.each(FORMS)('%s: a refusal names the ticket', async (_kind, status, field, submit) => {
+    const view = await start(status, field, submit);
+    await view.next();
+    await view.answer(json({ error: 'Locked' }, 409));
+    expect(toasts()).toEqual([{ type: 'error', message: 'Ticket T-7: Locked' }]);
+  });
+
+  it.each(FORMS)('%s: after a refusal on screen the form is unsaved again, and leaving says so', async (_kind, status, field, submit) => {
+    const view = await start(status, field, submit);
+    await view.answer(json({ error: 'Locked' }, 409));
+    expect(toasts()).toEqual([{ type: 'error', message: 'Locked' }]);
+    await view.next();
+    expect(toasts()[1]).toMatchObject({ type: 'warning' });
+  });
+});
+
+describe('a message about a ticket that is no longer on screen names it', () => {
+  it.each<[string, () => void | Promise<void>]>([
+    ['priority', () => { fireEvent.change(screen.getByTestId('ticket-workbench-priority'), { target: { value: 'urgent' } }); }],
+    ['assign', () => { fireEvent.change(screen.getByTestId('ticket-workbench-assignee'), { target: { value: 'u-1' } }); }],
+    ['delete', async () => {
+      fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+      fireEvent.click(await screen.findByTestId('ticket-delete-button'));
+      fireEvent.click(await screen.findByTestId('ticket-delete-confirm'));
+    }],
+    ['reply', () => {
+      fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Hello' } });
+      fireEvent.click(screen.getByTestId('ticket-composer-send'));
+    }],
+  ])('%s', async (_what, press) => {
+    authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+    let answer: ((r: Response) => void) | undefined;
+    api((url, init) => {
+      if (reads(url, init)) { const id = url.split('/')[2]!; return json({ data: makeTicket({ id, internalNumber: id === 'tk-a' ? 'T-7' : 'T-8', subject: id }) }); }
+      return init?.method && init.method !== 'GET' && /^\/tickets\/tk-a(\/(assign|comments))?$/.test(url) ? new Promise<Response>((r) => { answer = r; }) : undefined;
+    });
+    const props = { assignees: [{ id: 'u-1', name: 'Kim', email: 'k@example.com' }] };
+    const { rerender } = render(<TicketWorkbench ticketId="tk-a" {...props} />);
+    await screen.findByTestId('ticket-workbench-subject');
+    await press();
+    await waitFor(() => expect(answer).toBeDefined());
+    rerender(<TicketWorkbench ticketId="tk-b" {...props} />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('tk-b'));
+    await act(async () => answer!(json({ error: 'Refused' }, 409)));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Ticket T-7: Refused' }));
+  });
+});
+
+describe('the reply being written', () => {
+  it('as an internal note is still one after an access refusal and Retry', async () => {
+    let status = 200;
+    api((url, init) => (reads(url, init) ? (status === 200 ? json({ data: makeTicket() }) : json({ error: 'no' }, status)) : undefined));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" refreshToken={0} />);
+    fireEvent.click(await screen.findByTestId('ticket-composer-tab-internal'));
+    fireEvent.change(screen.getByTestId('ticket-composer-input'), { target: { value: 'Not for the customer' } });
+    status = 403;
+    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
+    await screen.findByTestId('ticket-workbench-forbidden');
+    status = 200;
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByTestId('ticket-composer-input')).toHaveValue('Not for the customer');
+    expect(screen.getByTestId('ticket-composer-tab-internal')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('ticket-composer-internal-banner')).toBeInTheDocument();
+  });
+
+  it('stays, in the same box, while the window changes its width', async () => {
+    api((url, init) => (reads(url, init) ? json({ data: makeTicket() }) : undefined));
+    render(<TicketWorkbench ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-composer-tab-internal'));
+    const box = screen.getByTestId('ticket-composer-input');
+    fireEvent.change(box, { target: { value: 'Half a note' } });
+    const same = () => {
+      expect(screen.getByTestId('ticket-composer-input')).toBe(box);
+      expect(box).toHaveValue('Half a note');
+      expect(screen.getByTestId('ticket-composer-tab-internal')).toHaveAttribute('aria-checked', 'true');
+    };
+    act(() => resizeViewport(false));
+    fireEvent.click(screen.getByTestId('ticket-workbench-tab-details'));
+    expect(screen.getByTestId('ticket-workbench-conversation')).not.toBeVisible();
+    same();
+    act(() => resizeViewport(true));
+    expect(screen.queryByTestId('ticket-workbench-tabs')).toBeNull();
+    expect(screen.getByTestId('ticket-workbench-conversation')).toBeVisible();
+    same();
+  });
+});
+
+it('the subject asks for the smaller size on a phone', async () => {
+  api((url, init) => (reads(url, init) ? json({ data: makeTicket() }) : undefined));
+  render(<TicketWorkbench ticketId="tk-1" />);
+  expect(await screen.findByTestId('ticket-workbench-subject')).toHaveClass('max-sm:text-base');
 });

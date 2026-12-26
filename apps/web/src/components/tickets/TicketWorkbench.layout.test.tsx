@@ -460,8 +460,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(within(header).queryByTestId('ticket-workbench-type')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-category')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-create-invoice')).toBeNull();
-    expect(header).toHaveTextContent('Acme Corp');
-    expect(header).toHaveTextContent('Pat Smith');
+    expect(within(header).getByTestId('ticket-workbench-scope')).toHaveTextContent('Acme Corp');
+    expect(within(header).getByTestId('ticket-workbench-identity')).toHaveTextContent('Requester: Pat Smith');
 
     const props = screen.getByTestId('ticket-details-properties');
     expect(within(props).getByTestId('ticket-workbench-type')).toBeInTheDocument();

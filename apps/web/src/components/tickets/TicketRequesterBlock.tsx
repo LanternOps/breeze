@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { handleActionError } from '@/lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { REQUESTER_TRUSTED_ORIGINS } from '@breeze/shared';
 import { CallerVerificationEntry } from '../callerVerification/CallerVerificationEntry';
 import { TicketVerificationBadge } from '../callerVerification/TicketVerificationBadge';
@@ -48,6 +49,7 @@ function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Rec
 /** Who asked: name, reply address, caller verification and the person recipes. */
 export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [confirming, setConfirming] = useState(false);
   // Requester editor: organization contacts, portal users and manual entry.
   const [editing, setEditing] = useState(false);

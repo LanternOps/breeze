@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
@@ -37,6 +38,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   billingRead: BillingReadState;
 }) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const unavailable = billingRead === 'loading' || billingRead === 'failed';
   const unavailableReason = billingRead === 'loading'
     ? t('ticketWorkbench.invoice.totalsLoading')

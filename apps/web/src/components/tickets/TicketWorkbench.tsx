@@ -7,7 +7,8 @@ import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { TicketActionProvider, useTicketMessages } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useTicketOnScreen } from './useTicketOnScreen';
@@ -58,9 +59,9 @@ interface Props {
   // pane (TicketsPage's post-resolve hold, #9564) lets go of it.
   onDeleted?: (id: string) => void;
   // Fired after this ticket is merged into another (#8972). The queue host
-  // moves its focus to the survivor; without a host the workbench navigates
-  // to the survivor itself.
-  onMerged?: (survivorId: string, survivorNumber: string | null) => void;
+  // moves its focus to the survivor when the source is still the ticket in
+  // focus; without a host the workbench navigates to the survivor itself.
+  onMerged?: (survivorId: string, survivorNumber: string | null, sourceId: string) => void;
   // Fired once a ticket's detail has loaded (the composer is mounted), so the
   // host can finish a shortcut that opened the ticket (r / n / e from the queue).
   onReady?: (id: string) => void;
@@ -228,6 +229,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     currentTicketIdRef.current = ticketId;
     return () => { currentTicketIdRef.current = null; };
   }, [ticketId]);
+  const { messageText, runAction } = useTicketMessages({ ticketId, ticket, onScreenId: currentTicketIdRef, t: stableT });
   const mutationEpochRef = useRef(0);
   const askedRef = useRef(0);
   const answeredRef = useRef(0);
@@ -341,7 +343,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     onChanged?.();
   }, [ticketId, load, onChanged, onTicketPatched]);
 
-  const ai = useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraftId, setResolveDraftId, t });
+  const ai = useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveDraftId, runAction, messageText, t });
   const { aiDraftsRef, setAiDrafts, refetchAiDrafts } = ai;
   const { mergedInto, mergedFromNumbers } = useMergedTicketRefs(ticket, ticketId);
   // Join live: the same background reload every mutation uses (the composer
@@ -377,6 +379,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // The status select shows the picked status while the form is open, so
   // leaving the form unsaved (another ticket, All open, Back) says so instead
   // of silently reverting.
+  // Not while the form is being saved: its answer says how that ended.
+  const savingStatusRef = useRef(new Set<string>());
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
@@ -396,8 +400,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     setEditingSubject(false);
     setOwnTab('conversation');
     setRefreshFailed(false);
+    const saving = savingStatusRef.current;
     return () => {
-      if (!formOpenWhenLeavingRef.current) return;
+      if (!formOpenWhenLeavingRef.current || saving.has(ticketId)) return;
       showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') });
     };
   }, [ticketId, stableT]);
@@ -526,7 +531,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       if (!(err instanceof ActionError)) throw err;
       return false; // already toasted by runAction
     }
-  }, [ticketId, afterMutation]);
+  }, [ticketId, afterMutation, runAction]);
 
   // Technician confirms the ticket's device link. Not routed through `mutate`:
   // a 409 TICKET_DEVICE_CHANGED needs its own copy, which `mutate` cannot map.
@@ -542,12 +547,13 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       // The device changed under the technician: show the current link, not the stale one.
       if (err.code === 'TICKET_DEVICE_CHANGED') void load({ background: true });
     });
-  }, [ticketId, afterMutation, load, t]);
+  }, [ticketId, afterMutation, load, runAction, t]);
 
   // Generic field PATCH — saves any { subject } / { description } / etc. patch.
   // afterMutation with the optimistic patch paints the change locally and
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
+    const text = messageText();
     void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
@@ -557,10 +563,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       delete optimistic.saveRequesterContact;
       afterMutation({ ...optimistic, ...result.data });
       if (result.requesterContactLinked === false) {
-        showToast({ type: 'warning', message: t('requesterPicker.notLinked') });
+        showToast({ type: 'warning', message: text(t('requesterPicker.notLinked')) });
       }
     }).catch((err) => { if (!(err instanceof ActionError)) throw err; });
-  }, [ticketId, afterMutation, t]);
+  }, [ticketId, afterMutation, messageText, runAction, t]);
   const handleFieldSave = useCallback((patch: Record<string, unknown>) => patchTicket(patch, t('ticketWorkbench.toast.updateFailed')), [patchTicket, t]);
   const onPriorityChange = useCallback((priority: TicketPriority) => patchTicket({ priority }, t('ticketWorkbench.toast.priorityUpdateFailed')), [patchTicket, t]);
   const onTypeChange = useCallback((ticketType: TicketType) => patchTicket({ ticketType }, t('ticketWorkbench.toast.typeUpdateFailed')), [patchTicket, t]);
@@ -588,27 +594,30 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         successMessage: t('ticketWorkbench.delete.deleted'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      if (currentTicketIdRef.current !== ticketId) { onChanged?.(); return; } // another ticket, or the board, is open: it stays
-      setDeleteOpen(false);
-      formOpenWhenLeavingRef.current = false; // the ticket is gone, there is no status to save
+      const onScreen = currentTicketIdRef.current === ticketId;
+      if (onScreen) {
+        setDeleteOpen(false);
+        formOpenWhenLeavingRef.current = false; // the ticket is gone, there is no status to save
+      }
+      // Said also when this view has moved on or is gone: the host may have the ticket open again.
       onDeleted?.(ticketId);
       onChanged?.();
-      if (expanded) void navigateTo('/tickets');
+      if (expanded && onScreen) void navigateTo('/tickets');
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setDeleting(false);
     }
-  }, [deleting, ticketId, onChanged, onDeleted, expanded, t]);
+  }, [deleting, ticketId, onChanged, onDeleted, expanded, runAction, t]);
 
   // The dialog already toasted "Merged into T-…". The queue host moves its
   // focus to the survivor; standalone, go to the survivor's page.
   const handleMerged = useCallback((survivor: { id: string; internalNumber: string | null }) => {
-    if (currentTicketIdRef.current !== ticketId) { onChanged?.(); return; } // another ticket, or the board, is open: it stays
-    setMergeOpen(false);
-    if (onMerged) onMerged(survivor.id, survivor.internalNumber);
-    else void navigateTo(`/tickets/${survivor.id}`);
-  }, [ticketId, onChanged, onMerged]);
+    const onScreen = currentTicketIdRef.current === ticketId;
+    if (onScreen) setMergeOpen(false);
+    if (onMerged) onMerged(survivor.id, survivor.internalNumber, ticketId);
+    else if (onScreen) void navigateTo(`/tickets/${survivor.id}`);
+  }, [ticketId, onMerged]);
 
   // The queue row carries the counts too: closing several tickets asks by them.
   const onChecklistCounts = useCallback((counts: { done: number; total: number; known: boolean }) => {
@@ -685,13 +694,16 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: 'resolved' as const };
     const note = resolutionNote.trim();
     const body = { ...target, resolutionNote: note, ...(resolveDraftId ? { aiDraftId: resolveDraftId } : {}) };
+    const saving = savingStatusRef.current;
+    saving.add(ticketId);
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/status`, { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('ticketWorkbench.toast.resolveFailed'),
         // Asked once the POST has landed: the host knows by then whether its
         // next-ticket offer will say "resolved" instead.
-        successMessage: () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : ''),
+        // There is no such offer for a ticket left since.
+        successMessage: () => (currentTicketIdRef.current !== ticketId || (typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : ''),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
     } catch (err) {
@@ -709,6 +721,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         void refetchAiDrafts(ticketId);
       }
       return; // keep the form open and the typed note intact on failure
+    } finally {
+      saving.delete(ticketId);
     }
     // The patch must carry the resolved status's own name/colour: the host's
     // "now under Closed" banner reads `statusName`, and omitting it left the
@@ -729,13 +743,16 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     setResolutionNote('');
     setPendingStatusId(null);
     setResolveDraftId(null);
-  }, [afterMutation, config, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, setAiDrafts, t, ticketId]);
+  }, [afterMutation, config, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, t, ticketId]);
 
   const submitPending = useCallback(async () => {
     if (!pendingOpen) return;
     const reason = pendingReason.trim();
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: pendingOpen };
-    const ok = await mutate('/status', { ...target, ...(reason ? { pendingReason: reason } : {}) }, t('ticketWorkbench.toast.statusUpdated'), t('ticketWorkbench.toast.statusUpdateFailed'), { status: pendingOpen, pendingReason: reason || null });
+    const saving = savingStatusRef.current;
+    saving.add(ticketId);
+    const ok = await mutate('/status', { ...target, ...(reason ? { pendingReason: reason } : {}) }, t('ticketWorkbench.toast.statusUpdated'), t('ticketWorkbench.toast.statusUpdateFailed'), { status: pendingOpen, pendingReason: reason || null })
+      .finally(() => saving.delete(ticketId));
     if (!ok) return; // keep the form open and the typed reason intact on failure
     if (currentTicketIdRef.current !== ticketId) return; // the form on screen is the next ticket's
     setPendingOpen(null);
@@ -752,14 +769,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
    * composer keeps it as a retryable chip.
    */
   const uploadAttachment = useCallback((file: File) =>
-    useTicketSessionStore.getState().upload(ticketId, file), [ticketId]);
+    useTicketSessionStore.getState().upload(ticketId, file, messageText()), [ticketId, messageText]);
 
   const sendComment = useCallback(async (content: string, isPublic: boolean) => {
-    await useTicketSessionStore.getState().send(ticketId, content, isPublic);
+    await useTicketSessionStore.getState().send(ticketId, content, isPublic, messageText());
     // The new comment can only come from the server; reconcile in the background
     // so the composer releases the instant the POST lands (the feed fills in next).
     afterMutation();
-  }, [ticketId, afterMutation]);
+  }, [ticketId, afterMutation, messageText]);
 
   const handleEditComment = useCallback((commentId: string, content: string) => {
     void runAction({
@@ -767,7 +784,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       errorFallback: t('ticketWorkbench.toast.commentEditFailed'),
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
     }).then(() => void load({ background: true })).catch((err) => { if (!(err instanceof ActionError)) throw err; });
-  }, [ticketId, load, t]);
+  }, [ticketId, load, runAction, t]);
 
   const handleDeleteComment = useCallback((commentId: string) => {
     void runAction({
@@ -775,7 +792,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       errorFallback: t('ticketWorkbench.toast.commentDeleteFailed'),
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
     }).then(() => void load({ background: true })).catch((err) => { if (!(err instanceof ActionError)) throw err; });
-  }, [ticketId, load, t]);
+  }, [ticketId, load, runAction, t]);
 
   // Skeleton only on the first load of a ticket. Refreshes (send, status
   // change, refreshToken bump) keep the tree mounted so composer state —
@@ -862,6 +879,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   ];
 
   return (
+    <TicketActionProvider value={runAction}>
     <StateRegion label={ticket.subject} className="h-full min-h-0">
     {/* Below 640px the whole view scrolls: the header goes away with the thread,
         while the tab bar (sticky top) and the composer (sticky bottom) stay. */}
@@ -1061,5 +1079,6 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       />
     </div>
     </StateRegion>
+    </TicketActionProvider>
   );
 }

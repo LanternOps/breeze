@@ -22,7 +22,7 @@ import InboundReviewQueue from './InboundReviewQueue';
 import TicketFilterBar from './TicketFilterBar';
 import AssigneeHeldState from './AssigneeHeldState';
 import { tabSetsAssignee, ticketFilterSupports, ticketListQuery, withoutAssignee } from './ticketFilterQuery';
-import { stepsToBoard, useTicketQueueHash } from './useTicketQueueHash';
+import { useTicketQueueHash } from './useTicketQueueHash';
 import { holds, withCondition } from '../shared/filter/filterGroup';
 import { fieldLookup } from '../shared/filter/fieldLookup';
 import { ticketFilterFields } from './ticketFilterCatalog';
@@ -180,7 +180,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Only once the hash is known to name no site: under one (#14528) the queue is
   // the site's devices' tickets, which the inbound review queue is not.
   const reviewOffered = siteStatus === 'none';
-  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, bar } = useTicketQueueHash({
+  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, backToBoard, bar } = useTicketQueueHash({
     routeTicketId,
     access: {
       review: orgScope ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
@@ -672,18 +672,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const backToTriage = useCallback(() => {
     if (focusTicketId) setActiveId(focusTicketId);
     setNextOffer(null);
-    const steps = stepsToBoard();
-    if (steps > 0 && !tabChangedInFocus.current) {
-      // Step back through the entry openFocus pushed, and those of the ticket's
-      // tabs on it (the popstate claim shows the board), so Esc, Back and
-      // Forward agree. The marks are read from the entry, so they hold after
-      // Back then Forward too.
-      if (steps === 1) window.history.back();
-      else window.history.go(-steps);
-      return;
-    }
-    closeTicket();
-  }, [focusTicketId, closeTicket]);
+    if (tabChangedInFocus.current) closeTicket();
+    else backToBoard();
+  }, [focusTicketId, closeTicket, backToBoard]);
 
   // Back on the board (Esc, the back button, browser Back): put the scroll
   // offset and the keyboard focus back on the row the tech left from.
@@ -703,15 +694,19 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // #8972: after a merge the source is a closed tombstone; follow the survivor
   // (by number when the dialog knew it, else by id).
-  const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null) => {
-    writeHash({ selection: survivorNumber ?? survivorId });
+  // The answer to a merge or a delete can come after the person has moved on,
+  // also from a view that is gone: the page moves only from the ticket it is about.
+  const now = useRef({ focusTicketId, backToTriage });
+  now.current = { focusTicketId, backToTriage };
+  const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null, sourceId: string) => {
+    if (now.current.focusTicketId === sourceId) writeHash({ selection: survivorNumber ?? survivorId });
     scheduleReconcile();
   }, [writeHash, scheduleReconcile]);
 
   const onWorkbenchDeleted = useCallback((id: string) => {
     setHeldTicket((prev) => (prev?.id === id ? null : prev));
-    backToTriage();
-  }, [backToTriage]);
+    if (now.current.focusTicketId === id) now.current.backToTriage();
+  }, []);
 
   // The board's rows as they are on screen. An error, a held list or another
   // tab's surface stands in their place while `tickets` still has the last ones:
@@ -740,11 +735,17 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       showToast({ type: 'error', message: t('ticketsPage.assignFailed') });
       return;
     }
+    const assigned = t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) });
+    // Pressed over the open ticket: a refusal that comes when another is open names it.
+    const named = (message: string) => (inFocus && now.current.focusTicketId !== target.id
+      ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
+      : message);
     try {
       await runAction({
+        toastText: (message) => (message === assigned ? message : named(message)),
         request: () => fetchWithAuth(`/tickets/${target.id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId: userId }) }),
         errorFallback: t('ticketsPage.assignFailed'),
-        successMessage: t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) }),
+        successMessage: assigned, // names the ticket itself
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
       patchTicketRow(target.id, { assignedTo: userId, assigneeName: me?.name ?? me?.email ?? null });

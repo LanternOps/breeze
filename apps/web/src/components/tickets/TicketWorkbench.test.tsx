@@ -3714,7 +3714,7 @@ describe('TicketWorkbench — merge header action (#8972)', () => {
     openMoreMenu();
     fireEvent.click(screen.getByTestId('ticket-merge-open'));
     fireEvent.click(screen.getByTestId('stub-merge-done'));
-    expect(onMerged).toHaveBeenCalledWith('tk-surv', 'T-2026-0002');
+    expect(onMerged).toHaveBeenCalledWith('tk-surv', 'T-2026-0002', 'tk-1');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.queryByTestId('ticket-merge-dialog')).toBeNull();
   });

@@ -1107,6 +1107,7 @@
   "ticketRecord": {
     "object": "ticket",
     "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
     "errorTitle": "No se pudo leer el ticket",
     "notFoundDetail": "Es posible que se haya eliminado o que usted no tenga acceso.",
     "backToQueue": "Volver a la cola",

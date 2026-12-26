@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
@@ -31,6 +32,7 @@ interface Props {
  */
 export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOrgId, orgs, onMoved }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [moveOrgTargetId, setMoveOrgTargetId] = useState('');
   const [moveBlocked, setMoveBlocked] = useState<MoveBlockedDetails | null>(null);
   const [acceptCurrency, setAcceptCurrency] = useState(false);

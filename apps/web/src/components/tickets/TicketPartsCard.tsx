@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
-import { runAction, ActionError, handleActionError } from '../../lib/runAction';
+import { ActionError, handleActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
@@ -49,6 +50,7 @@ interface Props {
 
 export default function TicketPartsCard({ ticketId, currencyCode, readOnly = false, embedded = false, onCountChange }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   // Parts and the catalog are partner-only on the API; skip both for an
   // organization-scope token (#13578) and render nothing.
   const orgScope = useIsOrganizationScope();
