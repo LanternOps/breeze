@@ -68,15 +68,15 @@ func (systemRebootRegistry) KeyExists(path string) bool {
 	return true
 }
 
-// PendingFileRenames reads PendingFileRenameOperations.
-func (systemRebootRegistry) PendingFileRenames() ([]string, error) {
+// PendingFileRenames reads a pending rename value under Session Manager.
+func (systemRebootRegistry) PendingFileRenames(value string) ([]string, error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, sessionManagerKey, registry.QUERY_VALUE)
 	if err != nil {
 		return nil, err
 	}
 	defer k.Close()
 
-	val, _, err := k.GetStringsValue("PendingFileRenameOperations")
+	val, _, err := k.GetStringsValue(value)
 	if errors.Is(err, registry.ErrNotExist) {
 		return nil, nil
 	}
