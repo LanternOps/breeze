@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} non approvato",
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
+          "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
           "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
           "entryDeleted": "Voce eliminata"
         },

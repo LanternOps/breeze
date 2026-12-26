@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} onaylanmadı",
           "entryUpdated": "Giriş güncellendi",
           "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
+          "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
           "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
           "entryDeleted": "Giriş silindi"
         },

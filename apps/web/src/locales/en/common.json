@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} unapproved",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
+          "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
           "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
           "entryDeleted": "Entry deleted"
         },

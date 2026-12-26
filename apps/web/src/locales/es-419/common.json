@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} no aprobado",
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
+          "entryMovedNotKnown": "No llegó ninguna respuesta, así que no se sabe si se guardó. Si se guardó, la entrada figura ahora en el día {{day}}, en la semana del {{week}}. Revise allí antes de volver a intentarlo.",
           "entryListed": "Entrada actualizada. La hoja de horas la muestra en {{day}}.",
           "entryDeleted": "Entrada eliminada"
         },

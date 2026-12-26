@@ -101,6 +101,80 @@ describe('the nights of a clock change (Denver)', () => {
   });
 });
 
+describe('a typed time in the hour that comes twice, for an entry that stood in it', () => {
+  // [zone, day, the entry in the first of the two, in the second, typed end, its first and second instant]
+  describe.each([
+    ['America/Denver', ['2026-11-01T07:15:20.500Z', '2026-11-01T07:45:10.000Z'], ['2026-11-01T08:15:20.500Z', '2026-11-01T08:45:10.000Z'],
+      '01:50', '2026-11-01T07:50:00.000Z', '2026-11-01T08:50:00.000Z'],
+    // The clock goes back at midnight: 23:00 to 24:00 comes twice.
+    ['America/Santiago', ['2026-04-05T02:10:00.000Z', '2026-04-05T02:40:00.000Z'], ['2026-04-05T03:10:00.000Z', '2026-04-05T03:40:00.000Z'],
+      '23:50', '2026-04-05T02:50:00.000Z', '2026-04-05T03:50:00.000Z'],
+    // The clock goes back by 30 minutes: 01:30 to 02:00 comes twice.
+    ['Australia/Lord_Howe', ['2026-04-04T14:35:00.000Z', '2026-04-04T14:55:00.000Z'], ['2026-04-04T15:05:00.000Z', '2026-04-04T15:25:00.000Z'],
+      '01:50', '2026-04-04T14:50:00.000Z', '2026-04-04T15:20:00.000Z'],
+  ] as const)('%s', (zone, first, second, typed, early, late) => {
+    inZone(zone);
+    const of = ([startedAt, endedAt]: readonly [string, string]) => ({ startedAt, endedAt });
+
+    it('in the second of the two: the second', () => {
+      expect(plan({ endClock: typed }, of(second))).toMatchObject({ changed: { endedAt: late }, problem: null });
+    });
+    it('in the first of the two: the first', () => {
+      expect(plan({ endClock: typed }, of(first))).toMatchObject({ changed: { endedAt: early }, problem: null });
+    });
+  });
+
+  describe('each field goes by its own instant', () => {
+    inZone('America/Denver');
+    const from = { startedAt: '2026-11-01T06:30:00.000Z', endedAt: '2026-11-01T08:45:10.000Z' };
+    it('the start stood before the change, the end in the second hour', () => {
+      expect(plan({ startClock: '01:10', endClock: '01:20' }, from).changed)
+        .toEqual({ startedAt: '2026-11-01T07:10:00.000Z', endedAt: '2026-11-01T08:20:00.000Z' });
+    });
+    it('a time or day that comes once is that one', () => {
+      expect(plan({ endClock: '00:45' }, from).changed).toEqual({ endedAt: '2026-11-01T06:45:00.000Z' });
+      expect(plan({ endClock: '02:15' }, from).changed).toEqual({ endedAt: '2026-11-01T09:15:00.000Z' });
+      expect(plan({ startDay: '2026-10-31', endDay: '2026-10-31' }, from).changed)
+        .toEqual({ startedAt: '2026-10-31T06:30:00.000Z', endedAt: '2026-10-31T07:45:10.000Z' });
+    });
+  });
+});
+
+describe('summer time that begins at midnight, or by 30 minutes', () => {
+  it('Santiago: 00:30 is skipped; the length is the time that passed', () => {
+    process.env.TZ = 'America/Santiago';
+    const from = { startedAt: '2026-09-06T03:30:00.000Z', endedAt: '2026-09-06T05:00:00.000Z' };
+    expect(timesDraftOf(from)).toEqual({ startDay: '2026-09-05', startClock: '23:30', endDay: '2026-09-06', endClock: '02:00' });
+    expect(plan({ endClock: '00:30' }, from).problem).toEqual({ field: 'end', reason: 'skipped' });
+    expect(plan({ endClock: '01:30' }, from)).toMatchObject({ changed: { endedAt: '2026-09-06T04:30:00.000Z' }, minutes: 60, problem: null });
+  });
+  it('Lord Howe: 02:15 is skipped, 02:45 is not', () => {
+    process.env.TZ = 'Australia/Lord_Howe';
+    const from = { startedAt: '2026-10-03T15:15:00.000Z', endedAt: '2026-10-03T17:00:00.000Z' };
+    expect(timesDraftOf(from)).toMatchObject({ startClock: '01:45', endClock: '04:00' });
+    expect(plan({ endClock: '02:15' }, from).problem).toEqual({ field: 'end', reason: 'skipped' });
+    expect(plan({ endClock: '02:45' }, from)).toMatchObject({ changed: { endedAt: '2026-10-03T15:45:00.000Z' }, minutes: 30, problem: null });
+  });
+  inZone('UTC');
+});
+
+describe('an end in the future', () => {
+  inZone('UTC');
+  const now = new Date('2026-06-08T12:00:20Z');
+  const from = { startedAt: '2026-06-08T09:00:00.000Z', endedAt: '2026-06-08T11:00:00.000Z' };
+  it('is refused as in Log time: up to now, without a tolerance', () => {
+    expect(plan({ endClock: '12:00' }, from, now).problem).toBeNull();
+    expect(plan({ endClock: '12:01' }, from, now)).toMatchObject({ problem: { field: 'end', reason: 'endInFuture' }, changed: {} });
+    // A mistyped year is that, not an entry that is too long.
+    expect(plan({ endDay: '2062-06-08' }, from, now).problem).toEqual({ field: 'end', reason: 'endInFuture' });
+  });
+  it('is never refused when it was not changed', () => {
+    const ahead = { ...from, endedAt: '2026-06-08T13:00:00.000Z' };
+    expect(plan({ startClock: '10:00' }, ahead, now)).toMatchObject({ problem: null, changed: { startedAt: '2026-06-08T10:00:00.000Z' } });
+    expect(plan({}, ahead, now).problem).toBeNull();
+  });
+});
+
 describe('what the server refuses', () => {
   inZone('UTC');
 

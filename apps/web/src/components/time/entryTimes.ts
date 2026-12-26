@@ -6,13 +6,15 @@ import { clockTimeOf, instantAt, localDayOf } from './timeEntryDay';
  * those of the person's own clock, as in Log time; the timesheet lists the entry
  * under the UTC day of its start (see timeEntryDay.ts). A day and time that were
  * not changed stand for the instant the entry had, so an entry never moves
- * because its time comes twice in the night summer time ends.
+ * because its time comes twice in the night summer time ends. A typed time that
+ * comes twice is the first of the two, or the second where the field's instant
+ * was the second.
  */
 
 export interface EntryTimes { startedAt: string; endedAt: string }
 /** What the form shows: days as `YYYY-MM-DD`, times as `HH:MM`. */
 export interface TimesDraft { startDay: string; startClock: string; endDay: string; endClock: string }
-export interface TimesProblem { field: 'start' | 'end'; reason: TimeEntryLimitCode | 'missing' | 'skipped' | 'endNotAfterStart' }
+export interface TimesProblem { field: 'start' | 'end'; reason: TimeEntryLimitCode | 'missing' | 'skipped' | 'endNotAfterStart' | 'endInFuture' }
 export interface TimesPlan {
   /** Null while its day or time is empty, half typed or skipped by a clock change. */
   start: Date | null;
@@ -32,14 +34,22 @@ export function timesDraftOf(times: EntryTimes): TimesDraft {
   return { startDay: localDayOf(start), startClock: clockTimeOf(start), endDay: localDayOf(end), endClock: clockTimeOf(end) };
 }
 
+/** How much later an instant is than the first time its day and time come: 0, except in the second of two hours. */
+function afterFirst(d: Date): number {
+  return Math.floor(d.getTime() / MINUTE) * MINUTE - instantAt(localDayOf(d), clockTimeOf(d)).getTime();
+}
+
 /** The instant of a day and time, or why there is none. A time that was not changed keeps its seconds, which the form does not show. */
 function instantOf(day: string, clock: string, original: string): { at: Date; reason?: undefined } | { at: null; reason: 'missing' | 'skipped' } {
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(clock)) return { at: null, reason: 'missing' };
   const was = new Date(original);
   const sameClock = clock === clockTimeOf(was);
   if (sameClock && day === localDayOf(was)) return { at: was };
-  const at = instantAt(day, clock);
-  if (localDayOf(at) !== day || clockTimeOf(at) !== clock) return { at: null, reason: 'skipped' };
+  const stands = (d: Date) => localDayOf(d) === day && clockTimeOf(d) === clock;
+  const first = instantAt(day, clock);
+  if (!stands(first)) return { at: null, reason: 'skipped' };
+  const second = new Date(first.getTime() + afterFirst(was));
+  const at = stands(second) ? second : first;
   if (sameClock) at.setTime(at.getTime() + was.getSeconds() * 1000 + was.getMilliseconds());
   return { at };
 }
@@ -68,6 +78,8 @@ export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new D
   const startProblem = startChanged ? timeEntryStartProblem(start, now) : null;
   if (startProblem) problem = { field: 'start', reason: startProblem.code };
   else if ((startChanged || endChanged) && length <= 0) problem = { field: 'end', reason: 'endNotAfterStart' };
+  // As in Log time, which allows for no difference between clocks here.
+  else if (endChanged && end > now) problem = { field: 'end', reason: 'endInFuture' };
   else {
     const lengthProblem = timeEntryChangeProblem(before, { startedAt: start, endedAt: end }, now);
     if (lengthProblem) problem = { field: 'end', reason: lengthProblem.code };

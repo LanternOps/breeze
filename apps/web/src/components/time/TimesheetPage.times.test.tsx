@@ -19,6 +19,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TimesheetPage from './TimesheetPage';
+import { stopTimerAction } from '../../lib/timerActions';
 
 const base = {
   id: 'te-1', startedAt: '2026-06-08T09:00:41.250Z', endedAt: '2026-06-08T17:30:12.900Z', durationMinutes: 509, description: 'patching',
@@ -43,8 +44,9 @@ const field = (name: string, id = 'te-1') => screen.getByTestId(`timesheet-edit-
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 const save = () => fireEvent.click(field('save'));
 const open = async (id = 'te-1') => {
-  render(<TimesheetPage />);
+  const page = render(<TimesheetPage />);
   fireEvent.click(await screen.findByTestId(`timesheet-edit-${id}`));
+  return page;
 };
 
 const zoneBefore = process.env.TZ;
@@ -200,6 +202,7 @@ describe('refusals', () => {
     ['end', { 'end-time': '09:00' }, 'The end must be after the start.'],
     ['start', { 'start-day': '2126-06-08' }, 'The start cannot be in the future.'],
     ['end', { 'end-day': '2026-06-10' }, 'A time entry can be 24 hours at most.'],
+    ['start', { 'start-day': '1999-06-08' }, "The start cannot be before 2000. Check the year."],
   ])('of the form stand beside the %s, once the field is left, and nothing is sent', async (side, changes, words) => {
     await open();
     for (const [name, value] of Object.entries(changes)) type(name, value);
@@ -209,6 +212,57 @@ describe('refusals', () => {
     save();
     expect(patches()).toEqual([]);
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('of the form for an entry longer than 24 hours that would grow stands beside the end', async () => {
+    entries = [{ ...base, startedAt: '2026-06-08T09:00:00.000Z', endedAt: '2026-06-10T09:00:00.000Z' }];
+    await open();
+    type('end-day', '2026-06-11');
+    fireEvent.blur(field('end-day'));
+    expect(field('end-problem')).toHaveTextContent("This entry is longer than 24 hours. Its times can only be changed to make it shorter.");
+    save();
+    expect(patches()).toEqual([]);
+  });
+
+  it('an end in the future is refused in the words of Log time; one that was not changed never is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-08T12:00:00Z') });
+    try {
+      await open();
+      // The entry ends at 17:30, later than now.
+      type('start-time', '10:00');
+      fireEvent.blur(field('start-time'));
+      fireEvent.blur(field('end-time'));
+      expect(screen.queryByRole('alert')).toBeNull();
+      type('end-time', '12:01');
+      fireEvent.blur(field('end-time'));
+      expect(field('end-problem')).toHaveTextContent('The entry would end in the future.');
+      save();
+      expect(patches()).toEqual([]);
+      type('end-time', '12:00');
+      save();
+      await waitFor(() => expect(patches()).toEqual([{ description: 'patching', startedAt: '2026-06-08T10:00:00.000Z', endedAt: '2026-06-08T12:00:00.000Z' }]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an entry that was approved while its form was open: new times are not sent, and the form says why', async () => {
+    await open();
+    type('end-time', '10:31');
+    entries = [{ ...base, isApproved: true }];
+    const before = reads();
+    act(() => { window.dispatchEvent(new CustomEvent('breeze:timer-changed')); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+    save();
+    expect(await screen.findByTestId('timesheet-edit-times-problem-te-1')).toHaveTextContent('Approved entries can only be changed by an admin.');
+    expect(field('end-time')).toHaveValue('10:31');
+    expect(patches()).toEqual([]);
+    // With the time put back, no time is sent, and the rest is saved as before.
+    type('end-time', '17:30');
+    expect(screen.queryByTestId('timesheet-edit-times-problem-te-1')).toBeNull();
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
   });
 
   it('a time that the clock change skips is refused beside its field, not moved', async () => {
@@ -259,6 +313,10 @@ describe('refusals', () => {
   it.each([
     [{ error: 'startedAt cannot be in the future', code: 'TIME_ENTRY_START_IN_FUTURE' }, 'start-problem', 'The start cannot be in the future.'],
     [{ error: 'endedAt must be after startedAt', code: 'INVALID_RANGE' }, 'end-problem', 'The end must be after the start.'],
+    [{ error: 'x', code: 'TIME_ENTRY_START_TOO_EARLY' }, 'start-problem', "The start cannot be before 2000. Check the year."],
+    [{ error: 'x', code: 'TIME_ENTRY_TOO_LONG' }, 'end-problem', 'A time entry can be 24 hours at most.'],
+    [{ error: 'x', code: 'TIME_ENTRY_ONLY_SHORTER' }, 'end-problem', "This entry is longer than 24 hours. Its times can only be changed to make it shorter."],
+    [{ error: 'x', code: 'APPROVED_IMMUTABLE' }, 'times-problem', 'Approved entries can only be changed by an admin.'],
     [{ error: 'x', code: 'ENTRY_BILLED' }, 'times-problem', 'This entry has been invoiced. Only its description can still be changed.'],
     [{ error: 'x', code: 'ENTRY_DRAWN_BY_BLOCK' }, 'times-problem', 'This entry was taken from a block of prepaid hours. Only its description can still be changed.'],
   ])('of the server stand in the same place, and what was typed stays (%o)', async (body, place, words) => {
@@ -283,6 +341,18 @@ describe('refusals', () => {
     save();
     await waitFor(() => expect(patches()).toHaveLength(1));
     fireEvent.click(field('cancel'));
+    await act(async () => { settle(res({ error: 'x', code: 'INVALID_RANGE' }, 400)); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The end must be after the start.' }));
+  });
+
+  it('a refusal that comes after the page was left is still said', async () => {
+    let settle!: (r: Response) => void;
+    answer = () => new Promise((r) => { settle = r; });
+    const page = await open();
+    type('end-time', '10:31');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    page.unmount();
     await act(async () => { settle(res({ error: 'x', code: 'INVALID_RANGE' }, 400)); });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The end must be after the start.' }));
   });
@@ -319,6 +389,42 @@ describe('refusals', () => {
     save();
     await waitFor(() => expect(patches()).toHaveLength(2));
     expect(patches()[1]).toEqual({ description: 'patching', endedAt: base.endedAt });
+  });
+
+  it('no answer after a move to another week: the message says where to look, in place of the row that is gone', async () => {
+    answer = (body) => {
+      entries = entries.map((e) => (e.id === 'te-1' ? { ...e, ...body } as Entry : e));
+      throw new TypeError('Failed to fetch');
+    };
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: 'No answer came back, so it is not known whether this was saved. If it was, the entry is now under Wed, Jun 3, in the week of June 1, 2026. Look there before you try again.',
+    }));
+    await waitFor(() => expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull());
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('no answer while the person is on the entry\'s new week: that week is read again', async () => {
+    let settle!: () => void;
+    answer = (body) => new Promise((_r, reject) => {
+      settle = () => {
+        entries = entries.map((e) => (e.id === 'te-1' ? { ...e, ...body } as Entry : e));
+        reject(new TypeError('Failed to fetch'));
+      };
+    });
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    await screen.findByTestId('timesheet-day-2026-06-03');
+    await act(async () => { settle(); });
+    expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
   });
 
   it('a refusal while no time was changed is said as before', async () => {
@@ -425,6 +531,27 @@ describe('a link to one entry', () => {
     fireEvent.click(screen.getByTestId('timesheet-next-week'));
     fireEvent.click(await screen.findByTestId('timesheet-prev-week'));
     expect(await screen.findByTestId('timesheet-entry-te-1')).not.toHaveAttribute('data-linked');
+  });
+
+  it('of the message for a long timer, from another person\'s sheet and another week: the person\'s own entry', async () => {
+    // The real navigateTo: on this page it changes the hash only.
+    window.history.replaceState(null, '', '/timesheet#week=2026-05-25&tech=u-1');
+    const through = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === '/time-entries/stop' ? res({ data: base }) : through(url, init)));
+    render(<TimesheetPage />);
+    await screen.findByTestId('timesheet-day-2026-05-25');
+    await act(async () => { await stopTimerAction(); });
+    const toast = showToast.mock.calls.map(([x]) => x).find((x) => x.action);
+    await act(async () => { toast.action.onClick(); });
+    const row = await screen.findByTestId('timesheet-entry-te-1');
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(row).toHaveAttribute('data-linked', 'true');
+    expect(window.location.hash).toBe('#week=2026-06-08&entry=te-1');
+    // Their own sheet: the last read names nobody else, and the entry can be corrected.
+    const last = fetchWithAuth.mock.calls.map(([u]) => u as string).filter((u) => u.startsWith('/time-entries/timesheet')).at(-1);
+    expect(last).toBe('/time-entries/timesheet?weekStart=2026-06-08');
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    expect(field('end-time')).toHaveValue('17:30');
   });
 
   it('says so when the entry is not in that week', async () => {

@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} non approuvé",
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
+          "entryMovedNotKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
           "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
           "entryDeleted": "Entrée supprimée"
         },

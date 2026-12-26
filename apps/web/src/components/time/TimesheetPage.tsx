@@ -591,8 +591,9 @@ export default function TimesheetPage() {
   const [saving, setSaving] = useState(false);
   const saveEdit = useCallback(async (entry: TsEntry) => {
     if (savingEdit.current) return;
-    // Offered when the form was opened. If the entry was approved or invoiced
-    // since, the server says so; new times are never dropped in silence.
+    // Offered when the form was opened. If the entry was invoiced since, the
+    // server says so; new times are never dropped in silence. If it was
+    // approved since, they are refused below, so the approval stands.
     const times = timesEdit?.entryId === entry.id ? planOf(timesEdit) : null;
     if (times?.problem) {
       setTimesEdit((cur) => cur && { ...cur, judged: { start: true, end: true } });
@@ -603,6 +604,15 @@ export default function TimesheetPage() {
     }
     const newTimes = times?.changed ?? {};
     const timesSent = Object.keys(newTimes).length > 0;
+    if (timesSent && entry.isApproved) {
+      const refusal = { field: null, message: t('longTail.time.TimesheetPage.friendly.approvedImmutable') };
+      setTimesEdit((cur) => cur && { ...cur, refusal });
+      return;
+    }
+    const newDay = newTimes.startedAt ? timesheetDayOf(newTimes.startedAt) : null;
+    const newWeek = newDay ? timesheetWeekOf(newDay) : week;
+    // The person may have gone to the entry's new week meanwhile.
+    const readAgain = () => void loadSheet(viewRef.current.week === newWeek ? newWeek : week, tech, true);
     const session = editSession.current;
     savingEdit.current = true;
     setSaving(true);
@@ -658,16 +668,17 @@ export default function TimesheetPage() {
         const now = { startedAt: saved.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt, endedAt: saved.data?.endedAt ?? newTimes.endedAt ?? entry.endedAt };
         setSheet((cur) => cur && { ...cur, days: cur.days.map((d) => ({ ...d, entries: d.entries.map((e) => (e.id === entry.id ? { ...e, ...now } : e)) })) });
       }
-      // The person may have gone to the entry's new week meanwhile.
-      const shown = viewRef.current;
-      const newWeek = newTimes.startedAt ? timesheetWeekOf(timesheetDayOf(newTimes.startedAt)) : week;
-      void loadSheet(shown.week === newWeek ? newWeek : week, tech, true);
+      readAgain();
     } catch (err) {
-      if (outcome.saidNotKnown()) {
+      // If it was saved, the row and its form leave this week: say where to look.
+      const whereToLook = newDay && newWeek !== week
+        ? t('longTail.time.TimesheetPage.toasts.entryMovedNotKnown', { day: dayLabel(newDay), week: weekName(newWeek) })
+        : undefined;
+      if (outcome.saidNotKnown(whereToLook)) {
         setTimesEdit((cur) => (cur?.entryId === entry.id
           ? { ...cur, resend: [...new Set([...cur.resend, ...(Object.keys(newTimes) as Array<keyof typeof newTimes>)])] }
           : cur));
-        void loadSheet(week, tech, true);
+        readAgain();
         return;
       }
       if (refusedInForm && err instanceof ActionError) {

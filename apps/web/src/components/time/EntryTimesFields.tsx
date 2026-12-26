@@ -51,6 +51,7 @@ export default function EntryTimesFields({ edit, onEdit }: {
     ? plan.problem.reason === 'missing' ? t('longTail.time.TimesheetPage.times.missing')
       : plan.problem.reason === 'skipped' ? t('longTail.time.TimesheetPage.times.skipped')
       : plan.problem.reason === 'endNotAfterStart' ? t('longTail.time.TimesheetPage.times.endNotAfterStart')
+      : plan.problem.reason === 'endInFuture' ? t('tickets:ticketTimeBilling.startInFuture')
       : t(/* i18n-dynamic */ `errors:${plan.problem.reason}`)
     : null;
   const shown = words && plan.problem ? { field: plan.problem.field, message: words } : refusal;

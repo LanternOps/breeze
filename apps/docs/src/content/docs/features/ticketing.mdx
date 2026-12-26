@@ -628,9 +628,11 @@ A timer you forgot to stop does not have to be deleted and logged again. You can
 
 Days and times in this form are on **your own clock**, as in **Log time**: if you worked until 18:00, type 18:00. The timesheet lists each entry under the UTC day of its start. When that is not the day you typed, the form says which day it is, and so does the message after saving.
 
-In the night the clocks go forward, a time in the skipped hour is refused. In the night they go back, a time that comes twice is taken as the first of the two; a start or end you do not change stays exactly as it was.
+In the night the clocks go forward, a time in the skipped hour is refused. In the night they go back, a time that comes twice is taken as the first of the two, or as the second if the start or end you correct was in the second. A start or end you do not change stays exactly as it was.
 
-The [limits on time entries](#limits-on-time-entries) apply, and the end must be after the start. The form says what is wrong beside the field and keeps what you typed. An entry whose start moves to another week leaves the week on screen, and the message after saving says where it went.
+The [limits on time entries](#limits-on-time-entries) apply, the end must be after the start, and a new end cannot be in the future. The form says what is wrong beside the field and keeps what you typed. An entry whose start moves to another week leaves the week on screen, and the message after saving says where it went.
+
+A draft invoice that already holds the entry keeps its old quantity when you correct the entry's times: edit the quantity of that [invoice line](/features/invoices/), or make the draft again.
 
 Correcting a running timer's entry starts with stopping the timer. When you stop a timer that ran for more than 8 hours, the message has a link to its entry on the timesheet.
 
