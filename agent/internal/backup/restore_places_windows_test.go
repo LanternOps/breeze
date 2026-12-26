@@ -78,8 +78,11 @@ func TestRestorePlaces_FileWithoutAccessOnWindows(t *testing.T) {
 	if out, err := exec.Command("icacls.exe", filepath.Join(target, "file"), "/inheritance:r", "/grant:r", "*S-1-5-32-546:(F)").CombinedOutput(); err != nil {
 		t.Fatalf("take the access away: %v: %s", err, out)
 	}
-	if _, err := os.ReadFile(filepath.Join(target, "file")); err == nil {
-		t.Fatal("the file can still be read")
+	// Not a read: Go asks for that with backup intent, which the backup right of
+	// an administrator allows whatever the access list says.
+	if f, err := os.OpenFile(filepath.Join(target, "file"), os.O_WRONLY, 0); err == nil {
+		_ = f.Close()
+		t.Fatal("the file can still be written")
 	}
 	provider := writePlaceSnapshot(t, []placeSource{{path: `C:\file`, content: "new"}, {path: `C:\FILE`, content: "second"}})
 	res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
