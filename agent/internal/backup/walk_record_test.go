@@ -12,6 +12,8 @@ import (
 func TestWalkRecord(t *testing.T) {
 	files := []backupFile{{sourcePath: "a\xff", snapshotPath: "b", originalPath: "o", linkTarget: "x", walkSlot: sdOverflow, modTime: time.Unix(0, 1), winAttrs: 32, placeholder: true}, {walkSlot: maxSDSlots, owner: &FileOwner{UID: 1, GID: 2}, modTime: time.Unix(-1, 5)}}
 	files = append(files, backupFile{walkSlot: int(^uint(0) >> 1), modTime: time.Unix(0, 1)})
+	files = append(files, backupFile{owner: &FileOwner{UID: 1, GID: 2}, pathUsers: &PathUsers{UIDs: []int{3, 1 << 31}}, modTime: time.Unix(0, 1)},
+		backupFile{pathUsers: &PathUsers{UIDs: []int{}}, modTime: time.Unix(0, 1)}, backupFile{pathUsers: &PathUsers{Unknown: true}, walkSlot: 3, modTime: time.Unix(0, 1)})
 	for _, c := range backupCorpus(t, 1) {
 		fs, _, _ := new(BackupManager).referenceCollect(t.Context(), c.roots, c.exclude, c.journals)
 		files = append(files, fs...)

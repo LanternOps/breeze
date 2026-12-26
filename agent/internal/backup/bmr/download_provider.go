@@ -427,17 +427,23 @@ func (p *recoveryDownloadProvider) Delete(remotePath string) error {
 }
 
 func (p *recoveryDownloadProvider) Download(remotePath, localPath string) error {
-	return p.downloadBounded(remotePath, localPath, -1)
+	return p.downloadBounded(remotePath, localPath, -1, nil)
+}
+
+// downloadFile is Download that also tells which file was written.
+func (p *recoveryDownloadProvider) downloadFile(remotePath, localPath string) (written os.FileInfo, err error) {
+	err = p.downloadBounded(remotePath, localPath, -1, &written)
+	return written, err
 }
 
 func (p *recoveryDownloadProvider) DownloadLimited(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
 	if maxBytes < 0 {
 		return providers.ErrDownloadLimit
 	}
-	return p.downloadBounded(remotePath, localPath, maxBytes)
+	return p.downloadBounded(remotePath, localPath, maxBytes, nil)
 }
 
-func (p *recoveryDownloadProvider) downloadBounded(remotePath, localPath string, maxBytes int64) error {
+func (p *recoveryDownloadProvider) downloadBounded(remotePath, localPath string, maxBytes int64, written *os.FileInfo) error {
 	if strings.TrimSpace(remotePath) == "" {
 		return fmt.Errorf("bmr: remote path is required")
 	}
@@ -455,7 +461,7 @@ func (p *recoveryDownloadProvider) downloadBounded(remotePath, localPath string,
 	p.maybeRefreshBeforeExpiry()
 
 	generation := p.sessionGeneration()
-	err := p.downloadWithRetry(remotePath, localPath, maxBytes)
+	err := p.downloadWithRetry(remotePath, localPath, maxBytes, written)
 	if err == nil || !isSessionExpired(err) {
 		return err
 	}
@@ -464,7 +470,7 @@ func (p *recoveryDownloadProvider) downloadBounded(remotePath, localPath string,
 		return refreshErr
 	}
 
-	err = p.downloadWithRetry(remotePath, localPath, maxBytes)
+	err = p.downloadWithRetry(remotePath, localPath, maxBytes, written)
 	if err != nil && isSessionExpired(err) {
 		// The session was re-established a moment ago and still answers
 		// 401: authenticating again cannot help, and doing it per file is
@@ -503,7 +509,7 @@ func isSessionExpired(err error) bool {
 // the parent recovery being cancelled, not the network: it returns
 // immediately with ctx.Err() wrapped, never a backoff, never a second
 // request.
-func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath string, maxBytes int64) error {
+func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath string, maxBytes int64, written *os.FileInfo) error {
 	delay := downloadRetryInitialDelay
 	var totalWaited time.Duration
 	var retried bool
@@ -511,7 +517,7 @@ func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath strin
 
 	for {
 		attempts++
-		err := p.downloadOnce(remotePath, localPath, maxBytes)
+		err := p.downloadOnce(remotePath, localPath, maxBytes, written)
 		if err == nil {
 			if retried {
 				slog.Info("bmr: download succeeded after retry", "path", remotePath, "attempts", attempts)
@@ -588,7 +594,7 @@ func (p *recoveryDownloadProvider) currentDescriptor() (*AuthenticatedDownloadDe
 	return p.descriptor, nil
 }
 
-func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, maxBytes int64) error {
+func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, maxBytes int64, written *os.FileInfo) error {
 	descriptor, err := p.currentDescriptor()
 	if err != nil {
 		return err
@@ -631,6 +637,23 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		req.URL = requestURL
 	}
 
+	// Opened before the request: a file that cannot be opened here costs the
+	// server nothing. What it holds stays until the answer is there.
+	file, created, err := openDownloadTarget(localPath)
+	if err != nil {
+		return fmt.Errorf("bmr: create local destination file: %w", err)
+	}
+	answered := false
+	defer func() {
+		if answered {
+			return
+		}
+		_ = file.Close()
+		if created {
+			_ = os.Remove(localPath)
+		}
+	}()
+
 	resp, err := noAuthRedirectClient.Do(req)
 	if err != nil {
 		return &downloadTransportError{stage: "request", cause: err}
@@ -656,14 +679,20 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		return statusErr
 	}
 
-	file, err := os.Create(localPath)
-	if err != nil {
-		return fmt.Errorf("bmr: create local destination file: %w", err)
+	answered = true
+	if !created {
+		if err := file.Truncate(0); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("bmr: empty local destination file: %w", err)
+		}
 	}
 	// Report each chunk to a download-progress callback on p.ctx, if any:
 	// the bare_metal_rebuild helper's stall watchdog counts body bytes as
 	// progress, so one large file is not mistaken for a hung helper (#6664).
 	copyErr := providers.CopyDownload(providers.DownloadProgressWriter(p.ctx, file), resp.Body, maxBytes)
+	if written != nil {
+		*written, _ = file.Stat() // nil if unknown.
+	}
 	closeErr := file.Close()
 	if maxBytes >= 0 && (copyErr != nil || closeErr != nil) {
 		_ = os.Remove(localPath)
@@ -692,6 +721,55 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		return fmt.Errorf("bmr: close downloaded file: %w", closeErr)
 	}
 	return nil
+}
+
+// beforeOpenExisting is a hook for tests.
+var beforeOpenExisting = func(string) {}
+
+// openDownloadTarget opens path for writing and leaves what it holds. created
+// reports that nothing was there. A link at path is refused, not followed.
+func openDownloadTarget(path string) (file *os.File, created bool, err error) {
+	file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if err == nil || !os.IsExist(err) {
+		return file, err == nil, err
+	}
+	file, err = openNoLink(path, os.O_RDWR)
+	return file, false, err
+}
+
+// openNoLink opens an existing file without following a link at its own
+// name. Where the system cannot refuse one while opening (Windows), it is
+// recognized before anything in the file changes.
+func openNoLink(path string, flag int) (*os.File, error) {
+	beforeOpenExisting(path)
+	f, err := os.OpenFile(path, flag|noFollow, 0)
+	info, statErr := os.Lstat(path)
+	switch {
+	case statErr == nil && isLink(path, info), err == nil && sameFileAsHandle(f, path) != nil:
+		if err == nil {
+			_ = f.Close()
+		}
+		return nil, &os.PathError{Op: "open", Path: path, Err: errTargetReplaced}
+	}
+	return f, err
+}
+
+// errTargetReplaced reports that a restore target is a link, or is no longer
+// the file that was written.
+var errTargetReplaced = errors.New("something else was put at this path during the restore")
+
+// pinRestored opens a restored file so that its mode and times can be set.
+// written, if known, is the file the download wrote.
+func pinRestored(path string, written os.FileInfo) (*os.File, error) {
+	f, err := openNoLink(path, os.O_RDONLY|noBlock)
+	if err != nil || written == nil {
+		return f, err
+	}
+	if info, err := f.Stat(); err != nil || !os.SameFile(info, written) {
+		_ = f.Close()
+		return nil, &os.PathError{Op: "open", Path: path, Err: errTargetReplaced}
+	}
+	return f, nil
 }
 
 func formatRecoveryTokenHeader(format, token string) string {

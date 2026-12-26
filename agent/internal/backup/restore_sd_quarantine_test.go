@@ -343,6 +343,37 @@ func TestRestore_QuarantinedDirectoryIsRestrictedBeforeItsChildren(t *testing.T)
 	}
 }
 
+// Asking the target whether two spellings are one folder can create that
+// folder. Not below a directory that could not be restricted.
+func TestRestore_ComparingLinksCreatesNothingBelowAnUnrestrictableDirectory(t *testing.T) {
+	if restoreNameFold == nil {
+		restoreNameFold = foldObjectKey
+		t.Cleanup(func() { restoreNameFold = nil })
+	}
+	extra := []SnapshotFile{
+		{SourcePath: "/original/top/qdir", Kind: KindDir, ModeBits: uint32(os.ModeDir | 0o755), SDIndex: 2},
+		{SourcePath: "/original/top/qdir/Cur", Kind: KindSymlink, LinkTarget: "v1"},
+		{SourcePath: "/original/top/qdir/cur/sub", Kind: KindDir, ModeBits: uint32(os.ModeDir | 0o755)},
+	}
+	provider, snapshotID := setupRestoreTestSnapshotWithSDEntries(t, []sdTestFile{
+		{name: "known.txt", content: "k", sourcePath: "/original/top/known.txt", sdIndex: 1},
+	}, extra, encSDs("known", "foreign-dacl"))
+	target := t.TempDir()
+	installFakeSDPlatform(t, &fakeSDPlatform{applies: map[string]int{}, quarantineFails: true}, nil)
+	result, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: snapshotID, TargetPath: target}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/original/top/qdir", "/original/top/qdir/Cur", "/original/top/qdir/cur/sub"} {
+		if !slices.Contains(result.FailedFiles, p) {
+			t.Errorf("FailedFiles %v missing %q", result.FailedFiles, p)
+		}
+	}
+	if left, err := os.ReadDir(filepath.Join(target, "original", "top", "qdir")); err != nil || len(left) != 0 {
+		t.Fatalf("created below a directory that could not be restricted: %v %v", left, err)
+	}
+}
+
 // When the directory cannot be restricted, nothing is restored beneath it:
 // its children would otherwise land with the target's inherited ACL.
 func TestRestore_UnrestrictableDirectoryBlocksItsChildren(t *testing.T) {

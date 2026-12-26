@@ -37,7 +37,7 @@ func TestFolderTargetJunctionIsRefusedOnWindows(t *testing.T) {
 	}
 	plantJunction(t, parent, "restore2", outside)
 	provider := &destRecorder{}
-	_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, cfg, provider)
+	_, _, warnings, failed, _ := restoreFiles(context.Background(), manifest, plan, nil, cfg, provider)
 	if failed != 1 || len(provider.dests) != 0 {
 		t.Fatalf("failed=%d dests=%v warnings=%v, want the write refused", failed, provider.dests, warnings)
 	}

@@ -6,8 +6,28 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
+)
+
+// noFollow and noBlock are flags for openNoLink.
+const (
+	noFollow = syscall.O_NOFOLLOW
+	noBlock  = syscall.O_NONBLOCK
+)
+
+// Setters for a restored file that pinRestored holds open. Vars for tests.
+var (
+	chmodRestored = func(f *os.File, _ string, mode os.FileMode) error { return f.Chmod(mode) }
+	// By name, for the full precision. It does not follow a link.
+	chtimesRestored = func(_ *os.File, path string, t time.Time) error {
+		ts, err := unix.TimeToTimespec(t)
+		if err != nil {
+			return err
+		}
+		return unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
+	}
 )
 
 // newFileModeWithoutRecord is the mode a new target gets when its manifest

@@ -371,15 +371,32 @@ func (m *SessionManager) notifyActivity() {
 	}
 }
 
-// NewSessionManager creates a new session manager.
-// Eagerly loads OpenH264 in the background so the DLL is ready before
-// the first desktop session (avoids download timeout during IPC). Skipped under
+// startOpenH264Preload loads OpenH264 in the background. Skipped under
 // go test: the preload downloads and dlopens the real library into the test
 // process, and with cgo that crashes later threads once the YARA engine runs.
-func NewSessionManager() *SessionManager {
+// A variable so tests can see which constructor asks for the preload.
+var startOpenH264Preload = func() {
 	if !testing.Testing() {
 		go rtcguard.Func("OpenH264 preload", PreloadOpenH264)()
 	}
+}
+
+// NewSessionManager creates a new session manager.
+// Eagerly loads OpenH264 in the background so the DLL is ready before
+// the first desktop session (avoids download timeout during IPC).
+func NewSessionManager() *SessionManager {
+	startOpenH264Preload()
+	return newSessionManager()
+}
+
+// NewSessionManagerWithoutPreload is NewSessionManager for a process that is
+// never handed a desktop session (#10540). Only the eager load is skipped: an
+// encoder created here would still load OpenH264 on first use.
+func NewSessionManagerWithoutPreload() *SessionManager {
+	return newSessionManager()
+}
+
+func newSessionManager() *SessionManager {
 	return &SessionManager{
 		sessions: make(map[string]*Session),
 		config:   DefaultConfig(),

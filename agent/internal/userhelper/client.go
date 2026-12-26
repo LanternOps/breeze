@@ -151,7 +151,7 @@ func NewWithOptions(socketPath string, role ipc.HelperRole, binaryKind, context 
 		binaryKind:     binaryKind,
 		context:        context,
 		stopChan:       make(chan struct{}),
-		desktopMgr:     newHelperDesktopManager(context),
+		desktopMgr:     newHelperDesktopManager(role, context),
 		executor:       executor.NewForUserHelper(),
 		pending:        make(map[string]chan *ipc.Envelope),
 	}
