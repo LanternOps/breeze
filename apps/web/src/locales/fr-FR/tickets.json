@@ -588,9 +588,6 @@
     "importedOnly": "Importés uniquement"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket non trouvé. Il se peut qu’il ait été supprimé, ou que vous n’y ayez peut-être pas accès.",
-    "loadFailed": "Le ticket n’a pas fonctionné.",
-    "backToQueue": "Retour à la file d’attente",
     "ticketSubject": "Sujet du ticket",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
@@ -1107,6 +1104,15 @@
       "LINK_GONE": "Ce lien a déjà été supprimé."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "errorTitle": "Impossible de lire le ticket",
+    "notFoundDetail": "Il a peut-être été supprimé, ou vous n’y avez pas accès.",
+    "backToQueue": "Retour à la file d’attente",
+    "number": "Numéro",
+    "requester": "Demandeur"
+  },
   "ticketFocus": {
     "navLabel": "Navigation entre tickets",
     "backTo": "Retour à {{tab}}",
@@ -1115,7 +1121,6 @@
     "next": "Ticket suivant",
     "firstOnPage": "C’est le premier ticket de cette page",
     "lastOnPage": "C’est le dernier ticket de cette page",
-    "more": "Plus d'actions",
     "sections": "Sections du ticket",
     "tabs": {
       "conversation": "Échanges",

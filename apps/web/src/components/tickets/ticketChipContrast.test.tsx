@@ -10,7 +10,7 @@ import { SlaTimers } from './SlaTimers';
 import TicketQueueList from './TicketQueueList';
 import TicketComposer from './TicketComposer';
 import TicketFeed from './TicketFeed';
-import TicketFocusHeader from './TicketFocusHeader';
+import { ticketHeader } from './TicketFocusHeader';
 import { priorityConfig, statusConfig, type TicketComment, type TicketDetail, type TicketSummary } from './ticketConfig';
 import { TICKET_TYPE_CHIP_CLASS } from './ticketType';
 import { expectReadable, palette, PANE_BASES, QUEUE_BASES } from '../../testUtils/themeContrast';
@@ -93,12 +93,13 @@ describe('other queue and pane labels clear 4.5:1 in both themes', () => {
       pendingReason: null, resolutionNote: null, resolvedAt: null, comments: [], alertLinks: [],
     } as TicketDetail;
     render(
-      <TicketFocusHeader
-        ticket={detail} config={null} assignees={null} merged={false} canEdit={false} canManage={false}
-        statusValue="open" statusColor={null} onStatusChange={vi.fn()} onCustomStatusChange={vi.fn()}
-        onPriorityChange={vi.fn()} onAssign={vi.fn()} onSubjectSave={vi.fn()} onOpenMove={vi.fn()}
-        onOpenMerge={vi.fn()} onOpenDelete={vi.fn()}
-      />
+      <>
+        {ticketHeader(detail, {
+          t: ((key: string) => key) as never, assignees: null, merged: false, canEdit: false, canManage: false, otherOrgSelected: false,
+          editingSubject: false, setEditingSubject: vi.fn(), onSubjectSave: vi.fn(), onAssign: vi.fn(),
+          onOpenMove: vi.fn(), onOpenMerge: vi.fn(), onOpenDelete: vi.fn(), banners: [], aside: null,
+        }).facts}
+      </>
     );
     const header = screen.getByTestId('ticket-workbench-wants-person');
     expectReadable('Wants a person header chip', header.className, [], PANE_BASES);

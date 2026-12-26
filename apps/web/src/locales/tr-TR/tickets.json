@@ -588,9 +588,6 @@
     "importedOnly": "Yalnızca içe aktarılanlar"
   },
   "ticketWorkbench": {
-    "notFound": "Bilet bulunamadı. Silinmiş olabilir veya erişiminiz olmayabilir.",
-    "loadFailed": "Bilet yüklenemedi.",
-    "backToQueue": "Sıraya geri dön",
     "ticketSubject": "Bilet konusu",
     "subjectEditButton": "Konuyu düzenle",
     "openFullPage": "Tam sayfayı aç",
@@ -1107,6 +1104,15 @@
       "LINK_GONE": "Bu bağlantı zaten kaldırılmış."
     }
   },
+  "ticketRecord": {
+    "object": "bilet",
+    "heading": "Bilet {{number}}",
+    "errorTitle": "Bilet okunamadı",
+    "notFoundDetail": "Silinmiş olabilir veya erişiminiz olmayabilir.",
+    "backToQueue": "Sıraya geri dön",
+    "number": "Numara",
+    "requester": "Talep eden"
+  },
   "ticketFocus": {
     "navLabel": "Bilet gezintisi",
     "backTo": "{{tab}} listesine dön",
@@ -1115,7 +1121,6 @@
     "next": "Sonraki bilet",
     "firstOnPage": "Bu sayfadaki ilk bilet",
     "lastOnPage": "Bu sayfadaki son bilet",
-    "more": "Diğer işlemler",
     "sections": "Bilet bölümleri",
     "tabs": {
       "conversation": "Yazışma",

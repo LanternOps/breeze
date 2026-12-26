@@ -148,12 +148,13 @@ describe('TicketWorkbench — organization record link', () => {
   });
 
   it('links the ticket\'s org name to its organization record (#5075 W03)', async () => {
+    authState.accessToken = `h.${btoa(JSON.stringify({ scope: 'partner' }))}.s`;
     mockTicketApi({ 'tk-1': makeTicket({ orgId: 'org-9', orgName: 'Globex Inc' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
     await waitFor(() => expect(setPageContext).toHaveBeenCalledWith(expect.objectContaining({ type: 'record', kind: 'ticket', id: 'tk-1', orgId: 'org-9', label: 'T-2026-0001 Printer is down' })));
 
-    const link = screen.getByTestId('org-record-link');
+    const link = screen.getByTestId('ticket-workbench-org-link');
     expect(link.tagName).toBe('A');
     expect(link).toHaveAttribute('href', '/organizations/org-9');
     expect(link).toHaveTextContent('Globex Inc');
@@ -429,13 +430,13 @@ describe('TicketWorkbench load errors', () => {
     vi.clearAllMocks();
   });
 
-  it('404 shows "Ticket not found" with a back link and no Retry button', async () => {
+  it('404 says that the ticket was not found, with a back link and no Retry button', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Not found' }, false, 404));
     render(<TicketWorkbench ticketId="tk-gone" />);
 
-    await screen.findByTestId('ticket-workbench-error');
-    expect(screen.getByText(/Ticket not found/i)).toBeInTheDocument();
-    const back = screen.getByTestId('ticket-workbench-back');
+    await screen.findByTestId('ticket-workbench-not-found');
+    expect(screen.getByText('This ticket was not found')).toBeInTheDocument();
+    const back = screen.getByTestId('ticket-workbench-not-found-home');
     expect(back).toHaveAttribute('href', '/tickets');
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
@@ -446,14 +447,14 @@ describe('TicketWorkbench load errors', () => {
 
     await screen.findByTestId('ticket-workbench-error');
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-    expect(screen.queryByTestId('ticket-workbench-back')).toBeNull();
+    expect(screen.queryByTestId('ticket-workbench-not-found-home')).toBeNull();
   });
 
   it('404 shows the updated not-found copy including access hint', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Not found' }, false, 404));
     render(<TicketWorkbench ticketId="tk-gone" />);
 
-    await screen.findByTestId('ticket-workbench-error');
+    await screen.findByTestId('ticket-workbench-not-found');
     expect(screen.getByText(/may not have access to it/i)).toBeInTheDocument();
   });
 });
@@ -2275,7 +2276,7 @@ describe('TicketWorkbench subject inline edit', () => {
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
     const heading = await screen.findByTestId('ticket-workbench-subject');
-    expect(heading.tagName).toBe('H2');
+    expect(heading.tagName).toBe('H1');
     expect(heading).toHaveTextContent('Printer is down');
     // Truncated titles stay readable on hover.
     expect(heading).toHaveAttribute('title', 'Printer is down');

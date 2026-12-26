@@ -9,7 +9,7 @@ import type { FilterBarState } from '../shared/filter/types';
 import { normalizeTicketFilter } from './ticketFilterQuery';
 import {
   DEFAULT_QUEUE_HASH, canonicalQueueHash, hashFor, isLiveTab, parseQueueHash, readStoredQueueTab, storeQueueTab,
-  type QueueHash, type Tab,
+  type QueueHash, type Tab, type TicketTab,
 } from './ticketsPageHash';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -19,10 +19,17 @@ const SEARCH_DEBOUNCE_MS = 300;
  *  opened from the board: the entry before it is that board. Kept in the entry
  *  itself so it survives Back / Forward, a remount and a reload. */
 const FOCUS_ENTRY_MARK = 'breezeTicketsFocus';
+/** How many changes of the ticket's tab lie between that entry and this one. */
+const TAB_STEPS_MARK = 'breezeTicketsTabSteps';
 /** The view behind a ticket link, in the entry of that link (null: none). */
 const LEFT_VIEW_MARK = 'breezeTicketsLeftView';
 const entryState = (): Record<string, unknown> => (window.history.state as Record<string, unknown> | null) ?? {};
-export const onFocusEntryFromBoard = (): boolean => entryState()[FOCUS_ENTRY_MARK] === true;
+const tabSteps = (): number => {
+  const steps = entryState()[TAB_STEPS_MARK];
+  return typeof steps === 'number' ? steps : 0;
+};
+/** How many entries back the board is that the open ticket was opened from; 0 when it was opened by a link. */
+export const stepsToBoard = (): number => (entryState()[FOCUS_ENTRY_MARK] === true ? 1 + tabSteps() : 0);
 
 /** Whether the person has the tab; null while that is still being asked. */
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
@@ -102,12 +109,17 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
 
   // Single writer for the hash: state and URL always move together. Omitted
   // fields keep their current values; a comment anchors only one navigation.
-  // `push` adds a history entry (opening a ticket from the board); every other
-  // write replaces the current one.
+  // `push` adds a history entry (opening a ticket from the board, a change of
+  // the ticket's tab); every other write replaces the current one.
   const writeHash = useCallback(({ push, ...changes }: HashPatch) => {
     const now = live.current;
     const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue ? now.tab : undefined);
-    const next: QueueHash = { ...now.hash, selection: now.focusKey, comment: null, search: now.searchText, ...changes, queue };
+    const here: QueueHash = { ...now.hash, selection: now.focusKey, search: now.searchText, queue };
+    const next: QueueHash = { ...here, comment: null, ...changes };
+    if (queue) next.queue = queue;
+    // Another ticket starts at its conversation.
+    const sameTicket = next.selection !== null && next.selection === now.focusKey;
+    if (!sameTicket) delete next.ticketTab;
     live.current = { hash: next, focusKey: next.selection, tab: queue ?? 'open', searchText: next.search };
     written.current = next;
     const forgets = next.selection === null || changes.queue !== undefined;
@@ -119,15 +131,24 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     const page = routeTicketId ? '/tickets' : window.location.pathname;
     const urlOf = (q: QueueHash) => `${page}${window.location.search}${hashFor(q)}`;
     if (push) {
-      // Back returns to a board with the search as it was typed.
-      if (now.searchText !== now.hash.search) replaceUrl(urlOf({ ...next, selection: now.focusKey }));
-      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true, ...(LEFT_VIEW_MARK in entryState() && { [LEFT_VIEW_MARK]: null }) });
+      // Back returns to the search as it was typed, and from a tab of
+      // /tickets/[id] to an entry of this page, not to a page to load.
+      if (now.searchText !== now.hash.search || window.location.pathname !== page) replaceUrl(urlOf(here));
+      pushUrl(urlOf(next), sameTicket
+        ? { [TAB_STEPS_MARK]: tabSteps() + 1 }
+        : { [FOCUS_ENTRY_MARK]: true, ...(TAB_STEPS_MARK in entryState() && { [TAB_STEPS_MARK]: 0 }), ...(LEFT_VIEW_MARK in entryState() && { [LEFT_VIEW_MARK]: null }) });
     } else {
       replaceUrl(urlOf(next));
       if (forgets && LEFT_VIEW_MARK in entryState()) markHistoryEntry({ [LEFT_VIEW_MARK]: null });
     }
     pagePath.current = window.location.pathname + window.location.search;
   }, [setQueueHash, routeTicketId]);
+
+  /** A tab of the open ticket. Each change is a history entry, as on every record: Back undoes it. */
+  const setTicketTab = useCallback((next: TicketTab) => {
+    if (next === (live.current.hash.ticketTab ?? 'conversation')) return;
+    writeHash({ ticketTab: next === 'details' ? next : undefined, push: true });
+  }, [writeHash]);
 
   /** From the open ticket to its queue. */
   const closeTicket = useCallback(() => writeHash({ ...leftBoard.current, selection: null }), [writeHash]);
@@ -189,5 +210,5 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     () => ({ filter, setFilter, search: searchText, setSearch, clearFilters, unreadable: unreadableFilter !== undefined, unreadableFilter, listKey }),
     [filter, setFilter, searchText, setSearch, clearFilters, unreadableFilter, listKey],
   );
-  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, closeTicket, bar };
+  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, bar };
 }

@@ -588,9 +588,6 @@
     "importedOnly": "Nur importierte"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket nicht gefunden. Möglicherweise wurde es gelöscht oder Sie haben keinen Zugriff darauf.",
-    "loadFailed": "Das Laden des Tickets ist fehlgeschlagen.",
-    "backToQueue": "Zurück zur Warteschlange",
     "ticketSubject": "Betreff des Tickets",
     "subjectEditButton": "Betreff bearbeiten",
     "openFullPage": "Ganze Seite öffnen",
@@ -1107,6 +1104,15 @@
       "LINK_GONE": "Diese Verknüpfung wurde bereits entfernt."
     }
   },
+  "ticketRecord": {
+    "object": "Ticket",
+    "heading": "Ticket {{number}}",
+    "errorTitle": "Das Ticket konnte nicht gelesen werden",
+    "notFoundDetail": "Möglicherweise wurde es gelöscht oder Sie haben keinen Zugriff darauf.",
+    "backToQueue": "Zurück zur Warteschlange",
+    "number": "Nummer",
+    "requester": "Anforderer"
+  },
   "ticketFocus": {
     "navLabel": "Ticket-Navigation",
     "backTo": "Zurück zu {{tab}}",
@@ -1115,7 +1121,6 @@
     "next": "Nächstes Ticket",
     "firstOnPage": "Dies ist das erste Ticket auf dieser Seite",
     "lastOnPage": "Dies ist das letzte Ticket auf dieser Seite",
-    "more": "Weitere Aktionen",
     "sections": "Ticketbereiche",
     "tabs": {
       "conversation": "Unterhaltung",

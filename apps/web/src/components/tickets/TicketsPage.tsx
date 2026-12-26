@@ -22,7 +22,7 @@ import InboundReviewQueue from './InboundReviewQueue';
 import TicketFilterBar from './TicketFilterBar';
 import AssigneeHeldState from './AssigneeHeldState';
 import { tabSetsAssignee, ticketFilterSupports, ticketListQuery, withoutAssignee } from './ticketFilterQuery';
-import { onFocusEntryFromBoard, useTicketQueueHash } from './useTicketQueueHash';
+import { stepsToBoard, useTicketQueueHash } from './useTicketQueueHash';
 import { holds, withCondition } from '../shared/filter/filterGroup';
 import { fieldLookup } from '../shared/filter/fieldLookup';
 import { ticketFilterFields } from './ticketFilterCatalog';
@@ -180,7 +180,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Only once the hash is known to name no site: under one (#14528) the queue is
   // the site's devices' tickets, which the inbound review queue is not.
   const reviewOffered = siteStatus === 'none';
-  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, closeTicket, bar } = useTicketQueueHash({
+  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, bar } = useTicketQueueHash({
     routeTicketId,
     access: {
       review: orgScope ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
@@ -671,11 +671,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const backToTriage = useCallback(() => {
     if (focusTicketId) setActiveId(focusTicketId);
     setNextOffer(null);
-    if (onFocusEntryFromBoard() && !tabChangedInFocus.current) {
-      // Step back through the entry openFocus pushed (the popstate claim
-      // below shows the board), so Esc, Back and Forward agree. The mark is
-      // read from the entry, so it holds after Back then Forward too.
-      window.history.back();
+    const steps = stepsToBoard();
+    if (steps > 0 && !tabChangedInFocus.current) {
+      // Step back through the entry openFocus pushed, and those of the ticket's
+      // tabs on it (the popstate claim shows the board), so Esc, Back and
+      // Forward agree. The marks are read from the entry, so they hold after
+      // Back then Forward too.
+      if (steps === 1) window.history.back();
+      else window.history.go(-steps);
       return;
     }
     closeTicket();
@@ -955,6 +958,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     />
   );
 
+  // In focus the subject is the page's one first-level heading.
+  const Heading = inFocus ? 'p' : 'h1';
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-testid="tickets-page">
       {/* Outside the board, which is hidden in focus: j/k on the board and
@@ -965,9 +970,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         <div className="mb-3 flex items-center justify-between gap-3">
           {/* Under a site the queue holds only tickets with a device there, so
               the heading names the devices, not "all of this site's tickets". */}
-          <h1 className="text-xl font-semibold" data-testid="tickets-heading">
+          <Heading className="text-xl font-semibold" data-testid="tickets-heading">
             {siteNamed ? t('ticketsPage.siteDevicesTitle') : t('ticketsPage.title')}
-          </h1>
+          </Heading>
           <div className="flex items-center gap-2">
             {canImport && (
               <a
@@ -1211,6 +1216,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             {focusTicketId ? (
               <TicketWorkbench
                 focusCommentId={queueHash.comment}
+                activeTab={queueHash.ticketTab ?? 'conversation'}
+                onTabChange={setTicketTab}
                 ticketId={focusTicketId}
                 namesPage
                 resolveToast={resolveToastFor}
@@ -1227,6 +1234,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               />
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-muted-foreground" data-testid="tickets-no-selection">
+                <h1 className="sr-only" data-stand-in-heading="">{t('ticketRecord.heading', { number: focusKey })}</h1>
                 <StateRegion label={t('ticketsPage.title')} className="flex w-full justify-center p-4">
                 {absentNotice ? (
                   <p role="status" data-testid="tickets-deeplink-absent">{t('ticketsPage.ticketNotInView', { number: absentNotice })}</p>

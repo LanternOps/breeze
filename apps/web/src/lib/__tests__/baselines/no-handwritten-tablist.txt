@@ -19,7 +19,6 @@ components/settings/WispMemoryPage.tsx
 components/settings/aiModels/AiUsageBreakdown.tsx
 components/software/AddPackageModal.tsx
 components/software/PackageManagerPicker.tsx
-components/tickets/TicketWorkbench.tsx
 components/tickets/useQueueKeyboard.ts
 components/vulnerabilities/VulnerabilityFleetPage.tsx
 components/wisp/WispEntityPicker.tsx
