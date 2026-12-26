@@ -563,6 +563,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		plans[entry.SDIndex] = plan
 		return plan
 	}
+	places, err := newRestorePlaces(scratch, targetBase)
+	if err != nil {
+		return result, err
+	}
+	defer places.close()
 	var blocked *restoreIndex
 	if secDescs.active() {
 		if err := dirs.replay(func(batch []SnapshotFile) error {
@@ -605,8 +610,10 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				if err := blocked.put(rel, reason); err != nil {
 					return err
 				}
+			} else {
+				places.claimRestricted(restoreSourcePath(entry))
 			}
-			return ctx.Err()
+			return errors.Join(ctx.Err(), places.failure())
 		}); err != nil {
 			if checkCancelled() {
 				return result, nil
@@ -717,6 +724,13 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		callerCtx:      ctx,
 		integrity:      cfg.Integrity,
 		blockedBeneath: blockedBeneath,
+		places:         places,
+	}
+	if err := places.earlier(ctx, &contentFiles, resume, activity); err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
 	}
 	offset := int64(0)
 	if progressFn != nil {
@@ -745,7 +759,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		if activity != nil {
 			activity("processing_files", "Processing snapshot files")
 		}
-		return blockedErr
+		return errors.Join(blockedErr, places.failure())
 	}); err != nil {
 		if err == context.Canceled {
 			return result, nil
@@ -815,7 +829,17 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				switch entry.Kind {
 				case KindSymlink:
 					var linkWarnings []error
-					linkWarnings, entryErr = securefs.InstallSymlink(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership))
+					at := &securefs.Placement{Check: places.check(placeEntry, displayPath, relativeEntry)}
+					linkWarnings, entryErr = securefs.InstallSymlinkAt(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership), at)
+					record := linkRecord(displayPath, entry.LinkTarget)
+					if taken, ok := errors.AsType[*placeTakenError](entryErr); ok && taken.by.sameContent(record) {
+						entryErr = nil // the link that is there is the same
+					} else if entryErr == nil {
+						places.put(placeEntry, relativeEntry, at.Item.ID, record)
+					}
+					if entryErr == nil {
+						places.folders(filepath.Dir(displayPath), filepath.Dir(relativeEntry))
+					}
 					for _, warning := range linkWarnings {
 						result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: %v", displayPath, warning))
 					}
@@ -847,8 +871,12 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 							// so it strips only that bit.
 							mode &^= os.ModeSetuid
 						}
-						entryErr = securefs.InstallDir(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime)
-						if entryErr == nil {
+						at := &securefs.Placement{Check: places.check(placeMetadata, displayPath, relativeEntry)}
+						entryErr = securefs.InstallDirAt(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime, at)
+						if _, shared := errors.AsType[*placeTakenError](entryErr); shared {
+							entryErr = nil // one folder with another one, whose metadata it keeps
+						} else if entryErr == nil {
+							places.claimed(displayPath, relativeEntry, at.Item.ID)
 							// A Hidden or System folder must come back Hidden/System
 							// rather than plain (#5407, #6506). Deferred to a
 							// post-pass below, after every entry is in place.
@@ -870,8 +898,15 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				if entryErr != nil {
 					result.FilesFailed++
 					result.FailedFiles = append(result.FailedFiles, displayPath)
-					result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr))
+					warning := places.explain(displayPath, relativeEntry, entryErr)
+					if warning == "" {
+						warning = fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr)
+					}
+					result.Warnings = append(result.Warnings, warning)
 					continue
+				}
+				if entry.Kind == KindDir {
+					places.folders(displayPath, relativeEntry)
 				}
 				if !skippedExistingPlaceholder && !applyOwnership && entry.Owner != nil {
 					warnOwnership()
@@ -879,7 +914,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				result.FilesRestored++
 			}
 
-			return blockedErr
+			return errors.Join(blockedErr, places.failure())
 		}); err != nil {
 			if checkCancelled() {
 				return result, nil
@@ -910,7 +945,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	allJunctions := junctions
 	junctions = kept
 	priorWarnings := len(result.Warnings)
-	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
+	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, places, result)
 	// restoreJunctions puts its unsupported-junction summary last.
 	if junctionsSkipped > 0 && len(result.Warnings) > priorWarnings &&
 		strings.Contains(result.Warnings[len(result.Warnings)-1], " junction(s) not recreated:") {
@@ -920,6 +955,12 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Warnings[0] = summary
 		warnings.protected++
 	}
+	if err := places.failure(); err != nil {
+		return result, err
+	}
+	merged := places.note()
+	result.Warnings = append(merged, result.Warnings...)
+	warnings.protected += len(merged)
 	if !cfg.EveryLinkRequired {
 		notes, err := replacedLinks.notes(targetBase, &links, allJunctions)
 		if err != nil {

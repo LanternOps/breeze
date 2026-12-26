@@ -345,6 +345,11 @@ func (t *resumeTracker) setCompleted(path string, done bool) {
 	}
 }
 
+// any reports whether an earlier run completed a file.
+func (t *resumeTracker) any() bool {
+	return !t.indexFailed && (t.index != nil || len(t.state.CompletedFiles) > 0)
+}
+
 // forget drops a completed entry whose target no longer matches, so it is
 // restored again. Persisted by the next compaction; until then the stale
 // entry on disk is harmless because resume re-checks the target anyway.
