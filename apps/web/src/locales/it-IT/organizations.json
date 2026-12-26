@@ -20,7 +20,7 @@
       "workingHere": "Stai lavorando qui",
       "workingHereLabel": "Stai lavorando in {{orgName}}",
       "scopeLine": "Stai lavorando in {{currentOrg}} · questa scheda è {{orgName}}",
-      "created": "Cliente dal {{date}}"
+      "created": "Aggiunta il {{date}}"
     },
     "actions": {
       "workHere": "Lavora in questa organizzazione",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Dati commerciali",
-        "invoices": "Fatture in sospeso"
+        "invoices": "Fatture in sospeso",
+        "invoicesFailed": "Impossibile caricare l'importo"
       }
     },
     "archived": {

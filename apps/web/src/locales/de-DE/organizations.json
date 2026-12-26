@@ -20,7 +20,7 @@
       "workingHere": "Hier aktiv",
       "workingHereLabel": "Aktiv in {{orgName}}",
       "scopeLine": "Aktiv in {{currentOrg}} · dieser Datensatz ist {{orgName}}",
-      "created": "Kunde seit {{date}}"
+      "created": "Hinzugefügt am {{date}}"
     },
     "actions": {
       "workHere": "In dieser Organisation arbeiten",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Konto",
-        "invoices": "Offene Rechnungen"
+        "invoices": "Offene Rechnungen",
+        "invoicesFailed": "Betrag konnte nicht geladen werden"
       }
     },
     "archived": {

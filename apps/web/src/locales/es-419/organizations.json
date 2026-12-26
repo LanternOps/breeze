@@ -20,7 +20,7 @@
       "workingHere": "Trabajando aquí",
       "workingHereLabel": "Trabajando en {{orgName}}",
       "scopeLine": "Trabajando en {{currentOrg}} · este registro es {{orgName}}",
-      "created": "Cliente desde {{date}}"
+      "created": "Agregada el {{date}}"
     },
     "actions": {
       "workHere": "Trabajar en esta organización",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Cuenta",
-        "invoices": "Facturas pendientes"
+        "invoices": "Facturas pendientes",
+        "invoicesFailed": "No se pudo cargar el importe"
       }
     },
     "archived": {

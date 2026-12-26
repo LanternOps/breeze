@@ -56,6 +56,7 @@
     "contract": "Contratto",
     "noContract": "Non collegato a un contratto",
     "contractsUnavailable": "Impossibile caricare i contratti di questa organizzazione. Ricarica la pagina prima di salvare.",
+    "contractsCut": "{{shown}} di {{total}} contratti visualizzati. Per un altro, aggiungi il deliverable nella pagina di quel contratto.",
     "cadence": "Cadenza",
     "anchorDueDate": "Prima scadenza",
     "effectiveFrom": "Valido dal",

@@ -20,7 +20,7 @@
       "workingHere": "Burada çalışıyorsunuz",
       "workingHereLabel": "{{orgName}} içinde çalışıyorsunuz",
       "scopeLine": "{{currentOrg}} içinde çalışıyorsunuz · bu kayıt {{orgName}}",
-      "created": "{{date}} tarihinden beri müşteri"
+      "created": "{{date}} tarihinde eklendi"
     },
     "actions": {
       "workHere": "Bu kuruluşta çalış",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Hesap",
-        "invoices": "Ödenmemiş faturalar"
+        "invoices": "Ödenmemiş faturalar",
+        "invoicesFailed": "Tutar yüklenemedi"
       }
     },
     "archived": {
