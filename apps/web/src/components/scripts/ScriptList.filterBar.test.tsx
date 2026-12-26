@@ -136,6 +136,12 @@ describe('links', () => {
     expect(window.location.hash).toMatch(/[#&](filters|q)=/);
   });
 
+  it('a condition the list cannot apply is named in the bar with the reason', () => {
+    open(filterLink(and(is('status', 'draft'))));
+    render(<ScriptList scripts={ROWS} />);
+    expect(screen.getByTestId('script-filter')).toHaveTextContent('The scripts list cannot be filtered by this');
+  });
+
   it('an old link followed on the open page replaces the filter; A, B, A', () => {
     render(<ScriptList scripts={ROWS} />);
     for (const [hash, rows] of [['#os=windows', ['both', 'windows']], ['#lang=bash', ['linux', 'both']], ['#os=windows', ['both', 'windows']]] as const) {
@@ -187,6 +193,20 @@ describe('ticks and questions belong to the rows on screen', () => {
     press('script-table-select-both');
     press('script-table-sort-name');
     expect(screen.getByTestId('script-table-select-both')).toBeChecked();
+  });
+
+  it('another page keeps the ticks, and a filter goes back to page one', async () => {
+    render(<ScriptList scripts={Array.from({ length: 60 }, (_, i) => row(`n${i}`, { osTypes: i < 55 ? ['linux'] : ['windows'] }))} />);
+    const [first] = shown();
+    press(`script-table-select-${first}`);
+    press('script-pager-next');
+    expect(shown()).not.toContain(first);
+    press('script-pager-prev');
+    expect(screen.getByTestId(`script-table-select-${first}`)).toBeChecked();
+    press('script-pager-next');
+    press('script-filter-quick-windows');
+    expect(shown()).toHaveLength(5);
+    expect(window.location.hash).not.toContain('page=');
   });
 
   it.each([

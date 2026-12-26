@@ -29,6 +29,8 @@ export interface ScriptListActionOptions {
   onDelete?: (script: Script) => void;
   /** A bulk request changed something: the page reloads the scripts. */
   onChanged: () => void;
+  /** A bulk question opens: the page opens nothing over it for an earlier press. */
+  onAsk?: () => void;
 }
 
 type Targets = ActionTargets<unknown>;
@@ -49,7 +51,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   element: ReactNode;
 } {
   const { t } = useTranslation(['scripts', 'common']);
-  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged } = opts;
+  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onAsk } = opts;
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,6 +97,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     }
   };
 
+  const ask = (kind: 'delete' | 'category', targets: Targets) => {
+    onAsk?.();
+    setCategory('');
+    setPending({ kind, ids: tickedIds(targets) });
+  };
+
   const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
     const rowAction = (
       id: string,
@@ -126,10 +134,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       surfaces: ['bulk'],
-      run: async (targets) => {
-        setCategory('');
-        setPending({ kind: 'category', ids: tickedIds(targets) });
-      },
+      run: async (targets) => ask('category', targets),
     });
     list.push({
       id: 'bulkDelete',
@@ -140,7 +145,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       matching: false,
       confirm: 'destructive',
       surfaces: ['bulk'],
-      run: async (targets) => setPending({ kind: 'delete', ids: tickedIds(targets) }),
+      run: async (targets) => ask('delete', targets),
     });
     return list;
   }, [t, byId, onRun, onEdit, onDuplicate, onDelete]);

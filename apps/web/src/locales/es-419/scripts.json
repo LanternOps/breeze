@@ -1085,7 +1085,7 @@
     }
   },
   "scriptFilters": {
-    "category": "Script",
+    "category": "Detalles del script",
     "search": "Buscar scripts",
     "builtIn": "Scripts integrados",
     "unknownOrganization": "Organización desconocida",

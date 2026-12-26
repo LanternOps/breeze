@@ -12,7 +12,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('./ScriptExecutionModal', () => ({ default: ({ script }: { script: { name: string } }) => <div data-testid="run-dialog">{script.name}</div> }));
+vi.mock('./ScriptExecutionModal', () => ({ default: ({ script, onClose }: { script: { name: string }; onClose(): void }) => (
+  <div data-testid="run-dialog">{script.name}<button type="button" data-testid="run-dialog-close" onClick={onClose} /></div>
+) }));
 
 import ScriptsPage from './ScriptsPage';
 
@@ -83,6 +85,36 @@ describe('an old link to the built-in scripts', () => {
   });
 });
 
+describe('the library link and what is open', () => {
+  it('waits for an open dialog, and opens when that one closes', async () => {
+    const user = userEvent.setup();
+    signIn();
+    render(<ScriptsPage />);
+    await user.click(within(await screen.findByTestId('script-table')).getByTestId('script-inline-run-one'));
+    expect(await screen.findByTestId('run-dialog')).toBeInTheDocument();
+    act(() => {
+      open('#origin=system');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(library()).toBeNull();
+    expect(screen.getByTestId('run-dialog')).toBeInTheDocument();
+    await user.click(screen.getByTestId('run-dialog-close'));
+    expect(library()).toBeInTheDocument();
+  });
+
+  it('in All organizations it waits for the names, so the only one is the import target', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }], canManagePartnerWide: false } } as never);
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    signIn();
+    open('#origin=system');
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    expect(library()).toBeNull();
+    act(() => useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'Alpha' }], organizationsLoaded: true } as never));
+    expect(screen.getByTestId('scripts-library-target')).toHaveValue(ORG_A);
+  });
+});
+
 describe('the organization', () => {
   it('is named once the real store has the names', async () => {
     signIn();
@@ -131,6 +163,24 @@ describe('an action goes to the row that was pressed', () => {
     await act(async () => answerA(json(script('one'))));
     expect(screen.queryByTestId('run-dialog')).toBeNull();
     expect(screen.getByTestId('script-delete-dialog')).toHaveTextContent('Script two');
+  });
+
+  it.each([
+    ['the library', () => screen.getByTestId('script-open-library'), 'scripts-library-dialog'],
+    ['a bulk question', () => screen.getByTestId('script-bulk-action-bulkDelete'), 'script-bulk-delete-dialog'],
+  ])('Run on A, then %s: a late answer for A opens nothing over it', async (_name, control, dialog) => {
+    const user = userEvent.setup();
+    let answerA!: (r: Response) => void;
+    answers['/scripts/one'] = () => new Promise((resolve) => { answerA = resolve; });
+    render(<ScriptsPage />);
+    const table = within(await screen.findByTestId('script-table'));
+    await user.click(table.getByTestId('script-table-select-two'));
+    await user.click(table.getByTestId('script-inline-run-one'));
+    await user.click(control());
+    expect(await screen.findByTestId(dialog)).toBeInTheDocument();
+    await act(async () => answerA(json(script('one'))));
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+    expect(screen.getByTestId(dialog)).toBeInTheDocument();
   });
 
   it('the delete question goes when the list changes under it', async () => {

@@ -60,6 +60,8 @@ type ScriptListProps = {
   onOpenLibrary?: () => void;
   /** A bulk action changed scripts: the page reloads them. */
   onChanged?: () => void;
+  /** A bulk question opens. */
+  onAsk?: () => void;
   timezone?: string;
   organizations?: Organization[];
 };
@@ -123,6 +125,7 @@ export default function ScriptList({
   onDelete,
   onOpenLibrary,
   onChanged,
+  onAsk,
   timezone,
   organizations = [],
 }: ScriptListProps) {
@@ -147,6 +150,7 @@ export default function ScriptList({
     onDuplicate,
     onDelete,
     onChanged: onChanged ?? (() => undefined),
+    onAsk,
   });
 
   const columns = useMemo<ListColumn<Script>[]>(

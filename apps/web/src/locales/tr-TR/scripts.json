@@ -1085,7 +1085,7 @@
     }
   },
   "scriptFilters": {
-    "category": "Komut dosyası",
+    "category": "Komut dosyası ayrıntıları",
     "search": "Komut dosyalarında ara",
     "builtIn": "Yerleşik komut dosyaları",
     "unknownOrganization": "Bilinmeyen organizasyon",

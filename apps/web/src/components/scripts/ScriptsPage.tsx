@@ -14,7 +14,6 @@ import { usePermissions } from '@/lib/permissions';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
-import { useOrgScope } from '../../hooks/useOrgScope';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useListSetChange } from '../shared/list/useListSetChange';
@@ -74,7 +73,13 @@ export default function ScriptsPage() {
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
-  const [modalMode, setModalMode] = useState<ModalMode>('closed');
+  const [modalMode, setMode] = useState<ModalMode>('closed');
+  // Counts what was asked for: a late answer to Run opens nothing over a later dialog.
+  const asked = useRef(0);
+  const setModalMode = (mode: ModalMode) => {
+    asked.current++;
+    setMode(mode);
+  };
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
   const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
@@ -85,7 +90,7 @@ export default function ScriptsPage() {
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<string>('all');
 
-  const { organizations, currentOrgId } = useOrgStore();
+  const { organizations, currentOrgId, organizationsLoaded, error: organizationsError } = useOrgStore();
   const claims = useJwtClaims();
   const isPartner = claims.status === 'resolved' && claims.claims.scope === 'partner';
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
@@ -137,10 +142,8 @@ export default function ScriptsPage() {
     fetchScripts();
   }, [fetchScripts]);
 
-  // The press that came last: a late answer to Run opens nothing over a later question.
-  const runSeq = useRef(0);
   const handleRun = async (script: Script) => {
-    const mine = ++runSeq.current;
+    const mine = ++asked.current;
     // Fetch full script details including parameters
     let details: ScriptWithDetails = script;
     try {
@@ -152,7 +155,7 @@ export default function ScriptsPage() {
     } catch {
       // The dialog opens with what the list knows.
     }
-    if (mine !== runSeq.current) return;
+    if (mine !== asked.current) return;
     setSelectedScript(details);
     setModalMode('execute');
   };
@@ -183,7 +186,6 @@ export default function ScriptsPage() {
   };
 
   const handleDelete = (script: Script) => {
-    runSeq.current++;
     setSelectedScript(script);
     setModalMode('delete');
   };
@@ -289,8 +291,7 @@ export default function ScriptsPage() {
     return () => window.removeEventListener('hashchange', take, true);
   }, []);
   // The library opens on the target to import into, so it waits until that is known, and for an open dialog.
-  const orgScopeStatus = useOrgScope().status;
-  const targetKnown = claims.status === 'resolved' && orgScopeStatus !== 'loading';
+  const targetKnown = claims.status === 'resolved' && (currentOrgId !== null || organizationsLoaded || organizationsError !== null);
   useEffect(() => {
     if (!libraryAsked || !targetKnown || modalMode !== 'closed') return;
     setLibraryAsked(false);
@@ -436,6 +437,7 @@ export default function ScriptsPage() {
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={() => void handleOpenLibrary()}
+          onAsk={() => { asked.current++; }}
           onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
         />
