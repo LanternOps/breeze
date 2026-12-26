@@ -98,3 +98,50 @@ None. The PR, the review summary and the `@strix-security review` comment were a
 - Owner uses the column's own words, which in seven locales are "responsible" words (Verantwortlich, Responsable, …). Left as they were.
 
 Answers asked for: none.
+
+## Round 2
+
+Points of the independent review of head `f46596a9a3`. Every point held in the code. "Red first" means that the new test was run and failed before the change.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Search before the names are there | With a search, and a row whose organization has no name yet, the list shows its loading state until the organizations are loaded or have failed. If they failed, the search runs over the other texts, and a line under the bar says that organization names are not available. Without a search the list does not wait. | yes, 3 tests |
+| 2. A late answer to a closed question | An answer clears only the question it was asked for, and the busy state belongs to that question. Delete and Disable. | yes, 2 tests |
+| 3. Focus when the read after a switch fails | `useSwitchFocus` follows the error and the busy state too, and tries Retry before Clear. After a refused read (403), which takes the bar away, focus goes to the open view's tab. | yes, 2 tests |
+| 4. Organization switch and nested groups | AND groups are gone into, and dropped when nothing is left; an "any of" that names an organization goes whole. | yes |
+| 5. Recommended strip | It still attaches all of them. When the filter or search hides some, it says how many it attaches and how many of them are hidden. | yes, 3 cases |
+| 6. An answer from the organization before | `fetchMonitors` starts no read when the organization is another one by then. This covers the switch, the bulk actions, Delete, the strip and the conversion parts. The "no longer matches the filter" toast is left out in that case. | yes, for the switch and a bulk action |
+| 7. An unexpected body | The error state. An error stays until an answer comes; another organization starts without it. | yes for the body (3 cases) and for Retry. The case of another organization was checked by taking the behaviour out |
+| 8. A second quick press | One write at a time per row (`useRowWrites.ts`). The switch is disabled until the read after the write is there, so it is never free while it still shows the old value. Other rows stay free. A browser takes focus from a disabled switch, so focus comes back to it afterwards, also when the write is refused. | yes, 2 tests |
+
+### Tests asked for
+
+- "the only row of the last page…" now runs at the narrow width and expects the Filters button. It fails without `monitors-filter-filters` among the fallbacks (checked).
+- "holds the list, keeps its chip and says why" asserts the reason shown. All three cases fail without `supports` on the bar (checked).
+- Added: an answer that arrives after the filter changed; two switches pressed quickly on the phone cards (red first, because of point 8); a refused read under a filter. The toast and 403 tests passed at once, because the behaviour was there. Each fails when it is taken out (checked).
+
+### Results
+
+On `c366a80549`, the last code commit. `origin/main` had not moved before the push, so nothing was merged in.
+
+| Check | Result |
+|---|---|
+| `npx vitest run src/components/monitoring src/components/shared src/lib/__tests__ src/lib/i18n src/locales src/components/devices/pageFilterFieldLabels.test.tsx` (apps/web) | 261 files, 4195 passed, 1 todo |
+| `pnpm pre-pr`, complete, with the web typecheck | 58 passed, 0 failed, 0 skipped |
+| `npx eslint src` (apps/web) | clean |
+| `npx vitest run contract` (apps/api; no API file changed) | 287 files, 9511 passed, 3 skipped |
+
+`astro check` was not run stand-alone in this round; the web typecheck in `pnpm pre-pr` was. No GitHub call was refused.
+
+### Not verified
+
+- Seen in Chromium against a mock API at 1366 px: focus while the switch is busy, after a refused write and after a failed read; the wait for the names; the line when they fail. Not seen in a browser: points 2, 4, 5 and 6, and the phone width. Those rest on the tests.
+- Not seen with a real API or a real organization switch in the header, in other browsers, with a screen reader, or in a language other than English.
+- The new strings (a line about the names, two about the strip) are in all 8 locales, not read by a native speaker.
+- No reviewer subagent was run in this round.
+
+### Decisions for the owner
+
+- **A partner-wide monitor switched under A and answered under B:** its read is dropped as asked, so B's list can show the old value until its next read, if B was read before the write landed. Reading B again would close that. Left as the review asked.
+- **After Retry succeeds,** focus is on the list's region and not on a row, as in the other shared lists. Unchanged.
+- **The strip's sentence** says "hidden by the filter" for a search too, as the toasts do.
