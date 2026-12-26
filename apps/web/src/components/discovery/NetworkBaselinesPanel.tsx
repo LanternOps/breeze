@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import HashLink from '../shared/HashLink';
+import { formatNumber } from '@/lib/i18n/format';
+import { formatDiscoveryHash } from './discoveryHash';
+import { readBaselines, readMoreBaselines, type LoadedBaselines } from './networkChangePages';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
-import { formatDateTime, mapNetworkBaseline, type NetworkBaseline } from './networkTypes';
+import { formatDateTime, type NetworkBaseline } from './networkTypes';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 const NO_BASELINES: NetworkBaseline[] = [];
 
@@ -31,7 +35,6 @@ type NetworkBaselinesPanelProps = {
   currentSiteId: string | null;
   siteOptions: SiteOption[];
   timezone?: string;
-  onViewChanges: (baselineId: string) => void;
 };
 
 const cidrRegex = /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/;
@@ -66,12 +69,15 @@ export default function NetworkBaselinesPanel({
   currentOrgId,
   currentSiteId,
   siteOptions,
-  timezone,
-  onViewChanges
+  timezone
 }: NetworkBaselinesPanelProps) {
   const { t } = useTranslation('discovery');
   // Null until a read of this organization and site answered.
-  const [loaded, setLoaded] = useState<{ query: string; rows: NetworkBaseline[] } | null>(null);
+  const [loaded, setLoaded] = useState<LoadedBaselines | null>(null);
+  const loadedRef = useRef<LoadedBaselines | null>(null);
+  loadedRef.current = loaded;
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<LoadError | null>(null);
   const baselines = loaded?.rows ?? NO_BASELINES;
   const baselinesRequest = useRef(0);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -102,26 +108,35 @@ export default function NetworkBaselinesPanel({
     const params = new URLSearchParams();
     if (currentOrgId) params.set('orgId', currentOrgId);
     if (currentSiteId) params.set('siteId', currentSiteId);
-    params.set('limit', '200');
     const query = params.toString();
     // Rows of another organization or site never stand in for this one's, not even while they load.
-    setLoaded((previous) => (previous?.query === query ? previous : null));
+    setLoaded((previous) => (previous?.key === query ? previous : null));
+    setMoreError(null);
+    // The same list again (a refresh, or after an action) comes back as long as it was.
+    const shown = loadedRef.current?.key === query ? loadedRef.current.read : undefined;
     try {
-      const response = await fetchWithAuth(`/network/baselines?${query}`);
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw loadErrorFromStatus(response.status, payload);
-
-      const items: unknown[] | null = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : null;
-      if (!items) throw new Error('Network baselines came without a list');
-      const rows = items
-        .map((row) => mapNetworkBaseline(row))
-        .filter((row): row is NetworkBaseline => row !== null);
-      if (request === baselinesRequest.current) setLoaded({ query, rows });
+      const next = await readBaselines(query, shown);
+      if (request === baselinesRequest.current) setLoaded(next);
     } catch (fetchError) {
       if (request !== baselinesRequest.current) return;
       setLoadError(loadErrorFromThrown(fetchError));
     }
   }, [currentOrgId, currentSiteId]);
+
+  const loadMore = async () => {
+    if (!loaded || loadingMore) return;
+    const request = ++baselinesRequest.current;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const next = await readMoreBaselines(loaded);
+      if (request === baselinesRequest.current) setLoaded(next);
+    } catch (moreFailure) {
+      if (request === baselinesRequest.current) setMoreError(loadErrorFromThrown(moreFailure));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     fetchBaselines();
@@ -346,24 +361,26 @@ export default function NetworkBaselinesPanel({
           ? t('networkBaselinesPanel.everyHoursShort', { count: baseline.scanSchedule.intervalHours })
           : t('networkBaselinesPanel.paused')}
       </div>
-      <div className="text-xs text-muted-foreground">
-        {t('networkBaselinesPanel.next', { time: formatDateTime(baseline.scanSchedule.nextScanAt, timezone) })}
-      </div>
+      {/* A paused or held schedule starts nothing, whatever time it was armed for. */}
+      {baseline.scanSchedule.enabled && !baseline.scheduleBlockedReason && baseline.scanSchedule.nextScanAt && (
+        <div className="text-xs text-muted-foreground">
+          {t('networkBaselinesPanel.next', { time: formatDateTime(baseline.scanSchedule.nextScanAt, timezone) })}
+        </div>
+      )}
       {renderScheduleBlocked(baseline)}
     </>
   );
 
   const renderActions = (baseline: NetworkBaseline) => (
     <div className="flex items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={() => onViewChanges(baseline.id)}
+      <HashLink
+        hash={formatDiscoveryHash({ tab: 'changes', siteId: currentSiteId, filters: { baseline: baseline.id } })}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
         title={t('networkBaselinesPanel.actions.viewChanges')}
       >
         {t('networkBaselinesPanel.actions.changes')}
         <ArrowRight className="h-3 w-3" />
-      </button>
+      </HashLink>
       <button
         type="button"
         onClick={() => handleRunNow(baseline)}
@@ -394,6 +411,14 @@ export default function NetworkBaselinesPanel({
     </div>
   );
 
+  const countText = !loaded
+    ? null
+    : !loaded.more
+      ? t('networkBaselinesPanel.configuredCount', { count: baselines.length })
+      : loaded.total === null
+        ? t('networkBaselinesPanel.shownMore', { shown: formatNumber(baselines.length) })
+        : t('networkBaselinesPanel.shownOf', { shown: formatNumber(baselines.length), total: formatNumber(loaded.total) });
+
   return (
     <>
     <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
@@ -402,7 +427,7 @@ export default function NetworkBaselinesPanel({
           <div>
             <h2 className="text-lg font-semibold">{t('networkBaselinesPanel.title')}</h2>
             {loaded && (
-              <p className="text-sm text-muted-foreground">{t('networkBaselinesPanel.configuredCount', { count: baselines.length })}</p>
+              <p className="text-sm text-muted-foreground">{countText}</p>
             )}
           </div>
           <button
@@ -519,6 +544,29 @@ export default function NetworkBaselinesPanel({
             )
           }
         />
+        )}
+        {loaded?.more && (
+          <div className="mt-4 flex flex-col items-center gap-2 text-sm text-muted-foreground">
+            {moreError ? (
+              <LoadErrorState
+                error={moreError}
+                onRetry={() => void loadMore()}
+                title={t('networkBaselinesPanel.errors.loadMore')}
+                size="sm"
+                testId="baselines-load-more-error"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                data-testid="baselines-load-more"
+              >
+                {loadingMore ? t('networkChangesPanel.actions.loadingMore') : t('networkChangesPanel.actions.loadMore')}
+              </button>
+            )}
+          </div>
         )}
         </StateRegion>
       </div>

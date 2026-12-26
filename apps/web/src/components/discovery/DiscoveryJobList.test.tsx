@@ -1,0 +1,168 @@
+import '@/lib/i18n';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import DiscoveryJobList from './DiscoveryJobList';
+import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const res = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
+
+const job = (id: string, over: Record<string, unknown> = {}) => ({
+  id, profileId: 'p-1', profileName: 'HQ sweep', status: 'completed', hostsScanned: 20, hostsDiscovered: 5, newAssets: 1, ...over,
+});
+
+let jobs: unknown[];
+let cancelStatus: number;
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.history.replaceState(null, '', '/discovery#jobs');
+  jobs = [job('j-1')];
+  cancelStatus = 200;
+  fetchMock.mockImplementation(async (_url, init) =>
+    init?.method === 'POST'
+      ? res(cancelStatus === 200 ? { id: 'j-1', status: 'cancelled' } : { error: 'Cannot cancel job with status: completed' }, cancelStatus)
+      : res({ data: jobs }));
+});
+
+const table = () => within(screen.getByTestId('responsive-table-desktop'));
+async function show(props: Parameters<typeof DiscoveryJobList>[0] = {}) {
+  const view = render(<DiscoveryJobList {...props} />);
+  await screen.findByTestId('responsive-table-desktop');
+  return view;
+}
+const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+
+describe('DiscoveryJobList: how far a scan came', () => {
+  it.each(['failed', 'cancelled'])('a %s scan shows no percentage the server did not send', async (status) => {
+    jobs = [job('j-1', { status })];
+    await show();
+    expect(table().queryByText(/%$/)).not.toBeInTheDocument();
+    expect(table().getAllByText('Not reported').length).toBeGreaterThan(0);
+  });
+
+  it('a failed scan shows the progress the server does send', async () => {
+    jobs = [job('j-1', { status: 'failed', progress: 40 })];
+    await show();
+    expect(table().getByText('40%')).toBeInTheDocument();
+  });
+
+  it('a completed scan is at 100%', async () => {
+    await show();
+    expect(table().getByText('100%')).toBeInTheDocument();
+  });
+});
+
+describe('DiscoveryJobList: where a job leads', () => {
+  it('the assets and the profile name are links to that profile', async () => {
+    await show();
+    expect(table().getByRole('link', { name: 'Assets' })).toHaveAttribute('href', '#assets&assets.profile=p-1');
+    expect(table().getByRole('link', { name: 'HQ sweep' })).toHaveAttribute('href', '#profiles&profiles.profile=p-1');
+  });
+
+  it('a job without a profile links nowhere', async () => {
+    jobs = [job('j-1', { profileId: null, profileName: null })];
+    await show();
+    expect(table().queryByRole('link')).not.toBeInTheDocument();
+    expect(table().getByText('Unknown profile')).toBeInTheDocument();
+  });
+});
+
+describe('DiscoveryJobList: filters live in the address', () => {
+  beforeEach(() => {
+    jobs = [job('j-1'), job('j-2', { status: 'failed', profileId: 'p-2', profileName: 'Branch sweep' })];
+  });
+
+  it('a filter that is set is still there after a reload, and can be taken off', async () => {
+    const view = await show();
+    fireEvent.click(screen.getByRole('button', { name: /^Failed/ }));
+    expect(window.location.hash).toBe('#jobs&jobs.status=failed');
+    view.unmount();
+
+    await show();
+    expect(table().getByText('Branch sweep')).toBeInTheDocument();
+    expect(table().queryByText('HQ sweep')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(window.location.hash).toBe('#jobs');
+    expect(table().getByText('HQ sweep')).toBeInTheDocument();
+  });
+
+  it('Back to an address with a filter applies it', async () => {
+    await show();
+    act(() => {
+      window.history.replaceState(null, '', '/discovery#jobs&jobs.profile=p-2');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(table().queryByText('HQ sweep')).not.toBeInTheDocument();
+    expect(table().getByText('Branch sweep')).toBeInTheDocument();
+  });
+
+  it('names the profile of the filter also when it has no job, and offers all jobs', async () => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.profile=p-9');
+    await show({ profileNames: { 'p-9': 'Lab sweep' } });
+    expect(screen.getByText('Lab sweep')).toBeInTheDocument();
+    expect(table().getByText('No jobs for this profile yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(window.location.hash).toBe('#jobs');
+    expect(table().getByText('HQ sweep')).toBeInTheDocument();
+  });
+
+  it('says that filters hide the jobs, not that there are none', async () => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.status=running');
+    await show();
+    expect(table().getByText('No jobs match the current filters.')).toBeInTheDocument();
+  });
+
+  it('does not call a subnet empty when the profiles could not be read', async () => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.subnet=10.0.0.0%2F24');
+    await show({ profilesLoading: false });
+    expect(table().getByText(/the jobs of this subnet are not known/)).toBeInTheDocument();
+  });
+
+  it('ignores a status it does not know', async () => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.status=toString');
+    await show();
+    expect(table().getByText('HQ sweep')).toBeInTheDocument();
+  });
+});
+
+describe('DiscoveryJobList: cancelling a scan', () => {
+  beforeEach(() => { jobs = [job('j-1', { status: 'running' })]; });
+  const ask = () => fireEvent.click(table().getByRole('button', { name: 'Cancel the scan of HQ sweep' }));
+
+  it('asks first, and names the profile and what is lost', async () => {
+    await show();
+    ask();
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('This stops the scan of "HQ sweep".');
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep scanning' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('says that the scan was cancelled, and reads the jobs again', async () => {
+    await show();
+    ask();
+    fireEvent.click(await screen.findByTestId('discovery-job-cancel-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: 'Scan of "HQ sweep" cancelled' })));
+    expect(posts().map(([url]) => url)).toEqual(['/discovery/jobs/j-1/cancel']);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/discovery/jobs')).toHaveLength(2));
+  });
+
+  it('a refusal reads as a failure, and the list is read again', async () => {
+    cancelStatus = 400;
+    await show();
+    ask();
+    fireEvent.click(await screen.findByTestId('discovery-job-cancel-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/discovery/jobs')).toHaveLength(2));
+  });
+});

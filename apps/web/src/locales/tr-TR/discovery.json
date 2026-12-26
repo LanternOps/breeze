@@ -91,6 +91,19 @@
     },
     "loading": "Keşfedilen varlıklar yükleniyor...",
     "monitored": "İzlendi",
+    "neverSeen": "Kayıtlı görülme yok",
+    "toasts": {
+      "approved": "{{count}} varlık onaylandı",
+      "approved_one": "{{count}} varlık onaylandı",
+      "approved_other": "{{count}} varlık onaylandı",
+      "approvedSome": "{{total}} varlıktan {{changed}} tanesi onaylandı. Diğerleri değiştirilmedi.",
+      "approvedUncounted": "Seçilen varlıklar onaylandı",
+      "dismissed": "{{count}} varlık yok sayıldı",
+      "dismissed_one": "{{count}} varlık yok sayıldı",
+      "dismissed_other": "{{count}} varlık yok sayıldı",
+      "dismissedSome": "{{total}} varlıktan {{changed}} tanesi yok sayıldı. Diğerleri değiştirilmedi.",
+      "dismissedUncounted": "Seçilen varlıklar yok sayıldı"
+    },
     "title": "Keşfedilen Varlıklar",
     "tryAgain": "Tekrar deneyin",
     "agentInstalled": "Ajan"
@@ -99,6 +112,7 @@
     "actions": {
       "assets": "Varlıklar",
       "cancelJob": "İşi iptal et",
+      "cancelScanOf": "{{name}} taramasını iptal et",
       "clearAll": "Tümünü temizle",
       "clearFilter": "Filtreyi temizle",
       "viewDiscoveredAssets": "Keşfedilen varlıkları görüntüleyin"
@@ -113,11 +127,19 @@
       "scheduled": "Planlandı",
       "started": "Başlatıldı"
     },
+    "confirmCancel": {
+      "title": "Bu tarama iptal edilsin mi?",
+      "message": "Bu işlem \"{{name}}\" taramasını durdurur. Henüz ulaşmamış sonuçlar kaydedilmez. Zaten bulunan varlıklar kalır.",
+      "confirm": "Taramayı iptal et",
+      "keep": "Taramaya devam et"
+    },
     "description": "Çalışan ve planlanmış taramaları izleyin.",
     "empty": "Henüz keşif işi yok.",
     "emptyForProfile": "Bu profil için henüz iş yok.",
+    "emptyFiltered": "Geçerli filtrelerle eşleşen iş yok.",
+    "subnetUnknown": "Profiller yüklenemedi, bu nedenle bu alt ağın işleri bilinmiyor.",
     "errors": {
-      "cancel": "İş iptal edilemedi",
+      "cancelNamed": "\"{{name}}\" taraması iptal edilemedi",
       "fetch": "Keşif işleri getirilemedi",
       "generic": "Bir hata oluştu"
     },
@@ -126,6 +148,9 @@
       "subnet": "Alt ağ"
     },
     "loading": "Keşif işleri yükleniyor...",
+    "toasts": {
+      "cancelled": "\"{{name}}\" taraması iptal edildi"
+    },
     "status": {
       "scheduled": "Planlandı",
       "running": "Çalışıyor",
@@ -376,6 +401,7 @@
       "runProfile": "Çalıştır {{name}}",
       "running": "Çalışıyor...",
       "runningProfile": "Çalışıyor {{name}}",
+      "showAll": "Tüm profilleri göster",
       "viewJobs": "İşleri görüntüle"
     },
     "columns": {
@@ -392,6 +418,8 @@
     "loading": "Keşif profilleri yükleniyor...",
     "nextRun": "Sonraki: {{time}}",
     "notRunYet": "Henüz çalıştırılmadı",
+    "onlyProfile": "Yalnızca {{name}} profili gösteriliyor.",
+    "profileNotListed": "Açtığınız profil bu listede yok. Silinmiş veya başka bir siteye ait olabilir.",
     "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
       "active": "Aktif",
@@ -440,6 +468,7 @@
       "create": "Temel oluşturulamadı",
       "delete": "Taban çizgisi silinemedi",
       "load": "Ağ taban çizgileri yüklenemedi",
+      "loadMore": "Sonraki taban çizgileri yüklenemedi",
       "run": "Temel tarama tetiklenemedi",
       "save": "Temel kaydedilemedi",
       "update": "Taban çizgisi güncellenemedi"
@@ -467,12 +496,14 @@
       "updated": "Temel ayarlar güncellendi."
     },
     "next": "Sonraki: {{time}}",
+    "shownOf": "{{total}} taban çizgisinden {{shown}} tanesi gösteriliyor",
+    "shownMore": "{{shown}} taban çizgisi gösteriliyor, daha fazlası var",
     "options": {
       "selectSite": "Siteyi seçin"
     },
     "paused": "Duraklatıldı",
     "scheduleBlocked": "Yinelenen tarama duraklatıldı: yeniden onay gerekiyor",
-    "permissionManage": "İzin kontrolü başarısızlığından sonra mutasyona uğratma eylemleri devre dışı bırakılır. `devices:write` gerektirir.",
+    "permissionManage": "Sunucu son değişikliği reddetti; bu nedenle taban çizgisi oluşturma, düzenleme, çalıştırma ve silme burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +527,7 @@
       "linking": "Bağlantı oluşturuluyor..."
     },
     "alreadyAcknowledged": "Bu etkinlik zaten onaylandı.",
+    "alertRaised": "Bir uyarı oluşturuldu",
     "currentState": "Mevcut Durum",
     "errors": {
       "acknowledge": "Etkinlik onaylanamadı",
@@ -505,24 +537,36 @@
     "eventDetailsTitle": "Etkinlik Detayları",
     "fields": {
       "acknowledgedAt": "Onaylandı",
-      "alertId": "Uyarı Kimliği",
+      "alert": "Uyarı",
       "assetType": "Varlık Türü",
       "linkedDevice": "Bağlantılı Cihaz",
       "subnet": "Alt ağ"
     },
     "linkManagedDeviceTitle": "Bağlantıyla Yönetilen Cihaz",
     "noNotes": "Kaydedilmiş not yok.",
+    "noStates": "Bu cihaz hakkında değişiklikten önce veya sonra hiçbir şey kaydedilmedi.",
     "notLinked": "Bağlantılı değil",
     "notesTitle": "Notlar",
     "options": {
       "selectDevice": "Cihazı seçin"
     },
-    "permissionAcknowledge": "İzin denetimi başarısız olduktan sonra gizlendi. `alerts:acknowledge` gerektirir.",
-    "permissionLinkDevice": "İzin denetimi başarısız olduktan sonra gizlendi. `devices:write` gerektirir.",
+    "openAlert": "Uyarıyı aç",
     "placeholders": {
       "ackNotes": "İsteğe bağlı teşekkür notları"
     },
     "previousState": "Önceki Durum",
+    "stateColumns": {
+      "field": "Alan"
+    },
+    "stateFields": {
+      "approvalStatus": "Onay",
+      "hostname": "Ana bilgisayar adı",
+      "ipAddress": "IP adresi",
+      "isOnline": "Tarama tarafından görüldü",
+      "macAddress": "MAC adresi",
+      "manufacturer": "Üretici"
+    },
+    "statesTitle": "Ne değişti",
     "status": {
       "acknowledged": "Onaylandı",
       "unacknowledged": "Onaylanmadı"
@@ -532,6 +576,7 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Teşekkürler",
+      "allBaselines": "Tüm değişiklikleri göster",
       "acknowledgeSelected": "Seçileni Onayla",
       "acknowledging": "Teşekkür ediyorum...",
       "details": "Ayrıntılar",
@@ -582,13 +627,15 @@
     },
     "noMac": "MAC yok",
     "notLinked": "Bağlantılı değil",
+    "onlyBaseline": "Yalnızca {{subnet}} taban çizgisinin değişiklikleri gösteriliyor.",
+    "onlyOneBaseline": "Yalnızca bir taban çizgisinin değişiklikleri gösteriliyor.",
     "options": {
       "allProfiles": "Tüm profiller",
       "allSites": "Tüm siteler",
       "allTypes": "Tüm türler"
     },
-    "permissionAcknowledge": "İzin kontrolü başarısızlığından sonra devre dışı bırakılan eylemleri onaylayın. `alerts:acknowledge` gerektirir.",
-    "permissionLink": "İzin kontrolü başarısızlığından sonra cihaz bağlantısı devre dışı bırakıldı. `devices:write` gerektirir.",
+    "permissionAcknowledge": "Sunucu son onayı reddetti; bu nedenle onaylama burada kapatıldı. Rolünüzün uyarıları onaylama izni olmayabilir.",
+    "permissionLink": "Sunucu cihazı bağlamayı reddetti; bu nedenle bağlama burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
     "placeholders": {
       "bulkNotes": "İsteğe bağlı toplu onay notları"
     },

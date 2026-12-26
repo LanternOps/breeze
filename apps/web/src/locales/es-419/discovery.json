@@ -91,6 +91,19 @@
     },
     "loading": "Cargando activos descubiertos...",
     "monitored": "Monitoreado",
+    "neverSeen": "Sin avistamientos registrados",
+    "toasts": {
+      "approved": "{{count}} activos aprobados",
+      "approved_one": "{{count}} activo aprobado",
+      "approved_other": "{{count}} activos aprobados",
+      "approvedSome": "{{changed}} de {{total}} activos aprobados. Los demás no se modificaron.",
+      "approvedUncounted": "Se aprobaron los activos seleccionados",
+      "dismissed": "{{count}} activos descartados",
+      "dismissed_one": "{{count}} activo descartado",
+      "dismissed_other": "{{count}} activos descartados",
+      "dismissedSome": "{{changed}} de {{total}} activos descartados. Los demás no se modificaron.",
+      "dismissedUncounted": "Se descartaron los activos seleccionados"
+    },
     "title": "Activos descubiertos",
     "tryAgain": "Intentar otra vez",
     "agentInstalled": "Agente"
@@ -99,6 +112,7 @@
     "actions": {
       "assets": "Activos",
       "cancelJob": "Cancelar trabajo",
+      "cancelScanOf": "Cancelar el análisis de {{name}}",
       "clearAll": "Borrar todo",
       "clearFilter": "Limpiar filtro",
       "viewDiscoveredAssets": "Ver activos descubiertos"
@@ -113,11 +127,19 @@
       "scheduled": "Programado",
       "started": "Iniciado"
     },
+    "confirmCancel": {
+      "title": "¿Cancelar este análisis?",
+      "message": "Esto detiene el análisis de «{{name}}». Los resultados que aún no han llegado no se guardan. Los activos ya encontrados se conservan.",
+      "confirm": "Cancelar análisis",
+      "keep": "Seguir analizando"
+    },
     "description": "Realice un seguimiento de los análisis en ejecución y programados.",
     "empty": "Aún no hay trabajos de descubrimiento.",
     "emptyForProfile": "Aún no hay trabajos para este perfil.",
+    "emptyFiltered": "Ningún trabajo coincide con los filtros actuales.",
+    "subnetUnknown": "No se pudieron cargar los perfiles, por lo que no se conocen los trabajos de esta subred.",
     "errors": {
-      "cancel": "No se pudo cancelar el trabajo",
+      "cancelNamed": "No se pudo cancelar el análisis de «{{name}}»",
       "fetch": "No se pudieron recuperar los trabajos de descubrimiento",
       "generic": "Se produjo un error"
     },
@@ -126,6 +148,9 @@
       "subnet": "Subred"
     },
     "loading": "Cargando trabajos de descubrimiento...",
+    "toasts": {
+      "cancelled": "Análisis de «{{name}}» cancelado"
+    },
     "status": {
       "scheduled": "Programado",
       "running": "En ejecución",
@@ -376,6 +401,7 @@
       "runProfile": "Ejecute {{name}}",
       "running": "En ejecución...",
       "runningProfile": "Ejecutando {{name}}",
+      "showAll": "Mostrar todos los perfiles",
       "viewJobs": "Ver trabajos"
     },
     "columns": {
@@ -392,6 +418,8 @@
     "loading": "Cargando perfiles de descubrimiento...",
     "nextRun": "Siguiente: {{time}}",
     "notRunYet": "Aún no se ha ejecutado",
+    "onlyProfile": "Solo se muestra el perfil {{name}}.",
+    "profileNotListed": "El perfil que abriste no está en esta lista. Puede que se haya eliminado o que pertenezca a otro sitio.",
     "scheduleHint": "Los horarios se ejecutan automáticamente o bajo demanda",
     "status": {
       "active": "Activo",
@@ -440,6 +468,7 @@
       "create": "No se pudo crear la línea base",
       "delete": "No se pudo eliminar la línea base",
       "load": "No se pudieron cargar las líneas base de la red",
+      "loadMore": "No se pudieron cargar las líneas base siguientes",
       "run": "No se pudo activar el análisis de referencia",
       "save": "No se pudo guardar la línea base",
       "update": "No se pudo actualizar la línea base"
@@ -467,12 +496,14 @@
       "updated": "Configuración de referencia actualizada."
     },
     "next": "Siguiente: {{time}}",
+    "shownOf": "Se muestran {{shown}} de {{total}} líneas base",
+    "shownMore": "Se muestran {{shown}} líneas base, hay más",
     "options": {
       "selectSite": "Seleccionar sitio"
     },
     "paused": "En pausa",
     "scheduleBlocked": "Escaneo recurrente en pausa: se requiere nueva aprobación",
-    "permissionManage": "Las acciones de mutación se desactivan después de un error en la verificación de permisos. Requiere `devices:write`.",
+    "permissionManage": "El servidor rechazó el último cambio, por lo que aquí no se pueden crear, editar, ejecutar ni eliminar líneas base. Es posible que tu rol no permita modificar dispositivos.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +527,7 @@
       "linking": "Vinculando..."
     },
     "alreadyAcknowledged": "Este evento ya está reconocido.",
+    "alertRaised": "Se generó una alerta",
     "currentState": "Estado actual",
     "errors": {
       "acknowledge": "No se pudo reconocer el evento",
@@ -505,24 +537,36 @@
     "eventDetailsTitle": "Detalles del evento",
     "fields": {
       "acknowledgedAt": "Reconocido en",
-      "alertId": "Alerta ID",
+      "alert": "Alerta",
       "assetType": "Tipo de activo",
       "linkedDevice": "Dispositivo vinculado",
       "subnet": "Subred"
     },
     "linkManagedDeviceTitle": "Vincular dispositivo administrado",
     "noNotes": "No se registraron notas.",
+    "noStates": "No se registró nada sobre este dispositivo antes ni después del cambio.",
     "notLinked": "No vinculado",
     "notesTitle": "Notas",
     "options": {
       "selectDevice": "Seleccionar dispositivo"
     },
-    "permissionAcknowledge": "Oculto después de fallar la verificación de permisos. Requiere `alerts:acknowledge`.",
-    "permissionLinkDevice": "Oculto después de fallar la verificación de permisos. Requiere `devices:write`.",
+    "openAlert": "Abrir alerta",
     "placeholders": {
       "ackNotes": "Notas de reconocimiento opcionales"
     },
     "previousState": "Estado anterior",
+    "stateColumns": {
+      "field": "Campo"
+    },
+    "stateFields": {
+      "approvalStatus": "Aprobación",
+      "hostname": "Nombre de host",
+      "ipAddress": "Dirección IP",
+      "isOnline": "Visto por el análisis",
+      "macAddress": "Dirección MAC",
+      "manufacturer": "Fabricante"
+    },
+    "statesTitle": "Qué cambió",
     "status": {
       "acknowledged": "Reconocido",
       "unacknowledged": "No reconocido"
@@ -532,6 +576,7 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Reconocer",
+      "allBaselines": "Mostrar todos los cambios",
       "acknowledgeSelected": "Confirmar seleccionado",
       "acknowledging": "Reconociendo...",
       "details": "Detalles",
@@ -582,13 +627,15 @@
     },
     "noMac": "Sin MAC",
     "notLinked": "No vinculado",
+    "onlyBaseline": "Solo se muestran los cambios de la línea base {{subnet}}.",
+    "onlyOneBaseline": "Solo se muestran los cambios de una línea base.",
     "options": {
       "allProfiles": "Todos los perfiles",
       "allSites": "Todos los sitios",
       "allTypes": "Todos los tipos"
     },
-    "permissionAcknowledge": "Reconocer acciones deshabilitadas después de un error en la verificación de permisos. Requiere `alerts:acknowledge`.",
-    "permissionLink": "Vinculación de dispositivos deshabilitada después de una falla en la verificación de permisos. Requiere `devices:write`.",
+    "permissionAcknowledge": "El servidor rechazó el último reconocimiento, por lo que aquí no se pueden reconocer eventos. Es posible que tu rol no permita reconocer alertas.",
+    "permissionLink": "El servidor rechazó vincular el dispositivo, por lo que aquí no se pueden vincular dispositivos. Es posible que tu rol no permita modificar dispositivos.",
     "placeholders": {
       "bulkNotes": "Notas de reconocimiento masivo opcionales"
     },

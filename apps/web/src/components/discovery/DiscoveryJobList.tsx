@@ -5,11 +5,16 @@ import type { TFunction } from 'i18next';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { widthPercentClass } from '@/lib/utils';
-import { extractApiError } from '@/lib/apiError';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import HashLink from '../shared/HashLink';
+import { MissingValue } from '../shared/states';
+import { formatDiscoveryHash } from './discoveryHash';
+import { useDiscoveryFilters } from './useDiscoveryFilters';
 
 export type DiscoveryJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'pending';
 
@@ -38,7 +43,8 @@ export type DiscoveryJob = {
   profileId: string | null;
   profileName: string;
   status: DiscoveryJobStatus;
-  progress: number;
+  /** null: the scan ended without finishing, and the server does not say how far it came. */
+  progress: number | null;
   isIndeterminate: boolean;
   hostsDiscovered: number;
   hostsTargeted: number;
@@ -98,17 +104,13 @@ function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
   const discovered = job.hostsDiscovered ?? job.results?.length ?? 0;
   const targeted = job.hostsTargeted ?? job.hostsScanned ?? Math.max(discovered, job.results?.length ?? 0);
 
-  let progress: number;
+  let progress: number | null;
   let isIndeterminate = false;
 
-  if (status === 'completed' || status === 'failed') {
+  if (status === 'completed') {
     progress = 100;
-  } else if (status === 'cancelled') {
-    progress = typeof job.progress === 'number'
-      ? job.progress
-      : targeted > 0
-        ? Math.round((discovered / targeted) * 100)
-        : 0;
+  } else if (status === 'failed' || status === 'cancelled') {
+    progress = typeof job.progress === 'number' ? job.progress : null;
   } else if (status === 'running') {
     if (typeof job.progress === 'number') {
       progress = Math.min(95, job.progress);
@@ -147,25 +149,28 @@ type ProfileSubnetMap = Record<string, string[]>;
 
 interface DiscoveryJobListProps {
   timezone?: string;
-  profileFilter?: string | null;
+  /** Undefined while the profiles are not known: which jobs a subnet has cannot be said then. */
   profileSubnets?: ProfileSubnetMap;
-  onClearFilter?: () => void;
-  onViewProfile?: () => void;
-  onViewAssets?: () => void;
+  profilesLoading?: boolean;
+  /** Names of the organization's profiles, for a filter on a profile without a job. */
+  profileNames?: Record<string, string>;
 }
 
 const STATUS_FILTERS: DiscoveryJobStatus[] = ['running', 'scheduled', 'completed', 'failed', 'cancelled', 'pending'];
 
-export default function DiscoveryJobList({ timezone, profileFilter, profileSubnets, onClearFilter, onViewProfile, onViewAssets }: DiscoveryJobListProps) {
+export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoading, profileNames }: DiscoveryJobListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [denied, setDenied] = useState(false);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<DiscoveryJobStatus | null>(null);
-  const [subnetFilter, setSubnetFilter] = useState<string | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<DiscoveryJob | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [filters, setFilters] = useDiscoveryFilters('jobs');
+  const profileFilter = filters.profile ?? null;
+  const statusFilter = STATUS_FILTERS.find(status => status === filters.status) ?? null;
+  const subnetFilter = filters.subnet ?? null;
 
   const fetchJobs = useCallback(async (showLoading = true) => {
     try {
@@ -191,22 +196,24 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
     }
   }, [stableT]);
 
-  const cancelJob = useCallback(async (jobId: string) => {
-    setCancellingId(jobId);
-    setError(undefined);
+  const cancelJob = async (job: DiscoveryJob) => {
+    const errorFallback = t('discoveryJobList.errors.cancelNamed', { name: job.profileName });
+    setCancelling(true);
     try {
-      const response = await fetchWithAuth(`/discovery/jobs/${jobId}/cancel`, { method: 'POST' });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(extractApiError(data, t('discoveryJobList.errors.cancel')));
-      }
-      await fetchJobs(false);
+      await runAction({
+        request: () => fetchWithAuth(`/discovery/jobs/${job.id}/cancel`, { method: 'POST' }),
+        errorFallback,
+        successMessage: t('discoveryJobList.toasts.cancelled', { name: job.profileName })
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discoveryJobList.errors.cancel'));
+      handleActionError(err, errorFallback);
     } finally {
-      setCancellingId(null);
+      setCancelling(false);
+      setPendingCancel(null);
     }
-  }, [fetchJobs, t]);
+    // Also after a refusal: the scan can have ended while the question was open.
+    await fetchJobs(false);
+  };
 
   useEffect(() => {
     fetchJobs();
@@ -225,17 +232,18 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
 
   // Collect unique subnets from profile data for filter chips
   const availableSubnets = useMemo(() => {
-    if (!profileSubnets) return [];
     const allSubnets = new Set<string>();
     // Only include subnets for profiles that have jobs
     const profileIdsWithJobs = new Set(jobs.map(j => j.profileId).filter(Boolean));
-    for (const [profileId, subnets] of Object.entries(profileSubnets)) {
+    for (const [profileId, subnets] of Object.entries(profileSubnets ?? {})) {
       if (profileIdsWithJobs.has(profileId)) {
         for (const s of subnets) allSubnets.add(s);
       }
     }
+    // A filter in the address stays visible, so it can be taken off.
+    if (subnetFilter) allSubnets.add(subnetFilter);
     return Array.from(allSubnets).sort();
-  }, [profileSubnets, jobs]);
+  }, [profileSubnets, jobs, subnetFilter]);
 
   // Collect status counts for filter chips
   const statusCounts = useMemo(() => {
@@ -255,9 +263,9 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
     if (statusFilter) {
       result = result.filter(job => job.status === statusFilter);
     }
-    if (subnetFilter && profileSubnets) {
+    if (subnetFilter) {
       const matchingProfileIds = new Set(
-        Object.entries(profileSubnets)
+        Object.entries(profileSubnets ?? {})
           .filter(([, subnets]) => subnets.includes(subnetFilter))
           .map(([id]) => id)
       );
@@ -267,7 +275,7 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
   }, [jobs, profileFilter, statusFilter, subnetFilter, profileSubnets]);
 
   const filterProfileName = profileFilter
-    ? filteredJobs[0]?.profileName ?? jobs.find(j => j.profileId === profileFilter)?.profileName
+    ? jobs.find(j => j.profileId === profileFilter)?.profileName ?? profileNames?.[profileFilter] ?? t('discoveryJobList.unknownProfile')
     : null;
 
   const hasActiveQuickFilters = statusFilter !== null || subnetFilter !== null;
@@ -302,14 +310,13 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
 
   // Row pieces shared by the desktop table and the mobile cards.
   const renderProfile = (job: DiscoveryJob) =>
-    onViewProfile ? (
-      <button
-        type="button"
-        onClick={onViewProfile}
+    job.profileId ? (
+      <HashLink
+        hash={formatDiscoveryHash({ tab: 'profiles', filters: { profile: job.profileId } })}
         className="text-primary underline-offset-2 hover:underline"
       >
         {job.profileName}
-      </button>
+      </HashLink>
     ) : (
       <span>{job.profileName}</span>
     );
@@ -330,7 +337,7 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
     );
   };
 
-  const renderProgress = (job: DiscoveryJob) => (
+  const renderProgress = (job: DiscoveryJob) => job.progress === null ? <MissingValue reason="notReported" /> : (
     <div className="flex items-center gap-3">
       <div className="h-2 w-24 overflow-hidden rounded-full bg-muted">
         {job.isIndeterminate ? (
@@ -352,29 +359,32 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
       {(job.status === 'scheduled' || job.status === 'running') && (
         <button
           type="button"
-          onClick={() => cancelJob(job.id)}
-          disabled={cancellingId === job.id}
+          onClick={() => setPendingCancel(job)}
+          aria-label={t('discoveryJobList.actions.cancelScanOf', { name: job.profileName })}
           title={t('discoveryJobList.actions.cancelJob')}
           className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
         >
           <X className="h-4 w-4" />
         </button>
       )}
-      {job.status === 'completed' && job.hostsDiscovered > 0 && onViewAssets && (
-        <button
-          type="button"
-          onClick={onViewAssets}
+      {job.status === 'completed' && job.hostsDiscovered > 0 && job.profileId && (
+        <HashLink
+          hash={formatDiscoveryHash({ tab: 'assets', filters: { profile: job.profileId } })}
           title={t('discoveryJobList.actions.viewDiscoveredAssets')}
           className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10"
         >
           {t('discoveryJobList.actions.assets')}
           <ArrowRight className="h-3 w-3" />
-        </button>
+        </HashLink>
       )}
     </div>
   );
 
-  const emptyMessage = profileFilter ? t('discoveryJobList.emptyForProfile') : t('discoveryJobList.empty');
+  const emptyMessage = jobs.length === 0
+    ? profileFilter ? t('discoveryJobList.emptyForProfile') : t('discoveryJobList.empty')
+    : subnetFilter && !profileSubnets
+      ? profilesLoading ? t('discoveryJobList.loading') : t('discoveryJobList.subnetUnknown')
+      : hasActiveQuickFilters ? t('discoveryJobList.emptyFiltered') : t('discoveryJobList.emptyForProfile');
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -383,13 +393,13 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
         <p className="text-sm text-muted-foreground">{t('discoveryJobList.description')}</p>
       </div>
 
-      {profileFilter && filterProfileName && (
+      {filterProfileName && (
         <div className="mt-4 flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
           <span className="text-muted-foreground">{t('discoveryJobList.filteredByProfile')}</span>
           <span className="font-medium">{filterProfileName}</span>
           <button
             type="button"
-            onClick={onClearFilter}
+            onClick={() => setFilters({ profile: undefined })}
             className="ml-auto rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             {t('discoveryJobList.actions.clearFilter')}
@@ -405,14 +415,14 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
           <div className="flex flex-wrap gap-1">
             {STATUS_FILTERS.map(s => {
               const count = statusCounts[s] ?? 0;
-              if (count === 0) return null;
-              const cfg = statusConfig[s];
               const isActive = statusFilter === s;
+              if (count === 0 && !isActive) return null;
+              const cfg = statusConfig[s];
               return (
                 <button
                   key={s}
                   type="button"
-                  onClick={() => setStatusFilter(isActive ? null : s)}
+                  onClick={() => setFilters({ status: isActive ? undefined : s })}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                     isActive ? cfg.color : 'border-transparent text-muted-foreground hover:bg-muted'
                   }`}
@@ -437,7 +447,7 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
                     <button
                       key={subnet}
                       type="button"
-                      onClick={() => setSubnetFilter(isActive ? null : subnet)}
+                      onClick={() => setFilters({ subnet: isActive ? undefined : subnet })}
                       className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                         isActive
                           ? 'border-primary/40 bg-primary/10 text-primary'
@@ -458,7 +468,7 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
             <div className="h-4 w-px bg-border" />
             <button
               type="button"
-              onClick={() => { setStatusFilter(null); setSubnetFilter(null); }}
+              onClick={() => setFilters({ status: undefined, subnet: undefined })}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
               {t('discoveryJobList.actions.clearAll')}
@@ -584,13 +594,25 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
                 </div>
                 {job.status !== 'pending' &&
                   ((job.status === 'scheduled' || job.status === 'running') ||
-                    (job.status === 'completed' && job.hostsDiscovered > 0 && onViewAssets)) && (
+                    (job.status === 'completed' && job.hostsDiscovered > 0 && job.profileId)) && (
                     <CardActions>{renderActions(job)}</CardActions>
                   )}
               </DataCard>
             ))
           )
         }
+      />
+
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        onClose={() => { if (!cancelling) setPendingCancel(null); }}
+        onConfirm={() => { if (pendingCancel) void cancelJob(pendingCancel); }}
+        title={t('discoveryJobList.confirmCancel.title')}
+        message={pendingCancel ? t('discoveryJobList.confirmCancel.message', { name: pendingCancel.profileName }) : ''}
+        confirmLabel={t('discoveryJobList.confirmCancel.confirm')}
+        cancelLabel={t('discoveryJobList.confirmCancel.keep')}
+        isLoading={cancelling}
+        confirmTestId="discovery-job-cancel-confirm"
       />
     </div>
   );

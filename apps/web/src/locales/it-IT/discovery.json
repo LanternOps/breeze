@@ -91,6 +91,19 @@
     },
     "loading": "Caricamento degli asset rilevati...",
     "monitored": "Monitorato",
+    "neverSeen": "Nessun rilevamento registrato",
+    "toasts": {
+      "approved": "{{count}} asset approvati",
+      "approved_one": "{{count}} asset approvato",
+      "approved_other": "{{count}} asset approvati",
+      "approvedSome": "{{changed}} asset approvati su {{total}}. Gli altri non sono stati modificati.",
+      "approvedUncounted": "Gli asset selezionati sono stati approvati",
+      "dismissed": "{{count}} asset ignorati",
+      "dismissed_one": "{{count}} asset ignorato",
+      "dismissed_other": "{{count}} asset ignorati",
+      "dismissedSome": "{{changed}} asset ignorati su {{total}}. Gli altri non sono stati modificati.",
+      "dismissedUncounted": "Gli asset selezionati sono stati ignorati"
+    },
     "title": "Asset rilevati",
     "tryAgain": "Riprova",
     "agentInstalled": "Agente"
@@ -99,6 +112,7 @@
     "actions": {
       "assets": "Asset",
       "cancelJob": "Annulla processo",
+      "cancelScanOf": "Annulla la scansione di {{name}}",
       "clearAll": "Cancella tutto",
       "clearFilter": "Cancella filtro",
       "viewDiscoveredAssets": "Visualizza asset rilevati"
@@ -113,11 +127,19 @@
       "scheduled": "Pianificato",
       "started": "Avviato"
     },
+    "confirmCancel": {
+      "title": "Annullare questa scansione?",
+      "message": "La scansione di \"{{name}}\" viene interrotta. I risultati non ancora arrivati non vengono salvati. Gli asset già trovati restano.",
+      "confirm": "Annulla scansione",
+      "keep": "Continua la scansione"
+    },
     "description": "Monitora le scansioni in corso e pianificate.",
     "empty": "Nessun processo di rilevamento.",
     "emptyForProfile": "Nessun processo per questo profilo.",
+    "emptyFiltered": "Nessun processo corrisponde ai filtri attuali.",
+    "subnetUnknown": "Impossibile caricare i profili, quindi i processi di questa subnet non sono noti.",
     "errors": {
-      "cancel": "Impossibile annullare il processo",
+      "cancelNamed": "Impossibile annullare la scansione di \"{{name}}\"",
       "fetch": "Impossibile recuperare i processi di rilevamento",
       "generic": "Si è verificato un errore"
     },
@@ -126,6 +148,9 @@
       "subnet": "Sottorete"
     },
     "loading": "Caricamento dei processi di rilevamento...",
+    "toasts": {
+      "cancelled": "Scansione di \"{{name}}\" annullata"
+    },
     "status": {
       "scheduled": "Pianificato",
       "running": "In esecuzione",
@@ -376,6 +401,7 @@
       "runProfile": "Esegui {{name}}",
       "running": "Esecuzione in corso...",
       "runningProfile": "Esecuzione di {{name}}",
+      "showAll": "Mostra tutti i profili",
       "viewJobs": "Visualizza processi"
     },
     "columns": {
@@ -392,6 +418,8 @@
     "loading": "Caricamento dei profili di rilevamento...",
     "nextRun": "Prossima: {{time}}",
     "notRunYet": "Mai eseguito",
+    "onlyProfile": "Viene mostrato solo il profilo {{name}}.",
+    "profileNotListed": "Il profilo aperto non è in questo elenco. Potrebbe essere stato eliminato o appartenere a un altro sito.",
     "scheduleHint": "Le pianificazioni vengono eseguite automaticamente o su richiesta",
     "status": {
       "active": "Attivo",
@@ -440,6 +468,7 @@
       "create": "Impossibile creare la baseline",
       "delete": "Impossibile eliminare la baseline",
       "load": "Impossibile caricare le baseline di rete",
+      "loadMore": "Impossibile caricare le baseline successive",
       "run": "Impossibile avviare la scansione della baseline",
       "save": "Impossibile salvare la baseline",
       "update": "Impossibile aggiornare la baseline"
@@ -467,12 +496,14 @@
       "updated": "Impostazioni della baseline aggiornate."
     },
     "next": "Prossima: {{time}}",
+    "shownOf": "{{shown}} baseline mostrate su {{total}}",
+    "shownMore": "{{shown}} baseline mostrate, ce ne sono altre",
     "options": {
       "selectSite": "Seleziona sito"
     },
     "paused": "In pausa",
     "scheduleBlocked": "Scansione ricorrente in pausa: è necessaria una nuova approvazione",
-    "permissionManage": "Le azioni di modifica sono disabilitate dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "permissionManage": "Il server ha rifiutato l’ultima modifica, quindi qui non è possibile creare, modificare, eseguire o eliminare le baseline. Il tuo ruolo potrebbe non consentire di modificare i dispositivi.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +527,7 @@
       "linking": "Collegamento in corso..."
     },
     "alreadyAcknowledged": "Questo evento è già stato confermato.",
+    "alertRaised": "È stato generato un avviso",
     "currentState": "Stato attuale",
     "errors": {
       "acknowledge": "Impossibile confermare l'evento",
@@ -505,24 +537,36 @@
     "eventDetailsTitle": "Dettagli evento",
     "fields": {
       "acknowledgedAt": "Confermato il",
-      "alertId": "ID avviso",
+      "alert": "Avviso",
       "assetType": "Tipo di asset",
       "linkedDevice": "Dispositivo collegato",
       "subnet": "Subnet"
     },
     "linkManagedDeviceTitle": "Collega dispositivo gestito",
     "noNotes": "Nessuna nota registrata.",
+    "noStates": "Non è stato registrato nulla su questo dispositivo prima o dopo la modifica.",
     "notLinked": "Non collegato",
     "notesTitle": "Note",
     "options": {
       "selectDevice": "Seleziona dispositivo"
     },
-    "permissionAcknowledge": "Nascosto dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `alerts:acknowledge`.",
-    "permissionLinkDevice": "Nascosto dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "openAlert": "Apri avviso",
     "placeholders": {
       "ackNotes": "Note di conferma facoltative"
     },
     "previousState": "Stato precedente",
+    "stateColumns": {
+      "field": "Campo"
+    },
+    "stateFields": {
+      "approvalStatus": "Approvazione",
+      "hostname": "Nome host",
+      "ipAddress": "Indirizzo IP",
+      "isOnline": "Visto dalla scansione",
+      "macAddress": "Indirizzo MAC",
+      "manufacturer": "Produttore"
+    },
+    "statesTitle": "Cosa è cambiato",
     "status": {
       "acknowledged": "Confermato",
       "unacknowledged": "Non confermato"
@@ -532,6 +576,7 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Conferma",
+      "allBaselines": "Mostra tutte le modifiche",
       "acknowledgeSelected": "Conferma selezionati",
       "acknowledging": "Conferma in corso...",
       "details": "Dettagli",
@@ -582,13 +627,15 @@
     },
     "noMac": "Nessun MAC",
     "notLinked": "Non collegato",
+    "onlyBaseline": "Vengono mostrate solo le modifiche della baseline {{subnet}}.",
+    "onlyOneBaseline": "Vengono mostrate solo le modifiche di una baseline.",
     "options": {
       "allProfiles": "Tutti i profili",
       "allSites": "Tutti i siti",
       "allTypes": "Tutti i tipi"
     },
-    "permissionAcknowledge": "Le azioni di conferma sono disabilitate dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `alerts:acknowledge`.",
-    "permissionLink": "Il collegamento dei dispositivi è disabilitato dopo il mancato superamento del controllo delle autorizzazioni. È richiesta `devices:write`.",
+    "permissionAcknowledge": "Il server ha rifiutato l’ultima conferma, quindi qui la conferma è disattivata. Il tuo ruolo potrebbe non consentire di confermare gli avvisi.",
+    "permissionLink": "Il server ha rifiutato di collegare il dispositivo, quindi qui il collegamento è disattivato. Il tuo ruolo potrebbe non consentire di modificare i dispositivi.",
     "placeholders": {
       "bulkNotes": "Note facoltative per la conferma in blocco"
     },

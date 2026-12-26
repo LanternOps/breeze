@@ -91,6 +91,19 @@
     },
     "loading": "Loading discovered assets...",
     "monitored": "Monitored",
+    "neverSeen": "No sighting recorded",
+    "toasts": {
+      "approved": "{{count}} assets approved",
+      "approved_one": "{{count}} asset approved",
+      "approved_other": "{{count}} assets approved",
+      "approvedSome": "{{changed}} of {{total}} assets approved. The others were not changed.",
+      "approvedUncounted": "The selected assets were approved",
+      "dismissed": "{{count}} assets dismissed",
+      "dismissed_one": "{{count}} asset dismissed",
+      "dismissed_other": "{{count}} assets dismissed",
+      "dismissedSome": "{{changed}} of {{total}} assets dismissed. The others were not changed.",
+      "dismissedUncounted": "The selected assets were dismissed"
+    },
     "title": "Discovered Assets",
     "tryAgain": "Try again",
     "agentInstalled": "Agent"
@@ -99,6 +112,7 @@
     "actions": {
       "assets": "Assets",
       "cancelJob": "Cancel job",
+      "cancelScanOf": "Cancel the scan of {{name}}",
       "clearAll": "Clear all",
       "clearFilter": "Clear filter",
       "viewDiscoveredAssets": "View discovered assets"
@@ -113,11 +127,19 @@
       "scheduled": "Scheduled",
       "started": "Started"
     },
+    "confirmCancel": {
+      "title": "Cancel this scan?",
+      "message": "This stops the scan of \"{{name}}\". Results that have not arrived yet are not saved. Assets that were already found stay.",
+      "confirm": "Cancel scan",
+      "keep": "Keep scanning"
+    },
     "description": "Track running and scheduled scans.",
     "empty": "No discovery jobs yet.",
     "emptyForProfile": "No jobs for this profile yet.",
+    "emptyFiltered": "No jobs match the current filters.",
+    "subnetUnknown": "The profiles could not be loaded, so the jobs of this subnet are not known.",
     "errors": {
-      "cancel": "Failed to cancel job",
+      "cancelNamed": "The scan of \"{{name}}\" could not be cancelled",
       "fetch": "Failed to fetch discovery jobs",
       "generic": "An error occurred"
     },
@@ -126,6 +148,9 @@
       "subnet": "Subnet"
     },
     "loading": "Loading discovery jobs...",
+    "toasts": {
+      "cancelled": "Scan of \"{{name}}\" cancelled"
+    },
     "status": {
       "scheduled": "Scheduled",
       "running": "Running",
@@ -376,6 +401,7 @@
       "runProfile": "Run {{name}}",
       "running": "Running...",
       "runningProfile": "Running {{name}}",
+      "showAll": "Show all profiles",
       "viewJobs": "View jobs"
     },
     "columns": {
@@ -392,6 +418,8 @@
     "loading": "Loading discovery profiles...",
     "nextRun": "Next: {{time}}",
     "notRunYet": "Not run yet",
+    "onlyProfile": "Only the profile {{name}} is shown.",
+    "profileNotListed": "The profile you opened is not in this list. It may have been deleted, or it belongs to another site.",
     "scheduleHint": "Schedules run automatically or on demand",
     "status": {
       "active": "Active",
@@ -440,6 +468,7 @@
       "create": "Failed to create baseline",
       "delete": "Failed to delete baseline",
       "load": "Failed to load network baselines",
+      "loadMore": "The next baselines could not be loaded",
       "run": "Failed to trigger baseline scan",
       "save": "Failed to save baseline",
       "update": "Failed to update baseline"
@@ -467,12 +496,14 @@
       "updated": "Baseline settings updated."
     },
     "next": "Next: {{time}}",
+    "shownOf": "{{shown}} of {{total}} baselines shown",
+    "shownMore": "{{shown}} baselines shown, there are more",
     "options": {
       "selectSite": "Select site"
     },
     "paused": "Paused",
     "scheduleBlocked": "Recurring scan paused: re-approval required",
-    "permissionManage": "Mutating actions are disabled after permission check failure. Requires `devices:write`.",
+    "permissionManage": "The server refused the last change, so creating, editing, running and deleting baselines is switched off here. Your role may not be allowed to change devices.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +527,7 @@
       "linking": "Linking..."
     },
     "alreadyAcknowledged": "This event is already acknowledged.",
+    "alertRaised": "An alert was raised",
     "currentState": "Current State",
     "errors": {
       "acknowledge": "Failed to acknowledge event",
@@ -505,24 +537,36 @@
     "eventDetailsTitle": "Event Details",
     "fields": {
       "acknowledgedAt": "Acknowledged At",
-      "alertId": "Alert ID",
+      "alert": "Alert",
       "assetType": "Asset Type",
       "linkedDevice": "Linked Device",
       "subnet": "Subnet"
     },
     "linkManagedDeviceTitle": "Link Managed Device",
     "noNotes": "No notes recorded.",
+    "noStates": "Nothing was recorded about this device before or after the change.",
     "notLinked": "Not linked",
     "notesTitle": "Notes",
     "options": {
       "selectDevice": "Select device"
     },
-    "permissionAcknowledge": "Hidden after permission check failure. Requires `alerts:acknowledge`.",
-    "permissionLinkDevice": "Hidden after permission check failure. Requires `devices:write`.",
+    "openAlert": "Open alert",
     "placeholders": {
       "ackNotes": "Optional acknowledgement notes"
     },
     "previousState": "Previous State",
+    "stateColumns": {
+      "field": "Field"
+    },
+    "stateFields": {
+      "approvalStatus": "Approval",
+      "hostname": "Hostname",
+      "ipAddress": "IP address",
+      "isOnline": "Seen by the scan",
+      "macAddress": "MAC address",
+      "manufacturer": "Manufacturer"
+    },
+    "statesTitle": "What changed",
     "status": {
       "acknowledged": "Acknowledged",
       "unacknowledged": "Unacknowledged"
@@ -532,6 +576,7 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Ack",
+      "allBaselines": "Show all changes",
       "acknowledgeSelected": "Acknowledge Selected",
       "acknowledging": "Acknowledging...",
       "details": "Details",
@@ -582,13 +627,15 @@
     },
     "noMac": "No MAC",
     "notLinked": "Not linked",
+    "onlyBaseline": "Only changes of the baseline {{subnet}} are shown.",
+    "onlyOneBaseline": "Only changes of one baseline are shown.",
     "options": {
       "allProfiles": "All profiles",
       "allSites": "All sites",
       "allTypes": "All types"
     },
-    "permissionAcknowledge": "Acknowledge actions disabled after permission check failure. Requires `alerts:acknowledge`.",
-    "permissionLink": "Device linking disabled after permission check failure. Requires `devices:write`.",
+    "permissionAcknowledge": "The server refused the last acknowledgement, so acknowledging is switched off here. Your role may not be allowed to acknowledge alerts.",
+    "permissionLink": "The server refused to link the device, so linking is switched off here. Your role may not be allowed to change devices.",
     "placeholders": {
       "bulkNotes": "Optional bulk acknowledgement notes"
     },

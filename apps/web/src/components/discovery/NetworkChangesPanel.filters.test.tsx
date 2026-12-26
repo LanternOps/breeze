@@ -1,0 +1,104 @@
+import '@/lib/i18n';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import NetworkChangesPanel from './NetworkChangesPanel';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('./NetworkChangeDetailModal', () => ({ default: () => null }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const res = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+const BASELINE = 'aaaaaaaa-0000-4000-8000-000000000001';
+const SITES = [{ id: 's-1', name: 'HQ' }, { id: 's-2', name: 'Branch' }];
+
+let rows: unknown[];
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.history.replaceState(null, '', '/discovery#changes');
+  rows = [];
+  fetchMock.mockImplementation(async (url) =>
+    String(url).startsWith('/discovery/profiles')
+      ? res({ data: [{ id: 'p-1', name: 'HQ sweep', alertSettings: { enabled: true, alertOnNew: true } }] })
+      : res({ data: rows, pagination: { total: rows.length } }));
+});
+
+const reads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/network/changes?'))
+  .map((url) => Object.fromEntries(new URLSearchParams(url.split('?')[1])));
+const show = async (props: Partial<Parameters<typeof NetworkChangesPanel>[0]> = {}) => {
+  const view = render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} {...props} />);
+  await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+  await screen.findByRole('option', { name: 'HQ sweep' });
+  return view;
+};
+
+describe('NetworkChangesPanel: filters live in the address', () => {
+  it('a filter survives a reload, and the first read has it already', async () => {
+    const view = await show();
+    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'p-1' } });
+    await waitFor(() => expect(reads().at(-1)).toMatchObject({ profileId: 'p-1' }));
+    expect(window.location.hash).toBe('#changes&changes.profile=p-1');
+    view.unmount();
+    fetchMock.mockClear();
+    await show();
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0]).toMatchObject({ profileId: 'p-1', acknowledged: 'false' });
+    expect(screen.getByLabelText('Profile')).toHaveValue('p-1');
+  });
+
+  it('reads type, state and start time from the address', async () => {
+    const since = '2026-12-01T08:30:00.000Z';
+    window.history.replaceState(null, '', `/discovery#changes&changes.type=rogue_device&changes.ack=all&changes.since=${encodeURIComponent(since)}`);
+    const { container } = await show();
+    expect(reads()[0]).toMatchObject({ eventType: 'rogue_device', since });
+    expect(reads()[0]).not.toHaveProperty('acknowledged');
+    const field = container.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    expect(new Date(field.value).toISOString()).toBe(since);
+  });
+
+  it('ignores values it does not know', async () => {
+    window.history.replaceState(null, '', '/discovery#changes&changes.type=nope&changes.ack=nope&changes.since=nope');
+    await show();
+    expect(reads()[0]).toEqual({ orgId: 'org-1', acknowledged: 'false', limit: '200' });
+  });
+
+  it('a profile that is gone is not shown as "All profiles"', async () => {
+    window.history.replaceState(null, '', '/discovery#changes&changes.profile=p-9');
+    await show();
+    expect(reads()[0]).toMatchObject({ profileId: 'p-9' });
+    await waitFor(() => expect(screen.getByLabelText('Profile')).toHaveDisplayValue('Unknown profile'));
+  });
+});
+
+describe('NetworkChangesPanel: the changes of one baseline', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', `/discovery#changes/site/s-1&changes.baseline=${BASELINE}`);
+    rows = [{ id: 'ev-1', orgId: 'org-1', siteId: 's-1', baselineId: BASELINE, baselineSubnet: '10.0.0.0/24', eventType: 'new_device',
+      ipAddress: '10.0.0.9', acknowledged: false, detectedAt: '2026-12-01T00:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' }];
+  });
+
+  it('asks for that baseline alone, says so, and offers all changes', async () => {
+    await show({ siteId: 's-1', onSiteChange: vi.fn() });
+    expect(reads()[0]).toMatchObject({ baselineId: BASELINE, siteId: 's-1' });
+    expect(await screen.findByText('Only changes of the baseline 10.0.0.0/24 are shown.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all changes' }));
+    await waitFor(() => expect(reads().at(-1)).not.toHaveProperty('baselineId'));
+    expect(window.location.hash).toBe('#changes/site/s-1');
+  });
+
+  it('an empty answer is said to be about the filter, not about profiles', async () => {
+    rows = [];
+    await show({ siteId: 's-1', onSiteChange: vi.fn() });
+    expect(screen.getByText('Only changes of one baseline are shown.')).toBeInTheDocument();
+    expect((await screen.findAllByText('No change events match the selected filters.')).length).toBeGreaterThan(0);
+  });
+
+  it('another site takes the baseline off', async () => {
+    const onSiteChange = vi.fn();
+    await show({ siteId: 's-1', onSiteChange });
+    fireEvent.change(screen.getByLabelText('Site'), { target: { value: 's-2' } });
+    expect(onSiteChange).toHaveBeenCalledWith('s-2');
+    expect(window.location.hash).toBe('#changes/site/s-1');
+  });
+});

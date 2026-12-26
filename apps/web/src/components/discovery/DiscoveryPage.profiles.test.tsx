@@ -1,0 +1,88 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import DiscoveryPage from './DiscoveryPage';
+import { fetchWithAuth } from '../../stores/auth';
+import '@/lib/i18n';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+
+const SITE_1 = '11111111-1111-4111-8111-111111111111';
+const SITE_2 = '22222222-2222-4222-8222-222222222222';
+const orgStoreState = {
+  currentOrgId: 'org-1',
+  sites: [{ id: SITE_1, name: 'HQ' }, { id: SITE_2, name: 'Branch' }],
+  organizations: [], organizationsLoaded: true, error: null, allOrgs: false,
+  fetchSites: vi.fn(), selectOrganization: vi.fn(),
+};
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector?: (s: typeof orgStoreState) => unknown) => (selector ? selector(orgStoreState) : orgStoreState),
+}));
+vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const res = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const profile = (id: string, over: Record<string, unknown> = {}) => ({
+  id, name: `Sweep ${id}`, siteId: SITE_1, enabled: true, subnets: ['10.0.0.0/24'], methods: ['ping'],
+  schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'Asia/Tokyo' }, ...over,
+});
+
+let profiles: unknown[];
+beforeEach(() => {
+  vi.clearAllMocks();
+  profiles = [profile('p-1')];
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+    const path = String(url);
+    if (path === '/discovery/profiles') return res({ data: profiles });
+    if (path === `/orgs/sites/${SITE_2}`) return res({ id: SITE_2, name: 'Branch', orgId: 'org-1' });
+    return res({ data: [] });
+  });
+});
+const table = () => within(screen.getByTestId('responsive-table-desktop'));
+const open = async (hash: string, name: string) => {
+  window.history.replaceState(null, '', `/discovery#${hash}`);
+  render(<DiscoveryPage />);
+  await screen.findAllByText(name);
+};
+
+describe('DiscoveryPage: what the profile list says', () => {
+  it('a profile that is switched off is paused, not active', async () => {
+    profiles = [profile('p-1', { enabled: false })];
+    await open('profiles', 'Sweep p-1');
+    expect(table().getByText('Paused')).toBeInTheDocument();
+    expect(table().queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a daily scan', { type: 'cron', cron: '30 6 * * *', timezone: 'Asia/Tokyo' }, 'Daily at 06:30 (Asia/Tokyo)'],
+    ['a cron the form has no fields for', { type: 'cron', cron: '*/15 * * * *', timezone: 'Europe/Berlin' }, 'Cron: */15 * * * * (Europe/Berlin)'],
+    ['a zone nobody stored, which the server reads as UTC', { type: 'cron', cron: '30 6 * * *' }, 'Daily at 06:30 (UTC)'],
+    ['an interval, which has no time of day', { type: 'interval', intervalMinutes: 120 }, 'Every 2 hours'],
+  ])('names the zone of the schedule: %s', async (_name, schedule, text) => {
+    profiles = [profile('p-1', { schedule })];
+    await open('profiles', 'Sweep p-1');
+    expect(table().getByText(text)).toBeInTheDocument();
+  });
+
+  it('opens on one profile, says so, and shows all again', async () => {
+    profiles = [profile('p-1'), profile('p-2')];
+    await open('profiles&profiles.profile=p-2', 'Sweep p-2');
+    expect(table().queryByText('Sweep p-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('discovery-profiles-filter')).toHaveTextContent('Only the profile Sweep p-2 is shown.');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all profiles' }));
+    expect(table().getByText('Sweep p-1')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#profiles');
+  });
+
+  it('a profile that is not in the list is not called an empty list', async () => {
+    await open('profiles&profiles.profile=gone', '1 profile configured');
+    expect(table().getByText(/The profile you opened is not in this list/)).toBeInTheDocument();
+    expect(screen.queryByText(/No discovery profiles yet/)).not.toBeInTheDocument();
+  });
+
+  it('with a site in the address only the profiles of that site', async () => {
+    profiles = [profile('p-1'), profile('p-2', { siteId: SITE_2 })];
+    await open(`profiles/site/${SITE_2}`, 'Sweep p-2');
+    expect(table().queryByText('Sweep p-1')).not.toBeInTheDocument();
+  });
+});

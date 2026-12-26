@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, useCallback } from 
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
+import TimezoneSelect from '../shared/TimezoneSelect';
 import StoredSecretField, { type StoredSecret } from './StoredSecretField';
 
 export type DiscoverySchedule = {
@@ -120,7 +121,6 @@ const methodOptions = [
 
 const dayOptions = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const hourlyIntervalOptions = [1, 2, 3, 4, 6, 8, 12, 24];
-const timezoneOptions = ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 
 /** The choices with the stored one among them, so a select never shows another value than the one it holds. */
 const withStored = (options: string[], value: string) => (options.includes(value) ? options : [...options, value]);
@@ -638,21 +638,15 @@ export default function DiscoveryProfileForm({
               </div>
               <div>
                 <label className="text-sm font-medium" htmlFor={`${uid}-timezone`}>{t('discoveryProfileForm.fields.timezone')}</label>
-                <select
-                  id={`${uid}-timezone`}
-                  value={formValues.schedule.timezone}
-                  onChange={event =>
-                    setFormValues(prev => ({
-                      ...prev,
-                      schedule: { ...prev.schedule, timezone: event.target.value }
-                    }))
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  {withStored(timezoneOptions, initialValues?.schedule.timezone ?? 'UTC').map(zone => (
-                    <option key={zone} value={zone}>{zone}</option>
-                  ))}
-                </select>
+                <div className="mt-2">
+                  <TimezoneSelect
+                    id={`${uid}-timezone`}
+                    testId="discovery-profile-timezone"
+                    label={t('discoveryProfileForm.fields.timezone')}
+                    value={formValues.schedule.timezone}
+                    onChange={timezone => setFormValues(prev => ({ ...prev, schedule: { ...prev.schedule, timezone } }))}
+                  />
+                </div>
               </div>
             </>
           )}
