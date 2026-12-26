@@ -10,9 +10,9 @@ import { encodeListFilter, parseListHash } from '../shared/list/useListHashState
 import { showToast } from '../shared/Toast';
 import MonitorsListPage from './MonitorsListPage';
 
-const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }>, partnerWide: true }));
 vi.mock('../../stores/auth', () => {
-  const state = () => ({ user: { permissions: auth.permissions, canManagePartnerWide: true } });
+  const state = () => ({ user: { permissions: auth.permissions, canManagePartnerWide: auth.partnerWide } });
   const useAuthStore = Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state });
   return { fetchWithAuth: vi.fn(), useAuthStore, registerOrgIdProvider: vi.fn(), waitForPendingRefresh: vi.fn() };
 });
@@ -81,6 +81,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
   auth.permissions = EDITOR;
+  auth.partnerWide = true;
   rows = [DISK, OFFLINE, LOAD];
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: ORGS as never, organizationsLoaded: true });
   fetchMock.mockImplementation(async (url, init) => {
@@ -247,6 +248,30 @@ describe('what the bar offers', () => {
     expect(chip()).toHaveTextContent('Contoso');
   });
 
+  it('names an organization that owns no row, before and after the rows arrive', async () => {
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementation((url, init) => (isRead(String(url), init) ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(json({ data: [] }))));
+    window.location.hash = `#${filters(where('owner', 'in', [ORG_B, ORG_C]))}`;
+    render(<MonitorsListPage />);
+    const chip = await screen.findByTestId('monitors-filter-chip-owner');
+    expect(chip).toHaveTextContent('Contoso');
+    expect(chip).toHaveTextContent('Fabrikam');
+    await act(async () => answer(json({ data: rows })));
+    expect(shown()).toEqual(['load']);
+    expect(chip).toHaveTextContent('Fabrikam');
+  });
+
+  it('names an organization whose id the link writes in capitals, and offers it once', async () => {
+    const id = 'abcdefab-1111-4111-8111-111111111111';
+    useOrgStore.setState({ organizations: [{ id, name: 'Woodgrove' }] as never });
+    rows = [{ ...DISK, orgId: id }];
+    await open(`#${filters(where('owner', 'in', [id.toUpperCase()]))}`);
+    expect(shown()).toEqual(['disk']);
+    expect(screen.getByTestId('monitors-filter-chip-owner')).toHaveTextContent('Woodgrove');
+    fireEvent.click(screen.getByTestId('monitors-filter-chip-owner'));
+    expect(within(await waitFor(() => editorOf('owner'))).getAllByLabelText('Woodgrove')).toHaveLength(1);
+  });
+
   it('keeps typed text when the permissions arrive', async () => {
     auth.permissions = [];
     const view = await open();
@@ -378,6 +403,30 @@ describe('a switch that takes its row out of the filter', () => {
     fireEvent.click(el);
     await waitFor(() => expect(shown()).toEqual(['offline']));
     expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus();
+  });
+
+  const pressCard = (id: string) => {
+    const el = within(screen.getByTestId('monitors-list-cards')).getByTestId(`monitors-list-enabled-${id}`);
+    el.focus();
+    fireEvent.click(el);
+  };
+
+  it('on the phone cards: passes a switch that cannot be used', async () => {
+    auth.partnerWide = false;
+    rows = [DISK, OFFLINE, { ...LOAD, enabled: true }];
+    await open(`#${filters(ENABLED)}`);
+    pressCard('disk');
+    await waitFor(() => expect(shown()).toEqual(['offline', 'load']));
+    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+  });
+
+  it('on the phone cards: the only row of the last page leaves focus in the bar', async () => {
+    rows = Array.from({ length: 26 }, (_, i) => ({ ...DISK, id: `r${i}` }));
+    await open(`#${filters(ENABLED)}&page=2&size=25`);
+    expect(shown()).toEqual(['r25']);
+    pressCard('r25');
+    await waitFor(() => expect(shown()).toHaveLength(25));
+    expect(screen.getByTestId('monitors-filter')).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('leaves focus where the user put it meanwhile', async () => {

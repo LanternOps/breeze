@@ -44,6 +44,8 @@ const rowId = (row: MonitorRow) => row.id;
 const rowName = (row: MonitorRow) => row.name;
 
 const VIEW_TAB = 'monitors-list-view-';
+/** The bar's button: Filters on a phone, Add filter elsewhere. */
+const FOCUS_FALLBACKS = ['monitors-filter-filters', 'monitors-filter-add'];
 
 export default function MonitorsListPage() {
   usePageHistory();
@@ -131,13 +133,13 @@ export default function MonitorsListPage() {
   );
   const owners = useMemo(
     () => [...new Set(rows.map((row) => row.orgId))]
-      .flatMap((id) => (id !== null && orgNames.has(id) ? [{ id, name: orgNames.get(id)! }] : []))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .filter((id): id is string => id !== null && orgNames.has(id))
+      .sort((a, b) => orgNames.get(a)!.localeCompare(orgNames.get(b)!)),
     [rows, orgNames],
   );
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', rows);
+  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', rows, FOCUS_FALLBACKS);
   const handleToggleEnabled = async (row: MonitorRow) => {
     holdSwitchFocus(row.id);
     try {
@@ -313,7 +315,7 @@ export default function MonitorsListPage() {
             actions={actions}
             rowSelection={canWrite}
             toolbar={(list) => (
-              <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} />
+              <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} orgNames={orgNames} />
             )}
             states={{
               empty: (
