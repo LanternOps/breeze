@@ -899,6 +899,8 @@
       "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
       "done": "{{loser}}, {{survivor}} ile birleştirildi.",
       "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
+      "back": "{{loser}} yeniden kuruluş listesinde.",
+      "selectionMoved": "Birleştirme sürerken seçiminiz {{name}} olarak değişti.",
       "check": "Yeniden denetle",
       "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini denetleyin."
     }

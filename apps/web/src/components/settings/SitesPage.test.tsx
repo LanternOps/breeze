@@ -91,6 +91,7 @@ describe('SitesPage (#9794)', () => {
   });
 
   it('the names in a row are links; the organization is one only for a person who can open its record', async () => {
+    granted.add('organizations:read');
     serveSites([SITE_A, SITE_B]);
     const { unmount } = render(<SitesPage />);
     const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
@@ -107,6 +108,23 @@ describe('SitesPage (#9794)', () => {
     } finally {
       auth.scope = 'partner';
     }
+  });
+
+  it('without organizations:read the organization is a name, not a link', async () => {
+    serveSites([SITE_A, SITE_B]);
+    render(<SitesPage />);
+    const row = within(await screen.findByTestId(`sites-row-${SITE_B.id}`));
+    expect(row.getByText('Bravo Ltd')).toBeInTheDocument();
+    expect(row.queryByRole('link', { name: 'Bravo Ltd' })).toBeNull();
+    expect(row.getByRole('link', { name: 'Bravo Depot' })).toBeInTheDocument();
+  });
+
+  it('without devices:read the number of removed devices is there, without a link', async () => {
+    serveSites([{ ...SITE_A, removedDeviceCount: 2 } as typeof SITE_A]);
+    render(<SitesPage />);
+    const row = within(await screen.findByTestId(`sites-row-${SITE_A.id}`));
+    expect(row.getByText(/2 removed/)).toBeInTheDocument();
+    expect(row.queryByRole('link', { name: /removed/ })).toBeNull();
   });
 
   it('the number of removed devices opens them in the devices list, in the organization of the site', async () => {

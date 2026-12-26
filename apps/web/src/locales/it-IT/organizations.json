@@ -899,6 +899,8 @@
       "running": "L’unione di {{loser}} con {{survivor}} è ancora in corso.",
       "done": "{{loser}} è stata unita a {{survivor}}.",
       "failed": "{{loser}} non è stata unita a {{survivor}}.",
+      "back": "{{loser}} è di nuovo nell’elenco delle organizzazioni.",
+      "selectionMoved": "La selezione è passata a {{name}} durante l’unione.",
       "check": "Controlla di nuovo",
       "notFound": "L’esito dell’unione di {{loser}} con {{survivor}} non è noto: il server non ne ha più traccia. Controlla l’elenco delle organizzazioni qui sotto."
     }

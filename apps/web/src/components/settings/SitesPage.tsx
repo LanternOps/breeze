@@ -36,7 +36,7 @@ export default function SitesPage() {
   const canWrite = can('sites', 'write');
   const canReadDevices = can('devices', 'read');
   const claims = useJwtClaims();
-  const canOpenOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization';
+  const canOpenOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization' && can('organizations', 'read');
   const isFleet = currentOrgId === null;
 
   const siteCrud = useSiteCrud(currentOrgId, { onUnauthorized: handleSessionExpired, t, fleet: true });

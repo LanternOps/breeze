@@ -53,14 +53,45 @@ describe('a confirmed Leave', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['mailto:a@b.example', 'tel:+15550100'])('is not asked for by %s, which stays on the page', (href) => {
+  const clickLink = (href: string) => {
     const link = document.createElement('a');
     link.href = href;
     document.body.append(link);
     link.addEventListener('click', (event) => event.preventDefault());
     link.click();
     link.remove();
-    expect(confirm).not.toHaveBeenCalled();
+  };
+
+  // Chromium raises `beforeunload` for such a click as well, although the page stays.
+  describe.each(['mailto:a@b.example', 'tel:+15550100'])('is not needed for %s, which stays on the page', (href) => {
+    it('neither the page nor the browser asks, and closing the tab after it does ask', () => {
+      clickLink(href);
+      expect(browserAsks()).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(browserAsks()).toBe(true);
+    });
+
+    it('the browser asks again a moment later when the click raised nothing', () => {
+      clickLink(href);
+      vi.advanceTimersByTime(1000);
+      expect(browserAsks()).toBe(true);
+    });
+
+    it('a link to another page right after it is asked about, by the page and by the browser', () => {
+      confirm.mockReturnValue(false);
+      clickLink(href);
+      clickLink('/devices');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(browserAsks()).toBe(true);
+    });
+
+    it('any other navigation right after it is asked about', () => {
+      confirm.mockReturnValue(false);
+      clickLink(href);
+      expect(routerStarts().defaultPrevented).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(browserAsks()).toBe(true);
+    });
   });
 
   it('is good for an organization switch that first waits for the session', async () => {

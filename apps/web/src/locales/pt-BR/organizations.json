@@ -899,6 +899,8 @@
       "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
       "done": "{{loser}} foi mesclada com {{survivor}}.",
       "failed": "{{loser}} não foi mesclada com {{survivor}}.",
+      "back": "{{loser}} está novamente na lista de organizações.",
+      "selectionMoved": "Sua seleção mudou para {{name}} durante a mesclagem.",
       "check": "Verificar novamente",
       "notFound": "O resultado da mesclagem de {{loser}} com {{survivor}} não é conhecido: o servidor não tem mais registro dela. Verifique a lista de organizações abaixo."
     }

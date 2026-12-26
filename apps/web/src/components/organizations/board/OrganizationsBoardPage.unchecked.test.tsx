@@ -76,7 +76,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   applyOrgSwitchMock.mockReset();
   store.currentOrgId = null;
-  store.selectOrganization.mockClear();
+  store.selectOrganization.mockReset();
   navigateTo.mockReset();
   store.currentOrgId = null;
   window.location.hash = '';
@@ -303,6 +303,53 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     await check();
     expect(store.selectOrganization).toHaveBeenCalledWith(BETA.id);
     expect(store.selectOrganization.mock.invocationCallOrder[0]).toBeLessThan(store.fetchOrganizations.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([
+    ['failed', { state: 'failed', failedReason: 'The surviving organization was archived' }, `${ALPHA.name} was not merged into ${BETA.name}.`],
+    ['has no run any more', null, 'is not known'],
+  ])('a merge that ran, moved the selection and then %s: says that the organization is back and where the selection went', async (_name, answer, text) => {
+    store.currentOrgId = ALPHA.id;
+    store.selectOrganization.mockImplementation((id: string) => { store.currentOrgId = id; });
+    const { api, run, notice, check } = await closeWithUnknownProgress();
+    const before = api.state.orgs;
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    await check();
+    expect(store.currentOrgId).toBe(BETA.id);
+    expect(notice()).not.toHaveTextContent('list again');
+
+    api.state.orgs = before;
+    run.answer = answer;
+    run.status = 404;
+    await check();
+    expect(renderedRowIds()).toContain(ALPHA.id);
+    expect(notice()).toHaveTextContent(text);
+    expect(notice()).toHaveTextContent(`${ALPHA.name} is in the organization list again. Your selection moved to ${BETA.name} while the merge ran.`);
+    expect(notice()).not.toHaveTextContent('was merged into');
+    // The person keeps the selection they have now.
+    expect(store.currentOrgId).toBe(BETA.id);
+  });
+
+  it('says only that the organization is back when the selection was another one', async () => {
+    store.currentOrgId = GAMMA.id;
+    const { api, run, notice, check } = await closeWithUnknownProgress();
+    const before = api.state.orgs;
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    await check();
+    api.state.orgs = before;
+    run.answer = { state: 'failed' };
+    await check();
+    expect(notice()).toHaveTextContent(`${ALPHA.name} is in the organization list again.`);
+    expect(notice()).not.toHaveTextContent('selection');
+  });
+
+  it('does not say "again" for an organization that never left the list', async () => {
+    const { run, notice, check } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed' };
+    await check();
+    expect(notice()).not.toHaveTextContent('again');
   });
 
   it('says that the merge failed, and why, instead of "goes on"', async () => {

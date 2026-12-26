@@ -275,6 +275,41 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     expect(stat.textContent).not.toMatch(/\d|NaN/);
   });
 
+  it.each([
+    ['org-overview-critical-alerts-failed', { alerts: () => json({}, 500) }, {}],
+    ['org-overview-activity-failed', { activity: () => json({}, 500) }, {}],
+    ['org-overview-critical-alerts-mismatch', {}, { alerts: { open: 2, critical: 2, high: 0 } }],
+  ])('Retry in %s reads an amount again that could not be loaded', async (place, handlers, summary) => {
+    let broken = true;
+    const answer = () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]));
+    renderTab({ ...invoicesSummary('75.00'), ...summary }, fetchFor({ ...handlers, invoiceTotals: answer }));
+    const stat = await screen.findByTestId('org-overview-stat-invoices');
+    await waitFor(() => expect(stat.textContent).toContain("Couldn't load the amount"));
+    broken = false;
+    fireEvent.click(within(await screen.findByTestId(place)).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(stat.textContent).toContain('$75.00'));
+  });
+
+  it('Retry keeps an amount that is there while it is read again, and asks for none without the section', async () => {
+    let reads = 0;
+    const second = new Promise<Response>(() => undefined);
+    const orgFetch = fetchFor({
+      activity: () => json({}, 500),
+      invoiceTotals: () => ((reads += 1) === 1 ? invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]) : second),
+    });
+    const { unmount } = renderTab(invoicesSummary('75.00'), orgFetch);
+    await waitFor(() => expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('$75.00'));
+    fireEvent.click(within(await screen.findByTestId('org-overview-activity-failed')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('$75.00');
+    unmount();
+
+    renderTab(BASE_SUMMARY, orgFetch);
+    fireEvent.click(within(await screen.findByTestId('org-overview-activity-failed')).getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('org-overview-activity-failed');
+    expect(reads).toBe(2);
+  });
+
   it('asks for no amounts when there is no invoice section to fill', async () => {
     const orgFetch = fetchFor({});
     renderTab(BASE_SUMMARY, orgFetch);
@@ -734,15 +769,28 @@ describe('OrgOverviewTab — recent activity names what it links', () => {
     expect(section.queryByRole('link', { name: /Dana Reed|FRONT-DESK/ })).toBeNull();
   });
 
-  it.each(['portal.ticket.create', 'contract.document.download'])(
-    'gives the person of %s no link: it can be a customer of the portal, who has no row in Settings, Users',
-    async (action) => {
+  it.each([
+    ['portal.ticket.create', {}],
+    ['contract.document.download', { principal: 'portal_user' }],
+    ['client_ai.session.create', { principalType: 'portal_user' }],
+  ])(
+    'gives the customer of %s (%o) no link: they have no row in Settings, Users',
+    async (action, details) => {
       granted.add('users:read');
-      const section = await feed(entry({ action }));
+      const section = await feed(entry({ action, details }));
       expect(section.getByText('Dana Reed')).toBeTruthy();
       expect(section.queryByTestId('user-record-link')).toBeNull();
     },
   );
+
+  it.each([
+    ['contract.document.download', { format: 'pdf' }],
+    ['office_addin.ticket.created_from_email', { principalType: 'user' }],
+  ])('links the staff member of %s (%o)', async (action, details) => {
+    granted.add('users:read');
+    const section = await feed(entry({ action, details }));
+    expect(section.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER_ID}`);
+  });
 
   it('gives an agent no link to a user, and draws nothing for a resource without a name', async () => {
     granted.add('users:read');

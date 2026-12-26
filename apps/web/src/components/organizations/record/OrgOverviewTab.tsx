@@ -206,11 +206,15 @@ function StatContainer({
 
 /**
  * Whether the actor has a row in Settings, Users. An agent or a key has an id
- * without one, and so has a customer of the portal, whom the log calls a user
- * as well; both the portal and the staff write `contract.document.download`.
+ * without one, and so has a customer of the portal or of AI for Office, whom
+ * the log calls a user as well. The details name such a customer, under one of
+ * two keys; the `portal.` actions do not, and only a customer writes them.
  */
 const isStaffAction = (row: AuditLogEntry): boolean =>
-  row.user?.role === 'user' && !row.action.startsWith('portal.') && row.action !== 'contract.document.download';
+  row.user?.role === 'user' &&
+  !row.action.startsWith('portal.') &&
+  row.details?.principal !== 'portal_user' &&
+  row.details?.principalType !== 'portal_user';
 
 /**
  * The record's landing tab, in two tiers.
@@ -287,13 +291,22 @@ export default function OrgOverviewTab({
   }, [loadFeeds, orgId, archived]);
 
   const showsInvoices = !archived && mode === 'native' && summary?.invoices !== undefined;
-  useEffect(() => {
+  const loadOutstanding = useCallback(async () => {
     if (!showsInvoices) return;
+    const result = await outstandingLatest.run(loadFeed(orgFetch(INVOICE_TOTALS_PATH), outstandingFrom, 'invoice totals'));
+    if (result !== undefined) setOutstanding(result);
+  }, [showsInvoices, orgFetch, outstandingLatest]);
+  useEffect(() => {
     setOutstanding(null);
-    void outstandingLatest
-      .run(loadFeed(orgFetch(INVOICE_TOTALS_PATH), outstandingFrom, 'invoice totals'))
-      .then((result) => result !== undefined && setOutstanding(result));
-  }, [showsInvoices, orgFetch, orgId, outstandingLatest]);
+    void loadOutstanding();
+  }, [loadOutstanding, orgId]);
+
+  /** Every Retry on the tab. An amount that is there stays until the new one is. */
+  const retry = () => {
+    setOutstanding((prev) => (prev === 'failed' ? null : prev));
+    void loadFeeds();
+    void loadOutstanding();
+  };
 
   /** A tab target survives only if this user can open that tab. */
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
@@ -590,7 +603,7 @@ export default function OrgOverviewTab({
           ) : alerts === 'failed' ? (
             <div data-testid="org-overview-critical-alerts-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.criticalAlerts.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
@@ -603,7 +616,7 @@ export default function OrgOverviewTab({
                 type="button"
                 onClick={() => {
                   onReadSummaryAgain?.();
-                  void loadFeeds();
+                  retry();
                 }}
                 className="mt-2 text-xs text-primary hover:underline"
               >
@@ -681,7 +694,7 @@ export default function OrgOverviewTab({
           ) : activity === 'failed' ? (
             <div data-testid="org-overview-activity-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.activity.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
