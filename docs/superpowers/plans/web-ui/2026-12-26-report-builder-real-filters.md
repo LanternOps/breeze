@@ -727,7 +727,7 @@ tests. Change the builder, `builder/builderConfig.ts`, `builder/useReportPreview
 `builder/UnappliedRulesNotice.tsx`, `ReportEditPage.tsx`, `ReportBuilderPage.tsx`, `series/seriesConfig.ts`,
 `components/shared/filter/FilterBar.tsx`, `types.ts`, `AdvancedFilter.tsx`.
 
-1. **The bar tells about a half-built row.** Red, `AdvancedFilter.test.tsx`, `FilterBar.test.tsx`: `calls
+1. **The bar tells about a half-built row.** Red, a new `AdvancedFilter.test.tsx`, `FilterBar.test.tsx`: `calls
    onUnfinishedChange when a row is started and when it is whole or gone`; `a list that passes nothing is unchanged`.
    One optional property; lists do not use it.
 2. **Filter card.** Red, `ReportFilterCard.test.tsx`: `offers the fields of the chosen type, with translated names`;
