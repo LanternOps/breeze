@@ -1,6 +1,6 @@
 # Handoff: correct the start and end of a time entry on the timesheet
 
-- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075`). Not merged; no issue closed.
+- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075` after round 1, `fd800882a6` after round 2). Not merged; no issue closed.
 - **Premise:** holds. `PATCH /time-entries/:id` accepts `startedAt` and `endedAt`; the inline edit did not send them.
 
 ## Answers the brief asks for
@@ -43,3 +43,36 @@ Review run: in-session reviewer subagent. 13 points; the summary is a comment on
 2. **Prepaid hours.** An entry taken from a block of prepaid hours still offers start and end, because the timesheet read does not say that it was. The server refuses, and the form shows that in words. Hiding the fields needs a new field in the API answer.
 3. **Another week.** After a save the timesheet stays on the week on screen and the message says where the entry went. It could also go there, as Log time does.
 4. **Small additions beyond the brief:** the edit form is off while it saves; the message for an invoiced entry on Edit no longer says "can't be deleted"; a link to an entry that is not in its week says so.
+
+## Round 2
+
+Start and end are now on the person's own clock, as in Log time. Where the text above speaks of UTC in the form, this section replaces it: under "Answers", the point about the time zone; under "Decisions for the owner", points 1 to 3 are decided. No conflict with the code was found.
+
+**What changed**
+
+- `entryTimes.ts` fills the fields with `localDayOf` and `clockTimeOf`. `instantAt(day, clock)` in `timeEntryDay.ts` is the one place that turns a day and a time into an instant; `entrySpan` uses it too.
+- The text about UTC and the second line with the browser's zone are gone, with their keys in all 8 locales.
+- Where the start falls on another timesheet day than the day typed, the form says so beside the start with Log time's own sentence and key (`tickets:ticketTimeBilling.timesheetDay`: "The timesheet lists this entry under …").
+- The message after a save names the timesheet day when the entry left the week on screen, or when that day is not the day typed. In every other case it is "Entry updated", as before.
+- A day and time that were not changed stand for the exact instant, seconds included, also in the second of the two hours when summer time ends.
+- A typed time in the skipped hour is refused beside its field. This also holds when only the day was changed and the unchanged time does not exist on the new day.
+- A typed time that comes twice is the first of the two. The duration is the difference of the instants.
+- The docs page, the pull request's text and the comment at the top of `entryTimes.ts` are corrected.
+
+**Time zone in the tests:** the zone can be changed inside one run (`process.env.TZ` per test, as `timeEntryDay.test.ts` does), so no helper with an offset function was needed.
+
+**Seen red first (18):** 14 in `entryTimes.test.ts` (fields and typed times in Denver, Auckland and Kathmandu; Denver in the evening; Auckland in the morning; over local midnight; both nights of the change; the second of the two hours) and 4 in `TimesheetPage.times.test.tsx` (18:00 in Denver; the timesheet day west and east of UTC, in the form and in the message; the skipped hour). The new page test for a changed description in the second hour was green before too, because nothing was sent then either; it pins that.
+
+**One consequence to know:** because a typed time that comes twice is the first, a person cannot type a new time in the second of the two hours. If an entry starts in that hour, a new end in the same hour is refused as "The end must be after the start".
+
+**Checks, after the last code change**
+
+| Check | Result |
+|---|---|
+| web, the same folders as in round 1 | 171 files, 3614 passed, 1 todo |
+| API: `npx vitest run contract` | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, complete (with ESLint and `astro check` for web) | 58 passed, 0 failed, 0 skipped |
+
+`origin/main` had not moved. Refused calls: none.
+
+**Not verified:** nothing was seen in a browser; the translations were not read by native speakers; the full API and web suites and the integration suites are left to CI, which was not awaited; no second reviewer read this round.
