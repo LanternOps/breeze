@@ -350,8 +350,8 @@ func TestFindOrSpawnLinuxHelper_IncapableHelperIsTerminal(t *testing.T) {
 	if s != nil {
 		t.Fatalf("an incapable helper must not be returned, got %v", s)
 	}
-	if !errors.Is(err, errLinuxDesktopHelperCannotCapture) || !strings.Contains(err.Error(), "no Wayland capture backend") {
-		t.Fatalf("error = %v, want cannot-capture with the missing-backend cause", err)
+	if !errors.Is(err, errLinuxDesktopHelperCannotCapture) || !strings.Contains(err.Error(), "cannot capture this session") {
+		t.Fatalf("error = %v, want cannot-capture because the helper reported it cannot", err)
 	}
 	if got := r.helpers.ensureCalls(); len(got) != 1 {
 		t.Fatalf("Ensure calls = %v, want exactly one", got)
