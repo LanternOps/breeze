@@ -24,11 +24,12 @@ import { derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLo
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
-import { replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
+import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { writeHashKeys } from '../../lib/hashParams';
+import { parseListHash } from '../shared/list/useListHashState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
 import BackupJobFilterBar from './BackupJobFilterBar';
-import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
+import { BACKUP_JOBS_HASH, BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
 import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { useBackupJobActions } from './backupJobListActions';
 
@@ -387,7 +388,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       if (isOld()) return;
       console.error('[BackupJobList] fetchJobs:', err);
       readsRef.current.shown = mine;
-      setLoadError(failure);
+      setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : failure));
     } finally {
       if (!isOld()) setLoading(false);
     }
@@ -439,9 +440,11 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     recentlyCancelledRef.current.delete(jobId);
   }, []);
 
+  const detailsAskedRef = useRef(0);
   const openDetails = useCallback(async (jobId: string) => {
     writeOwnHashKeys({ job: [jobId] });
     if (jobDetails[jobId]) return;
+    const mine = ++detailsAskedRef.current;
     try {
       setLoadingDetailsId(jobId);
       setDetailsError(undefined);
@@ -457,8 +460,8 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         [jobId]: payload,
       }));
     } catch (err) {
-      // Another job was opened meanwhile: this failure says nothing about it.
-      if (jobOfHash(window.location.hash) !== jobId) return;
+      // Another job was opened meanwhile, or this one again: this failure says nothing about it.
+      if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId) return;
       writeOwnHashKeys({ job: null });
       setDetailsError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
     } finally {
@@ -481,8 +484,10 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     if (linkedJobMissing && askedForRef.current !== linkedJob) void fetchJobs();
   }, [linkedJobMissing, linkedJob, fetchJobs]);
 
+  const forbidden = loadError?.kind === 'forbidden';
   const { actions, element: actionsElement } = useBackupJobActions({
     rows: jobs,
+    isShown: (job) => !forbidden && matchesBackupJob(job, parseListHash(window.location.hash, BACKUP_JOBS_HASH)),
     onBulkStopped: () => setBulkStops((n) => n + 1),
     onStopped,
     onStopFailed,
@@ -711,7 +716,6 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     },
   ];
 
-  const forbidden = loadError?.kind === 'forbidden';
   const openJob = linkedJob && !forbidden ? jobs.find((j) => j.id === linkedJob) ?? null : null;
   const details = openJob ? jobDetails[openJob.id] : undefined;
 
@@ -901,6 +905,10 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   );
 }
 
+/** On a history entry that this list has shown: Back to it opens the list as it was there. */
+const SHOWN_MARK = 'backupJobListShown';
+const wasShown = (): boolean => (window.history.state as Record<string, unknown> | null)?.[SHOWN_MARK] === true;
+
 /**
  * The job the address names. The rest of the hash is the list's own. A link to
  * a job over the open list keeps what the list shows. `replaceUrl` announces
@@ -912,10 +920,12 @@ function useLinkedJob(): string | null {
     let shown = window.location.hash;
     const apply = () => {
       shown = window.location.hash;
+      if (!wasShown()) markHistoryEntry({ [SHOWN_MARK]: true });
       setJob(jobOfHash(shown));
     };
     // In the capture phase, so that the list reads the hash with its filter still in it.
     const keepList = () => {
+      if (wasShown()) return;
       const next = keepListOnJobLink(window.location.hash, shown);
       if (next !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
     };

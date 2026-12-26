@@ -5,6 +5,7 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import BackupJobList from './BackupJobList';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { replaceUrl } from '../../lib/replaceUrl';
 import { parseListHash } from '../shared/list/useListHashState';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -196,6 +197,19 @@ describe('links', () => {
     }
   });
 
+  it('Back shows the list as that entry had it, not with the filter of the page one came from', async () => {
+    window.location.hash = 'job=ok';
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    // The address names nothing of the list, as after a press on the tab.
+    act(() => replaceUrl('#job=ok'));
+    await follow('class=failed');
+    await settled('bad', 'worse');
+    act(() => window.history.back());
+    await settled('run', 'bad', 'ok', 'worse');
+    expect(linked()).toBeNull();
+  });
+
   it('a link to another filter replaces the one on screen', async () => {
     window.location.hash = 'class=failed&q=worse';
     render(<BackupJobList />);
@@ -211,6 +225,25 @@ describe('links', () => {
     expect(await screen.findByTestId('backup-linked-job-not-found')).toBeInTheDocument();
     expect(screen.queryByTestId('backup-job-details')).toBeNull();
     expect(shown()).toEqual(['bad', 'worse']);
+  });
+
+  it('an older request for the details that fails does not close the job that was opened again', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs') return json({ data: rows });
+      if (url === '/backup/jobs/bad') return new Promise<Response>((resolve) => { answers.push(resolve); });
+      return json(rows.find((r) => url.endsWith(`/${r.id}`)));
+    });
+    window.location.hash = 'job=bad';
+    render(<BackupJobList />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await follow('job=ok');
+    await follow('job=bad');
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[0]!(json({ error: 'late' }, 500)));
+    expect(window.location.hash).toContain('job=bad');
+    expect(screen.queryByText('late')).toBeNull();
   });
 
   it('details that fail late do not close the job opened since', async () => {
@@ -320,6 +353,35 @@ describe('acting on the rows', () => {
     expect(screen.queryByTestId('backup-jobs-stop-dialog')).toBeNull();
   });
 
+  it('an open question about a job that left the filtered list goes away', async () => {
+    rows = [job('wait', { status: 'queued', startedAt: null, completedAt: null }), job('wait2', { status: 'queued', startedAt: null, completedAt: null })];
+    window.location.hash = 'class=queued';
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('wait', 'wait2');
+    fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-wait')).getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByTestId('backup-jobs-stop-dialog')).toBeInTheDocument();
+    rows = [job('wait', running), rows[1]!];
+    rerender(<BackupJobList readAgain={2} />);
+    await settled('wait2');
+    await waitFor(() => expect(screen.queryByTestId('backup-jobs-stop-dialog')).toBeNull());
+  });
+
+  it('an open question about several jobs keeps those that are still in the list', async () => {
+    rows = [job('run', running), job('other', running), job('third', running)];
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('run', 'other', 'third');
+    for (const id of ['run', 'other', 'third']) press(`backup-jobs-table-select-${id}`);
+    press('backup-jobs-bulk-action-stop');
+    await screen.findByTestId('backup-jobs-stop-dialog');
+    rows = [job('run'), job('other', running), job('third', running)];
+    rerender(<BackupJobList readAgain={2} />);
+    await waitFor(() => expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('Completed'));
+    fireEvent.click(screen.getByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/backup/jobs/bulk')).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === '/backup/jobs/bulk')!;
+    expect(JSON.parse(String(init!.body))).toEqual({ action: 'cancel', ids: ['other', 'third'] });
+  });
+
   it('a Stop goes to the job that was pressed, also when the list was read again meanwhile', async () => {
     const { rerender } = render(<BackupJobList readAgain={1} />);
     await settled('run', 'bad', 'ok', 'worse');
@@ -333,6 +395,27 @@ describe('acting on the rows', () => {
 });
 
 describe('a list that could not be read', () => {
+  it.each([
+    ['answers 500', async () => json({ error: 'no' }, 500)],
+    ['gets no answer', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('a refusal stays when the next read %s, and closes an open question', async (_name, next) => {
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('run', 'bad', 'ok', 'worse');
+    fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-run')).getByRole('button', { name: 'Stop' }));
+    await screen.findByTestId('backup-jobs-stop-dialog');
+    fetchMock.mockImplementation(async () => json({ error: 'no' }, 403));
+    rerender(<BackupJobList readAgain={2} />);
+    await screen.findByTestId('backup-jobs-state-forbidden');
+    expect(screen.queryByTestId('backup-jobs-stop-dialog')).toBeNull();
+    const before = fetchMock.mock.calls.length;
+    fetchMock.mockImplementation(next as never);
+    rerender(<BackupJobList readAgain={3} />);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    await act(async () => {});
+    expect(screen.getByTestId('backup-jobs-state-forbidden')).toBeInTheDocument();
+    expect(shown()).toEqual([]);
+  });
+
   it('a refusal of a later read hides the rows and the open job; the next good read brings them back', async () => {
     window.location.hash = 'job=bad';
     const { rerender } = render(<BackupJobList readAgain={1} />);

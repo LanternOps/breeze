@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BACKUP_JOB_BULK_MAX, type BackupJobBulkCode, type BulkItemsResult } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -28,6 +28,8 @@ export interface BackupJobActionRow {
 
 export interface BackupJobActionOptions<Row extends BackupJobActionRow> {
   rows: Row[];
+  /** Whether the list, as it is filtered now, shows the job. */
+  isShown(row: Row): boolean;
   /** A stop was accepted for these jobs (the row shows Cancelled until the next poll agrees). */
   onStopped(ids: string[]): void;
   /** A stop failed for a job `onBeginStop` was called for. */
@@ -50,7 +52,7 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
   element: ReactNode;
 } {
   const { t } = useTranslation('backup');
-  const { rows, onStopped, onStopFailed, onBeginStop, onBulkStopped, onViewDetails } = opts;
+  const { rows, isShown, onStopped, onStopFailed, onBeginStop, onBulkStopped, onViewDetails } = opts;
   const [pending, setPending] = useState<{ ids: string[]; bulk: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // The question names jobs of the list as it was: with another filter or search it goes away.
@@ -179,16 +181,25 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
     [onViewDetails, rows, t],
   );
 
-  const only = pending?.ids.length === 1 ? rows.find((r) => r.id === pending.ids[0]) : undefined;
-  const element = pending ? (
+  // A job that ended or left the list while the question was open is not stopped with it.
+  const listed = pending?.ids.filter((id) => rows.some((r) => r.id === id && isStoppable(r.status) && isShown(r))) ?? [];
+  const asked = pending && !busy ? (listed.length > 0 ? { ...pending, ids: listed } : null) : pending;
+  const fewer = (asked?.ids.length ?? 0) < (pending?.ids.length ?? 0);
+  // For good: a later read that shows the job again does not ask again.
+  useEffect(() => {
+    if (fewer) setPending(asked);
+  });
+
+  const only = asked?.ids.length === 1 ? rows.find((r) => r.id === asked.ids[0]) : undefined;
+  const element = asked ? (
     <ConfirmDialog
       open
       onClose={() => (busy ? undefined : setPending(null))}
-      onConfirm={() => void stop(pending)}
-      title={t('backupJobList.stopTitle', { count: pending.ids.length })}
+      onConfirm={() => void stop(asked)}
+      title={t('backupJobList.stopTitle', { count: asked.ids.length })}
       message={only
         ? t('backupJobList.stopOneMessage', { device: only.deviceName })
-        : t('backupJobList.stopManyMessage', { count: pending.ids.length })}
+        : t('backupJobList.stopManyMessage', { count: asked.ids.length })}
       confirmLabel={t('backupJobList.stop')}
       variant="destructive"
       isLoading={busy}
