@@ -1223,6 +1223,13 @@ exports[`notices > reliable input: the connection is backed up 1`] = `
 ]
 `;
 
+exports[`notices > remote audio: the device has none 1`] = `
+[
+  "span[title]: This device has no sound output that can be heard here.",
+  "span: This device has no sound output that can be heard here.",
+]
+`;
+
 exports[`notices > screenshot: copied 1`] = `
 [
   "span[title]: Screenshot copied to the clipboard.",

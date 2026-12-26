@@ -55,10 +55,15 @@ func (h *Heartbeat) SupportDesktopActive() bool {
 	return h.desktopMgr != nil && h.desktopMgr.HasActiveSessions()
 }
 
+// SupportSoundOn reports whether a technician can hear this computer.
+func (h *Heartbeat) SupportSoundOn() bool {
+	return h != nil && h.sound.anyOn()
+}
+
 // SetSupportViewingObserver registers changed to be poked whenever desktop
-// activity may have changed. changed must not block: the WebSocket manager
-// invokes it with its lock held. The caller re-reads SupportDesktopActive and
-// SupportViewer afterwards. The WebRTC hooks are CHAINED onto whatever the
+// activity, or its sound, may have changed. changed must not block: the WebSocket manager
+// invokes it with its lock held. The caller re-reads SupportDesktopActive,
+// SupportSoundOn and SupportViewer afterwards. The WebRTC hooks are CHAINED onto whatever the
 // heartbeat already registered (the peer-disconnect report to the API), never
 // replaced.
 //
@@ -88,6 +93,13 @@ func (h *Heartbeat) SetSupportViewingObserver(changed func()) {
 		h.desktopMgr.OnSessionStopped = func(sessionID, reason string) {
 			if previousStop != nil {
 				previousStop(sessionID, reason)
+			}
+			changed()
+		}
+		previousAudio := h.desktopMgr.OnSessionAudio
+		h.desktopMgr.OnSessionAudio = func(sessionID string, audio ipc.SessionAudio) {
+			if previousAudio != nil {
+				previousAudio(sessionID, audio)
 			}
 			changed()
 		}

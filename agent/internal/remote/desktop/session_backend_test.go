@@ -31,6 +31,10 @@ func (c *fakeBackendCapturer) Close() error                       { c.closed.Add
 // fakeBackendInput is an InputHandler owned by a fake backend session.
 type fakeBackendInput struct{ InputHandler }
 
+func (*fakeBackendInput) SetDisplayOffset(int, int) {}
+func (*fakeBackendInput) InputAvailable() bool      { return true }
+func (*fakeBackendInput) SetAtLoginWindow(bool)     {}
+
 type fakeBackendSession struct {
 	capturer *fakeBackendCapturer
 	input    *fakeBackendInput

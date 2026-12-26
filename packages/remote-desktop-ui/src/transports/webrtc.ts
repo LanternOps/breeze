@@ -21,6 +21,10 @@ export interface WebRTCDeps {
   onFailed: () => void;
   onClosed: () => void;
   // Tracks
+  /**
+   * The element for the device's sound, muted. It arrives before `connectWebRTC`
+   * resolves, and the attempt can still fail: the caller stops it then.
+   */
   onAudioTrack: (audioEl: HTMLAudioElement) => void;
   /** Every video track. The first one arrives before `connectWebRTC` resolves. */
   onVideoTrack?: (peer: { pc: RTCPeerConnection; controlChannel: RTCDataChannel }) => void;
@@ -79,10 +83,27 @@ export async function connectWebRTC(
 ): Promise<WebRTCSessionWrapper | null> {
   const videoEl = deps.videoElement;
 
+  // One element for one track, also when its event comes twice.
+  let audioTrack: MediaStreamTrack | null = null;
+  const onAudioTrack = (track: MediaStreamTrack) => {
+    if (track === audioTrack) return;
+    audioTrack = track;
+    // The video element's stream carries only the video track, so the sound
+    // needs an element of its own.
+    const audioEl = new Audio();
+    audioEl.srcObject = new MediaStream([track]);
+    audioEl.muted = true; // the caller switches it on
+    audioEl.play().catch((err) => {
+      console.warn('Failed to auto-play remote audio track:', err);
+    });
+    deps.onAudioTrack(audioEl);
+  };
+
   try {
     const session = await createWebRTCSession(auth, videoEl, undefined, deps.targetSessionId, {
       onAwaitingUserApproval: deps.onAwaitingUserApproval,
       onVideoTrack: deps.onVideoTrack,
+      onAudioTrack,
     });
 
     // Reduce input lag under loss: caller manages mouse-move coalescing via the
@@ -93,27 +114,6 @@ export async function connectWebRTC(
     } catch {
       // Some environments may not support this field.
     }
-
-    // Handle audio tracks from the agent (WASAPI loopback).
-    // pc.ontrack is already set by createWebRTCSession for the video track;
-    // we wrap it to intercept audio tracks without breaking the video wiring.
-    const origOnTrack = session.pc.ontrack;
-    session.pc.ontrack = (event) => {
-      // Call the original handler from webrtc.ts (wires video)
-      if (origOnTrack) (origOnTrack as (ev: RTCTrackEvent) => void)(event);
-      if (event.track.kind === 'audio') {
-        // Create a dedicated Audio element for the remote audio track.
-        // The video element's MediaStream (set up in webrtc.ts) only carries
-        // the video track, so audio needs its own playback element.
-        const audioEl = new Audio();
-        audioEl.srcObject = new MediaStream([event.track]);
-        audioEl.muted = true; // start muted (user toggles)
-        audioEl.play().catch((err) => {
-          console.warn('Failed to auto-play remote audio track:', err);
-        });
-        deps.onAudioTrack(audioEl);
-      }
-    };
 
     // Monitor connection state — callbacks fire unconditionally.
     // The caller (React component) decides whether to reconnect based on its

@@ -519,8 +519,8 @@ func consentBindingLost(v consentVerdict, detail string) consentVerdict {
 
 // parseDesktopSessionPolicy extracts the agent-enforced session policy from a
 // start_desktop payload. Absent clipboard fields default to permissive so an
-// older API that doesn't send them preserves existing behavior; timeouts of 0
-// mean disabled. Findings #2 and #7.
+// older API that doesn't send them preserves existing behavior; sound is allowed
+// only by an explicit true; timeouts of 0 mean disabled. Findings #2 and #7.
 func parseDesktopSessionPolicy(payload map[string]any) desktop.SessionPolicy {
 	// Start from the shared default so this map-payload decoder and the IPC
 	// decoder (ipc.DesktopStartRequest.ResolveSessionPolicy) can't drift on
@@ -535,6 +535,11 @@ func parseDesktopSessionPolicy(payload map[string]any) desktop.SessionPolicy {
 		}
 		if v, ok := cb["viewerToHost"].(bool); ok {
 			policy.ClipboardViewerToHost = v
+		}
+	}
+	if audio, ok := payload["audio"].(map[string]any); ok {
+		if v, ok := audio["hostToViewer"].(bool); ok {
+			policy.AudioHostToViewer = v
 		}
 	}
 	// Clamp the lifetime fields defensively. The server already clamps these

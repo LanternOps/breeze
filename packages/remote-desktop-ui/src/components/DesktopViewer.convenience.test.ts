@@ -160,30 +160,18 @@ describe('screenshot (W05, #8241)', () => {
 describe('per-device prefs (W05, #8241)', () => {
   it('loads and saves by the deep link device id only, through the local store', () => {
     expect(source).toMatch(/loadDevicePrefs\(host\.prefs, params\.deviceId\)/);
-    expect(source.match(/rememberDevicePrefs\(\{/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(source.match(/rememberDevicePrefs(Ref\.current)?\(\{/g)?.length).toBeGreaterThanOrEqual(3);
     expect(body('rememberDevicePrefs')).toMatch(/saveDevicePrefs\(host\.prefs, params\.deviceId, patch\)/);
   });
 
   it('remembers remap, scaling and audio when the operator changes them', () => {
     expect(source).toMatch(/rememberDevicePrefs\(\{ remapCmdCtrl: v \}\)/);
     expect(body('handleViewScalingChange')).toMatch(/rememberDevicePrefs\(\{ viewScaling: mode \}\)/);
-    expect(body('handleToggleAudio')).toMatch(/rememberDevicePrefs\(\{ audio: newEnabled \}\)/);
-  });
-
-  it('restores audio through the same path as the toggle, once a track and the control channel exist', () => {
-    const at = source.indexOf('setPendingAudioRestore(false);');
-    expect(at).toBeGreaterThan(-1);
-    const restore = source.slice(at - 300, at + 200);
-    expect(restore).toMatch(/if \(!pendingAudioRestore\) return;/);
-    expect(restore).toMatch(/hasAudioTrack/);
-    expect(restore).toMatch(/handleToggleAudio\(\)/);
-    // State, not a ref: a prefs read that finishes after the track arrived
-    // must still re-run the restore effect (review fix).
-    expect(restore).toMatch(/\[pendingAudioRestore, hasAudioTrack, status, audioEnabled, handleToggleAudio\]/);
+    expect(source).toMatch(/remember: \(on\) => rememberDevicePrefsRef\.current\(\{ audio: on \}\)/);
   });
 
   it('restoring prefs never writes them back', () => {
-    const load = source.slice(source.indexOf('loadDevicePrefs(host.prefs, params.deviceId)'), source.indexOf('}, [host, params.deviceId, applyViewScaling]);'));
+    const load = source.slice(source.indexOf('loadDevicePrefs(host.prefs, params.deviceId)'), source.indexOf('}, [host, params.deviceId, applyViewScaling, remoteAudio]);'));
     expect(load).toContain('loadKeyboardMode('); // the slice found the effect
     expect(load).not.toMatch(/rememberDevicePrefs|handleViewScalingChange/);
   });

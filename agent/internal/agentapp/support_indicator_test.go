@@ -2,12 +2,15 @@ package agentapp
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/breeze-rmm/agent/internal/heartbeat"
+	"github.com/breeze-rmm/agent/internal/noticetext"
 	"github.com/breeze-rmm/agent/internal/userhelper"
 )
 
@@ -16,6 +19,7 @@ type fakeIndicatorUI struct {
 	mu      sync.Mutex
 	active  bool
 	viewer  string
+	hearing bool
 	shows   []string
 	starts  []int64
 	hides   int
@@ -32,6 +36,8 @@ func (f *fakeIndicatorUI) setViewer(v string) {
 	f.viewer = v
 	f.mu.Unlock()
 }
+
+func (f *fakeIndicatorUI) setHearing(v bool) { f.mu.Lock(); f.hearing = v; f.mu.Unlock() }
 
 func (f *fakeIndicatorUI) snapshot() (shows []string, hides int, console []string) {
 	f.mu.Lock()
@@ -50,7 +56,8 @@ func newTestIndicator(f *fakeIndicatorUI) *supportIndicator {
 			}
 			return f.active
 		},
-		viewer: func() string { f.mu.Lock(); defer f.mu.Unlock(); return f.viewer },
+		viewer:  func() string { f.mu.Lock(); defer f.mu.Unlock(); return f.viewer },
+		hearing: func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.hearing },
 		show: func(label string, startedAtMs int64) bool {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -305,5 +312,79 @@ func TestSupportIndicatorStripsControlAndBidiCharactersFromTheViewerName(t *test
 	}
 	if want := "Billy[31m from Fabrikam" + "MSP is viewing your screen"; shows[0] != want {
 		t.Fatalf("pill = %q, want %q", shows[0], want)
+	}
+}
+
+// While the technician can hear the computer, the pill and the console say so.
+// The pill is relabelled in place: it is not hidden, and its clock goes on.
+func TestSupportIndicatorSaysThatTheComputerCanBeHeard(t *testing.T) {
+	f := &fakeIndicatorUI{active: true, viewer: "Billy from Fabrikam MSP"}
+	ind := newTestIndicator(f)
+	now := int64(1_700_000_000_000)
+	ind.now = func() time.Time { now += 60_000; return time.UnixMilli(now) }
+	ind.reconcile()
+	f.setHearing(true)
+	ind.reconcile()
+	ind.reconcile()
+	f.setHearing(false)
+	ind.reconcile()
+	f.setHearing(true)
+	ind.reconcile()
+	f.setActive(false)
+	ind.reconcile()
+
+	const plain, heard = "Billy from Fabrikam MSP is viewing your screen", "Billy from Fabrikam MSP is viewing your screen and can hear this computer"
+	shows, hides, console := f.snapshot()
+	if want := []string{plain, heard, plain, heard}; !slices.Equal(shows, want) || hides != 1 {
+		t.Fatalf("shows = %q, hides = %d; want %q and 1", shows, hides, want)
+	}
+	for _, at := range f.starts {
+		if at != f.starts[0] {
+			t.Fatalf("the clock was started again: %v", f.starts)
+		}
+	}
+	want := []string{
+		"\n" + plain + ".\nTo stop sharing, close this window or press Ctrl+C.",
+		"\n" + heard + ".",
+		"\nYour technician can no longer hear this computer.",
+		"\n" + heard + ".",
+		"\nYour technician can no longer hear this computer.",
+		"\nYour technician is no longer viewing your screen.",
+	}
+	if !slices.Equal(console, want) {
+		t.Fatalf("console = %q, want %q", console, want)
+	}
+}
+
+func TestSupportIndicatorTriesAFailedSoundLabelAgain(t *testing.T) {
+	f := &fakeIndicatorUI{active: true, viewer: "Billy"}
+	ind := newTestIndicator(f)
+	ind.reconcile()
+	f.setHearing(true)
+	f.mu.Lock()
+	f.showFails = true
+	f.mu.Unlock()
+	ind.reconcile()
+	f.mu.Lock()
+	f.showFails = false
+	f.mu.Unlock()
+	ind.reconcile()
+	if shows, _, _ := f.snapshot(); len(shows) != 2 || shows[1] != "Billy is viewing your screen and can hear this computer" {
+		t.Fatalf("shows = %q", shows)
+	}
+}
+
+// The name is shortened, also by what fits on the screen, never the sentence.
+func TestSupportIndicatorKeepsTheSoundSentenceWhole(t *testing.T) {
+	label := supportViewingLabel(strings.Repeat("Ä", 400), true)
+	if !strings.HasSuffix(label, " is viewing your screen and can hear this computer") || noticetext.Columns(label) != noticetext.MaxColumns || len(label) > userhelper.MaxBannerLabelBytes {
+		t.Fatalf("label = %q", label)
+	}
+}
+
+func TestSupportIndicatorReadsItsFactsFromTheHeartbeat(t *testing.T) {
+	ind := newSupportIndicator(&heartbeat.Heartbeat{})
+	if ind.active() || ind.hearing() || ind.viewer() != "" {
+		t.Fatal("nobody views or hears an idle device")
 	}
 }

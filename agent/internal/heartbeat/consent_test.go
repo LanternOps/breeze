@@ -102,8 +102,11 @@ func TestBannerLabel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := bannerLabel(tt.prompt); got != tt.want {
+			if got := bannerLabel(tt.prompt, false); got != tt.want {
 				t.Errorf("bannerLabel() = %q, want %q", got, tt.want)
+			}
+			if got, want := bannerLabel(tt.prompt, true), tt.want+" and can hear this computer"; got != want {
+				t.Errorf("with the sound on: %q, want %q", got, want)
 			}
 		})
 	}

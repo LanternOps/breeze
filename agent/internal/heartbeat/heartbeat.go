@@ -903,7 +903,14 @@ type Heartbeat struct {
 	banners               bannerTracker
 	bannerUISessionFn     func(targetWinSession string) *sessionbroker.Session
 	bannerHideRetryDelays []time.Duration
-	desktopOwners         sync.Map // desktop session ID -> helper session ID
+	// sound: which viewers can hear this computer (desktop_session_audio.go).
+	// indicators: the prompt host pills that name it (sound_notice.go).
+	// soundResultFn replaces the websocket client in tests. A held report can go out
+	// after the test that made it, so it belongs to one Heartbeat.
+	sound         sessionSound
+	soundResultFn func(websocket.CommandResult) error
+	indicators    soundIndicators
+	desktopOwners sync.Map // desktop session ID -> helper session ID
 	// desktopLogout keeps the helpers of a user who logged out of a Mac open
 	// until their viewers have moved on (desktop_handoff_order.go).
 	desktopLogout desktopLogoutHandoff
@@ -1760,10 +1767,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 			linuxWaylandCaptureAuthorizer(runtime.GOOS, cfg, desktop.WaylandBackendCompiled))
 		h.sessionBroker.SetAssistAccountsPath(filepath.Join(config.GetDataDir(), sessionbroker.AssistAccountsFileName))
 		h.principalTokens = h.newHeartbeatPrincipalTokens()
-		h.sessionBroker.SetSessionClosedHandler(func(session *sessionbroker.Session) {
-			h.handleHelperSessionClosed(session)
-			h.principalTokens.sessionClosed(session)
-		})
+		h.sessionBroker.SetSessionClosedHandler(h.helperConnectionClosed)
 		h.sessionBroker.SetSessionAuthenticatedHandler(h.handleHelperSessionAuthenticated)
 		h.startPromptHost(config.GetDataDir())
 		// Retain the helper-scoped token so connect-time pushes have it even after
@@ -1841,12 +1845,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// here. The callback is nil-checked at every fire site and inert in helper
 	// mode, so registering it unconditionally on Linux is safe.
 	if (!cfg.IsService && !cfg.IsHeadless) || runtime.GOOS == "linux" {
-		h.desktopMgr.OnSessionStopped = func(sessionID, reason string) {
-			h.sendDesktopDisconnectNotification(sessionID, reason)
-		}
-		h.desktopMgr.OnClipboardSummary = func(sessionID string, summary ipc.ClipboardSummary) {
-			go h.sendDesktopClipboardSummary(sessionID, summary)
-		}
+		h.wireDirectDesktopHooks()
 	}
 
 	// The desktop watchdog has no transport of its own — this process owns the
@@ -2596,6 +2595,8 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		}
 		h.consumeEndedDesktopOwner(notice.SessionID, session.SessionID)
 		go forwardDesktopClipboardSummary(h, notice.SessionID, notice.Clipboard)
+	case ipc.TypeDesktopSessionAudio:
+		h.handleDesktopSessionAudio(session, env.Payload)
 	case backupipc.TypeBackupResult:
 		// NOTE: do NOT early-return when wsClient is nil. The outbox needs no
 		// live WS client, and a terminal backup result that arrives during

@@ -303,6 +303,12 @@ func TestLinuxDesktopInbound_ClipboardSummaryIsQuiet(t *testing.T) {
 	requireDrop(t, checkLinuxDesktopInbound(env, size, "", st), false)
 }
 
+func TestLinuxDesktopInbound_SessionAudioIsQuiet(t *testing.T) {
+	st, _ := newInboundState(t)
+	env, size := inboundEnv(t, ipc.TypeDesktopSessionAudio, ipc.DesktopSessionAudioNotice{SessionID: inboundTestSession})
+	requireDrop(t, checkLinuxDesktopInbound(env, size, "", st), false)
+}
+
 func TestLinuxDesktopInbound_MalformedPayloadStrikes(t *testing.T) {
 	st, _ := newInboundState(t)
 	env := &ipc.Envelope{ID: "m", Type: ipc.TypeDesktopLeaseRenew, Payload: json.RawMessage(`{"sessionId":`)}

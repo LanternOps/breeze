@@ -221,6 +221,7 @@ export const en = {
   blockInputNoAnswer:
     'The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.',
   blockInputNotConnected: 'Block remote input is unavailable — the session is not connected.',
+  remoteAudioUnavailable: 'This device has no sound output that can be heard here.',
   blockInputNotSent: 'Block remote input could not be sent to the remote device.',
 
   // ── Notices: fullscreen ──

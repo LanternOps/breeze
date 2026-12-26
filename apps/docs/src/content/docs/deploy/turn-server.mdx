@@ -89,7 +89,8 @@ use-auth-secret
 static-auth-secret=YOUR_TURN_SECRET_HERE
 realm=breeze.local
 relay-threads=2
-user-quota=4
+# 9 = 3 media sections (picture, sound, data) x 3 transports (UDP, TCP, TLS).
+user-quota=9
 total-quota=1000
 max-bps=5000000
 no-tcp-relay
@@ -140,6 +141,9 @@ EOF
 ```
 
 Replace `YOUR_TURN_SECRET_HERE` and `YOUR_PUBLIC_IP_HERE` with your actual values.
+
+If you run your own relay, set `user-quota` to at least 9: with a lower limit
+sessions still connect, but a session can miss its spare path.
 
 The `denied-peer-ip` lines keep the relay from reaching anything but public
 peers: loopback, private/VPC networks, CGNAT and tailnet addresses, link-local
