@@ -3522,13 +3522,16 @@
     "kind": "Tipo di rilevazione",
     "severity": "Gravità",
     "object": "rilevazioni",
+    "organization": "Organizzazione",
     "organizationNotKnown": "Organizzazione: nome sconosciuto",
     "selectLoaded": "Seleziona tutte le rilevazioni caricate",
+    "newestOnly": "Sono mostrate solo le {{formatted}} rilevazioni risolte più recenti.",
     "refused": {
       "nested": "Le condizioni sulle rilevazioni possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
       "notHere": "L’elenco delle rilevazioni non può essere filtrato in base a questo",
-      "organization": "In alto nella pagina è scelta un’organizzazione. Scegli lì Tutte le organizzazioni per filtrare in base a un’altra"
+      "organization": "In alto nella pagina è scelta un’organizzazione. Scegli lì Tutte le organizzazioni per filtrare in base a un’altra",
+      "resolvedAlone": "Le rilevazioni risolte si possono elencare solo da sole, senza un altro stato"
     },
     "dismiss": {
       "action": "Ignora",
@@ -3536,6 +3539,8 @@
       "title_other": "Ignorare {{formatted}} rilevazioni?",
       "message": "Le rilevazioni ignorate escono dall’elenco di quelle aperte e prese in carico. Ognuna può essere riaperta in seguito.",
       "note": "Nota (facoltativa)",
+      "noteOnEach": "La nota viene salvata su ogni rilevazione ignorata.",
+      "noteOneOrganization": "Le rilevazioni selezionate appartengono a più organizzazioni. Si può aggiungere una nota per le rilevazioni di una sola organizzazione.",
       "onlyActive": "Si possono ignorare solo le rilevazioni aperte e prese in carico",
       "done_one": "{{formatted}} rilevazione ignorata",
       "done_other": "{{formatted}} rilevazioni ignorate",

@@ -3522,13 +3522,16 @@
     "kind": "Type de constat",
     "severity": "Gravité",
     "object": "constats",
+    "organization": "Organisation",
     "organizationNotKnown": "Organisation : nom inconnu",
     "selectLoaded": "Sélectionner tous les constats chargés",
+    "newestOnly": "Seuls les {{formatted}} constats résolus les plus récents sont affichés.",
     "refused": {
       "nested": "Les conditions sur les constats ne peuvent être reliées que par ET, en dehors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
       "notHere": "La liste des constats ne peut pas être filtrée ainsi",
-      "organization": "Une organisation est choisie en haut de la page. Choisissez-y Toutes les organisations pour filtrer sur une autre"
+      "organization": "Une organisation est choisie en haut de la page. Choisissez-y Toutes les organisations pour filtrer sur une autre",
+      "resolvedAlone": "Les constats résolus ne peuvent être listés que seuls, sans autre statut"
     },
     "dismiss": {
       "action": "Écarter",
@@ -3536,6 +3539,8 @@
       "title_other": "Écarter {{formatted}} constats ?",
       "message": "Les constats écartés quittent la liste des constats ouverts et pris en compte. Chacun peut être rouvert plus tard.",
       "note": "Note (facultative)",
+      "noteOnEach": "La note est enregistrée sur chaque constat écarté.",
+      "noteOneOrganization": "Les constats sélectionnés appartiennent à plusieurs organisations. Une note peut être ajoutée pour les constats d’une seule organisation.",
       "onlyActive": "Seuls les constats ouverts et pris en compte peuvent être écartés",
       "done_one": "{{formatted}} constat écarté",
       "done_other": "{{formatted}} constats écartés",

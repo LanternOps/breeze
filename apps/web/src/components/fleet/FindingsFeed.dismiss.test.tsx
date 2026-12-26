@@ -22,11 +22,13 @@ interface Row { id: string; status: string; title: string }
 let server: Row[];
 /** How PATCH answers for one finding, instead of dismissing it. */
 let answers: Record<string, () => Response | Promise<Response>>;
+/** Findings of a second organization. */
+const otherOrg = new Set<string>();
 let patched: Array<{ id: string; body: unknown }>;
 let running: { now: number; most: number };
 
 const full = (row: Row) => ({
-  ...row, orgId: 'org-1', orgName: 'Acme Corp', kind: 'log_correlation', semanticKey: row.id, severity: 'warning', summary: null, evidence: {},
+  ...row, ...(otherOrg.has(row.id) ? { orgId: 'org-2', orgName: 'Globex' } : { orgId: 'org-1', orgName: 'Acme Corp' }), kind: 'log_correlation', semanticKey: row.id, severity: 'warning', summary: null, evidence: {},
   deviceCount: 2, revision: 1, firstSeenAt: '2026-08-06T10:00:00.000Z', lastSeenAt: '2026-08-07T10:00:00.000Z', acknowledgedAt: null, acknowledgedBy: null,
   dismissedAt: null, dismissedBy: null, dismissNotes: null, resolvedAt: null, resolutionReason: null,
 });
@@ -41,6 +43,7 @@ beforeEach(() => {
   may(['devices', 'read'], ['devices', 'write']);
   server = rows(3);
   answers = {};
+  otherOrg.clear();
   patched = [];
   running = { now: 0, most: 0 };
   vi.mocked(showToast).mockReset();
@@ -99,14 +102,14 @@ describe('who sees the boxes', () => {
   });
 
   it('a list of closed findings has no boxes, and a closed one among open ones cannot be ticked', async () => {
-    server = [{ id: 'f1', title: 'A', status: 'open' }, { id: 'f2', title: 'B', status: 'resolved' }];
-    window.history.replaceState(null, '', link('status', ['open', 'resolved'], 'in'));
+    server = [{ id: 'f1', title: 'A', status: 'open' }, { id: 'f2', title: 'B', status: 'dismissed' }];
+    window.history.replaceState(null, '', link('status', ['open', 'dismissed'], 'in'));
     render(<FindingsFeed />);
     await tick('f1', 'f2');
     expect(box('f1').checked).toBe(true);
     expect(box('f2')).toBeDisabled();
     act(() => {
-      window.history.replaceState(null, '', link('status', 'resolved'));
+      window.history.replaceState(null, '', link('status', 'dismissed'));
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
@@ -172,8 +175,8 @@ describe('dismissing several findings', () => {
     const calls = await toast();
     expect(calls).toHaveLength(1);
     expect(calls[0]![0]).toMatchObject({ type: 'warning', message: '1 of 3 findings dismissed' });
-    expect(calls[0]![0].detail).toContain('Finding 2 (Acme Corp): Finding is already resolved');
-    expect(calls[0]![0].detail).toMatch(/Finding 3 \(Acme Corp\): .*answer/);
+    expect(calls[0]![0].detail).toContain('Finding is already resolved: Finding 2 (Acme Corp)');
+    expect(calls[0]![0].detail).toMatch(/answer.*: Finding 3 \(Acme Corp\)/);
     await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
     expect(box('f2').checked).toBe(true);
     expect(box('f3').checked).toBe(true);
@@ -190,7 +193,7 @@ describe('dismissing several findings', () => {
     await tick('f1');
     ask();
     confirm();
-    expect((await toast())[0]![0].detail).toBe('Finding 1 (Acme Corp): no answer came, so it is not known whether it was dismissed');
+    expect((await toast())[0]![0].detail).toBe('no answer came, so it is not known whether it was dismissed: Finding 1 (Acme Corp)');
     await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
     expect(screen.queryByTestId('findings-bulk')).toBeNull();
   });
@@ -204,6 +207,67 @@ describe('dismissing several findings', () => {
     await screen.findByTestId('findings-empty');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus();
+  });
+
+  it.each([
+    ['nothing', () => new Response('', { status: 200 })],
+    ['no id', () => json({})],
+  ])('a 200 with %s in it is an outcome that is not known, never a success', async (_name, answer) => {
+    answers.f1 = answer;
+    answers.f2 = answer;
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    confirm();
+    const calls = await toast();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toMatchObject({ type: 'error', message: '0 of 2 findings dismissed' });
+    expect(calls[0]![0].detail).toMatch(/^no answer came/);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(box('f1').checked).toBe(true);
+  });
+
+  it('puts the reason first and names at most three findings, then how many more', async () => {
+    server = rows(5);
+    for (const { id } of server) answers[id] = () => json({ error: 'Not now' }, 409);
+    render(<FindingsFeed />);
+    await tick('f1', 'f2', 'f3', 'f4', 'f5');
+    ask();
+    confirm();
+    expect((await toast())[0]![0].detail).toBe('Not now: Finding 1 (Acme Corp), Finding 2 (Acme Corp), Finding 3 (Acme Corp) and 2 more');
+  });
+
+  it('gives every reason also with several of them and long titles', async () => {
+    server = rows(7).map((f, i) => (i === 0 ? { ...f, title: 'T'.repeat(200) } : f));
+    const reasons = ['One', 'One', 'Two', 'Two', 'Three', 'Four', 'Four'];
+    server.forEach(({ id }, i) => { answers[id] = () => json({ error: reasons[i] }, 409); });
+    render(<FindingsFeed />);
+    await tick(...server.map((f) => f.id));
+    ask();
+    confirm();
+    expect((await toast())[0]![0].detail).toBe(
+      `One: ${'T'.repeat(39)}… (Acme Corp) and 1 more · Two: Finding 3 (Acme Corp) and 1 more · Three: Finding 5 (Acme Corp) · Four (2)`,
+    );
+  });
+
+  it('says beside the note that every finding gets it', async () => {
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    expect(screen.getByTestId('findings-dismiss-note')).toHaveAccessibleDescription('The note is stored on every finding that is dismissed.');
+    expect(screen.queryByTestId('findings-dismiss-no-note')).toBeNull();
+  });
+
+  it('offers no note for findings of several organizations, says why, and dismisses them without one', async () => {
+    otherOrg.add('f2');
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    ask();
+    expect(screen.queryByTestId('findings-dismiss-note')).toBeNull();
+    expect(screen.getByTestId('findings-dismiss-no-note')).toHaveTextContent('A note can be given for the findings of one organization.');
+    confirm();
+    await toast();
+    expect(patched.map((p) => p.body)).toEqual([{ action: 'dismiss' }, { action: 'dismiss' }]);
   });
 
   it('says it when none was dismissed', async () => {
@@ -293,13 +357,12 @@ describe('the ticks and the question belong to the list on screen', () => {
   it('a filter changed while findings are dismissed keeps its own list, and the outcome is still said', async () => {
     let answer!: (r: Response) => void;
     answers.f1 = () => new Promise((r) => { answer = r; });
-    server.push({ id: 'f9', title: 'Old', status: 'resolved' });
     render(<FindingsFeed />);
     await tick('f1');
     ask();
     confirm();
     await waitFor(() => expect(answer).toBeTypeOf('function'));
-    change(link('status', ['acknowledged', 'open', 'resolved'], 'in'));
+    change(link('status', ['acknowledged', 'open'], 'in'));
     expect(screen.queryByRole('dialog')).toBeNull();
     await tick('f2');
     // One run at a time.
@@ -308,9 +371,22 @@ describe('the ticks and the question belong to the list on screen', () => {
     await act(async () => { answer(json(full({ id: 'f1', title: 'Finding 1', status: 'dismissed' }))); });
     expect((await toast())[0]![0]).toMatchObject({ type: 'success', message: '1 finding dismissed' });
     await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
-    expect(screen.getByTestId('finding-row-f9')).toBeTruthy();
     expect(box('f2').checked).toBe(true);
     expect(screen.getByTestId('findings-bulk-action-dismiss')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('the question goes when one of its findings left the list meanwhile', async () => {
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    // A refresh that is on its way while the question is asked.
+    server = server.filter((f) => f.id !== 'f1');
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    ask();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Dismiss 2 findings?');
+    await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(patched).toEqual([]);
+    expect(screen.getByTestId('findings-bulk-count')).toHaveTextContent('1 selected');
   });
 
   it('a filter that is held leaves nothing to act on', async () => {

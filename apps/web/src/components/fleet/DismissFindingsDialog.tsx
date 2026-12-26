@@ -5,13 +5,15 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 interface Props {
   count: number;
+  /** False for findings of several organizations: a note about one would be stored on another's finding. */
+  canNote: boolean;
   running: boolean;
   onConfirm(note: string): void;
   onClose(): void;
 }
 
-/** The one question before several findings are dismissed, with a note for all of them. */
-export default function DismissFindingsDialog({ count, running, onConfirm, onClose }: Props) {
+/** The one question before several findings are dismissed, with a note for each of them. */
+export default function DismissFindingsDialog({ count, canNote, running, onConfirm, onClose }: Props) {
   const { t } = useTranslation('common');
   const [note, setNote] = useState('');
   const noteId = useId();
@@ -29,18 +31,26 @@ export default function DismissFindingsDialog({ count, running, onConfirm, onClo
       confirmTestId="findings-dismiss-confirm"
       dialogTestId="findings-dismiss-dialog"
     >
-      <label htmlFor={noteId} className="mb-1 block text-sm font-medium">{t('fleetFindingFilters.dismiss.note')}</label>
-      <textarea
-        id={noteId}
-        data-testid="findings-dismiss-note"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        readOnly={running}
-        rows={3}
-        maxLength={2000}
-        placeholder={t('longTail.fleet.FindingDrawer.dismiss.notesPlaceholder')}
-        className="w-full rounded-md border bg-background p-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-      />
+      {canNote ? (
+        <>
+          <label htmlFor={noteId} className="mb-1 block text-sm font-medium">{t('fleetFindingFilters.dismiss.note')}</label>
+          <textarea
+            id={noteId}
+            aria-describedby={`${noteId}-hint`}
+            data-testid="findings-dismiss-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            readOnly={running}
+            rows={3}
+            maxLength={2000}
+            placeholder={t('longTail.fleet.FindingDrawer.dismiss.notesPlaceholder')}
+            className="w-full rounded-md border bg-background p-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          <p id={`${noteId}-hint`} className="mt-1 text-xs text-muted-foreground">{t('fleetFindingFilters.dismiss.noteOnEach')}</p>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground" data-testid="findings-dismiss-no-note">{t('fleetFindingFilters.dismiss.noteOneOrganization')}</p>
+      )}
     </ConfirmDialog>
   );
 }

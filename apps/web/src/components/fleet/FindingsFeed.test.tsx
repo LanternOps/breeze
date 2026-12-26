@@ -21,6 +21,12 @@ vi.mock('./FindingMembersList', () => ({
   ),
 }));
 
+const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }));
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: navigateToMock,
+}));
+
 import FindingsFeed from './FindingsFeed';
 import { useOrgStore } from '@/stores/orgStore';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
@@ -303,10 +309,10 @@ describe('FindingsFeed filtering', () => {
   });
 
   it('opens a link with a filter with one request, for that filter', async () => {
-    window.location.hash = `#${linkTo(['severity', 'warning'], ['status', ['open', 'resolved'], 'in'])}`;
+    window.location.hash = `#${linkTo(['severity', 'warning'], ['status', ['open', 'dismissed'], 'in'])}`;
     render(<FindingsFeed />);
     await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
-    expect(listFindingsMock.mock.calls[0][0]).toMatchObject({ severity: 'warning', statuses: ['open', 'resolved'] });
+    expect(listFindingsMock.mock.calls[0][0]).toMatchObject({ severity: 'warning', statuses: ['open', 'dismissed'] });
     expect(screen.getByTestId('findings-filter-bar-chip-severity')).toHaveTextContent('Severity is Warning');
   });
 
@@ -324,6 +330,37 @@ describe('FindingsFeed filtering', () => {
     fireEvent.click(screen.getByTestId('findings-held-clear'));
     await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(1));
     expect(await screen.findByTestId(`finding-row-${FINDING_A}`)).toBeTruthy();
+  });
+
+  it('holds a link to resolved findings together with others, and says why', async () => {
+    window.location.hash = `#${linkTo(['status', ['resolved', 'dismissed'], 'in'])}`;
+    render(<FindingsFeed />);
+    expect(await screen.findByTestId('findings-held')).toBeTruthy();
+    expect(screen.getByTestId('findings-filter-bar-reasons')).toHaveTextContent('Resolved findings can only be listed on their own');
+    expect(listFindingsMock).not.toHaveBeenCalled();
+  });
+
+  it('the bar offers resolved alone, never beside another status', async () => {
+    window.location.hash = `#${linkTo(['status', ['open'], 'in'])}`;
+    render(<FindingsFeed />);
+    fireEvent.click(await screen.findByTestId('findings-filter-bar-chip-status'));
+    const editor = await screen.findByTestId('findings-filter-bar-chip-status-editor');
+    expect(editor).toHaveTextContent('Dismissed');
+    expect(editor).not.toHaveTextContent('Resolved');
+  });
+
+  it.each([
+    ['resolved', 500, true],
+    ['resolved', 499, false],
+    ['dismissed', 500, false],
+  ])('%s with %i findings says that only the newest are shown: %s', async (status, total, said) => {
+    listFindingsMock.mockResolvedValue({ findings: [finding({ status: status as FleetFinding['status'] })], total });
+    window.location.hash = `#${linkTo(['status', status])}`;
+    render(<FindingsFeed />);
+    await screen.findByText(`Showing 1 of ${total}`);
+    const note = screen.queryByTestId('findings-newest-only');
+    if (said) expect(note).toHaveTextContent('Only the newest 500 resolved findings are shown');
+    else expect(note).toBeNull();
   });
 
   it('never shows the rows or the count of the filter before', async () => {
@@ -499,6 +536,28 @@ describe('FindingsFeed when a request ends late or fails', () => {
     fireEvent.click(screen.getByTestId('findings-load-more'));
     await screen.findByText('Showing 2 of 2');
     expect(screen.queryByTestId('findings-load-more-error')).toBeNull();
+  });
+
+  it('a refresh after a next page that failed asks only for what is on screen', async () => {
+    listFindingsMock.mockResolvedValue({ findings: [finding()], total: 90 });
+    render(<FindingsFeed />);
+    const more = await screen.findByTestId('findings-load-more');
+    listFindingsMock.mockRejectedValueOnce(failure(500));
+    fireEvent.click(more);
+    await screen.findByTestId('findings-load-more-error');
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(3));
+    expect(listFindingsMock.mock.calls[2][0]).toMatchObject({ offset: 0, limit: 50 });
+  });
+
+  it.each(['first read', 'load more'])('an ended session on the %s goes to the login page and says nothing else', async (which) => {
+    navigateToMock.mockClear();
+    if (which === 'load more') listFindingsMock.mockResolvedValueOnce({ findings: [finding()], total: 90 });
+    listFindingsMock.mockRejectedValueOnce(failure(401));
+    render(<FindingsFeed />);
+    if (which === 'load more') fireEvent.click(await screen.findByTestId('findings-load-more'));
+    await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a next page that the person may no longer read takes the rows away', async () => {

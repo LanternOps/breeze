@@ -3522,13 +3522,16 @@
     "kind": "Tipo de descoberta",
     "severity": "Gravidade",
     "object": "descobertas",
+    "organization": "Organização",
     "organizationNotKnown": "Organização: nome desconhecido",
     "selectLoaded": "Selecionar todas as descobertas carregadas",
+    "newestOnly": "Somente as {{formatted}} descobertas resolvidas mais recentes são mostradas.",
     "refused": {
       "nested": "As condições sobre as descobertas só podem ser unidas com E, fora de um grupo",
       "twice": "A lista aceita uma única condição neste campo",
       "notHere": "A lista de descobertas não pode ser filtrada por isto",
-      "organization": "Há uma organização escolhida no topo da página. Escolha lá Todas as organizações para filtrar por outra"
+      "organization": "Há uma organização escolhida no topo da página. Escolha lá Todas as organizações para filtrar por outra",
+      "resolvedAlone": "As descobertas resolvidas só podem ser listadas sozinhas, sem outro status"
     },
     "dismiss": {
       "action": "Descartar",
@@ -3536,6 +3539,8 @@
       "title_other": "Descartar {{formatted}} descobertas?",
       "message": "As descobertas descartadas saem da lista das abertas e reconhecidas. Cada uma pode ser reaberta depois.",
       "note": "Observação (opcional)",
+      "noteOnEach": "A observação é salva em cada descoberta descartada.",
+      "noteOneOrganization": "As descobertas selecionadas pertencem a várias organizações. É possível adicionar uma observação para as descobertas de uma única organização.",
       "onlyActive": "Só é possível descartar descobertas abertas e reconhecidas",
       "done_one": "{{formatted}} descoberta descartada",
       "done_other": "{{formatted}} descobertas descartadas",
