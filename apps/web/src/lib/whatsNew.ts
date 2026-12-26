@@ -18,6 +18,19 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.134.0',
+    date: '2026-12-28',
+    title: 'Remove software from many devices, a page for each site, and patches that wait when you defer them',
+    highlights: [
+      'In Software Inventory, choose Remove from devices to uninstall an application from up to 500 devices at once and follow the state of each. Offline devices follow when they check in, for up to 7 days. Keep removing uninstalls the application again whenever it is found.',
+      'A deferred patch now waits until its date, or until somebody decides, also on computers that are offline with an install already queued. Patches you deferred earlier start to wait too, so filter the patch list by Deferred and go through it once.',
+      'Global search opens an organization, a site or a ticket directly. Each site has its own page, and from its Overview you open the alerts, tickets, software and printers of that site.',
+      'Connect from any row of the Devices list, and tick devices to lock their screens (Windows and Linux, with this release’s agent). Scripts, monitors, flows and backup jobs can be ticked and changed together, and the result says what was skipped and why.',
+      'Remote desktop clicks land on the exact pixel on Windows, also on a second display and on an elevation prompt. After a short network cut the current picture comes back. Needs this release’s agent and viewer.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.133.0',
     date: '2026-12-17',
     title: 'A new Devices list, ticket reply notifications and reviewed device groups',
