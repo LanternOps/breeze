@@ -12,7 +12,7 @@ Last release: **v0.133.0** (tagged on `76f3485846`). Next: the release after v0.
 
 Entries that shipped in v0.133.0 were removed on 2026-12-17: every entry that was in this file at `76f3485846`, the commit v0.133.0 is tagged on. They are in that release's body and in this file's git history. No entry had been added after that commit. "Release to-do" was left as it is.
 
-Complete up to #15295 (2026-12-24): every pull request merged after v0.133.0 has a line below, or changes nothing that a user, an administrator or a self-hoster notices in this release. Numbers in brackets are pull requests. A pull request that is merged later adds its own line under its area.
+Complete up to #15304 (2026-12-25): every pull request merged after v0.133.0 has a line below, or changes nothing that a user, an administrator or a self-hoster notices in this release. Numbers in brackets are pull requests. A pull request that is merged later adds its own line under its area.
 
 ---
 
@@ -96,7 +96,7 @@ Lab checks owed before the next tag:
 - **More devices can show a failed patch scan** (#15277, #15288, #15290, #15295). With the new agent, a scan that could not reach its update service, or that ended with errors, reads failed with the reason. Such scans could read completed before, and the device looked up to date. Look at the devices that fail again and again: often one update service or package source does not answer. On a Mac, the firewall must let `gdmf.apple.com`, `updates.cdn-apple.com` and `swscan.apple.com` through. On Linux, a repository that is gone for good must be disabled, and at least one package source must carry the operating system itself. The security source of Debian or Ubuntu alone is normally enough, but then only security updates are listed.
 - **A few more Windows devices can show "Reboot pending"** (#15226). With the new agent, a file rename that Windows keeps in its second registry value counts too. Windows seldom uses that value. Where a policy restarts devices with a pending reboot, such a device is restarted as well.
 - **Compliance rules that can only fail must be completed** (#15105). They stay as they are and go on failing. When somebody presses **Save** on that tab of the policy, the page marks them, and they must be completed before the tab can be saved.
-- **Counts and percentages change** (#14996, #15004, #15244, #15259, #15266, #14568). Security, patch, posture and CIS pages count only devices that were measured. Compliance totals count only the current rules of a policy. The password card shows the share of compliant devices, not an average score. The antivirus page and card report antivirus only, so firewall, encryption and being offline no longer count there, and a Mac without a recognized product reads "Unprotected". Stored security scores correct themselves with the next run. No device became better or worse by this.
+- **Counts and percentages change** (#14996, #15004, #15244, #15259, #15266, #15301, #14568). Security, patch, posture and CIS pages count only devices that were measured. Compliance totals count only the current rules of a policy. The password card shows the share of compliant devices, not an average score. The antivirus page and card report antivirus only, so firewall, encryption and being offline no longer count there, and a Mac without a recognized product reads "Unprotected". Stored security scores correct themselves with the next run. No device became better or worse by this.
 - **File backups leave out application caches** (#14581). Every policy, also an existing one, now leaves out a built-in list of folders that applications rebuild by themselves, such as browser caches, temporary files and `.cache`. To back them up again, turn off **Skip application caches** on the policy's Backup tab; **What is skipped** shows the list. The first backup after the upgrade sees these folders as removed. No agent update is needed.
 - **SQL Server and Hyper-V backups without a restore point** (#15260). If a completed backup of a device that had no WebSocket connection is missing from the list of restore points, it cannot be restored from Breeze. Run it again.
 - **Backups of a bare drive letter get larger** (#15053). If a policy selects `C:` without the backslash, the next backup with the new agent covers the whole drive. Check older restore points of such devices: a run without a shadow copy saved only one folder.
@@ -297,6 +297,7 @@ Listed for v0.133.0; no pull request in this range names them as fixed. Check ea
 - **Time synchronization by domain** (#15204, #15135). The Time synchronization page lists the AD domains of all devices, the worst first, and every number opens these devices. API: `GET /time-status/domains`.
 - **CVE findings and incidents** (#14484, #14495, #14389). CVEs that name one version of a product are matched to that version only. A link on Incidents opens the EDR page. The menu highlights the page you are on.
 - **EDR** (#14870, #15031, #15167). A vendor tenant is mapped through one connection at a time; to move it, unmap it on the first connection. When you link an endpoint, a picker searches all devices of the organization. Large Huntress accounts sync.
+- **Patch part of the posture score** (#15301). It counts installed and outstanding critical and important patches only, no longer patches that the last scan did not report. Scores can go up or stay the same.
 
 ### Dashboard and reports
 
@@ -403,6 +404,8 @@ Listed for v0.133.0; no pull request in this range names them as fixed. Check ea
 - **Network and certificates** (#15140, #14598). Linux devices show the DNS servers that an interface really uses. After a client certificate is renewed, all connections of the agent use the new one at once.
 - **SQL Server backup chains** (#15199). The agent reports the log positions, so a full backup made by another tool is noticed, and renaming a computer no longer marks a good chain as broken. Server and agents can be updated in any order.
 - **Screenshots and actions of the assistant** (#14402, #14730, #15107, #15119). Screenshots of an idle Windows desktop work and have the right colors. Clicks land on the right display, also on displays wider than 1920 pixels.
+- **DNS checks on Windows** (#15298). A DNS monitor could call a healthy server offline when Windows did not know its hardware address yet. The check now asks one question at a time and repeats one that gets no answer.
+- **Restores with links** (#15075, #15304). Restoring files and recovering a machine now keep the content behind links and junctions. A file restore no longer reports a failed item for such a link, and a link that a restore leaves out is named in a warning.
 
 ### Viewer 0.134.0 (needs the new version)
 
