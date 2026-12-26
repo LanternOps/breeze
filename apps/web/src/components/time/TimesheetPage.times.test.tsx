@@ -49,6 +49,7 @@ const open = async (id = 'te-1') => {
 
 const zoneBefore = process.env.TZ;
 beforeEach(() => {
+  process.env.TZ = 'UTC';
   canWriteTime = true;
   entries = [base, { ...base, id: 'te-2', startedAt: '2026-06-09T09:00:00.000Z', endedAt: '2026-06-09T10:00:00.000Z' }];
   answer = (body) => {
@@ -138,22 +139,59 @@ describe('what is sent', () => {
     expect(patches()).toEqual([]);
   });
 
-  it('times are those of the timesheet, not of the browser, and the browser\'s own are named', async () => {
+  it('times are on the person\'s own clock: 18:00 in Denver is typed as 18:00', async () => {
     process.env.TZ = 'America/Denver';
+    entries = [{ ...base, startedAt: '2026-06-08T15:00:00.000Z', endedAt: '2026-06-09T03:00:00.000Z' }];
     await open();
     expect(field('start-time')).toHaveValue('09:00');
-    expect(field('zone')).toHaveTextContent('UTC');
-    expect(field('local')).toHaveTextContent(/3:00.*11:30/);
-    type('end-time', '10:00');
+    expect(field('end-day')).toHaveValue('2026-06-08');
+    expect(field('end-time')).toHaveValue('21:00');
+    expect(screen.queryByText(/UTC/)).toBeNull();
+    type('end-time', '18:00');
+    expect(field('duration')).toHaveTextContent('9h');
     save();
-    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:00:00.000Z' }]));
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-09T00:00:00.000Z' }]));
   });
 
-  it('a browser in UTC sees no second pair of times', async () => {
-    process.env.TZ = 'UTC';
+  it('only the description of an entry in the hour that comes twice: no time is sent', async () => {
+    process.env.TZ = 'America/Denver';
+    window.location.hash = '#week=2026-10-26';
+    entries = [{ ...base, startedAt: '2026-11-01T08:15:20.500Z', endedAt: '2026-11-01T08:45:10.000Z' }];
     await open();
-    expect(field('zone')).toBeInTheDocument();
-    expect(screen.queryByTestId('timesheet-edit-local-te-1')).toBeNull();
+    type('description', 'other');
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'other' }]));
+  });
+});
+
+describe('the day the timesheet lists the entry under', () => {
+  it('west of UTC in the evening: said beside the start, and in the message after the save', async () => {
+    process.env.TZ = 'America/Denver';
+    await open();
+    // 03:00 in Denver is the same day in UTC.
+    expect(screen.queryByTestId('timesheet-edit-listed-day-te-1')).toBeNull();
+    type('start-day', '2026-06-09');
+    type('start-time', '20:00');
+    type('end-day', '2026-06-09');
+    type('end-time', '21:00');
+    expect(field('listed-day')).toHaveTextContent('The timesheet lists this entry under Jun 10, 2026.');
+    expect(field('start-day')).toHaveAttribute('aria-describedby', field('listed-day').id);
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated. The timesheet lists it under Wed, Jun 10.' }));
+    expect(patches()).toEqual([{ description: 'patching', startedAt: '2026-06-10T02:00:00.000Z', endedAt: '2026-06-10T03:00:00.000Z' }]);
+  });
+
+  it('east of UTC in the morning: the day before; in another week the message names both', async () => {
+    process.env.TZ = 'Pacific/Auckland';
+    await open();
+    // Monday morning in Auckland is Sunday in UTC, the last day of the week before.
+    type('start-day', '2026-06-08');
+    type('start-time', '08:00');
+    type('end-day', '2026-06-08');
+    type('end-time', '09:00');
+    expect(field('listed-day')).toHaveTextContent('The timesheet lists this entry under Jun 7, 2026.');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated. It is now under Sun, Jun 7, in the week of June 1, 2026.' }));
   });
 });
 
@@ -171,6 +209,20 @@ describe('refusals', () => {
     save();
     expect(patches()).toEqual([]);
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a time that the clock change skips is refused beside its field, not moved', async () => {
+    process.env.TZ = 'America/Denver';
+    window.location.hash = '#week=2026-03-02';
+    entries = [{ ...base, startedAt: '2026-03-08T08:30:00.000Z', endedAt: '2026-03-08T10:00:00.000Z' }];
+    await open();
+    type('end-time', '02:30');
+    fireEvent.blur(field('end-time'));
+    expect(field('end-problem')).toHaveTextContent('This time does not exist on that day, because the clocks go forward. Enter another time.');
+    save();
+    expect(field('end-time')).toHaveValue('02:30');
+    expect(field('end-time')).toHaveFocus();
+    expect(patches()).toEqual([]);
   });
 
   it('moving both days: nothing is said about the end before the person gets to it', async () => {

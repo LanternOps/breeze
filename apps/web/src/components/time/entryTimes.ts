@@ -1,17 +1,20 @@
 import { timeEntryChangeProblem, timeEntryStartProblem, type TimeEntryLimitCode } from '@breeze/shared';
+import { clockTimeOf, instantAt, localDayOf } from './timeEntryDay';
 
 /**
  * Correcting the start and end of a finished time entry. Days and times are
- * UTC, as the days of the timesheet are (see timeEntryDay.ts), so no clock
- * change of the browser's zone can move or swallow an hour.
+ * those of the person's own clock, as in Log time; the timesheet lists the entry
+ * under the UTC day of its start (see timeEntryDay.ts). A day and time that were
+ * not changed stand for the instant the entry had, so an entry never moves
+ * because its time comes twice in the night summer time ends.
  */
 
 export interface EntryTimes { startedAt: string; endedAt: string }
 /** What the form shows: days as `YYYY-MM-DD`, times as `HH:MM`. */
 export interface TimesDraft { startDay: string; startClock: string; endDay: string; endClock: string }
-export interface TimesProblem { field: 'start' | 'end'; reason: TimeEntryLimitCode | 'missing' | 'endNotAfterStart' }
+export interface TimesProblem { field: 'start' | 'end'; reason: TimeEntryLimitCode | 'missing' | 'skipped' | 'endNotAfterStart' }
 export interface TimesPlan {
-  /** Null while its day or time is empty or half typed. */
+  /** Null while its day or time is empty, half typed or skipped by a clock change. */
   start: Date | null;
   end: Date | null;
   /** Whole minutes as the server counts them; null while there is no length. */
@@ -22,22 +25,23 @@ export interface TimesPlan {
 }
 
 const MINUTE = 60_000;
-const dayOf = (iso: string) => new Date(iso).toISOString().slice(0, 10);
-const clockOf = (iso: string) => new Date(iso).toISOString().slice(11, 16);
 
 export function timesDraftOf(times: EntryTimes): TimesDraft {
-  return {
-    startDay: dayOf(times.startedAt), startClock: clockOf(times.startedAt),
-    endDay: dayOf(times.endedAt), endClock: clockOf(times.endedAt),
-  };
+  const start = new Date(times.startedAt);
+  const end = new Date(times.endedAt);
+  return { startDay: localDayOf(start), startClock: clockTimeOf(start), endDay: localDayOf(end), endClock: clockTimeOf(end) };
 }
 
-/** The instant of a day and time. A time that was not changed keeps its seconds, which the form does not show. */
-function instantOf(day: string, clock: string, original: string): Date | null {
-  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(clock)) return null;
-  const hidden = clock === clockOf(original) ? new Date(original).getTime() % MINUTE : 0;
-  const instant = new Date(Date.parse(`${day}T${clock}:00.000Z`) + hidden);
-  return Number.isNaN(instant.getTime()) ? null : instant;
+/** The instant of a day and time, or why there is none. A time that was not changed keeps its seconds, which the form does not show. */
+function instantOf(day: string, clock: string, original: string): { at: Date; reason?: undefined } | { at: null; reason: 'missing' | 'skipped' } {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !/^\d\d:\d\d$/.test(clock)) return { at: null, reason: 'missing' };
+  const was = new Date(original);
+  const sameClock = clock === clockTimeOf(was);
+  if (sameClock && day === localDayOf(was)) return { at: was };
+  const at = instantAt(day, clock);
+  if (localDayOf(at) !== day || clockTimeOf(at) !== clock) return { at: null, reason: 'skipped' };
+  if (sameClock) at.setTime(at.getTime() + was.getSeconds() * 1000 + was.getMilliseconds());
+  return { at };
 }
 
 /**
@@ -46,10 +50,13 @@ function instantOf(day: string, clock: string, original: string): Date | null {
  * holds for them is not known, so they are sent even when put back to `from`.
  */
 export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new Date(), resend: ReadonlyArray<keyof EntryTimes> = []): TimesPlan {
-  const start = instantOf(draft.startDay, draft.startClock, from.startedAt);
-  const end = instantOf(draft.endDay, draft.endClock, from.endedAt);
+  const startOf = instantOf(draft.startDay, draft.startClock, from.startedAt);
+  const endOf = instantOf(draft.endDay, draft.endClock, from.endedAt);
+  const start = startOf.at;
+  const end = endOf.at;
   if (!start || !end) {
-    return { start, end, minutes: null, problem: { field: start ? 'end' : 'start', reason: 'missing' }, changed: {} };
+    const problem: TimesProblem = startOf.reason ? { field: 'start', reason: startOf.reason } : { field: 'end', reason: endOf.reason ?? 'missing' };
+    return { start, end, minutes: null, problem, changed: {} };
   }
   const before = { startedAt: new Date(from.startedAt), endedAt: new Date(from.endedAt) };
   const startChanged = start.getTime() !== before.startedAt.getTime();

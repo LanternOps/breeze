@@ -14,7 +14,7 @@ import { readBody } from '../shared/states/useRead';
 import { PageHeader } from '../shared/PageHeader';
 import TicketQuickTimeEntry, { type LoggedTime } from '../tickets/TicketQuickTimeEntry';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
-import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
+import { localDayOf, timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 import EntryTimesFields, { openTimesEdit, planOf, type TimesEdit } from './EntryTimesFields';
 import { refusedField } from './entryTimes';
 import { formatMinutes } from '../../lib/timeFormat';
@@ -598,7 +598,7 @@ export default function TimesheetPage() {
       setTimesEdit((cur) => cur && { ...cur, judged: { start: true, end: true } });
       const { field, reason } = times.problem;
       const dayFilled = field === 'start' ? timesEdit?.draft.startDay : timesEdit?.draft.endDay;
-      document.getElementById(`timesheet-edit-${field}-${reason === 'missing' && dayFilled ? 'time' : 'day'}-${entry.id}`)?.focus();
+      document.getElementById(`timesheet-edit-${field}-${reason === 'skipped' || (reason === 'missing' && dayFilled) ? 'time' : 'day'}-${entry.id}`)?.focus();
       return;
     }
     const newTimes = times?.changed ?? {};
@@ -633,10 +633,15 @@ export default function TimesheetPage() {
         }),
         errorFallback: t('longTail.time.TimesheetPage.errors.saveEntryFailed'),
         successMessage: (answer: { data?: Partial<TsEntry> }) => {
-          const day = timesheetDayOf(answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt);
+          const start = answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt;
+          const day = timesheetDayOf(start);
           const entryWeek = timesheetWeekOf(day);
-          return newTimes.startedAt && entryWeek !== viewRef.current.week
-            ? t('longTail.time.TimesheetPage.toasts.entryMoved', { day: dayLabel(day), week: weekName(entryWeek) })
+          if (newTimes.startedAt && entryWeek !== viewRef.current.week) {
+            return t('longTail.time.TimesheetPage.toasts.entryMoved', { day: dayLabel(day), week: weekName(entryWeek) });
+          }
+          // In the week on screen, but not under the day that was typed.
+          return newTimes.startedAt && day !== localDayOf(new Date(start))
+            ? t('longTail.time.TimesheetPage.toasts.entryListed', { day: dayLabel(day) })
             : t('longTail.time.TimesheetPage.toasts.entryUpdated');
         },
         friendly,

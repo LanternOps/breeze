@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} no aprobado",
           "entryUpdated": "Entrada actualizada",
           "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
+          "entryListed": "Entrada actualizada. La hoja de horas la muestra en {{day}}.",
           "entryDeleted": "Entrada eliminada"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "Día de fin",
           "endTime": "Hora de fin",
           "duration": "Duración: {{duration}}",
-          "zone": "Los días y las horas están en UTC, como los días de la hoja de horas.",
-          "local": "En su zona horaria: de {{start}} a {{end}}",
           "missing": "Ingrese un día y una hora.",
+          "skipped": "Esta hora no existe ese día, porque los relojes se adelantan. Ingrese otra hora.",
           "endNotAfterStart": "El fin debe ser posterior al inicio."
         },
         "total": "Total: {{duration}}",

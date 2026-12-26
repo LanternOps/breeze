@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} non approvato",
           "entryUpdated": "Voce aggiornata",
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
+          "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
           "entryDeleted": "Voce eliminata"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "Giorno di fine",
           "endTime": "Ora di fine",
           "duration": "Durata: {{duration}}",
-          "zone": "Giorni e orari sono in UTC, come i giorni della scheda attività.",
-          "local": "Nel tuo fuso orario: da {{start}} a {{end}}",
           "missing": "Inserisci un giorno e un orario.",
+          "skipped": "Questo orario non esiste in quel giorno, perché l’orologio viene spostato in avanti. Inserisci un altro orario.",
           "endNotAfterStart": "La fine deve essere successiva all’inizio."
         },
         "total": "Totale: {{duration}}",

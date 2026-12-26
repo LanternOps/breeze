@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} non approuvé",
           "entryUpdated": "Entrée mise à jour",
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
+          "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
           "entryDeleted": "Entrée supprimée"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "Jour de fin",
           "endTime": "Heure de fin",
           "duration": "Durée : {{duration}}",
-          "zone": "Les jours et les heures sont en UTC, comme les jours de la feuille de temps.",
-          "local": "Dans votre fuseau horaire : de {{start}} à {{end}}",
           "missing": "Saisissez un jour et une heure.",
+          "skipped": "Cette heure n’existe pas ce jour-là, car les horloges sont avancées. Saisissez une autre heure.",
           "endNotAfterStart": "La fin doit être postérieure au début."
         },
         "total": "Total : {{duration}}",

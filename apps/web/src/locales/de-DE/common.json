@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} nicht genehmigt",
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
+          "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
           "entryDeleted": "Eintrag gelöscht"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "Tag des Endes",
           "endTime": "Uhrzeit des Endes",
           "duration": "Dauer: {{duration}}",
-          "zone": "Tage und Uhrzeiten sind in UTC angegeben, wie die Tage des Stundenzettels.",
-          "local": "In Ihrer Zeitzone: {{start}} bis {{end}}",
           "missing": "Geben Sie einen Tag und eine Uhrzeit ein.",
+          "skipped": "Diese Uhrzeit gibt es an diesem Tag nicht, weil die Uhren vorgestellt werden. Geben Sie eine andere Uhrzeit ein.",
           "endNotAfterStart": "Das Ende muss nach dem Beginn liegen."
         },
         "total": "Gesamt: {{duration}}",

@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} desaprovadas",
           "entryUpdated": "Entrada atualizada",
           "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
+          "entryListed": "Entrada atualizada. A folha de ponto a mostra em {{day}}.",
           "entryDeleted": "Entrada excluída"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "Dia do fim",
           "endTime": "Hora do fim",
           "duration": "Duração: {{duration}}",
-          "zone": "Os dias e horários estão em UTC, como os dias da folha de ponto.",
-          "local": "No seu fuso horário: de {{start}} a {{end}}",
           "missing": "Informe um dia e um horário.",
+          "skipped": "Este horário não existe nesse dia, porque os relógios são adiantados. Informe outro horário.",
           "endNotAfterStart": "O fim deve ser posterior ao início."
         },
         "total": "Total: {{duration}}",

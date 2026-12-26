@@ -626,7 +626,9 @@ A timer you forgot to stop does not have to be deleted and logged again. You can
 2. Change the day or time of **Start** or **End**. The new duration is shown while you type.
 3. Click **Save**.
 
-Days and times in this form are in **UTC**, because the timesheet lists each entry under the UTC day of its start. If your own time zone is different, the form also shows the start and end in your time zone.
+Days and times in this form are on **your own clock**, as in **Log time**: if you worked until 18:00, type 18:00. The timesheet lists each entry under the UTC day of its start. When that is not the day you typed, the form says which day it is, and so does the message after saving.
+
+In the night the clocks go forward, a time in the skipped hour is refused. In the night they go back, a time that comes twice is taken as the first of the two; a start or end you do not change stays exactly as it was.
 
 The [limits on time entries](#limits-on-time-entries) apply, and the end must be after the start. The form says what is wrong beside the field and keeps what you typed. An entry whose start moves to another week leaves the week on screen, and the message after saving says where it went.
 

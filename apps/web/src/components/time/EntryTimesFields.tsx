@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { formatDateTime } from '../../lib/dateTimeFormat';
+import { formatDate } from '../../lib/dateTimeFormat';
 import { formatMinutes } from '../../lib/timeFormat';
+import { timesheetDayOf } from './timeEntryDay';
 import { planTimes, timesDraftOf, type EntryTimes, type TimesDraft, type TimesPlan } from './entryTimes';
 
 /** The start and end of one entry while they are being corrected. */
@@ -34,7 +35,7 @@ export default function EntryTimesFields({ edit, onEdit }: {
   edit: TimesEdit;
   onEdit: (change: (cur: TimesEdit) => TimesEdit) => void;
 }) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'tickets']);
   const id = (part: string) => `timesheet-edit-${part}-${edit.entryId}`;
   const { draft, refusal } = edit;
   const plan = planOf(edit);
@@ -48,14 +49,15 @@ export default function EntryTimesFields({ edit, onEdit }: {
 
   const words = plan.problem && edit.judged[plan.problem.field]
     ? plan.problem.reason === 'missing' ? t('longTail.time.TimesheetPage.times.missing')
+      : plan.problem.reason === 'skipped' ? t('longTail.time.TimesheetPage.times.skipped')
       : plan.problem.reason === 'endNotAfterStart' ? t('longTail.time.TimesheetPage.times.endNotAfterStart')
       : t(/* i18n-dynamic */ `errors:${plan.problem.reason}`)
     : null;
   const shown = words && plan.problem ? { field: plan.problem.field, message: words } : refusal;
 
-  // The person's own clock is named where it differs from the timesheet's.
-  const elsewhere = [plan.start, plan.end].some((d) => d && d.getTimezoneOffset() !== 0);
-  const onOwnClock = (d: Date) => formatDateTime(d, { dateStyle: 'medium', timeStyle: 'short' });
+  // The timesheet goes by the UTC day of the start: said where that is not the day typed.
+  const listedDay = plan.start && plan.problem?.field !== 'start' ? timesheetDayOf(plan.start.toISOString()) : null;
+  const otherDay = listedDay !== null && listedDay !== draft.startDay;
 
   const side = (which: 'start' | 'end') => {
     const start = which === 'start';
@@ -63,7 +65,7 @@ export default function EntryTimesFields({ edit, onEdit }: {
     const common = {
       onBlur: () => onEdit((cur) => ({ ...cur, judged: { ...cur.judged, [which]: true } })),
       'aria-invalid': wrong ? true : undefined,
-      'aria-describedby': wrong ? id(`${which}-problem`) : id('zone'),
+      'aria-describedby': wrong ? id(`${which}-problem`) : start && otherDay ? id('listed-day') : undefined,
       className: inputClass,
     };
     return (
@@ -90,6 +92,16 @@ export default function EntryTimesFields({ edit, onEdit }: {
           />
         </div>
         {wrong && <Problem id={id(`${which}-problem`)}>{shown.message}</Problem>}
+        {/* Always there, so that a screen reader hears what appears in it. */}
+        {start && (
+          <div role="status">
+            {otherDay && (
+              <p id={id('listed-day')} className="text-xs text-muted-foreground" data-testid={id('listed-day')}>
+                {t('tickets:ticketTimeBilling.timesheetDay', { day: formatDate(`${listedDay}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' }) })}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -104,12 +116,6 @@ export default function EntryTimesFields({ edit, onEdit }: {
       <p role="status" className="text-sm tabular-nums" data-testid={id('duration')}>
         {t('longTail.time.TimesheetPage.times.duration', { duration: plan.minutes === null ? '—' : formatMinutes(plan.minutes) })}
       </p>
-      <p id={id('zone')} className="text-xs text-muted-foreground" data-testid={id('zone')}>{t('longTail.time.TimesheetPage.times.zone')}</p>
-      {elsewhere && plan.start && plan.end && (
-        <p className="text-xs text-muted-foreground" data-testid={id('local')}>
-          {t('longTail.time.TimesheetPage.times.local', { start: onOwnClock(plan.start), end: onOwnClock(plan.end) })}
-        </p>
-      )}
     </div>
   );
 }

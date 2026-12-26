@@ -2103,6 +2103,7 @@
           "bulkUnapproved": "{{count}} unapproved",
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
+          "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
           "entryDeleted": "Entry deleted"
         },
         "skipped": {
@@ -2148,9 +2149,8 @@
           "endDay": "End day",
           "endTime": "End time",
           "duration": "Duration: {{duration}}",
-          "zone": "Days and times are in UTC, like the days of the timesheet.",
-          "local": "In your time zone: {{start}} to {{end}}",
           "missing": "Enter a day and a time.",
+          "skipped": "This time does not exist on that day, because the clocks go forward. Enter another time.",
           "endNotAfterStart": "The end must be after the start."
         },
         "total": "Total: {{duration}}",
