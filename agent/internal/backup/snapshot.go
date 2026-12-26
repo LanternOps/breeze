@@ -348,6 +348,26 @@ type FileOwner struct {
 	GID int `json:"gid"`
 }
 
+// PathUsers names everybody besides root who can exchange the folder that holds
+// a link, or what stands on the way to it. The way starts at the root folder
+// and goes name by name as the path of the entry spells it. Where a name is a
+// link, it goes on along that link's target.
+//
+//	{"uids":[]}        nobody: all folders and links on the way are root's
+//	{"uids":[33,1000]} the owners of these folders and links, except root,
+//	                   each once, in ascending order
+//	{"unknown":true}   it could not be read, or changed meanwhile, or more can
+//	                   than the owners: a folder on the way is writable for all
+//	                   without the sticky bit, or (Linux) by its access list
+//
+// The write permission of a group does not count. Access lists of macOS and of
+// network file systems are not looked at. The link itself does not count
+// either: its owner is SnapshotFile.Owner.
+type PathUsers struct {
+	UIDs    []int `json:"uids,omitzero"` // nil only if Unknown
+	Unknown bool  `json:"unknown,omitempty"`
+}
+
 type SnapshotFile struct {
 	SourcePath string    `json:"sourcePath"`
 	BackupPath string    `json:"backupPath"`
@@ -388,6 +408,10 @@ type SnapshotFile struct {
 	ModeBits uint32 `json:"modeBits,omitempty"`
 	// Owner is nil when unknown (Windows, pre-W02 manifests).
 	Owner *FileOwner `json:"owner,omitempty"`
+	// PathUsers tells who besides the system can exchange a KindSymlink entry
+	// or a folder on the way to it. Nil when not recorded: for every other
+	// entry, on Windows, and in manifests older than this field.
+	PathUsers *PathUsers `json:"pathUsers,omitempty"`
 	// Volatile is true when the source file kept changing while it was being
 	// backed up (grew/shrank/rewritten between the pre-upload stat and the
 	// re-upload retry — see reconcileAfterUpload). Size/Checksum still
@@ -465,6 +489,7 @@ func contentlessEntry(f backupFile) SnapshotFile {
 		LinkTarget:   f.linkTarget,
 		ModeBits:     f.modeBits,
 		Owner:        f.owner,
+		PathUsers:    f.pathUsers,
 		Placeholder:  f.placeholder,
 		WinAttrs:     f.winAttrs,
 	}

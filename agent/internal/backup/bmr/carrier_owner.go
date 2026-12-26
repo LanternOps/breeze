@@ -13,11 +13,14 @@ import (
 // a link only if the system made it, or if it leads to a folder of the user
 // who made it. The same holds for every further link on the way there.
 //
-// The owners of a link and of the folder it stands in tell who made it. For a
-// link that the recovery creates, only the snapshot counts: without a record
-// the link gives way to an ordinary folder. A link that stands already is
-// judged by the snapshot too, and by the machine where the snapshot has no
-// record. It stays, and content that may not go through it is refused.
+// Its owner made a link, and so did everybody who can exchange the folder it
+// stands in or one further up. The entry of a link records them all. An older
+// snapshot has only the entries of the folders themselves, as far as there are
+// any. For a link that the recovery creates, only the snapshot counts: without
+// a record the link gives way to an ordinary folder. A link that stands already
+// was not put there by the recovery. Its owner and that of its folder count, by
+// their entries in the snapshot, or on the machine where there are none. It
+// stays, and content that may not go through it is refused.
 
 const (
 	// systemOwner stands for the system and for the account that runs the
@@ -25,6 +28,10 @@ const (
 	systemOwner = ""
 	// unknownOwner is nobody's owner, so nothing belongs to it.
 	unknownOwner = "?"
+	// noOwner stands for records that contradict each other, or that the
+	// backup could not read. Nothing belongs to it either, and no owner on the
+	// machine takes its place.
+	noOwner = "!"
 )
 
 var errLinkToCome = errors.New("a recorded link is still to come")
@@ -39,8 +46,15 @@ func recordedOwner(o *manifestFileOwner) string {
 	return strconv.Itoa(o.UID)
 }
 
-// maker holds the recorded owners of a link and of the folder it stands in.
-type maker struct{ link, folder string }
+// maker holds the recorded owner of a link, and who else than the system can
+// exchange the way to it.
+type maker struct {
+	link string
+	way  []string
+	// folder is the owner of the folder by its own entry. A link that stands
+	// already is judged by it.
+	folder string
+}
 
 // folderRecord is what the snapshot tells about a folder that a link stands
 // in, or one above it.
@@ -49,6 +63,9 @@ type folderRecord struct {
 	known  bool // owner is recorded
 	link   bool // a link is recorded at its path
 	walked bool // the backup went through it
+	// byLinks holds who else than the system can exchange the way to the links
+	// in it, by their entries. nil means no record.
+	byLinks []string
 }
 
 // recordedFolders reads the records of the folders that links stand in.
@@ -69,22 +86,29 @@ func (r *recoveryLinks) recordedFolders(files []manifestFile) (map[string]*folde
 	}
 	for i := range files {
 		f := &files[i]
-		if f.Owner == nil || f.Kind != "dir" && f.Kind != "symlink" {
+		if f.Owner == nil && f.PathUsers == nil || f.Kind != "dir" && f.Kind != "symlink" {
 			continue
 		}
 		_, rt, ok := r.place(*f)
 		if !ok || rt.mapped {
 			continue
 		}
-		// A folder has an entry only if the backup went through the one above.
-		// A link has one also if it was selected itself.
-		if above := folders[r.key(filepath.Dir(filepath.Clean(rt.path)))]; above != nil && f.Kind == "dir" {
-			above.walked = true
+		if above := folders[r.key(filepath.Dir(filepath.Clean(rt.path)))]; above != nil {
+			// A folder has an entry only if the backup went through the one
+			// above. A link has one also if it was selected itself.
+			above.walked = above.walked || f.Kind == "dir"
+			if f.Kind == "symlink" && f.PathUsers != nil {
+				way := f.PathUsers.users()
+				if above.byLinks != nil && !slices.Equal(above.byLinks, way) {
+					way = []string{noOwner}
+				}
+				above.byLinks = way
+			}
 		}
-		if folder := folders[r.key(rt.path)]; folder != nil {
+		if folder := folders[r.key(rt.path)]; folder != nil && f.Owner != nil {
 			owner := recordedOwner(f.Owner)
 			if folder.known && folder.owner != owner {
-				owner = unknownOwner
+				owner = noOwner
 			}
 			folder.owner, folder.known, folder.link = owner, true, folder.link || f.Kind == "symlink"
 		}
@@ -92,9 +116,49 @@ func (r *recoveryLinks) recordedFolders(files []manifestFile) (map[string]*folde
 	return folders, nil
 }
 
-// folderOwner returns the recorded owner of the folder dir. The backup leaves
-// out a folder of the system that has the usual mode, but also the top folder
-// of a selection, whoever owns that. So a folder without an entry is the
+// users returns the recorded users in the form of ownerOf, never nil.
+func (p *manifestPathUsers) users() []string {
+	if p.Unknown || p.UIDs == nil {
+		return []string{noOwner}
+	}
+	users := []string{}
+	for _, uid := range p.UIDs {
+		if u := recordedOwner(&manifestFileOwner{UID: uid}); u != systemOwner {
+			users = append(users, u)
+		}
+	}
+	return users
+}
+
+// wayTo returns who else than the system can exchange the folder dir or one
+// further up. The links in dir record it. Without that, the entries of these
+// folders count, or of a link in the place of one: who made it decided what
+// lies below.
+func (r *recoveryLinks) wayTo(folders map[string]*folderRecord, dir string) []string {
+	users := []string{}
+	for up := dir; ; up = filepath.Dir(up) {
+		if f := folders[r.key(up)]; f != nil && f.known && f.owner != systemOwner {
+			users = append(users, f.owner)
+		}
+		if up == filepath.Dir(up) {
+			break
+		}
+	}
+	if f := folders[r.key(dir)]; f != nil && f.byLinks != nil {
+		if slices.ContainsFunc(users, func(u string) bool { return !slices.Contains(f.byLinks, u) }) {
+			return []string{noOwner}
+		}
+		return f.byLinks
+	}
+	if owner := r.folderOwner(folders, dir); owner != systemOwner && !slices.Contains(users, owner) {
+		users = append(users, owner)
+	}
+	return users
+}
+
+// folderOwner returns the owner of the folder dir by its entry. The backup
+// leaves out a folder of the system that has the usual mode, but also the top
+// folder of a selection, whoever owns that. So a folder without an entry is the
 // system's only if the backup went through one above it.
 func (r *recoveryLinks) folderOwner(folders map[string]*folderRecord, dir string) string {
 	if f := folders[r.key(dir)]; f != nil && f.known && (!f.link || f.owner != systemOwner) {
@@ -122,11 +186,15 @@ func (r *recoveryLinks) findMakers(files []manifestFile) error {
 		return err
 	}
 	return r.each(func(l recordedLink) error {
-		m := maker{unknownOwner, r.folderOwner(folders, filepath.Dir(filepath.Clean(l.dest)))}
+		dir := filepath.Dir(filepath.Clean(l.dest))
+		m := maker{unknownOwner, r.wayTo(folders, dir), r.folderOwner(folders, dir)}
+		if m.folder == unknownOwner && len(m.way) == 0 {
+			m.folder = systemOwner
+		}
 		if l.file != nil && l.file.Owner != nil {
 			m.link = recordedOwner(l.file.Owner)
 		}
-		if !l.mapped && m != (maker{}) {
+		if !l.mapped && (m.link != systemOwner || m.folder != systemOwner || len(m.way) > 0) {
 			// The same link can be recorded again.
 			r.makers[r.key(l.dest)] = append(r.makers[r.key(l.dest)], m)
 		}
@@ -143,7 +211,7 @@ func (r *recoveryLinks) users(dest string) (users []string) {
 			continue
 		}
 		for _, m := range r.makers[k] {
-			users = append(users, m.link, m.folder)
+			users = append(append(users, m.link), m.way...)
 		}
 	}
 	return slices.DeleteFunc(users, func(u string) bool { return u == systemOwner })
@@ -178,7 +246,7 @@ func (r *recoveryLinks) follows(place string, at func(place string) error) bool 
 		}
 	}
 	if !recorded {
-		makers = []maker{{unknownOwner, unknownOwner}}
+		makers = []maker{{unknownOwner, nil, unknownOwner}}
 	}
 	var users []string
 	for _, m := range makers {
@@ -256,7 +324,7 @@ func (r *recoveryLinks) look(parent string) {
 		onTheWay = append(onTheWay, place)
 		if links := r.belongAt(place); len(links) > 0 && !r.follows(place, r.passes) && !r.replaceAt(place) {
 			leads, _ := os.Readlink(place)
-			r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it belongs to the system or leads to a folder of its owner. To get this content, recover it to another folder", links[0].orig, leads)
+			r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it and the folder it stands in belong to the system, or to the owner of the folder it leads to. The same holds for every further link on the way. To get this content, recover it to another folder", links[0].orig, leads)
 			return errUsersLink
 		}
 		for _, l := range r.soonAt(place) {

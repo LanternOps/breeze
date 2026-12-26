@@ -214,7 +214,7 @@ func (m *BackupManager) referenceWalk(ctx context.Context, paths []string, excl 
 				seen[snapshotPath] = struct{}{}
 				files = append(files, backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
-					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), winAttrs: winFileAttrs(info),
+					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), pathUsers: new(linkPathReader).users(path, info, target), winAttrs: winFileAttrs(info),
 				})
 				return nil
 			}
