@@ -66,6 +66,7 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('../../db/schema', () => ({
+  backupJobs: { id: 'backup_jobs.id', backupMode: 'backup_jobs.backup_mode', modeTargets: 'backup_jobs.mode_targets' },
   backupSnapshots: {
     id: 'backup_snapshots.id',
     orgId: 'backup_snapshots.org_id',
@@ -258,7 +259,7 @@ describe('vm restore routes', () => {
   ])('%s refuses a promoted seed checkpoint before dispatch', async (path, extra) => {
     selectMock
       .mockReturnValueOnce(chainMock([{
-        id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, coverageKind: 'seed_checkpoint',
+        id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, layoutManifest: { platform: 'windows' }, coverageKind: 'seed_checkpoint',
         seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
       }]))
       .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
@@ -276,7 +277,7 @@ describe('vm restore routes', () => {
   describe('restore integrity', () => {
     const rows = () => {
       selectMock
-        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: 'source-device', snapshotId: 'snap-ext-001' }]))
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: 'source-device', layoutManifest: { platform: 'windows' }, snapshotId: 'snap-ext-001' }]))
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
     };
 
@@ -364,6 +365,58 @@ describe('vm restore routes', () => {
     });
 
     expect(res.status).toBe(400);
+  });
+
+  describe.each([
+    ['/backup/restore/as-vm', { hypervisor: 'hyperv' }],
+    ['/backup/restore/instant-boot', {}],
+  ])('POST %s for a backup that cannot become a machine', (path, extra) => {
+    it.each([
+      ['a SQL Server backup', { backupType: 'database', metadata: { backupKind: 'mssql_database' } }, 'database'],
+      ['a SQL Server log backup typed as files', { backupType: 'file', metadata: { backupKind: 'mssql_backup' } }, 'database'],
+      ['a Hyper-V export', { backupType: 'application', metadata: { backupKind: 'hyperv_export' } }, 'virtual_machine'],
+      ['a Linux system', { backupType: 'system_image', layoutManifest: { platform: 'linux' } }, 'platform'],
+    ])('answers 400 for %s and queues nothing', async (_name, row, reason) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001', ...row }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason, error: expect.any(String) });
+      expect(integrityGate.gate).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['macos', 'linux'])('answers 400 for a file backup of a %s device', async (osType) => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001', deviceId: 'source-1', backupType: 'file' }]))
+        .mockReturnValueOnce(chainMock([{ id: 'source-1', osType }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'platform' });
+      expect(integrityGate.gate).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 for a system state without the files of the machine', async () => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, jobId: 'job-1', snapshotId: 'snap-ext-001', backupType: 'system_image', layoutManifest: { platform: 'windows' } }]))
+        .mockReturnValueOnce(chainMock([{ id: 'job-1', modeTargets: { includeSystemState: true } }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'system_state' });
+    });
   });
 
   it('creates a VM restore job and persists the queued command id', async () => {
@@ -765,6 +818,22 @@ describe('vm restore routes — rebuild engine', () => {
       });
       expect(res.status).toBe(400);
     }
+  });
+
+  it('answers 400 for a SQL Server backup and creates nothing', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: SNAPSHOT_ID, deviceId: DEVICE_ID, backupType: 'database', layoutManifest: null, metadata: { backupKind: 'mssql_backup' },
+    }]));
+    const res = await app.request('/backup/restore/as-vm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(rebuildBody),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'database' });
+    expect(createBareMetalRecoveryMock).not.toHaveBeenCalled();
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(queueBareMetalRebuildMock).not.toHaveBeenCalled();
   });
 
   it('refuses a seed checkpoint even with a layout and a positive bare-metal verdict', async () => {

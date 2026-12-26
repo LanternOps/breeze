@@ -221,25 +221,23 @@ func TestAKillBeforeThePgidWasCapturedCannotClaimContainment(t *testing.T) {
 	if r.isContained() {
 		t.Fatal("containment was re-established after a leader-only kill had already run")
 	}
-	if got := gradeCancelOutcome(true, nil, r.isContained()); got != CancelKillFailed {
+	if got := gradeCancelOutcome(true, killedByCancel, nil, r.isContained()); got != CancelKillFailed {
 		t.Fatalf("outcome = %q, want kill_failed", got)
 	}
 }
 
-// terminateProcessTreeUnix must not report failure when the group has already
-// exited: os/exec folds a non-nil cancel error into cmd.Wait's return AND it
-// becomes killErr, which would downgrade a clean kill to kill_failed.
-func TestTerminateProcessTreeTreatsAnAlreadyGoneGroupAsSuccess(t *testing.T) {
+// A group that has already exited is no failed kill, and no kill either: the
+// one error that os/exec leaves out of cmd.Wait's return says so.
+func TestTerminateProcessTreeSaysWhenTheGroupWasAlreadyGone(t *testing.T) {
 	if err := terminateProcessTreeUnix(0, nil, 0); err != nil {
 		t.Fatalf("no pgid and no process: %v", err)
 	}
 	// A pgid that cannot exist: PID 0 is the caller's own group, so use a large
 	// unlikely one and accept only ESRCH-shaped absence.
-	if err := terminateProcessTreeUnix(1<<21, nil, 0); err != nil {
-		t.Fatalf("vanished group reported as an error: %v", err)
-	}
-	if err := terminateProcessTreeUnix(1<<21, nil, 1); err != nil {
-		t.Fatalf("vanished group reported as an error during the graceful phase: %v", err)
+	for _, grace := range []int{0, 1} {
+		if err := terminateProcessTreeUnix(1<<21, nil, grace); !errors.Is(err, os.ErrProcessDone) {
+			t.Fatalf("a vanished group with a grace of %d s: %v, want os.ErrProcessDone", grace, err)
+		}
 	}
 }
 
@@ -271,5 +269,15 @@ func TestOwnProcessGroupRequiresAStartedOwnGroupLeader(t *testing.T) {
 	cmd.Process = started
 	if got := ownProcessGroup(cmd); got != 4242 {
 		t.Fatalf("setProcessGroup's configuration not recognised as group-leading: got %d", got)
+	}
+}
+
+// awaitReaped waits until cmd.Wait has taken note that the leader has ended.
+func awaitReaped(t *testing.T, pid int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("process %d is not reaped", pid)
+		}
 	}
 }

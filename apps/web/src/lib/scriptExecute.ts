@@ -1,9 +1,12 @@
 import type { TFunction } from 'i18next';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { navigateTo } from './navigation';
-import { ActionError, runAction } from './runAction';
+import { i18n } from './i18n';
+import { wasNeverSent } from './neverSent';
+import { ActionError, runAction, type RunActionOptions } from './runAction';
+import { UnknownOutcomeError, isUnknownOutcome } from './unknownOutcome';
 
 /** Mirrors `MAX_SCRIPT_RUN_TARGETS` in apps/api/src/services/scriptRunTargets.ts. */
 export const MAX_SCRIPT_RUN_TARGETS = 500;
@@ -24,13 +27,64 @@ export function isGroupTarget(target: ScriptRunTarget): target is ScriptRunGroup
 }
 
 /**
- * POST /scripts/:id/execute through `runAction`.
- *
- * The Run Script modal renders failures (and per-target admission) inline in
- * its own form, so the error toast is suppressed here: a toast on top of the
- * inline alert would say the same thing twice. The thrown `ActionError` keeps
- * the parsed body (`code`, `count`, `perGroupCounts`, `warnings`, ...) for
- * `describeScriptExecuteError`.
+ * No answer came to a script run: it may have been queued. One request starts
+ * the script on all devices, so for several of them only their number is known,
+ * not how many were started.
+ */
+export function scriptOutcomeNotKnown(deviceCount = 1): UnknownOutcomeError {
+  return new UnknownOutcomeError(deviceCount > 1
+    ? i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnownDevices', { devices: deviceCount })
+    : i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
+}
+
+/**
+ * POST /scripts/:id/execute through `runAction`. Throws an
+ * `UnknownOutcomeError`, without a toast, when the answer does not say whether
+ * the script was queued; `toastUnknownScriptOutcome` shows it.
+ */
+export async function requestScriptRun(
+  scriptId: string,
+  body: Record<string, unknown>,
+  options: Pick<RunActionOptions<ScriptExecuteResult>, 'errorFallback' | 'suppressErrorToast'> & { deviceCount?: number; orgId?: string },
+): Promise<ScriptExecuteResult> {
+  let notSent = false;
+  let noTargets = false;
+  const notKnown = (status: number, code: string | undefined, answer: unknown) =>
+    noTargets || (!notSent && isUnknownOutcome(status, code, answer));
+  try {
+    return await runAction<ScriptExecuteResult>({
+      request: async () => {
+        try {
+          return await fetchForOrg(options.orgId, `/scripts/${scriptId}/execute`, { method: 'POST', body: JSON.stringify(body) });
+        } catch (err) {
+          notSent = wasNeverSent(err);
+          throw err;
+        }
+      },
+      errorFallback: options.errorFallback,
+      parseSuccess: (data) => {
+        noTargets = !Array.isArray((data as Partial<ScriptExecuteResult> | null)?.targets);
+        if (noTargets) throw new Error('no targets in the answer to a script run');
+        return data as ScriptExecuteResult;
+      },
+      suppressErrorToast: (status, code, answer) =>
+        notKnown(status, code, answer) || options.suppressErrorToast?.(status, code, answer) === true,
+      onUnauthorized: () => { void navigateTo('/login', { replace: true }); },
+    });
+  } catch (err) {
+    if (err instanceof ActionError && notKnown(err.status, err.code, err.body)) {
+      throw scriptOutcomeNotKnown(options.deviceCount);
+    }
+    throw err;
+  }
+}
+
+/**
+ * The run of the Run Script modal, which renders failures (and per-target
+ * admission) inline in its own form, so the error toast is suppressed here: a
+ * toast on top of the inline alert would say the same thing twice. The thrown
+ * `ActionError` keeps the parsed body (`code`, `count`, `perGroupCounts`,
+ * `warnings`, ...) for `describeScriptExecuteError`.
  */
 export async function postScriptExecute(
   scriptId: string,
@@ -38,17 +92,13 @@ export async function postScriptExecute(
   parameters: Record<string, string | number | boolean>,
   runAs: 'system' | 'user',
   errorFallback: string,
+  orgId?: string,
 ): Promise<ScriptExecuteResult> {
-  const body = isGroupTarget(target)
-    ? { target, parameters, runAs }
-    : { deviceIds: target, parameters, runAs };
-
-  return runAction<ScriptExecuteResult>({
-    request: () => fetchWithAuth(`/scripts/${scriptId}/execute`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  const groups = isGroupTarget(target);
+  return requestScriptRun(scriptId, groups ? { target, parameters, runAs } : { deviceIds: target, parameters, runAs }, {
     errorFallback,
+    orgId,
+    deviceCount: groups ? undefined : target.length,
     // Not 403: a trust-probation denial must still reach TrustProbationBanner.
     // A partner-group 403 is shown inline (describeScriptExecuteError) instead:
     // the toast would carry the code's generic copy, which is wrong here.
@@ -56,7 +106,6 @@ export async function postScriptExecute(
     // copy is the message, and the toast would only repeat it.
     suppressErrorToast: (status, code) =>
       status !== 403 || code === 'PARTNER_GROUP_TARGET_UNSUPPORTED' || code === 'REQUESTER_NO_SCRIPT_AUTHORITY',
-    onUnauthorized: () => { void navigateTo('/login', { replace: true }); },
   });
 }
 

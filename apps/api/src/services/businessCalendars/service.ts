@@ -20,7 +20,7 @@
  * business-calendar-recompute job after commit.
  */
 import { validateRevision, type CalendarInterval, type BusinessCalendarDto, type ResolvedBusinessCalendarDto, type CreateBusinessCalendarInput, type UpdateBusinessCalendarInput } from '@breeze/shared';
-import { db, runAfterDbContextCommit } from '../../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../../db';
 import type { AuthContext } from '../../middleware/auth';
 import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from '../partnerWideAccess';
@@ -119,12 +119,24 @@ function canonicalTimezone(timezone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions().timeZone;
 }
 
-/** Revision n+1 with the canonical zone; the DB time-zone check maps to a 400. */
+/** Revision n+1 with the canonical zone. Call it in `inCalendarWrite`, which maps the DB time-zone check. */
 async function insertHoursRevision(calendar: CalendarRow, timezone: string, intervals: repo.IntervalValues[], userId: string) {
   assertHours(timezone, intervals);
+  return repo.insertRevision(calendar, canonicalTimezone(timezone), intervals, userId);
+}
+
+/**
+ * The statements of one calendar edit, all or none. The caller answers a refusal
+ * as a 4xx and the request then commits, so a new name or a calendar without
+ * hours must not be left behind.
+ */
+async function inCalendarWrite<T>(write: () => Promise<T>): Promise<T> {
   try {
-    return await repo.insertRevision(calendar, canonicalTimezone(timezone), intervals, userId);
+    return await withDbTransaction(write);
   } catch (err) {
+    if (isPgUniqueViolation(err, 'business_calendars_partner_name_uq')) {
+      throw new BusinessCalendarError('A partner-wide calendar with this name already exists', 409, 'NAME_TAKEN');
+    }
     if (pgConstraintIs(err, 'business_calendar_revisions_timezone_chk')) {
       throw new BusinessCalendarError(HOURS_MESSAGES.BAD_TIMEZONE, 400, 'BAD_TIMEZONE');
     }
@@ -256,17 +268,12 @@ export async function getResolvedCalendarForOrg(auth: CalendarAuth, orgId: strin
 export async function createCalendar(auth: CalendarAuth, input: CreateBusinessCalendarInput): Promise<BusinessCalendarDto> {
   const owner = await resolveCreateOwner(auth, input);
   assertHours(input.timezone, input.intervals);
-  let calendar: CalendarRow;
-  try {
-    calendar = await repo.insertCalendar({ ...owner, name: input.name.trim() });
-  } catch (err) {
-    if (isPgUniqueViolation(err, 'business_calendars_partner_name_uq')) {
-      throw new BusinessCalendarError('A partner-wide calendar with this name already exists', 409, 'NAME_TAKEN');
-    }
-    throw err;
-  }
-  await insertHoursRevision(calendar, input.timezone, input.intervals, auth.user.id);
-  for (const h of input.holidays ?? []) await repo.insertHoliday(calendar, h.date, h.name.trim());
+  const calendar = await inCalendarWrite(async () => {
+    const created = await repo.insertCalendar({ ...owner, name: input.name.trim() });
+    await insertHoursRevision(created, input.timezone, input.intervals, auth.user.id);
+    for (const h of input.holidays ?? []) await repo.insertHoliday(created, h.date, h.name.trim());
+    return created;
+  });
   return toDto(calendar);
 }
 
@@ -275,23 +282,16 @@ export async function createCalendar(auth: CalendarAuth, input: CreateBusinessCa
  * revision n+1 under the calendar row lock; open tickets keep theirs.
  */
 export async function updateCalendar(auth: CalendarAuth, calendarId: string, input: UpdateBusinessCalendarInput): Promise<BusinessCalendarDto & { revisionCreated: boolean }> {
-  let row = await loadForWrite(auth, calendarId);
-  if (input.name !== undefined && input.name.trim() !== row.name) {
-    try {
+  const current = await loadForWrite(auth, calendarId);
+  const { row, revisionCreated } = await inCalendarWrite(async () => {
+    let row = current;
+    if (input.name !== undefined && input.name.trim() !== row.name) {
       row = (await repo.updateCalendarRow(row.id, { name: input.name.trim() })) ?? row;
-    } catch (err) {
-      if (isPgUniqueViolation(err, 'business_calendars_partner_name_uq')) {
-        throw new BusinessCalendarError('A partner-wide calendar with this name already exists', 409, 'NAME_TAKEN');
-      }
-      throw err;
     }
-  }
-  let revisionCreated = false;
-  if (input.timezone !== undefined && input.intervals !== undefined) {
+    if (input.timezone === undefined || input.intervals === undefined) return { row, revisionCreated: false };
     await insertHoursRevision(row, input.timezone, input.intervals, auth.user.id);
-    row = (await repo.updateCalendarRow(row.id, {})) ?? row;
-    revisionCreated = true;
-  }
+    return { row: (await repo.updateCalendarRow(row.id, {})) ?? row, revisionCreated: true };
+  });
   return { ...(await toDto(row)), revisionCreated };
 }
 
@@ -302,10 +302,14 @@ export async function setPartnerDefault(auth: CalendarAuth, calendarId: string):
     throw new BusinessCalendarError('Only a partner-wide calendar can be the partner default', 409, 'NOT_PARTNER_WIDE');
   }
   if (row.archivedAt) throw new BusinessCalendarError('An archived calendar cannot be the partner default', 409, 'CALENDAR_ARCHIVED');
-  await repo.clearPartnerDefaultRows(row.partnerId, row.id);
+  const { partnerId } = row;
+  let updated: CalendarRow;
   try {
-    const updated = (await repo.updateCalendarRow(row.id, { isPartnerDefault: true })) ?? row;
-    return toDto(updated);
+    // Both writes or neither: a lost race must not leave the partner without a default.
+    updated = await withDbTransaction(async () => {
+      await repo.clearPartnerDefaultRows(partnerId, row.id);
+      return (await repo.updateCalendarRow(row.id, { isPartnerDefault: true })) ?? row;
+    });
   } catch (err) {
     // Two set-default requests for different calendars of one partner: the
     // loser hits business_calendars_partner_default_uq.
@@ -314,6 +318,7 @@ export async function setPartnerDefault(auth: CalendarAuth, calendarId: string):
     }
     throw err;
   }
+  return toDto(updated);
 }
 
 /** Back to 24×7 for every org that does not override. */
@@ -395,7 +400,7 @@ export async function addHoliday(
   const calendar = await loadForWrite(auth, calendarId);
   let holiday: repo.HolidayRow;
   try {
-    holiday = await repo.insertHoliday(calendar, input.date, input.name.trim());
+    holiday = await withDbTransaction(() => repo.insertHoliday(calendar, input.date, input.name.trim()));
   } catch (err) {
     if (isPgUniqueViolation(err, 'business_calendar_holidays_calendar_date_uq')) {
       throw new BusinessCalendarError('This calendar already has a holiday on that date', 409, 'HOLIDAY_EXISTS');

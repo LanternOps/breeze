@@ -402,6 +402,12 @@ describe('query_backups seed series', () => {
       expect(await read(all, foreign.seriesId)).toMatchObject({ error: 'Series not found' });
       expect(open).not.toHaveBeenCalled();
       expect(await read(all, seriesId)).toEqual({ data: outstanding, truncated: false });
+      const browse = () => callTool(backupHandlers().get('browse_snapshots')!, all, org.id, {deviceId});
+      expect((await browse()).snapshots).toHaveLength(1);
+      await db.update(backupSnapshots).set({metadata: {privateSeedCheckpoint: true}})
+        .where(eq(backupSnapshots.id, snapshot!.id));
+      expect((await browse()).snapshots).toEqual([]);
+      expect(await read(all, seriesId)).toMatchObject({error: expect.stringContaining('complete backup')});
       expect(open).toHaveBeenCalledTimes(1);
     } finally {
       open.mockRestore();

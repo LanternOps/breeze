@@ -73,6 +73,7 @@ const EXECUTION_SITES: Record<string, string> = {
 const QUICK_SUPPORT_SPECIFIC: Record<string, string> = {
   'services/quickSupportOrg.ts': 'the Quick Support org helpers themselves',
   'routes/remote/supportSessions.ts': 'Quick Support routes: matches a session to the caller\'s own partner\'s Quick Support org before revealing or replacing its code (#11836); never lists orgs',
+  'services/scriptRequesterAuthority.ts': 'access rule, not visibility: judges one requester on the one org their command already targets, giving a technician with selected orgs the Quick Support access computeAccessibleOrgIds gives a request; that access never covers the holding org, so the shared hidden-type list would be wrong here; lists no orgs',
   'services/timeSuggestionService.ts': 'attributes Quick Support session time to the customer org; a parked device never has a session',
   'services/orgArchive.ts': 'protected lifecycle: already refuses both types (NON_ARCHIVABLE_ORG_TYPES)',
   'services/orgMerge.ts': 'protected lifecycle: Quick Support merge refusal; the holding org is refused separately',
@@ -135,7 +136,7 @@ describe('contract: the holding org is hidden wherever Quick Support is', () => 
  * classified in EPHEMERAL_ONLY with a reason. The discovered-file count is
  * pinned, so a file cannot drop out of (or join) the scan unnoticed.
  */
-const EPHEMERAL_FILTER = /eq\(\s*devices\.isEphemeral,\s*false\s*\)|is_ephemeral\s*=\s*false|excludeEphemeralDevices\(/gi;
+const EPHEMERAL_FILTER = /eq\(\s*\w+\.isEphemeral,\s*false\s*\)|is_ephemeral\s*=\s*false|excludeEphemeralDevices\(/gi;
 const PAIRED_GUARD = /\b(?:notParkedDeviceCondition|notInHoldingOrgCondition|notHoldingOrgCondition|isParkedDevice|isUnassignedPoolOrgType|notHiddenOrgType|notInHiddenOrgCondition|isHiddenOrgType)\(|\bUNASSIGNED_POOL_ORG_TYPE\b/;
 const PAIR_WINDOW = 8;
 const DEVICE_FILES = [...FILES, ...walk(join(SRC, 'jobs')).map(rel)];
@@ -251,8 +252,10 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 98 → 99 (#8959 W3a): services/softwareRemoval/scope.ts, the removal
  * targets (notParkedDeviceCondition() beside the filter; a parkedFanoutModules
  * entry).
+ * 99 → 100: routes/security/fleetScans.ts, the scans of all devices
+ * (notParkedDeviceCondition() beside the filter).
  */
-const EPHEMERAL_DISCOVERED_FILES = 99;
+const EPHEMERAL_DISCOVERED_FILES = 100;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

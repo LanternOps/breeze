@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../../stores/auth';
 import { asList } from '@/lib/asList';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../../shared/states';
 import type { Collection } from './types';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -66,10 +67,16 @@ export function useAssetMonitoring(assetId: string) {
   const [thresholdsError, setThresholdsError] = useState(false);
   const [templateError, setTemplateError] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The same failure as `error`, for the shared state parts; null for an ended session.
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  // The asset read answered: only then does `collection` say what is (not) collected.
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setLoadError(null);
+    setLoaded(false);
     setChecksError(false);
     setThresholdsError(false);
     setTemplateError(false);
@@ -83,8 +90,19 @@ export function useAssetMonitoring(assetId: string) {
 
     // The asset call is the only one whose failure means the tab has nothing
     // to say — the other three each own a single panel.
-    if (assetResult.status !== 'fulfilled' || !assetResult.value.ok) {
+    const assetBody = assetResult.status === 'fulfilled'
+      ? (await readJson(assetResult.value)) as {
+          collection?: Collection | null;
+          snmpDevice?: SnmpDeviceSummary | null;
+        } | null
+      : null;
+    if (assetResult.status !== 'fulfilled' || !assetResult.value.ok || !assetBody) {
       setError(stableT('networkDeviceDetailPage.errors.monitoringLoad'));
+      setLoadError(assetResult.status !== 'fulfilled'
+        ? loadErrorFromThrown(assetResult.reason)
+        : assetResult.value.ok
+          ? { kind: 'error', retryable: true }
+          : loadErrorFromStatus(assetResult.value.status, assetBody));
       setCollection(null);
       setSnmpDevice(null);
       setTemplateName(null);
@@ -94,15 +112,11 @@ export function useAssetMonitoring(assetId: string) {
       return;
     }
 
-    const assetBody = (await readJson(assetResult.value)) as {
-      collection?: Collection | null;
-      snmpDevice?: SnmpDeviceSummary | null;
-    } | null;
     // A pre-W01 API has no `collection`; null means "we don't know", which the
     // cards render as such. Never substitute an empty Collection — that would
     // read as "a template with no OIDs".
-    const nextCollection = assetBody?.collection ?? null;
-    const nextDevice = assetBody?.snmpDevice ?? null;
+    const nextCollection = assetBody.collection ?? null;
+    const nextDevice = assetBody.snmpDevice ?? null;
     setCollection(nextCollection);
     setSnmpDevice(nextDevice);
 
@@ -136,6 +150,7 @@ export function useAssetMonitoring(assetId: string) {
       setTemplateName(null);
     }
 
+    setLoaded(true);
     setLoading(false);
   }, [assetId, stableT]);
 
@@ -143,5 +158,5 @@ export function useAssetMonitoring(assetId: string) {
     void load();
   }, [load]);
 
-  return { collection, snmpDevice, templateName, checks, thresholds, checksError, thresholdsError, templateError, loading, error, reload: load };
+  return { collection, snmpDevice, templateName, checks, thresholds, checksError, thresholdsError, templateError, loading, loaded, error, loadError, reload: load };
 }

@@ -85,13 +85,13 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/devices/DeviceActions.tsx:767`; Refresh at `:1365-1377`. The phone sheet shows the reason as text at `:1033`, verified in code.
 - Cost: C. Size: M.
-- Fix: `ActionMenu`, which shows the reason as text. Filed: . Fixed: .
+- Fix: `ActionMenu`, which shows the reason as text. Filed: . Fixed: #14902.
 
 ### F5. The More menu and the phone sheet are built by hand beside `ActionMenu`.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/devices/DeviceActions.tsx:1343-1362` and `:1102-1112`, with its own `fixed inset-0` backdrop at `:1104`, verified in code.
 - Cost: C. Size: M.
-- Fix: `ActionMenu` for both widths. Filed: . Fixed: .
+- Fix: `ActionMenu` for both widths. Filed: . Fixed: #14902.
 
 ### F6. When the record does not load, the only way on is Go back: there is no Retry, and no access reads the same as a server fault.
 - Rule: 15. Mark: Partial.
@@ -115,13 +115,13 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/DeviceSecurityStatus.tsx:142-150` returns before the error is drawn at `:198-202`; the read fails at `:82-86`, verified in code.
 - Cost: A. Size: S.
-- Fix: the shared error state with Retry. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the panel says that the security status could not be loaded, with Retry; "no data" is said only after a read that worked.
 
 ### F10. Vulnerabilities, OneDrive, Peripherals and the recovery keys show a load error without Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:371-377`; `components/devices/DeviceOneDriveTab.tsx:96-105`; `components/devices/DevicePeripheralsTab.tsx:139-143`; `components/security/RecoveryKeysPanel.tsx:244-246`, verified in code.
 - Cost: B. Size: S.
-- Fix: the shared error state with Retry. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: each of the four says what could not be loaded, with Retry, and the fixed English load, wait and empty texts of OneDrive are translated. Left: a refused OneDrive read still reads as a fault, because its API client drops the status.
 
 ### F11. The Alerts, Tickets and Scripts tabs stop at the newest 50 rows and do not say so.
 - Rule: 13. Mark: Partial.
@@ -229,4 +229,4 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/backup/DeviceBackupTab.tsx:648-652` with `:606-607` and `:766-771`; `components/devices/DevicePeripheralsTab.tsx:139-143` with `:152` and `:186-189`; `components/devices/DevicePlaybookHistory.tsx:253-274`, verified in code.
 - Cost: B. Size: S.
-- Fix: the shared error state in place of the content while the read has failed. Filed: . Fixed: .
+- Fix: the shared error state in place of the content while the read has failed. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: each read says its own failure with Retry, its numbers read "Unknown", its empty text is not drawn, and Run backup says that the status is unknown.

@@ -247,6 +247,16 @@ describe('sla routes', () => {
     });
   });
 
+  it('says whether the caller may change SLA rules', async () => {
+    const read = async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      return (await app.request('/backup/sla/configs', { headers: { Authorization: 'Bearer token' } })).json();
+    };
+    expect((await read()).canWrite).toBe(true);
+    authState = { ...authState, allowedSiteIds: [SITE_A] };
+    expect((await read()).canWrite).toBe(false);
+  });
+
   it('skips the group lookup for a site-restricted reader when no config targets a group', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     selectMock

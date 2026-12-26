@@ -306,6 +306,8 @@
         "detail_one": "{{count}} achado aberto classificado como crítico",
         "detail_other": "{{count}} achados abertos classificados como críticos"
       },
+      "label": "Totais de vulnerabilidades",
+      "loadFailed": "Não foi possível carregar os totais de vulnerabilidades.",
       "kev": {
         "label": "Exposição KEV",
         "detail": "{{count}} CVEs exploradas conhecidas · {{deviceText}}",

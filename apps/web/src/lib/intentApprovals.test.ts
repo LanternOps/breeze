@@ -28,6 +28,7 @@ vi.mock('../components/shared/Toast', () => ({
 import {
   __resetStepUpGrantCacheForTests,
   CeremonyError,
+  closedRequestKind,
   decideIntentApproval,
   decideIntentApprovalBatch,
   decisionCodeErrorKind,
@@ -423,9 +424,39 @@ describe('decideIntentApproval server rejections', () => {
     expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [409, { error: 'Already expired', finalStatus: 'expired' }, 'This request was already decided, or it has expired.'],
+    [404, { error: 'Not found' }, 'This request is no longer waiting for your decision.'],
+  ])('approve: a challenge answered %i for a closed request says so and never reports a failed verification', async (status, refusal, message) => {
+    getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError(refusal.error, status, refusal.error, undefined, undefined, refusal),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(status);
+    expect((rejection as ActionError).body).toEqual(refusal);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0][0]).toEqual({ type: 'error', message });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('a decision answered 409 for a request someone else decided is toasted as already decided, not as the raw token', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Already expired', finalStatus: 'expired' }), { status: 409 }),
+    );
+    await decideIntentApproval('ap-1', 'deny').catch(() => undefined);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls[0][0]).toMatchObject({ message: 'This request was already decided, or it has expired.' });
+  });
+
+  it('a digest_mismatch 409 is not reported as already decided', () => {
+    expect(closedRequestKind({ error: 'digest_mismatch' })).toBeNull();
+    expect(closedRequestKind({ error: 'diagnostic_access_device_moved', finalStatus: 'expired' })).toBeNull();
+  });
+
   it('approve: any other refused challenge is still a CeremonyError', async () => {
     getApprovalAssertion.mockRejectedValue(
-      new AssertionChallengeError('Not found', 404, 'Not found', undefined, undefined, { error: 'Not found' }),
+      new AssertionChallengeError('boom', 500, 'boom', undefined, undefined, { error: 'boom' }),
     );
     const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
     expect(rejection).toBeInstanceOf(CeremonyError);

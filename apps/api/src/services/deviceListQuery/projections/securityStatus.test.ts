@@ -114,7 +114,7 @@ describe('the securityStatus projection', () => {
       localAccounts: null, adminAccounts: null,
     });
     expect(Object.keys(securityStatusProjection.empty!).sort()).toEqual(Object.keys(securityStatusProjection.select).sort());
-    const { checks } = parsePasswordPolicySummary(null);
+    const { checks } = parsePasswordPolicySummary(null, 'windows');
     expect(THRESHOLD_CHECKS.map(({ rule, key, required }) => ({ rule, key, required })))
       .toEqual(checks.map(({ rule, key, required }) => ({ rule, key, required })));
     expect(PROVIDER_IDS).toEqual(Object.keys(providerCatalog));
@@ -136,8 +136,8 @@ describe('the securityStatus projection', () => {
   });
 });
 
-/** The fields whose value is read from a report's JSON lists. */
-const LIST_FIELDS = ['securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
+/** The fields whose value is read from a report's JSON. */
+const LIST_FIELDS = ['securityStatus.encryptionStatus', 'securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
 
 describe('securityStatus filter fields', () => {
   it('every field is device-reported, reported included', () => {
@@ -154,7 +154,6 @@ describe('securityStatus filter fields', () => {
       ['securityStatus.firewallEnabled', 'isNull', undefined], ['securityStatus.firewallEnabled', 'isNotNull', undefined],
       ['securityStatus.provider', 'equals', 'other'], ['securityStatus.provider', 'notIn', ['sophos']],
       ['securityStatus.threatsDetected', 'lessThan', 1], ['securityStatus.threatsDetected', 'greaterThan', 0],
-      ['securityStatus.encryptionStatus', 'equals', 'unencrypted'], ['securityStatus.encryptionStatus', 'notEquals', 'encrypted'],
       ['securityStatus.status', 'equals', 'offline'], ['securityStatus.status', 'notIn', ['protected']],
       ['securityStatus.riskLevel', 'equals', 'medium'],
     ] as Array<[string, string, unknown]>) {
@@ -175,7 +174,7 @@ describe('securityStatus filter fields', () => {
     expect(compile('securityStatus.reported', 'notEquals', true)).toBe(`NOT ${row}`);
   });
 
-  it('the fields read from a report\'s JSON lists share one read per device', () => {
+  it('the fields read from a report\'s JSON share one read per device', () => {
     expect(Object.entries(fields).filter(([, f]) => f.sharedRead).map(([name]) => name).sort()).toEqual([...LIST_FIELDS].sort());
     for (const [field, operator, value] of FILTERS.filter(([name]) => LIST_FIELDS.includes(name))) {
       const leaf = compile(field, operator, value);
@@ -208,13 +207,16 @@ describe('securityStatus filter fields', () => {
       // ...and nothing else is walked.
       const walks = text.match(/jsonb_array_elements\((jsonb_path_query_array|\w+\.\w+)/g) ?? [];
       expect(walks).toHaveLength(text.match(/jsonb_array_elements\(/g)!.length);
-      for (const walk of walks) expect(walk).toMatch(/\((jsonb_path_query_array|[br]\.json_(volumes|checks))$/);
+      for (const walk of walks) expect(walk).toMatch(/\((jsonb_path_query_array|[brs]\.json_(volumes|checks))$/);
     }
   });
 
-  it('names each JSON column of a report once, below two levels the planner keeps apart', () => {
+  it('names each JSON column of a report once (the encryption details in two CASEs that never both hold), below two levels the planner keeps apart', () => {
     for (const text of jsonReads()) {
-      for (const column of ['encryption_details', 'password_policy_summary', 'local_admin_summary']) {
+      const details = [...text.matchAll(/ (=|<>) 'unknown' THEN (\w+)\.encryption_details \|\| '\{\}'::jsonb END\) AS json_encryption_(unread|read)\b/g)];
+      expect(details.map((match) => [match[1], match[3]])).toEqual([['=', 'unread'], ['<>', 'read']]);
+      expect(text.match(/\bencryption_details\b/g)).toHaveLength(2);
+      for (const column of ['password_policy_summary', 'local_admin_summary']) {
         expect(text.match(new RegExp(`\\b${column}\\b`, 'g')), column).toHaveLength(1);
         expect(text).toMatch(new RegExp(`\\b${column} \\|\\| '\\{\\}'::jsonb AS json_`));
       }
@@ -236,7 +238,7 @@ describe('securityStatus filter fields', () => {
     const refusals: Array<[string, string, unknown]> = [
       ['securityStatus.status', 'equals', 'healthy'], ['securityStatus.status', 'in', []], ['securityStatus.status', 'in', ['offline', 'x']],
       ['securityStatus.status', 'contains', 'off'], ['securityStatus.riskLevel', 'equals', null], ['securityStatus.provider', 'equals', 'acme'],
-      ['securityStatus.encryptionStatus', 'equals', 'unknown'], ['securityStatus.encryptionMethod', 'equals', ''],
+      ['securityStatus.encryptionStatus', 'equals', 'not_reported'], ['securityStatus.encryptionMethod', 'equals', ''],
       ['securityStatus.encryptionMethod', 'equals', 'x'.repeat(101)], ['securityStatus.firewallEnabled', 'equals', 'true'],
       ['securityStatus.firewallEnabled', 'in', [true]], ['securityStatus.recoveryKeyEscrowed', 'isNull', undefined],
       ['securityStatus.passwordPolicyCompliant', 'equals', 1], ['securityStatus.threatsDetected', 'greaterThan', -1],

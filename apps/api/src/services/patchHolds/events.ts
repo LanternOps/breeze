@@ -25,6 +25,8 @@ export type VersionHoldEvent = {
   origin: 'auto' | 'manual';
   reasonCode: HoldReasonCode;
   expiresAt: Date | null;
+  /** The one org the hold applies to; null for every org under the partner. */
+  limitedToOrgId: string | null;
   /** The user who held or released the version; null for an automatic hold. */
   actorUserId: string | null;
 };
@@ -47,6 +49,7 @@ export async function publishVersionHoldEvent(kind: VersionHoldEventKind, event:
       origin: event.origin,
       reasonCode: event.reasonCode,
       expiresAt: event.expiresAt ? event.expiresAt.toISOString() : null,
+      limitedToOrgId: event.limitedToOrgId,
       actorUserId: event.actorUserId,
     }, SOURCE, {
       priority: kind === 'held' ? 'high' : 'normal',

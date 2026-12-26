@@ -37,6 +37,9 @@ const (
 // outside it and keep an unknown date.
 const maxWUAHistoryEntries = 1000
 
+// maxWUASearchWarnings bounds how many warnings of one search are read.
+const maxWUASearchWarnings = 20
+
 // WindowsUpdateProvider integrates with Windows Update.
 type WindowsUpdateProvider struct {
 	cfg *config.Config
@@ -81,18 +84,20 @@ func (w *WindowsUpdateProvider) Name() string {
 	return "Windows Update"
 }
 
-// Scan returns available Windows Updates.
+// Scan returns available Windows Updates. A search that WUA did not confirm as
+// complete returns what it found with a *ScanDegradedError
+// (wuaSearchResult.pending).
 func (w *WindowsUpdateProvider) Scan() ([]AvailablePatch, error) {
-	var patches []AvailablePatch
-	return patches, w.withSession(func(session *ole.IDispatch) error {
-		updates, err := w.searchUpdates(session, "IsInstalled=0", false)
-		if err != nil {
-			return err
-		}
-
-		patches = updates
-		return nil
+	var found wuaSearchResult
+	err := w.withSession(func(session *ole.IDispatch) error {
+		var err error
+		found, err = w.searchUpdates(session, "IsInstalled=0", false)
+		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return found.pending()
 }
 
 // Without this the manager would silently fall back to calling the #4609
@@ -263,6 +268,17 @@ func (w *WindowsUpdateProvider) SearchDriverUpdates(ctx context.Context) ([]Driv
 		}
 		defer result.Release()
 
+		// A search that failed says nothing about the machine. One that succeeded
+		// with errors keeps its result, as before: one broken update service must
+		// not stop a vendor lane.
+		end := w.readSearchEnd(result)
+		if err := end.failed(); err != nil {
+			return fmt.Errorf("driver search failed: %w", err)
+		}
+		if problem := end.problem(); problem != "" {
+			log.Info("WUA driver search may be incomplete", "reason", problem)
+		}
+
 		updatesVar, err := oleutil.GetProperty(result, "Updates")
 		if err != nil {
 			return fmt.Errorf("updates collection failed: %w", err)
@@ -393,21 +409,26 @@ func (w *WindowsUpdateProvider) GetInstalled() ([]InstalledPatch, error) {
 // never reported on either pass, and drivers are not reported while
 // PatchExcludeDrivers is set. Those are left out of every run alike, so a
 // complete run sweeps an installed driver row only after an operator turns
-// driver reporting off. An update WUA returned that could not be read is
-// dropped while still installed, so a run with any such update is not
-// complete. The install-date read below never affects completeness.
+// driver reporting off. A search that WUA did not confirm as complete can miss
+// installed updates, and an update WUA returned that could not be read is
+// dropped while still installed, so such a run is not complete. The
+// install-date read below never affects completeness.
 func (w *WindowsUpdateProvider) GetInstalledWithCompleteness() ([]InstalledPatch, bool, error) {
 	var patches []InstalledPatch
 	complete := false
 	err := w.withSession(func(session *ole.IDispatch) error {
-		updates, parseErrors, err := w.searchUpdatesCounted(session, "IsInstalled=1", true)
+		found, err := w.searchUpdates(session, "IsInstalled=1", true)
 		if err != nil {
 			return err
 		}
-		complete = parseErrors == 0
+		updates, problem, err := found.installed()
+		if err != nil {
+			return err
+		}
+		complete = problem == ""
 		if !complete {
-			log.Info("WUA installed search had unreadable updates; installed list not reported as complete",
-				"parseErrors", parseErrors)
+			log.Info("WUA installed search may be incomplete; installed list not reported as complete",
+				"reason", problem)
 		}
 
 		for _, update := range updates {
@@ -603,22 +624,18 @@ func (w *WindowsUpdateProvider) withSession(action func(session *ole.IDispatch) 
 // (IsInstalled=1): the ring's feature-update policy filters what is OFFERED,
 // never what is already installed, so an installed feature release stays in
 // the inventory under every policy.
-func (w *WindowsUpdateProvider) searchUpdates(session *ole.IDispatch, criteria string, installed bool) ([]AvailablePatch, error) {
-	patches, _, err := w.searchUpdatesCounted(session, criteria, installed)
-	return patches, err
-}
-
-// searchUpdatesCounted is searchUpdates that also returns how many updates WUA
-// returned but could not be read (and so are missing from the list).
-func (w *WindowsUpdateProvider) searchUpdatesCounted(session *ole.IDispatch, criteria string, installed bool) ([]AvailablePatch, int, error) {
+//
+// The error is a search that could not be run or read. What a finished search
+// proves is up to the caller, through the wuaSearchResult.
+func (w *WindowsUpdateProvider) searchUpdates(session *ole.IDispatch, criteria string, installed bool) (wuaSearchResult, error) {
 	searcherVar, err := oleutil.CallMethod(session, "CreateUpdateSearcher")
 	if err != nil {
-		return nil, 0, fmt.Errorf("create searcher failed: %w", err)
+		return wuaSearchResult{}, fmt.Errorf("create searcher failed: %w", err)
 	}
 
 	searcher := searcherVar.ToIDispatch()
 	if searcher == nil {
-		return nil, 0, fmt.Errorf("create searcher failed: nil searcher")
+		return wuaSearchResult{}, fmt.Errorf("create searcher failed: nil searcher")
 	}
 	defer searcher.Release()
 
@@ -628,29 +645,30 @@ func (w *WindowsUpdateProvider) searchUpdatesCounted(session *ole.IDispatch, cri
 	})
 	searchDuration := time.Since(searchStart)
 	if err != nil {
-		return nil, 0, fmt.Errorf("search failed (took %s): %w", searchDuration, err)
+		return wuaSearchResult{}, fmt.Errorf("search failed (took %s): %w", searchDuration, err)
 	}
 
 	result := resultVar.ToIDispatch()
 	if result == nil {
-		return nil, 0, fmt.Errorf("search failed: nil result")
+		return wuaSearchResult{}, fmt.Errorf("search failed: nil result")
 	}
 	defer result.Release()
+	end := w.readSearchEnd(result)
 
 	updatesVar, err := oleutil.GetProperty(result, "Updates")
 	if err != nil {
-		return nil, 0, fmt.Errorf("updates collection failed: %w", err)
+		return wuaSearchResult{}, fmt.Errorf("updates collection failed: %w", err)
 	}
 
 	updates := updatesVar.ToIDispatch()
 	if updates == nil {
-		return nil, 0, fmt.Errorf("updates collection missing")
+		return wuaSearchResult{}, fmt.Errorf("updates collection missing")
 	}
 	defer updates.Release()
 
 	countVar, err := oleutil.GetProperty(updates, "Count")
 	if err != nil {
-		return nil, 0, fmt.Errorf("updates count failed: %w", err)
+		return wuaSearchResult{}, fmt.Errorf("updates count failed: %w", err)
 	}
 	defer countVar.Clear()
 
@@ -686,8 +704,52 @@ func (w *WindowsUpdateProvider) searchUpdatesCounted(session *ole.IDispatch, cri
 		patches = append(patches, patch)
 	}
 
-	log.Info("WUA search done", "criteria", criteria, "raw", count, "returned", len(patches), "excluded", excluded, "parseErrors", parseErrors, "duration", searchDuration.String())
-	return patches, parseErrors, nil
+	log.Info("WUA search done", "criteria", criteria, "raw", count, "returned", len(patches), "excluded", excluded, "parseErrors", parseErrors, "resultCode", end.code, "duration", searchDuration.String())
+	return wuaSearchResult{patches: patches, unreadable: parseErrors, end: end}, nil
+}
+
+// readSearchEnd reads how a search ended from its ISearchResult.
+func (w *WindowsUpdateProvider) readSearchEnd(result *ole.IDispatch) wuaSearchEnd {
+	return readWUASearchEnd(
+		func(property string) (int, error) { return w.getIntProperty(result, property) },
+		func() []int { return w.searchWarnings(result) },
+	)
+}
+
+// searchWarnings reads the HRESULTs of ISearchResult.Warnings. They only explain
+// a search that did not succeed, so what cannot be read is left out.
+func (w *WindowsUpdateProvider) searchWarnings(result *ole.IDispatch) []int {
+	warningsVar, err := oleutil.GetProperty(result, "Warnings")
+	if err != nil {
+		return nil
+	}
+	warnings := warningsVar.ToIDispatch()
+	if warnings == nil {
+		return nil
+	}
+	defer warnings.Release()
+
+	count, err := w.getIntProperty(warnings, "Count")
+	if err != nil {
+		return nil
+	}
+	var hresults []int
+	for i := range min(count, maxWUASearchWarnings) {
+		itemVar, err := getCollectionItem(warnings, i)
+		if err != nil {
+			continue
+		}
+		item := itemVar.ToIDispatch()
+		if item == nil {
+			continue
+		}
+		hresult, err := w.getIntProperty(item, "HResult")
+		item.Release()
+		if err == nil {
+			hresults = append(hresults, hresult)
+		}
+	}
+	return hresults
 }
 
 func (w *WindowsUpdateProvider) updateToPatch(update *ole.IDispatch) (AvailablePatch, error) {
@@ -942,6 +1004,16 @@ func (w *WindowsUpdateProvider) findUpdate(session *ole.IDispatch, criteria, pat
 		update.Release()
 	}
 
+	// Only a miss asks how the search ended: an update that is in the list is
+	// used whatever the code. A failed search is a search failure, not "no longer
+	// offered". A search that succeeded with errors keeps the outcome it had.
+	end := w.readSearchEnd(result)
+	if err := end.failed(); err != nil {
+		return nil, fmt.Errorf("search failed: %w", err)
+	}
+	if problem := end.problem(); problem != "" {
+		log.Info("update not found by a WUA search that may be incomplete", "patchId", patchID, "criteria", criteria, "reason", problem)
+	}
 	return nil, updateNotFoundError(patchID, unreadable, count)
 }
 

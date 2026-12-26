@@ -3,9 +3,10 @@ import { ArrowLeft, FileText } from 'lucide-react';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
-import { exportReport, getBrowserTimezone } from './reportExport';
+import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 
 type ReportData = {
   type: ReportType;
@@ -68,8 +69,16 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     if (!previewData) return;
 
     try {
-      const rows = (previewData.data as { rows?: unknown[] })?.rows ?? [];
-      await exportReport(rows, { format, reportType: previewData.type, timezone: effectiveTimezone });
+      const data = previewData.data as { rows?: unknown[]; deviceGroups?: ReportDeviceGroups } | undefined;
+      const saved = await exportReport(data?.rows ?? [], {
+        format,
+        reportType: previewData.type,
+        timezone: effectiveTimezone,
+        deviceGroups: data?.deviceGroups,
+      });
+      if (format === 'pdf' && saved === 'csv') {
+        showToast({ type: 'info', message: t('reports.reportsList.notes.pdfTooLarge') });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.exportFailed'));
     }

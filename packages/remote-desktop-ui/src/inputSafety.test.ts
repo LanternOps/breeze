@@ -15,7 +15,9 @@ import {
   shortcutLabel,
   isPasteChord,
   modifiersReleasedByKeyPress,
+  keysDownForRouting,
 } from './inputSafety';
+import { ENGLISH } from './strings/types';
 
 describe('detectViewerOs', () => {
   it.each([
@@ -253,8 +255,8 @@ describe('viewerShortcut', () => {
   });
 
   it('labels the prefix for the viewer OS', () => {
-    expect(shortcutLabel('V', 'windows')).toBe('Ctrl+Alt+Shift+V');
-    expect(shortcutLabel('F', 'macos')).toBe('⌃⌥⌘F');
+    expect(shortcutLabel('V', 'windows', ENGLISH)).toBe('Ctrl+Alt+Shift+V');
+    expect(shortcutLabel('F', 'macos', ENGLISH)).toBe('⌃⌥⌘F');
   });
 });
 
@@ -297,5 +299,15 @@ describe('modifiersReleasedByKeyPress (#9595)', () => {
 
   it('an agent that predates it pressed and released every chord modifier', () => {
     expect(modifiersReleasedByKeyPress(['ctrl', 'shift'], false)).toEqual(['ctrl', 'shift']);
+  });
+});
+
+describe('keysDownForRouting (#15001)', () => {
+  it('leaves out a modifier that a key_press may have released, and only that', () => {
+    const owed = new Set(['shift', 'ctrl']);
+    expect(keysDownForRouting(owed, new Set(['shift']))).toEqual(new Set(['ctrl']));
+    expect(keysDownForRouting(owed, new Set())).toEqual(owed);
+    // The key_up stays owed.
+    expect(owed.has('shift')).toBe(true);
   });
 });

@@ -20,6 +20,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
+
 const { uninstallTargets } = vi.hoisted(() => ({ uninstallTargets: [] as Array<{ policyId: string; deviceId: string }> }));
 vi.mock('../../jobs/softwareRemediationWorker', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/softwareRemediationWorker')>()),
@@ -53,11 +57,13 @@ import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
+import { keepRemovingTitles, stopRemovingTitles } from '../../services/softwareKeepRemoving';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
 import type { AuthContext } from '../../middleware/auth';
 import { createDevice, createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
@@ -78,11 +84,11 @@ function app(): Hono {
 }
 
 async function call(env: TestEnvironment, path: string, body: unknown, query = ''): Promise<Response> {
-  return app().request(`/software-inventory${path}${query}`, {
+  return afterPushes(app().request(`/software-inventory${path}${query}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }));
 }
 
 async function seedOrgEnv() {
@@ -218,6 +224,63 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
     const after = await defaultList(f.orgId, 'Default Blocklist');
     expect(after!.enforceMode).toBe(false);
     expect(rulesOf(after).map((rule) => rule.name)).toEqual(['Something Else']);
+  });
+
+  it('refuses while enforcement is off and other titles are flagged: they would start being removed too', async () => {
+    const f = await seedOrgEnv();
+    expect((await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: 'Paused App', vendor: 'Example' }] })).status).toBe(200);
+    const list = await defaultList(f.orgId, 'Default Blocklist');
+    // Enforce switched off in the policy editor: the flag stays, nothing is removed.
+    await getTestDb().update(softwarePolicies).set({ enforceMode: false }).where(eq(softwarePolicies.id, list!.id));
+
+    for (const path of ['/keep-removing', '/remove']) {
+      const res = await call(f.env, path, path === '/remove'
+        ? { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.deviceId], keepRemoving: true }
+        : { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
+      expect(res.status, path).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'KEEP_REMOVING_WOULD_ARM_LIST', titles: [{ name: 'Paused App', vendor: 'Example' }] });
+    }
+    const after = await defaultList(f.orgId, 'Default Blocklist');
+    expect(after!.enforceMode).toBe(false);
+    expect(rulesOf(after).map((rule) => rule.name)).toEqual(['Paused App']);
+    expect(await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, f.deviceId))).toEqual([]);
+
+    // The paused title itself is what the person asks for: nothing else starts.
+    const own = await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: 'Paused App', vendor: 'Example' }] });
+    expect(own.status, await own.clone().text()).toBe(200);
+    expect((await defaultList(f.orgId, 'Default Blocklist'))!.enforceMode).toBe(true);
+    // With enforcement on, another title only adds itself.
+    expect((await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] })).status).toBe(200);
+  });
+
+  it('for the assistant, refuses a default configuration policy that carries other settings, and writes nothing', async () => {
+    const f = await seedOrgEnv();
+    const [config] = await getTestDb().insert(configurationPolicies)
+      .values({ orgId: f.orgId, name: 'Default Blocklist Config', status: 'active' }).returning();
+    await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: config!.id, featureType: 'maintenance' });
+    const keep = (actor: 'user' | 'ai') => asSystem(() => keepRemovingTitles({
+      auth: { scope: 'organization', orgId: f.orgId, user: f.env.user, token: { mfa: true } } as unknown as AuthContext,
+      orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }], actorUserId: f.env.user.id, actor, audit: () => undefined,
+    }));
+    expect(await keep('ai')).toMatchObject({ ok: false, status: 409 });
+    expect(await defaultList(f.orgId, 'Default Blocklist')).toBeNull();
+    expect(await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id))).toEqual([]);
+    // A person may: the policy is theirs to put into effect.
+    expect(await keep('user')).toMatchObject({ ok: true });
+    const actors = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return [...new Set((await getTestDb().select({ actor: softwarePolicyAudit.actor }).from(softwarePolicyAudit)).map((row) => row.actor))].sort();
+    };
+    expect(await actors()).toEqual(['user']);
+    // Assigned now: nothing else comes into effect, and what the assistant does is recorded as its own.
+    await getTestDb().delete(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.featureType, 'maintenance'));
+    expect(await keep('ai')).toMatchObject({ ok: true });
+    const stopped = await asSystem(() => stopRemovingTitles({
+      auth: { scope: 'organization', orgId: f.orgId, user: f.env.user, token: { mfa: true } } as unknown as AuthContext,
+      orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }], actorUserId: f.env.user.id, actor: 'ai', audit: () => undefined,
+    }));
+    expect(stopped).toMatchObject({ ok: true });
+    expect(await actors()).toEqual(['ai', 'user']);
   });
 
   it('a role without devices.execute is refused (real RBAC)', async () => {

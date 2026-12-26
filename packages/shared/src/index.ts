@@ -12,6 +12,7 @@ export * from './validators';
 export * from './utils';
 export * from './m365';
 export * from './reportTypes';
+export * from './reportLimits';
 export * from './types/remediationTrigger';
 export * from './validators/remediationTrigger';
 export * from './trustCenter';

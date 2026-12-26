@@ -25,6 +25,8 @@ export interface AlertTicketingConnectionRow {
   alertTicketing: unknown;
   alertTicketingRev: number;
   alertTicketingPausedReason: 'auth' | null;
+  /** Holds `status: 'paused'` while somebody has paused the connection. */
+  settings: unknown;
 }
 
 /**
@@ -103,6 +105,11 @@ export function psaInstanceKey(provider: string, credentials: Record<string, unk
   return hmacFingerprint(`psa-instance\n${provider}\n${host}\n${companyId}`);
 }
 
+/** Pause on the PSA page (`POST /psa/connections/:id/status`): no new alert tickets until Resume. */
+function isConnectionPaused(settings: unknown): boolean {
+  return !!settings && typeof settings === 'object' && (settings as Record<string, unknown>).status === 'paused';
+}
+
 export function resolveAlertTicketingConfig(
   connection: AlertTicketingConnectionRow,
   partner: AlertTicketingPartnerBinding,
@@ -133,6 +140,7 @@ export function resolveAlertTicketingConfig(
   }
   if (configInvalid) return inactive('invalid_config');
   if (!config || !config.enabled) return inactive('disabled');
+  if (isConnectionPaused(connection.settings)) return inactive('connection_paused');
   if (connection.alertTicketingPausedReason !== null) return inactive('paused');
   if (!credentials.usable) return inactive('credentials_unusable');
   if (instanceKey === null || config.companyLinksConfirmedFor !== instanceKey) {

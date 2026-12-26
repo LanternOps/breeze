@@ -32,6 +32,8 @@ Before you can back up VMs, Breeze needs to discover what's running on your Hype
   Discovery is not automatic. A profile protects every VM on an assigned host, but only against the **discovered** inventory — scheduled runs don't query the host themselves. Run **Discover VMs** again after creating a new VM, or it won't be backed up until you do.
 </Aside>
 
+The state and the checkpoints in the table are from the last discovery, and each row says when that was. After you start, stop or checkpoint a VM from this page, Breeze asks the host again and updates the row. If the host cannot be asked, the page says that it still shows the state from before the action. If no answer to an action comes back, the row says that it is not known whether it ran. The same action then stays off until a new discovery shows its effect: the state the action leads to, a new checkpoint with that name, or the deleted checkpoint gone. A discovery cannot show that a checkpoint was applied, nor that the last checkpoint of a machine was deleted. In every other case, confirm that you want to run the action again; the question says what a second run does. Breeze remembers this for each organization until you sign out or close the browser tab, also while you are on another page.
+
 The VM list shows:
 
 | Column | Description |
@@ -60,6 +62,10 @@ Use the search box and state filter to find specific VMs. There's no VM pick-lis
 </Steps>
 
 The backup job appears in the Recent Jobs feed on the Overview tab.
+
+**How long it may take.** A backup can run for up to 24 hours, whether you start it by hand or a policy does, on its schedule or with **Run now**. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**. A backup that waits for another one on the same device keeps waiting until the time in which its result can be recorded runs out, 7 days after it was sent to the device; its 24 hours to run are counted from its own start. The job is marked failed earlier if the device goes offline or stops reporting.
+
+**A result that arrives late.** If a successful result still arrives after the job was marked failed for one of these reasons, it is recorded as a restore point, unless you cancelled the job. This is possible for 7 days after the backup was sent to the device. For a backup that a policy started, the result must also arrive within 24 hours of the last sign of life Breeze recorded for the running job. On a destination that uses a storage session, the upload must have finished before the job was marked failed, because the session ends with the job. The session also lasts at most 24 hours from when the backup was sent, including any time the backup waited for another one, so on such a destination a backup that waited longer than that cannot be stored.
 
 ### Scheduled Backup
 

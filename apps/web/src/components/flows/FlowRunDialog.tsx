@@ -8,6 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { startFlowRun } from './api';
+import { FlowTargetCount } from './FlowTargetCount';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SELECTABLE_ORG_STATUSES = new Set(['active', 'trial']);
@@ -147,6 +148,9 @@ export function FlowRunDialog({
             {errors.org && <p className="text-xs text-destructive" data-testid="flow-run-error-org">{errors.org}</p>}
           </div>
         )}
+
+        {/* A manual run is for one organization, also of a flow that belongs to all of them. */}
+        {(partnerWide ? orgId : flow.orgId) && <FlowTargetCount flow={flow} orgId={(partnerWide ? orgId : flow.orgId) ?? undefined} />}
 
         {inputs.length > 0 && (
           <section className="space-y-3">

@@ -6,6 +6,7 @@ import {
   sendPasteText,
   type PasteTextDeps,
 } from './pasteText';
+import { ENGLISH } from './strings/types';
 
 function makeDeps(overrides: Partial<PasteTextDeps> = {}): {
   deps: PasteTextDeps;
@@ -176,7 +177,7 @@ describe('sendPasteText — key-synthesis fallback', () => {
 
 describe('pasteFailureMessage', () => {
   it('explains an unavailable remote input path', () => {
-    const msg = pasteFailureMessage({ reason: 'input_unavailable' });
+    const msg = pasteFailureMessage({ reason: 'input_unavailable' }, ENGLISH);
     expect(msg).toContain('not accepting input');
     expect(msg).toContain('login window');
   });
@@ -185,17 +186,17 @@ describe('pasteFailureMessage', () => {
     const msg = pasteFailureMessage({
       reason: 'injection_failed',
       error: 'skipped 2 character(s) with no key mapping on this platform',
-    });
+    }, ENGLISH);
     expect(msg).toContain('incomplete');
     expect(msg).toContain('skipped 2 character(s)');
   });
 
   it('omits the parenthetical when the agent sent no detail', () => {
-    expect(pasteFailureMessage({ reason: 'injection_failed' })).not.toContain('(');
+    expect(pasteFailureMessage({ reason: 'injection_failed' }, ENGLISH)).not.toContain('(');
   });
 
   it('still says something useful for an unrecognised reason', () => {
-    const msg = pasteFailureMessage({ reason: 'something_new' });
+    const msg = pasteFailureMessage({ reason: 'something_new' }, ENGLISH);
     expect(msg).toContain('Paste failed');
   });
 });
@@ -217,4 +218,85 @@ describe('sendPasteText — empty input', () => {
 
     expect(yieldToUi).not.toHaveBeenCalled();
   });
+});
+
+// #15000: with no control channel the events go through the API, which passes a
+// limited number a second on. "Done" must mean that they were passed on.
+describe('sendPasteText over the WebSocket', () => {
+  function pacedDeps(text: string, cancelAfter = Infinity) {
+    let clock = 0;
+    const sentAt: number[] = [];
+    const progress: (number | null)[] = [];
+    const deps: PasteTextDeps = {
+      text,
+      supportsTypeText: false,
+      sendControl: null,
+      sendInput: () => { sentAt.push(clock); },
+      onProgress: (p) => { progress.push(p ? p.current : null); },
+      isCancelled: () => sentAt.length >= cancelAfter,
+      yieldToUi: async () => {},
+      now: () => clock,
+      sleep: async (ms) => { clock += ms; },
+    };
+    return { deps, sentAt, progress };
+  }
+
+  it('sends no faster than the API forwards, each event in a millisecond of its own', async () => {
+    const { deps, sentAt, progress } = pacedDeps('x'.repeat(200));
+    await sendPasteText(deps);
+    expect(sentAt).toHaveLength(200);
+    expect(new Set(sentAt).size).toBe(200);
+    for (let i = 60; i < 200; i++) {
+      expect(sentAt[i]! - sentAt[i - 60]!).toBeGreaterThanOrEqual(1000);
+    }
+    expect(progress.slice(-2)).toEqual([200, null]);
+  });
+
+  it('stops where the operator cancels', async () => {
+    const { deps, sentAt } = pacedDeps('x'.repeat(200), 30);
+    await sendPasteText(deps);
+    expect(sentAt).toHaveLength(30);
+  });
+
+  it('ends where an event could not be sent', async () => {
+    const { deps, progress } = pacedDeps('x'.repeat(200));
+    const sendInput = vi.fn(() => sendInput.mock.calls.length < 10);
+    await sendPasteText({ ...deps, sendInput });
+    expect(sendInput).toHaveBeenCalledTimes(10);
+    expect(progress.slice(-1)).toEqual([null]);
+  });
+
+  it('types a second paste after the first, not into it', async () => {
+    const typed: string[] = [];
+    const first = pacedDeps('aaaa').deps;
+    const second = pacedDeps('bbbb').deps;
+    const sendInput = (event: { key: string }) => { typed.push(event.key); };
+    await Promise.all([sendPasteText({ ...first, sendInput }), sendPasteText({ ...second, sendInput })]);
+    expect(typed.join('')).toBe('aaaabbbb');
+  });
+
+  it('catches up at most a second of keys after a long stall', async () => {
+    let clock = 0;
+    let stalled = false;
+    const sentAt: number[] = [];
+    const { deps } = pacedDeps('x'.repeat(500));
+    await sendPasteText({
+      ...deps,
+      sendInput: () => { sentAt.push(clock); },
+      now: () => clock,
+      sleep: async (ms) => { clock += stalled ? ms : 60_000; stalled = true; },
+    });
+    expect(sentAt).toHaveLength(500);
+    expect(sentAt.filter((at) => at === 60_000).length).toBeLessThanOrEqual(52);
+  });
+
+  it('does not slow down key synthesis over a data channel', async () => {
+    const { deps, sentAt } = pacedDeps('x'.repeat(200));
+    await sendPasteText({ ...deps, sendControl: () => {} });
+    expect(new Set(sentAt)).toEqual(new Set([0]));
+  });
+});
+
+it('a blank reason of the agent counts as none', () => {
+  expect(pasteFailureMessage({ reason: 'injection_failed', error: '  ' }, ENGLISH)).toBe(ENGLISH.pasteIncomplete);
 });

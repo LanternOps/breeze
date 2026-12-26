@@ -41,10 +41,12 @@ export default function EncryptionDetailsDrawer({ deviceId, deviceName, volumes,
                 <tr key={`${index}:${v.drive}`} data-testid={`encryption-volume-${v.drive}`}>
                   <td className="py-1 font-medium">{v.drive}</td>
                   <td className="py-1">
-                    {v.encrypted ? (
-                      <span className="text-emerald-600">{t("securityEncryptionPage.yes")}</span>
+                    {v.encrypted === null ? (
+                      <span className="text-muted-foreground">{t("securityEncryptionPage.unknown")}</span>
+                    ) : v.encrypted ? (
+                      <span className="text-success-ink">{t("securityEncryptionPage.yes")}</span>
                     ) : (
-                      <span className="text-red-600">{t("securityEncryptionPage.no")}</span>
+                      <span className="text-destructive-ink">{t("securityEncryptionPage.no")}</span>
                     )}
                   </td>
                   <td className="py-1 text-muted-foreground">{encryptionMethodLabel(v.method, t)}</td>

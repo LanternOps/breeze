@@ -15,6 +15,7 @@ export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './backupHealth';
 export * from './backupActiveJob';
+export * from './mssqlBackupChains';
 export * from './edr';
 export * from './aiModelRegistry';
 export * from './aiModelQuality';
@@ -1125,6 +1126,10 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareTitleApproval,
+  SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
   ScriptBulkCode,
   FlowBulkCode,
   MonitorBulkCode,

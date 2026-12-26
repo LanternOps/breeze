@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, ChevronRight, ChevronLeft, CheckCircle2, Loader2, ExternalLink, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import FeatureGate from '../shared/FeatureGate';
+import ReadFailed from '../shared/ReadFailed';
+import { runC2cAction } from './c2cAction';
 
 interface C2CConnectionWizardProps {
+  /** The organization the page showed when it opened the wizard. */
+  orgId: string;
   onClose: () => void;
   onComplete: () => void;
+  /** The list must be read again: whether the connection was saved is not known, or the answer came after the wizard was closed. */
+  onReload?: () => void;
 }
 
 type Provider = 'microsoft_365' | 'google_workspace';
@@ -38,12 +44,14 @@ export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
   );
 }
 
-function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardProps) {
+function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>('manual');
+  // null: not known yet, or the check failed (`platformCheckFailed`).
   const [platformAppAvailable, setPlatformAppAvailable] = useState<boolean | null>(null);
+  const [platformCheckFailed, setPlatformCheckFailed] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [clientId, setClientId] = useState('');
@@ -54,27 +62,77 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
   const [showManualFallback, setShowManualFallback] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
 
-  // Check if platform multi-tenant app is available
+  // False once the wizard was closed: an answer that comes later belongs to no wizard on the page.
+  const mounted = useRef(true);
+  // The consent request whose answer still counts; none once the person went back or closed the wizard.
+  const consentRequest = useRef<symbol | null>(null);
   useEffect(() => {
-    fetchWithAuth('/c2c/m365/config')
-      .then((res) => res.json())
-      .then((data) => {
-        setPlatformAppAvailable(data?.platformAppAvailable === true);
-      })
-      .catch((err) => {
-        console.error('[C2CWizard] Failed to check platform app availability:', err);
-        setPlatformAppAvailable(false);
-      });
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      consentRequest.current = null;
+    };
   }, []);
 
-  // When provider is selected and platform app is available, default to platform auth
-  useEffect(() => {
-    if (provider === 'microsoft_365' && platformAppAvailable) {
-      setAuthMode('platform');
-    } else {
-      setAuthMode('manual');
+  const goBack = () => {
+    if (step === 1) {
+      onClose();
+      return;
     }
+    consentRequest.current = null;
+    setRedirecting(false);
+    setSaveError(undefined);
+    setStep((step - 1) as Step);
+  };
+
+  // What was entered for one provider means nothing to the other.
+  const chooseProvider = (next: Provider, name: string) => {
+    if (next === provider) return;
+    setProvider(next);
+    setDisplayName(name);
+    setTenantId('');
+    setClientId('');
+    setClientSecret('');
+    setSelectedScopes([]);
+  };
+
+  // Check if platform multi-tenant app is available. A check that failed is not
+  // "not available": it is said, and can be repeated.
+  const checkPlatformApp = useCallback(async () => {
+    try {
+      const res = await fetchWithAuth('/c2c/m365/config', { orgIdOverride: orgId });
+      if (res.status === 401) return; // auth redirect handles it
+      const available: unknown = res.ok ? (await res.json())?.platformAppAvailable : undefined;
+      if (typeof available !== 'boolean') throw new Error(`no usable answer (${res.status})`);
+      setPlatformAppAvailable(available);
+      setPlatformCheckFailed(false);
+    } catch (err) {
+      console.error('[C2CWizard] Failed to check platform app availability:', err);
+      setPlatformCheckFailed(true);
+    }
+  }, [orgId]);
+  useEffect(() => {
+    void checkPlatformApp();
+  }, [checkPlatformApp]);
+
+  // Platform auth is the default where it is available. An answer that comes once the
+  // person is past the first step changes no form under their hands: step 2 offers the switch.
+  const onFirstStep = useRef(true);
+  onFirstStep.current = step === 1;
+  useEffect(() => {
+    if (!onFirstStep.current) return;
+    setAuthMode(provider === 'microsoft_365' && platformAppAvailable ? 'platform' : 'manual');
   }, [provider, platformAppAvailable]);
+
+  const platformCheckError = provider === 'microsoft_365' && platformCheckFailed && (
+    <ReadFailed
+      variant="warning"
+      message={t('longTail.c2c.C2CConnectionWizard.platformCheckFailed')}
+      onRetry={checkPlatformApp}
+      testId="c2c-platform-check-error"
+      retryTestId="c2c-platform-check-retry"
+    />
+  );
 
   const toggleScope = useCallback((scopeId: string) => {
     setSelectedScopes((prev) =>
@@ -83,36 +141,45 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
   }, []);
 
   const handleGrantAccess = useCallback(async () => {
+    const token = Symbol('consent');
+    consentRequest.current = token;
     setRedirecting(true);
+    setSaveError(undefined);
     try {
       const params = new URLSearchParams();
       if (displayName) params.set('displayName', displayName);
       if (selectedScopes.length > 0) params.set('scopes', selectedScopes.join(','));
 
-      const res = await fetchWithAuth(`/c2c/m365/consent-url?${params.toString()}`);
+      const res = await fetchWithAuth(`/c2c/m365/consent-url?${params.toString()}`, { orgIdOverride: orgId });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error ?? t('longTail.c2c.C2CConnectionWizard.errors.generateConsentUrl'));
       }
 
       const data = await res.json();
+      if (consentRequest.current !== token) return;
       if (data?.url) {
         window.location.href = data.url;
       } else {
         throw new Error(t('longTail.c2c.C2CConnectionWizard.errors.noConsentUrl'));
       }
     } catch (err) {
+      if (consentRequest.current !== token) return;
       setRedirecting(false);
       setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.initiateConsentFlow'));
     }
-  }, [displayName, selectedScopes, t]);
+  }, [orgId, displayName, selectedScopes, t]);
 
+  const inFlight = useRef(false);
   const handleSave = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     setSaveError(undefined);
-    try {
-      const res = await fetchWithAuth('/c2c/connections', {
+    const outcome = await runC2cAction({
+      request: () => fetchWithAuth('/c2c/connections', {
         method: 'POST',
+        orgIdOverride: orgId,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider,
@@ -123,18 +190,23 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
           scopes: selectedScopes.join(','),
           authMethod: 'manual',
         }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error ?? t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'));
-      }
-      onComplete();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'));
-    } finally {
-      setSaving(false);
+      }),
+      errorFallback: t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'),
+      unknownMessage: t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'),
+    });
+    if (!mounted.current) {
+      if (outcome.kind === 'done' || outcome.kind === 'unknown') onReload?.();
+      return;
     }
-  }, [provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, t]);
+    inFlight.current = false;
+    setSaving(false);
+    if (outcome.kind === 'done') onComplete();
+    else if (outcome.kind === 'refused') setSaveError(outcome.message);
+    else if (outcome.kind === 'unknown') {
+      setSaveError(t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'));
+      onReload?.();
+    }
+  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, onReload, t]);
 
   // For platform auth mode, steps 2+3 are merged: credentials/scopes in one step
   const isPlatformMode = provider === 'microsoft_365' && platformAppAvailable && authMode === 'platform';
@@ -209,7 +281,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => { setProvider('microsoft_365'); setDisplayName('Microsoft 365'); }}
+                  onClick={() => chooseProvider('microsoft_365', 'Microsoft 365')}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'microsoft_365' ? 'border-primary bg-primary/5' : 'hover:bg-muted'
@@ -222,7 +294,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setProvider('google_workspace'); setDisplayName('Google Workspace'); }}
+                  onClick={() => chooseProvider('google_workspace', 'Google Workspace')}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'google_workspace' ? 'border-primary bg-primary/5' : 'hover:bg-muted'
@@ -234,6 +306,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
                   <span className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.providers.googleWorkspace')}</span>
                 </button>
               </div>
+              {platformCheckError}
             </div>
           )}
 
@@ -313,6 +386,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
           {/* Step 2: Manual mode — Credentials */}
           {step === 2 && !isPlatformMode && (
             <div className="space-y-4">
+              {platformCheckError}
               {provider === 'microsoft_365' && platformAppAvailable && authMode === 'manual' && (
                 <button
                   type="button"
@@ -454,8 +528,9 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
         <div className="flex items-center justify-between border-t px-6 py-4">
           <button
             type="button"
-            onClick={() => step > 1 ? setStep((step - 1) as Step) : onClose()}
-            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            onClick={goBack}
+            disabled={saving}
+            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             <ChevronLeft className="h-4 w-4" /> {step === 1 ? t('common:actions.cancel') : t('common:actions.back')}
           </button>

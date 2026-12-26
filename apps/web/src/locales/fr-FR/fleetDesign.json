@@ -61,7 +61,8 @@
         "actPrerequisitesNotMet": "L'agent designer a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
         "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
       }
-    }
+    },
+    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc."
   },
   "sections": {
     "found": "Ce qui a été trouvé",
@@ -78,7 +79,10 @@
     "applied": "Appliqué",
     "findingCount": "{{title}} — {{count}} appareils",
     "functionMeta": "{{count}} appareils · {{pct}}% de confiance",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Rôle incertain : {{role}}",
+    "unreachableCount_one": "{{count}} appareil n’a pas pu être joint",
+    "unreachableCount_other": "{{count}} appareils n’ont pas pu être joints"
   },
   "automation": {
     "showContent": "Afficher le contenu du script"

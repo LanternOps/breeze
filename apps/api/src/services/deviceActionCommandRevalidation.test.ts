@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEVICE_ACTION_REVALIDATED_TYPES,
   revalidateDeviceActionAuthority,
+  revalidateSoftwareUninstall,
 } from './deviceActionCommandRevalidation';
 import {
   commandRevalidations,
@@ -16,7 +17,7 @@ const orgId = '00000000-0000-4000-8000-000000000003';
 const siteId = '00000000-0000-4000-8000-000000000004';
 const otherSiteId = '00000000-0000-4000-8000-000000000005';
 
-/** Same reader shape the claim passes: a device read and the savepointed authority resolver. */
+/** Same reader shape the claim passes: a device read and the savepointed read of both authority resolvers. */
 function readerFor(device: { orgId: string; siteId: string } | undefined, authority: Record<string, unknown> | null) {
   return {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => (device ? [device] : []) }) }) }),
@@ -24,7 +25,12 @@ function readerFor(device: { orgId: string; siteId: string } | undefined, author
       throw new Error('the resolver must run inside a savepoint');
     },
     transaction: async (fn: (sp: unknown) => Promise<unknown>) =>
-      fn({ execute: async () => [{ authority }] }),
+      fn({
+        execute: async () => [{
+          authority,
+          requesters: { [userId]: { platformAdmin: false, memberships: authority ? [authority] : [] } },
+        }],
+      }),
   } as never;
 }
 
@@ -53,7 +59,8 @@ describe('claim-time authority for device actions and software installs', () => 
       ],
     );
     for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
-      expect(commandRevalidations[type]).toBe(revalidateDeviceActionAuthority);
+      // An uninstall is also judged by its policy when nobody asked for it (softwareUninstallClaimRecheck.integration.test.ts).
+      expect(commandRevalidations[type]).toBe(type === 'software_uninstall' ? revalidateSoftwareUninstall : revalidateDeviceActionAuthority);
       // A lost registration cancels the row instead of delivering it unchecked.
       expect(REVALIDATION_REQUIRED_TYPES.has(type)).toBe(true);
     }

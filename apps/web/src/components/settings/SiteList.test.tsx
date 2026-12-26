@@ -26,6 +26,21 @@ describe('SiteList', () => {
     expect(screen.getByRole('button', { name: 'Add site' })).toBeInTheDocument();
   });
 
+  it('a search without a match says so and offers Clear, not "no sites yet"', () => {
+    render(<SiteList sites={many} emptyMessage="No sites yet" onAddSite={() => undefined} />);
+    const search = screen.getByRole('searchbox', { name: 'Search sites' });
+    fireEvent.change(search, { target: { value: 'zzz' } });
+
+    expect(screen.queryByText('No sites yet')).toBeNull();
+    expect(screen.getByTestId('sites-no-match')).toHaveTextContent('No results match');
+    expect(screen.getByTestId('sites-card-no-match')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('sites-no-match-clear-filters'));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(screen.getByTestId('site-row-s1')).toBeInTheDocument();
+  });
+
   it('labels the navigating row action "Open", not "Edit", and opens the site from it (#9022)', () => {
     const onSiteClick = vi.fn();
     render(<SiteList sites={few} onSiteClick={onSiteClick} onEdit={vi.fn()} onDelete={vi.fn()} />);

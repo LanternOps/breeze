@@ -174,6 +174,9 @@ vi.mock('../../services/patchInstallFailures', () => ({
 // #8728 outstanding-device overlay + drill-down — real SQL and scoping are
 // covered by __tests__/integration/patchOutstandingDevices.integration.test.ts.
 const OUTSTANDING_SCOPE = vi.hoisted(() => [{ op: 'outstandingScope' }]);
+vi.mock('../../services/patchScanEvidence', () => ({
+  loadPatchScannedDevices: vi.fn(async (ids: readonly string[]) => new Set(ids)),
+}));
 vi.mock('../../services/patchOutstandingDevices', () => ({
   resolveOutstandingDeviceScope: vi.fn(() => OUTSTANDING_SCOPE),
   loadOutstandingDeviceCounts: vi.fn(async () => new Map()),

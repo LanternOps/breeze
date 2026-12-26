@@ -17,6 +17,7 @@ import {
 
 import type { ListColumn } from '../../shared/list/types';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
+import { shownDeviceStatus } from '../../../lib/maintenanceResource';
 import { COLUMN_LABELS, DEFAULT_VISIBLE_COLUMNS, ORG_TAB_COLUMN_PRESET } from '../columnVisibility';
 import { displayedDisks, type DeviceDiskUsage, type DiskUsageScope } from '../diskUsage';
 import type { AttentionLookup } from '../deviceAttentionCounts';
@@ -119,7 +120,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     architecture: { cell: (r) => plainTextCell(r, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
     role: { label: t('devices:deviceList.tableColumns.role'), cell: (r) => roleCell(env, r), card: 'hidden', exportValue: (r) => str(r.deviceRole) },
     isHeadless: { cell: (r) => headlessCell(env, r), card: 'hidden', exportValue: (r) => bool(r.isHeadless) },
-    status: { label: t('devices:deviceList.tableColumns.status'), cell: (r) => statusCell(env, r), card: 'subtitle', exportValue: (r) => r.status },
+    status: { label: t('devices:deviceList.tableColumns.status'), cell: (r) => statusCell(env, r), card: 'subtitle', exportValue: (r) => shownDeviceStatus(r) },
     attention: { label: t('devices:deviceList.tableColumns.attention'), cell: (r) => attentionCell(env, r), card: 'field' },
     pendingReboot: { cell: (r) => pendingRebootCell(env, r), card: 'hidden', exportValue: (r) => bool(r.pendingReboot) },
     cpu: {

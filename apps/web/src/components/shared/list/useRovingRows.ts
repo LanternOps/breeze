@@ -54,21 +54,21 @@ function focusablesOf(row: Element): HTMLElement[] {
   return Array.from(row.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
 
+/** A control in the name cell's lead (`[data-row-lead]`: a group toggle, a link beside it) is not the name. */
+const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
+
 /**
  * The link of the row's name cell: what clicking the row's name opens. A row
  * whose name opens a dialog instead of a page marks its button `data-row-open`.
  */
 function nameLink(row: Element): HTMLElement | null {
-  return row.querySelector<HTMLElement>('[data-name-cell] a[href], [data-name-cell] button[data-row-open]');
+  const links = row.querySelectorAll<HTMLElement>('[data-name-cell] a[href], [data-name-cell] button[data-row-open]');
+  return Array.from(links).find(notLead) ?? null;
 }
 
-/**
- * The row's name link, or its first control when it has none. A control in the
- * name cell's lead (`[data-row-lead]`, a group toggle) is not the name.
- */
+/** The row's name link, or its first control when it has none. */
 function nameTarget(row: Element): HTMLElement | null {
   const nameCell = row.querySelector('[data-name-cell]');
-  const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
   const inName = nameCell ? focusablesOf(nameCell).find(notLead) : undefined;
   if (inName) return inName;
   return focusablesOf(row).find((el) => !el.hasAttribute('disabled') && notLead(el)) ?? null;

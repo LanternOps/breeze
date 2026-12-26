@@ -777,7 +777,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 2, blockedIdentities: 1,
-      retiredSwept: 1, orphansSwept: 2, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 1, orphansSwept: 2, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -798,6 +798,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 1,
       gcRetiredSwept: 1,
       gcOrphansSwept: 2,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -838,7 +839,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     const result = await processCleanupExpiredSnapshots();
@@ -855,6 +856,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
       gcBlockedIdentities: 0,
       gcRetiredSwept: 0,
       gcOrphansSwept: 0,
+      gcUnrecordedKept: 0,
       gcDeferredIdentities: 0,
       gcUnreachableIdentities: 0,
     });
@@ -881,7 +883,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     });
     sweepUnreferencedBackupObjectsMock.mockResolvedValue({
       deleted: 5, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     });
 
     await expect(processCleanupExpiredSnapshots()).rejects.toThrow(/1 snapshot row delete\(s\) failed/);
@@ -899,7 +901,7 @@ describe('processCleanupExpiredSnapshots — GC wiring', () => {
     };
     const okSweep = {
       deleted: 0, skippedIdentities: 0, blockedIdentities: 0,
-      retiredSwept: 0, orphansSwept: 0, deferredIdentities: 0, unreachableIdentities: 0,
+      retiredSwept: 0, orphansSwept: 0, unrecordedKept: 0, deferredIdentities: 0, unreachableIdentities: 0,
     };
 
     it('walks orgs in id order starting at the retention cursor, wrapping around to the ones before it', async () => {
@@ -1171,6 +1173,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         rows = updateLog.some(u => u.payload.closeReason === 'base_lost') ? ordinaryRows : attestedRows;
       } else if (keys.includes('ordinal') && keys.includes('base')) {
         rows = seedSeriesRows;
+      } else if (keys.length === 1 && keys[0] === 'id' && seedVersion === 2) {
+        rows = []; // no retirement
       } else if (keys.length === 1 && keys[0] === 'id' && updateLog.some(u => u.payload.closeReason === 'base_lost')) {
         // The following run sees the ordinary full backup from the preceding dispatch.
         rows = ordinaryRows.length ? [] : [{id: 'prior-complete'}];
@@ -1795,6 +1799,30 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
       }
     });
 
+    it('accepts capability two but keeps new trials off until retention is ready and handles an in-flight downgrade', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 2;
+        ordinaryRows = [{id: 'base', snapshotId: 'prior', manifestSha256: 'a'.repeat(64), manifestKey: 'key', manifestSize: 1}];
+        attestedRows = ordinaryRows;
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce({seriesId: null, featureLinkId: null, backupMode: 'file'});
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce({autoSlice: true, seriesId: null, ordinal: 1});
+        seedDispatch.checkSeedDelivery.mockResolvedValueOnce('ordinary');
+        writeDeliveryMock.broker.mockImplementationOnce((async ({payload}: {payload: Record<string, unknown>}) => ({
+          mode: 'brokered', reason: 'ok', payload: {...payload, storageSession: {version: 1}},
+        })) as never);
+        expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({dispatched: true});
+        expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledWith(mockDb, expect.objectContaining({autoSlice: false}));
+        const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls.at(-1) as unknown as [string, {payload: unknown}];
+        expect(command.payload).toMatchObject({baseSnapshotId: 'prior'});
+        expect(command.payload).not.toHaveProperty('seed');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it.each([
       {name: 'capability zero', capability: 0, base: null, ordinal: 1},
       {name: 'expired epoch-zero base', capability: 1, base: 'ordinary', ordinal: 1},
@@ -2239,12 +2267,14 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     },
   );
 
-  it('stamps storage_identity (but no lease/pin) directly via stampDispatchPinAndIdentity when mode is null (hyperv/mssql)', async () => {
-    await (__testOnly as any).stampDispatchPinAndIdentity({
+  // These had no lease until a policy's own SQL Server and Hyper-V backups ran
+  // past the reaper's limits: a success that arrived after it was refused.
+  it.each(['database', 'application'] as const)('stamps identity, lease and backup type, but no base pin, on a %s backup (mssql/hyperv)', async (mode) => {
+    const pin = await __testOnly.stampDispatchPinAndIdentity({
       deviceId: 'device-1',
       configId: 'config-1',
       jobId: 'job-hv-1',
-      mode: null,
+      mode,
       provider: 'local',
       providerConfig: { path: '/tmp/gc-test' },
     });
@@ -2252,7 +2282,9 @@ describe('prepareBackupDispatchTargets — base pin + storage identity (D18 W01)
     const entry = updateLog.find((u) => u.payload.storageIdentity !== undefined);
     expect(entry).toBeDefined();
     expect(entry?.payload.storageIdentity).toBe('local::/tmp/gc-test');
-    expect(entry?.payload.publishLeaseExpiresAt).toBeUndefined();
+    expect(entry?.payload.backupType).toBe(mode);
+    expect((entry?.payload.publishLeaseExpiresAt as Date).getTime()).toBeGreaterThan(Date.now());
+    expect(pin.publishLeaseExpiresAt).toEqual(entry?.payload.publishLeaseExpiresAt);
     expect(entry?.payload.baseSnapshotId).toBeUndefined();
   });
 

@@ -30,14 +30,14 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: the failure is only logged (`components/security/AntivirusPage.tsx:48-51`, `:63`) and nothing below the tiles says so (`:162`), verified in code.
 - Cost: B. Size: S.
-- Fix: the error state with Retry beside the tiles, as on Encryption. Filed: . Fixed: .
+- Fix: the error state with Retry beside the tiles, as on Encryption. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. With no device in the list, the page says so and offers no next step.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/security/securityDeviceList.tsx:298-301` passes text only, verified in code.
 - Cost: C. Size: S.
-- Fix: the shared empty state with a next step. Filed: . Fixed: .
+- Fix: the shared empty state with a next step. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F3. Two providers can have the same colour in the bar, because the colours repeat after four.

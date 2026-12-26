@@ -80,7 +80,7 @@ func (r *recordedRequests) installedPayload(t *testing.T) (map[string]any, strin
 func newInventoryHeartbeat(t *testing.T, rec *recordedRequests) *Heartbeat {
 	t.Helper()
 	ts := rec.server(t)
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 	return h
 }

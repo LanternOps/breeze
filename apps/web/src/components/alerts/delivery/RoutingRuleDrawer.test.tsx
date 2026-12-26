@@ -37,6 +37,13 @@ describe('routing sites loading', () => {
     expect(screen.queryByTestId('routing-sites-error')).toBeNull();
   });
 
+  it('a refusal says that access is missing and offers no Retry', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) } as Response);
+    renderDrawer();
+    expect(await screen.findByText("You don't have permission to view this.")).toBeInTheDocument();
+    expect(screen.queryByTestId('routing-sites-retry')).toBeNull();
+  });
+
   it('does not show an error or Retry for an organization with no sites', async () => {
     renderDrawer();
     // `fetchAllSites` (#6412) pages to exhaustion, so the request also

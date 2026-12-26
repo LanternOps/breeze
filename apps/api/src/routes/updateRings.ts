@@ -9,7 +9,11 @@ import {
   patches,
   devicePatches,
 } from '../db/schema';
-import { resolveRingDeviceCountsWithWarnings, resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
+import {
+  resolveRingDeviceCountsWithWarnings,
+  resolveRingDeviceIdsWithWarnings,
+  resolveRingDevicesByPolicy,
+} from './updateRingsHelpers';
 import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
 import {
@@ -18,9 +22,9 @@ import {
   catalogEffectiveRequiresRebootSql,
   catalogRowVisibleSql,
 } from '../services/patchReportedAttributes';
-import { resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
+import { loadOutstandingDeviceCounts, resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
 import { SHARED_PATCH_CATEGORY_SQL, SHARED_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
   cancelQueuedRingPatchWork,
@@ -32,7 +36,9 @@ import {
   resolveLatestManualDecisions,
   selectRingScopedApprovalRows,
 } from '../services/patchManualDecisions';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { loadRingApprovedPatchIds } from '../services/ringApprovedPatches';
+import { loadRingHeldIndefinitely, type RingHeldDraft, type RingHeldIndefinitely } from '../services/ringHeldIndefinitely';
 import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
   canManagePartnerWidePolicies,
@@ -132,6 +138,35 @@ function resolveListPartnerIds(
   return { error: 'partnerId is required', status: 400 };
 }
 
+/**
+ * The patches a ring holds forever, over the devices THIS caller may count: the
+ * ring's devices under the caller's RLS context, narrowed to their accessible
+ * organizations and site restriction (#13079). The caller has access-checked
+ * the ring.
+ */
+async function ringHeldIndefinitely(
+  c: { get(key: 'auth'): AuthContext; get(key: 'permissions'): unknown },
+  ring: { id: string; partnerId: string; deferralDays: number },
+  devicesByPolicy: Map<string, string[]> | undefined,
+  orgId: string | undefined,
+  draft?: RingHeldDraft,
+): Promise<RingHeldIndefinitely> {
+  return loadRingHeldIndefinitely({
+    ring,
+    devicesByPolicy: devicesByPolicy ?? new Map(),
+    deviceScope: callerDeviceScopeOf(c, orgId),
+    draft,
+  });
+}
+
+/** The caller's devices, narrowed to the header's organization (checked by the caller of this) and the site restriction. */
+function callerDeviceScopeOf(c: { get(key: 'auth'): AuthContext; get(key: 'permissions'): unknown }, orgId: string | undefined) {
+  return resolveOutstandingDeviceScope(c.get('auth'), {
+    orgId,
+    allowedSiteIds: (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds,
+  });
+}
+
 // ============================================
 // Schemas
 // ============================================
@@ -198,6 +233,15 @@ const updateRingSchema = z.object({
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
+// The unsaved ring settings that decide what the ring holds (#13079).
+const heldIndefinitelyPreviewSchema = updateRingSchema.pick({
+  deferralDays: true,
+  autoApprove: true,
+  categoryRules: true,
+  appRules: true,
+  featureUpdates: true,
+});
+
 const ringIdParamSchema = z.object({
   id: z.string().guid(),
 });
@@ -207,7 +251,14 @@ const ringPatchesQuerySchema = z.object({
   limit: z.string().optional(),
   source: z.enum(['microsoft', 'apple', 'linux', 'third_party', 'custom']).optional(),
   severity: z.enum(['critical', 'important', 'moderate', 'low', 'unknown']).optional(),
+  // Only the patches this ring holds with no end date (#13079).
+  held: z.literal('indefinitely').optional(),
+  // The organization chosen in the header, as on GET /patches.
+  orgId: z.string().guid().optional(),
 });
+
+/** `?orgId=` of the held-indefinitely counts: they name the patches the list with `held` then shows. */
+const heldQuerySchema = z.object({ orgId: z.string().guid().optional() });
 
 // ============================================
 // Routes
@@ -345,6 +396,75 @@ updateRingRoutes.post(
   }
 );
 
+// GET /update-rings/held-indefinitely — per ring, the patches its deferral
+// window holds with no end date because they have no release date (#13079).
+// Apart from GET / on purpose: every Patches page load reads that list, and this
+// scans the rings' outstanding patches. Registered before /:id.
+updateRingRoutes.get(
+  '/held-indefinitely',
+  requireScope('partner', 'system'),
+  requireUpdateRingRead,
+  zValidator('query', listRingsSchema.merge(heldQuerySchema)),
+  async (c) => {
+    const { partnerId, orgId } = c.req.valid('query');
+    if (orgId && !c.get('auth').canAccessOrg(orgId)) return c.json({ error: 'Access denied to this organization' }, 403);
+    const listResult = resolveListPartnerIds(c.get('auth'), partnerId);
+    if ('error' in listResult) return c.json({ error: listResult.error }, listResult.status);
+    const { partnerIds } = listResult;
+
+    const rings = await db
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
+      .from(patchPolicies)
+      .where(and(
+        eq(patchPolicies.kind, 'ring'),
+        eq(patchPolicies.enabled, true),
+        ...(partnerIds ? [inArray(patchPolicies.partnerId, partnerIds)] : []),
+      ))
+      .orderBy(asc(patchPolicies.ringOrder), asc(patchPolicies.createdAt));
+
+    const devicesByRing = await resolveRingDevicesByPolicy(rings.map((ring) => ring.id));
+    const data: Array<{ ringId: string; patchCount: number; deviceCount: number }> = [];
+    for (const ring of rings) {
+      const held = await ringHeldIndefinitely(c, ring, devicesByRing.get(ring.id), orgId);
+      data.push({ ringId: ring.id, patchCount: held.patchIds.length, deviceCount: held.deviceCount });
+    }
+    return c.json({ data });
+  }
+);
+
+// POST /update-rings/:id/held-indefinitely/preview — the same count for ring
+// settings that are not saved yet. Reads only; POST because the settings do not
+// fit a query string.
+updateRingRoutes.post(
+  '/:id/held-indefinitely/preview',
+  requireScope('partner', 'system'),
+  requireUpdateRingRead,
+  zValidator('param', ringIdParamSchema),
+  zValidator('query', heldQuerySchema),
+  zValidator('json', heldIndefinitelyPreviewSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { orgId } = c.req.valid('query');
+    if (orgId && !auth.canAccessOrg(orgId)) return c.json({ error: 'Access denied to this organization' }, 403);
+
+    const [ring] = await db
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
+      .from(patchPolicies)
+      .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
+      .limit(1);
+
+    if (!ring) return c.json({ error: 'Update ring not found' }, 404);
+    if (auth.scope !== 'system' && auth.partnerId !== ring.partnerId) {
+      return c.json({ error: 'Access denied' }, 403);
+    }
+
+    const devicesByRing = await resolveRingDevicesByPolicy([id]);
+    const held = await ringHeldIndefinitely(c, ring, devicesByRing.get(id), orgId, c.req.valid('json'));
+    return c.json({ data: { patchCount: held.patchIds.length, deviceCount: held.deviceCount } });
+  }
+);
+
 // GET /update-rings/:id — Ring detail + compliance summary
 updateRingRoutes.get(
   '/:id',
@@ -369,14 +489,17 @@ updateRingRoutes.get(
     // Approval counts for this ring. Partner-wide (ring_id NULL) rows apply to
     // every ring, so resolve latest-wins exactly like the evaluator (#9633).
     const approvalRows = await selectRingScopedApprovalRows(ring.partnerId, id);
-    const { approved, declined } = resolveLatestManualDecisions(approvalRows, { ringId: id });
+    const { approved, declined, deferred } = resolveLatestManualDecisions(approvalRows, { ringId: id });
     const approvalSummary: Record<string, number> = {};
     if (approved.size > 0) approvalSummary.approved = approved.size;
     if (declined.size > 0) approvalSummary.rejected = declined.size;
-    // Non-decision statuses (pending/deferred) are ring-specific only.
+    // Running deferrals of this ring and of all rings; one whose date has come
+    // is no longer a decision.
+    if (deferred.size > 0) approvalSummary.deferred = deferred.size;
+    // The non-decision status (pending) is ring-specific only.
     for (const row of approvalRows) {
-      if (row.ringId !== id || row.status === 'approved' || row.status === 'rejected') continue;
-      if (approved.has(row.patchId) || declined.has(row.patchId)) continue;
+      if (row.ringId !== id || row.status === 'approved' || row.status === 'rejected' || row.status === 'deferred') continue;
+      if (approved.has(row.patchId) || declined.has(row.patchId) || deferred.has(row.patchId)) continue;
       approvalSummary[row.status] = (approvalSummary[row.status] ?? 0) + 1;
     }
 
@@ -592,9 +715,12 @@ updateRingRoutes.get(
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
     const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access denied to this organization' }, 403);
+    }
 
     const [ring] = await db
-      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId })
+      .select({ id: patchPolicies.id, partnerId: patchPolicies.partnerId, deferralDays: patchPolicies.deferralDays })
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, id), eq(patchPolicies.kind, 'ring')))
       .limit(1);
@@ -695,9 +821,15 @@ updateRingRoutes.get(
     // Same visibility as GET /patches (patchReportedAttributes.ts): a partner
     // sees only catalog rows a device in its own organizations reported;
     // system scope keeps the whole catalog.
-    const callerDeviceScope = resolveOutstandingDeviceScope(auth, {});
+    const callerDeviceScope = callerDeviceScopeOf(c, query.orgId);
     if (auth.scope !== 'system') {
       conditions.push(catalogRowVisibleSql(callerDeviceScope));
+    }
+    // The rows behind the ring list's "held indefinitely" count, by the same
+    // judgement. One bound array: the list can exceed a page.
+    if (query.held) {
+      const held = await ringHeldIndefinitely(c, ring, (await resolveRingDevicesByPolicy([id])).get(id), query.orgId);
+      conditions.push(sql`${patches.id} = ANY(${sql.param(held.patchIds)}::uuid[])`);
     }
     // Reboot flag and description from this ring's own devices' reports (the
     // reboot flag else the shared value, the description else none); a ring
@@ -782,11 +914,18 @@ updateRingRoutes.get(
     // (#9633). approvalScope says whether the winning decision is this ring's
     // own row or the partner-wide one.
     const patchIdsInPage = patchList.map((p) => p.id);
-    const ringDecisions = new Map<string, { status: 'approved' | 'rejected'; scope: 'ring' | 'partner' }>();
+    const ringDecisions = new Map<string, { status: 'approved' | 'rejected' | 'deferred'; scope: 'ring' | 'partner'; deferUntil?: string | null }>();
 
     if (patchIdsInPage.length > 0) {
       const approvals = await selectRingScopedApprovalRows(ring.partnerId, id, patchIdsInPage);
-      const { approved, declined } = resolveLatestManualDecisions(approvals, { ringId: id });
+      const { approved, declined, deferred } = resolveLatestManualDecisions(approvals, { ringId: id });
+      for (const [patchId, until] of deferred) {
+        ringDecisions.set(patchId, {
+          status: 'deferred',
+          scope: manualDecisionScope(approvals, id, patchId, 'deferred'),
+          deferUntil: until ? until.toISOString() : null,
+        });
+      }
       for (const patchId of declined) {
         ringDecisions.set(patchId, { status: 'rejected', scope: manualDecisionScope(approvals, id, patchId, 'rejected') });
       }
@@ -795,13 +934,30 @@ updateRingRoutes.get(
       }
     }
 
+    // A ring's own rules approve a patch without a decision row, so the list
+    // asks the gates a patch job applies (ringApprovedPatches.ts).
+    const undecided = patchIdsInPage.filter((patchId) => !ringDecisions.has(patchId));
+    const approvedByRing = undecided.length > 0 && ringHasDevices
+      ? await loadRingApprovedPatchIds({
+        ring,
+        patchIds: undecided,
+        devicesByPolicy: (await resolveRingDevicesByPolicy([id])).get(id) ?? new Map(),
+        deviceScope: callerDeviceScope,
+      })
+      : new Set<string>();
+    // How many of the caller's devices still need each patch: the same count as on GET /patches.
+    const deviceCounts = callerDeviceScope ? await loadOutstandingDeviceCounts(patchIdsInPage, callerDeviceScope) : new Map<string, number>();
+
     const data = patchList.map((patch) => ({
       ...patch,
+      outstandingDeviceCount: deviceCounts.get(patch.id) ?? 0,
       // Derived scalar `os` — same field GET /patches returns; the web's
       // normalizePatch reads this to render the OS column (#2215).
       os: inferPatchOs(patch.osTypes, patch.source, patch.inferredOs),
       approvalStatus: ringDecisions.get(patch.id)?.status ?? 'pending',
       approvalScope: ringDecisions.get(patch.id)?.scope ?? null,
+      deferUntil: ringDecisions.get(patch.id)?.deferUntil ?? null,
+      approvedByRing: approvedByRing.has(patch.id),
     }));
 
     return c.json({

@@ -24,7 +24,7 @@ import {
   type PolicySetFeatureType,
   type PolicySetLink,
 } from './devicePolicySet';
-import { executionGroupsForDevice, storedAndAdmittedGroupIdsForDevice } from './executionGroupMembers';
+import { executionGroupsForDevice, executionGroupsForDevices, storedAndAdmittedGroupIdsForDevice } from './executionGroupMembers';
 import type { DbExecutor } from './monitors/monitorCompiler';
 
 const key = (id: string) => id.toLowerCase();
@@ -105,6 +105,23 @@ async function executionGroupsOfSet(set: DevicePolicySet, groupKeys: readonly st
   }
   const judgements = await Promise.all(new Set(groupKeys.map((group) => judged.get(group)!)));
   return new Set(judgements.flatMap((runs) => [...runs]));
+}
+
+/**
+ * Judge the group candidates of many devices' sets in one read, before a
+ * resolver is given each of them: {@link executionCandidatesWithLink} then
+ * reads nothing. Each device is judged on its own rows, as for one set.
+ */
+export async function primeExecutionGroups(sets: readonly DevicePolicySet[]): Promise<void> {
+  const targets = sets.map((set) => ({ set, groups: gatedGroupTargets(set) })).filter(({ groups }) => groups.length > 0);
+  if (targets.length === 0) return;
+  const byDevice = await withDbTransactionIfHeld(() => executionGroupsForDevices(targets.map(({ set }) => set.deviceId), {
+    scope: 'device', candidateGroupIds: [...new Set(targets.flatMap(({ groups }) => groups))],
+  }));
+  for (const { set, groups } of targets) {
+    const runs = Promise.resolve(new Set((byDevice.get(set.deviceId)?.executionGroupIds ?? []).map(key)));
+    judgedGroupsOfSet.set(set, new Map(groups.map((group) => [group, runs])));
+  }
 }
 
 /** The set's group candidates that carry a link of an execution-gated feature. */

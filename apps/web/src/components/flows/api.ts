@@ -64,7 +64,7 @@ async function readJson<T>(res: Response): Promise<T> {
     } catch {
       body = undefined;
     }
-    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status);
+    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, undefined, body);
   }
   try {
     return (await res.json()) as T;
@@ -108,26 +108,50 @@ export interface ListFlowRunsParams {
   orgId?: string;
   limit?: number;
   offset?: number;
+  /** A `startCursor` or `nextCursor` of an earlier answer. */
+  cursor?: string;
+  /** Leaves `total` and `newer` out of the answer (null). */
+  skipCount?: boolean;
+  /** Every organization the viewer can see, not only the one selected in the header. */
+  allOrgs?: boolean;
 }
 
-export async function listFlowRuns(
-  flowId: string,
-  params: ListFlowRunsParams = {},
-): Promise<{ runs: FlowRunSummaryDto[]; total: number }> {
+export interface FlowRunsPage {
+  runs: FlowRunSummaryDto[];
+  /** Every run the filter matches, on whichever page; null when `skipCount` left it out. */
+  total: number | null;
+  /** How many of them stand before this page; null like `total`. */
+  newer: number | null;
+  /** Reads this page again from its own first run. */
+  startCursor: string | null;
+  /** Null on the last page. */
+  nextCursor: string | null;
+}
+
+export async function listFlowRuns(flowId: string, params: ListFlowRunsParams = {}): Promise<FlowRunsPage> {
   const qs = new URLSearchParams();
   if (params.status) qs.set('status', params.status);
   if (params.orgId) qs.set('orgId', params.orgId);
   if (params.limit !== undefined) qs.set('limit', String(params.limit));
   if (params.offset !== undefined) qs.set('offset', String(params.offset));
+  if (params.cursor) qs.set('cursor', params.cursor);
+  if (params.skipCount) qs.set('skipCount', 'true');
   const query = qs.toString();
   const path = `${BASE}/${encodeURIComponent(flowId)}/runs`;
-  const body = await readJson<{ runs?: FlowRunSummaryDto[]; total?: number }>(
-    await fetchWithAuth(query ? `${path}?${query}` : path),
+  const url = query ? `${path}?${query}` : path;
+  const body = await readJson<Partial<FlowRunsPage>>(
+    await (params.allOrgs ? fetchWithAuth(url, { orgIdOverride: null }) : fetchWithAuth(url)),
   );
   if (!Array.isArray(body?.runs)) {
     throw new ActionError('Unexpected response shape: missing runs', 200);
   }
-  return { runs: body.runs, total: typeof body.total === 'number' ? body.total : body.runs.length };
+  return {
+    runs: body.runs,
+    total: params.skipCount ? null : body.total ?? body.runs.length,
+    newer: params.skipCount ? null : body.newer ?? 0,
+    startCursor: body.startCursor ?? null,
+    nextCursor: body.nextCursor ?? null,
+  };
 }
 
 /** The polled endpoint: step bodies (`renderedInput` / `output`) are omitted. */
@@ -370,7 +394,8 @@ export function updateFlowDraft(flowId: string, body: UpdateFlowDraftBody): Prom
   return runAction<FlowDraftSaveResult>({
     request: () => fetchWithAuth(`${BASE}/${encodeURIComponent(flowId)}`, draftInit('PUT', body)),
     errorFallback: i18n.t('flows:errors.saveFailed'),
-    successMessage: i18n.t('flows:toast.draftSaved'),
+    // A flow that was enabled before is no draft: "Draft saved" would say that it became one.
+    successMessage: (result) => (result.flow?.status === 'draft' ? i18n.t('flows:toast.draftSaved') : i18n.t('flows:toast.saved')),
     suppressErrorToast: suppressDraftToast,
     friendly: flowFriendly,
   });
@@ -389,7 +414,8 @@ export async function deleteFlowDraft(flowId: string, expectedVersion: number): 
     // Only `flow_has_history` is rendered inline (the detail page links the Job);
     // every other refusal, a stale version included, is toasted.
     suppressErrorToast: (_status, code, body) => errorToken(code, body) === 'flow_has_history',
-    friendly: flowFriendly,
+    // The shared sentence for a stale version is about enabling.
+    friendly: (code) => (code === 'version_conflict' ? i18n.t('flows:detail.deleteVersionConflict') : flowFriendly(code)),
   });
 }
 

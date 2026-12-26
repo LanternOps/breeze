@@ -56,6 +56,8 @@ export interface DeviceListSoftwareRemovalProjection {
   completedAt: string | null;
   /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
   automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
@@ -83,8 +85,11 @@ export interface DeviceListPatchProjection {
   thirdParty: number;
   /** Distinct container (repository, tag) with any replica behind. */
   staleImages: number;
-  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
-  compliant: boolean;
+  /**
+   * False with an outstanding patch or a stale image, true for a scanned device
+   * with neither. Null when nothing was measured: never scanned.
+   */
+  compliant: boolean | null;
   /**
    * A patch install would take the device: it has a machine-wide pending patch
    * its partner's latest manual decision approves, in any ring. The rule of
@@ -271,6 +276,12 @@ export interface DeviceSummary {
   hostname: string;
   displayName: string | null;
   status: string;
+  /**
+   * Agent rows only. The end of the maintenance lease (ISO 8601), null without
+   * one. While it runs the device is in maintenance although `status` may say
+   * otherwise: read the two through `shownDeviceStatus` or `isInMaintenance`.
+   */
+  maintenanceUntil?: string | null;
   os: string | null;
   osVersion: string | null;
   osBuild: string | null;
@@ -305,6 +316,12 @@ export interface DeviceSummary {
   hardwareHealth: string | null;
   linkGroupId: string | null;
   linkGroupRole: string | null;
+  /**
+   * Agent rows only. For a VM host (`linkGroupRole` 'host'): how many of its
+   * guest VMs the caller may read, on this page or not and whatever the
+   * request filters; 0 when none. Null for any other agent row.
+   */
+  vmGuestTotal?: number | null;
   /** Only with `fields: ['disks']`. */
   disks?: Array<{
     id: string;

@@ -102,7 +102,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.startsWith('/devices/options?')) {
       return reply({
-        data: ['a', 'b', 'c'].map((id) => ({ id, hostname: `${NAMES[id]}-host`, displayName: NAMES[id], osType: 'windows', status: 'online', siteId: null, siteName: null })),
+        data: ['a', 'b', 'c'].map((id) => ({ id, hostname: `${NAMES[id]}-host`, displayName: NAMES[id], osType: 'windows', status: 'online', siteId: null, siteName: null, maintenanceUntil: id === 'c' ? new Date(Date.now() + 3_600_000).toISOString() : null })),
         page: { nextCursor: null, returned: 3, total: 3, hasMore: false, observedAt: at(0) },
       });
     }
@@ -537,4 +537,11 @@ describe('exports', () => {
     await settled();
     for (const file of await exported()) expect(file).not.toContain('Customer a');
   });
+});
+
+it('the device picker shows a device whose maintenance lease runs as in maintenance', async () => {
+  open('');
+  const badge = await screen.findByText('Maintenance');
+  expect(badge.closest('button')).toHaveTextContent(NAMES.c!);
+  expect(screen.getAllByText('Online')).toHaveLength(2);
 });

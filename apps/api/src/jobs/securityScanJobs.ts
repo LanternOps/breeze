@@ -323,10 +323,15 @@ export async function schedulePolicyScans(
   return created.length;
 }
 
-async function processSchedulePolicies(now: Date): Promise<{
+export async function processSchedulePolicies(now: Date): Promise<{
   scheduledPolicies: number;
   scansQueued: number;
 }> {
+  // One run at a time: an overlapping run reads its busy devices only after the
+  // one before it committed (#14964). It waits instead of giving way, because
+  // due-ness matches the exact minute and no later run makes up a skipped one.
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('security-scan-schedule-policies'))`);
+
   const entries = await resolveAllSecurityScanScheduledDevices();
   let scheduledPolicies = 0;
   let scansQueued = 0;

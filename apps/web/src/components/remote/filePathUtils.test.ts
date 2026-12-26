@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   buildBreadcrumbs,
   getInitialFilePath,
+  getPathBaseName,
   getParentPath,
   getPathRoot,
   isPathRoot,
   isWindowsPath,
+  isInsideRemoteFolder,
   joinRemotePath,
-  validateFolderName
+  nameComparer,
+  validateFolderName,
+  wouldReplaceParent
 } from './filePathUtils';
 
 describe('isWindowsPath', () => {
@@ -130,6 +134,19 @@ describe('joinRemotePath', () => {
   it('rejects names containing separators', () => {
     expect(() => joinRemotePath('/Users', 'sub/dir')).toThrow('Invalid path segment');
     expect(() => joinRemotePath('C:\\Users', 'sub\\dir')).toThrow('Invalid path segment');
+  });
+
+  it('knows that Windows drops dots and spaces at the end of a name', () => {
+    const windows = nameComparer('C:\\Work');
+    for (const name of ['report.txt.', 'report.txt ', 'Report.txt. .']) expect(windows(name)).toBe(windows('report.txt'));
+    expect(windows('report')).not.toBe(windows('report.txt'));
+    expect(nameComparer('/srv', 'linux')('a.')).not.toBe('a');
+    expect(nameComparer('/srv', 'macos')('a.')).not.toBe('a');
+  });
+
+  it('takes a backslash in a POSIX name as a character like the rest', () => {
+    expect(joinRemotePath('/srv', 'logs\\old.txt')).toBe('/srv/logs\\old.txt');
+    expect(() => joinRemotePath('/srv', 'logs\\../old.txt')).toThrow('Invalid path segment');
   });
 
   it('rejects empty name', () => {
@@ -300,5 +317,95 @@ describe('validateFolderName', () => {
 
   it('reports an invalid name ahead of a clash', () => {
     expect(validateFolderName('..', POSIX, ['..'])).toBe('invalid');
+  });
+});
+
+describe('nameComparer', () => {
+  const same = (path: string, osType: string, a: string, b: string) => {
+    const comparable = nameComparer(path, osType);
+    return comparable(a) === comparable(b);
+  };
+  it.each([
+    ['Straße.txt', 'strasse.txt'],
+    ['ΟΔΟΣ.txt', 'οδος.txt'],
+    ['caf\u00e9.txt', 'cafe\u0301.txt'],
+    ['Report.TXT', 'report.txt'],
+  ])('%s and %s are one name on macOS and Windows, two on Linux', (a, b) => {
+    expect(same('/Users', 'macos', a, b)).toBe(true);
+    expect(same('/Users', 'darwin', a, b)).toBe(true);
+    expect(same('C:\\', 'windows', a, b)).toBe(true);
+    expect(same('/home', 'linux', a, b)).toBe(false);
+  });
+
+  it('still lets a folder be created on Windows beside one that only folds to the same name', () => {
+    expect(validateFolderName('strasse', 'C:\\', ['Straße'], 'windows')).toBeNull();
+    expect(validateFolderName('strasse', '/Users', ['Straße'], 'macos')).toBe('exists');
+  });
+});
+
+describe('wouldReplaceParent', () => {
+  it.each([
+    ['/x/foo/foo', '/x', 'linux', true],
+    ['/x/foo/sub/foo', '/x/', 'linux', true],
+    ['/x/foo/a.txt', '/x', 'linux', false],
+    ['/x/foo2/foo', '/x', 'linux', false],
+    ['/x/foo/foo', '/y', 'linux', false],
+    ['/x/Foo/foo', '/x', 'linux', false],
+    ['/x/Foo/foo', '/x', 'macos', true],
+    ['C:\\Data. \\sub\\data', 'c:/', 'windows', true],
+    ['/srv/a..b/a..b', '/srv', 'linux', true],
+  ])('%s into %s on %s: %s', (path, folder, osType, expected) => {
+    expect(wouldReplaceParent(path, folder, osType)).toBe(expected);
+  });
+});
+
+describe('isInsideRemoteFolder', () => {
+  it.each([
+    ['/srv/data/copy', '/srv/data', 'linux', true],
+    ['/srv/data', '/srv/data/', 'linux', true],
+    ['/srv/data2', '/srv/data', 'linux', false],
+    ['/srv/DATA/copy', '/srv/data', 'linux', false],
+    ['/srv', '/', 'linux', true],
+    ['/Users/ann/strasse/x', '/Users/ann/Straße', 'macos', true],
+    ['c:/DATA/x', 'C:\\Data', 'windows', true],
+    ['C:\\Data. \\x', 'C:\\Data', 'windows', true],
+    ['C:\\Data', 'C:\\Data .', 'windows', true],
+    ['/srv/data./x', '/srv/data', 'linux', false],
+    ['C:\\Data', 'C:\\', 'windows', true],
+    ['C:\\', 'C:\\Data', 'windows', false],
+  ])('%s in %s on %s: %s', (path, folder, osType, inside) => {
+    expect(isInsideRemoteFolder(path, folder, osType)).toBe(inside);
+  });
+});
+
+describe('getPathBaseName', () => {
+  it.each([
+    ['C:\\Users\\Public\\report.txt', 'report.txt'],
+    ['C:/Users/Public/report.txt', 'report.txt'],
+    ['C:\\report.txt', 'report.txt'],
+    ['D:\\My Files\\year end 2026.xlsx', 'year end 2026.xlsx'],
+    ['D:\\My Files\\Folder\\', 'Folder'],
+    ['\\\\server\\share\\docs\\report.txt', 'report.txt'],
+    ['\\\\server\\share\\docs\\', 'docs'],
+    ['/home/user/my report.txt', 'my report.txt'],
+    ['/home/user/docs/', 'docs'],
+    // A backslash is an ordinary character in a Linux or macOS name.
+    ['/home/user/odd\\name', 'odd\\name'],
+    // A root has no name: nothing may be copied under a made-up one.
+    ['C:\\', ''],
+    ['C:', ''],
+    ['/', ''],
+  ])('%s → "%s"', (path, name) => {
+    expect(getPathBaseName(path)).toBe(name);
+  });
+
+  it.each([
+    ['C:\\Users\\Public\\report.txt', 'D:\\', 'D:\\report.txt'],
+    ['C:\\My Files\\year end.xlsx', 'C:\\Old Files\\', 'C:\\Old Files\\year end.xlsx'],
+    ['C:\\a\\Folder\\', 'C:\\b', 'C:\\b\\Folder'],
+    ['\\\\server\\share\\report.txt', '\\\\server\\share\\old', '\\\\server\\share\\old\\report.txt'],
+    ['/srv/a/report.txt', '/srv/b', '/srv/b/report.txt'],
+  ])('puts %s into %s', (source, folder, destination) => {
+    expect(joinRemotePath(folder, getPathBaseName(source))).toBe(destination);
   });
 });

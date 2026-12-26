@@ -85,10 +85,11 @@ function stateDescription(state: OemDisplayState, t: DevicesT): string {
 
 /**
  * Not managed, in the words that fit: no lane can run here, a policy is assigned but its
- * own settings run nothing for this vendor (#14713), or no policy schedules it.
+ * own settings run nothing for this vendor (#14713), Breeze does not run this vendor yet,
+ * or no policy schedules it.
  */
 function notManagedDescription(view: OemStatusView, t: DevicesT): string {
-  const { lane, notRunReason } = view;
+  const { lane, notRunReason, policyName, gates } = view;
   if (!lane) return t('vendorUpdates.stateDescription.notOffered');
   const vendor = OEM_VENDOR_NAMES[lane];
   switch (notRunReason) {
@@ -96,8 +97,15 @@ function notManagedDescription(view: OemStatusView, t: DevicesT): string {
       return t('vendorUpdates.stateDescription.notManagedRestartNever', { vendor });
     case 'window_too_short':
       return t('vendorUpdates.stateDescription.notManagedWindowTooShort', { vendor, hours: oemMinWindowHours(lane) });
+    case 'vendor_not_available':
+      return policyName
+        ? t('vendorUpdates.stateDescription.notManagedVendorNotAvailable', { vendor, policy: policyName })
+        : t('vendorUpdates.stateDescription.notManagedVendorNotAvailableUnnamed', { vendor });
     default:
-      return stateDescription('not_managed', t);
+      // With every category closed a run on demand is refused as well.
+      return OEM_CATEGORIES.some((category) => gates[category] === 'open')
+        ? stateDescription('not_managed', t)
+        : t('vendorUpdates.stateDescription.notManagedNothingOpen', { vendor });
   }
 }
 

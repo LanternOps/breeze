@@ -306,6 +306,8 @@
         "detail_one": "{{count}} constat ouvert de sévérité critique",
         "detail_other": "{{count}} constats ouverts de sévérité critique"
       },
+      "label": "Totaux des vulnérabilités",
+      "loadFailed": "Impossible de charger les totaux des vulnérabilités.",
       "kev": {
         "label": "Exposition aux KEV",
         "detail": "{{count}} CVE connus et exploités · {{deviceText}}",

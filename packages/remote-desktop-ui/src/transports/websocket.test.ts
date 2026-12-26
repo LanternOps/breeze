@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { connectWebSocket, type WebSocketDeps } from './websocket';
 import { createDesktopWsTicket } from '../api';
 import type { AuthenticatedConnectionParams } from '../webrtc';
+import { ENGLISH } from '../strings/types';
 
 vi.mock('../api', () => ({
   createDesktopWsTicket: vi.fn(),
@@ -84,12 +85,15 @@ const auth: AuthenticatedConnectionParams = {
 
 function makeDeps() {
   return {
+    strings: ENGLISH,
     canvasElement: document.createElement('canvas'),
     onConnected: vi.fn<(info: { hostname: string; osType: string | null }) => void>(),
     onDisconnected: vi.fn<() => void>(),
     onError: vi.fn<(message: string) => void>(),
     onFrame: vi.fn<(data: ArrayBuffer) => void>(),
     onAgentMoved: vi.fn<() => void>(),
+    onInputLost: vi.fn<() => void>(),
+    onInputRefused: vi.fn<() => void>(),
   } satisfies WebSocketDeps;
 }
 
@@ -292,6 +296,39 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     ws.fireMessage(JSON.stringify({ type: 'error', message: 'agent gone' }));
     expect(deps.onError).toHaveBeenCalledWith('agent gone');
     expect(ws.closeCalls).toBeGreaterThan(0);
+  });
+
+  it('says whether an input event was sent, and that a closed socket takes none', async () => {
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    const { inputChannel } = (await pending)!;
+    expect(inputChannel.readyState).toBe('open');
+    expect(inputChannel.send(JSON.stringify({ type: 'mouse_down' }))).toBe(true);
+    ws.readyState = MockWebSocket.CLOSING;
+    expect(inputChannel.readyState).toBe('closed');
+    expect(inputChannel.send(JSON.stringify({ type: 'mouse_up' }))).toBe(false);
+    expect(ws.sent).toHaveLength(1);
+  });
+
+  it('keeps the session open on a server notice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const deps = makeDeps();
+    const pending = connectWebSocket(auth, deps);
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    await pending;
+
+    ws.fireMessage(JSON.stringify({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' }));
+    expect(warn).toHaveBeenCalledWith('Server notice:', 'INPUT_OVERFLOW', 'too fast');
+    expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
+    ws.fireMessage(JSON.stringify({ type: 'notice', code: 'SOMETHING_NEW', message: 'new' }));
+    expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
+    expect(deps.onError).not.toHaveBeenCalled();
+    expect(ws.closeCalls).toBe(0);
+    warn.mockRestore();
   });
 });
 

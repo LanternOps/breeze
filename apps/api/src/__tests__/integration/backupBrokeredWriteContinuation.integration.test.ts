@@ -229,7 +229,7 @@ describe('taking over an earlier job\'s unfinished snapshot id', () => {
     expect(await reservationRow(reserved.x)).toMatchObject({ state: 'reserved', current_job_id: reserved.jobA, write_generation: 1 });
   });
 
-  runDb('refuses a read-only completion for another configuration or base', async () => {
+  runDb('refuses the finished snapshot of an earlier job, and leaves the later job its own id to write', async () => {
     const t = await seedWriteTenant();
     const { x, jobA } = await unfinishedId(t, { abandon: false });
     await dbExec(sql`UPDATE backup_jobs SET status = 'running' WHERE id = ${jobA}`);
@@ -237,8 +237,12 @@ describe('taking over an earlier job\'s unfinished snapshot id', () => {
     expect(['sealing', 'published']).toContain((await reservationRow(x))?.state);
     const b = await laterJob(t, 'snapshot-20261102T000000Z-bbbbbbbbbbbbbbbbbbbbbbbb');
     expect(await resume(t, b.session, x)).toMatchObject({ status: 409, code: 'not_resumable' });
+    // Same configuration and base: completing it here would report the earlier
+    // backup as this job's and save none of the files changed since.
     const same = await laterJob(t);
-    expect(await resume(t, same.session, x)).toMatchObject({ status: 200, body: { mode: 'read_only_completion', takeover: false } });
+    expect(await resume(t, same.session, x)).toMatchObject({ status: 409, code: 'not_resumable' });
+    expect(await reservationRow(same.snapshotId)).toMatchObject({ state: 'reserved', current_job_id: same.jobB });
+    expect(['sealing', 'published']).toContain((await reservationRow(x))?.state);
   });
 
   runDb('refuses an id issued longer ago than the takeover limit', async () => {

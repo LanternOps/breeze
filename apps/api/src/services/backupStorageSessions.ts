@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * Brokered, read-only storage access for restore-shaped backup commands.
  *
@@ -605,6 +606,7 @@ export async function deliverBrokeredReadCommand(
   });
 
   const snapshot = await findSnapshotForIntegrity(payload, ctx, deps);
+  if (snapshot && isPrivateCheckpoint(snapshot)) refuseRestore(ctx, deps, PRIVATE_CHECKPOINT.code, PRIVATE_CHECKPOINT.error);
   if (snapshot && hasSegmentedManifest(snapshot)) await assertManifestDeliverable(ctx, deps);
   const gated = isPrivilegedRestoreCommandType(ctx.type) ? await gatePrivilegedRestore(payload, ctx, deps, snapshot) : null;
 
@@ -879,6 +881,9 @@ async function mint(
   const candidates = isPrivilegedRestoreCommandType(ctx.type) && externalSnapshotId
     ? await store.findSnapshots({ orgId, externalSnapshotId, configId: refConfigId })
     : resolved ? [resolved] : [];
+  if (candidates.length === 1 && isPrivateCheckpoint(candidates[0]!)) {
+    refuseRestore(ctx, deps, PRIVATE_CHECKPOINT.code, PRIVATE_CHECKPOINT.error);
+  }
   // Attestation can backfill the v4 marker between the gate and mint.
   if (candidates.length === 1 && hasSegmentedManifest(candidates[0]!) && !(resolved && hasSegmentedManifest(resolved))) {
     await assertManifestDeliverable(ctx, deps);
@@ -1220,6 +1225,10 @@ export async function resolveStorageSessionObjects(
   // Re-validate what the session was pinned to on every call: a snapshot or
   // destination that moved, disappeared or was re-pointed ends the session.
   const snapshot = await store.loadSnapshotById(session.snapshotId);
+  if (snapshot && isPrivateCheckpoint(snapshot)) {
+    await store.revokeSession(session.id, PRIVATE_CHECKPOINT.code);
+    return { status: 410, error: PRIVATE_CHECKPOINT.error };
+  }
   const destination = snapshot ? await store.resolveConfig(session.configId, session.orgId) : null;
   // Every granted key is presigned under the snapshot's recorded key root.
   const ownRoot = snapshot ? snapshotKeyRootOf(snapshot) : null;
@@ -1361,6 +1370,13 @@ export async function renewStorageSession(
   deps: BrokeredReadDeps = defaultBrokeredReadDeps,
 ): Promise<RenewResult> {
   const now = deps.now();
+  if (session.scope === 'snapshot_read' && session.snapshotId) {
+    const snapshot = await deps.store.loadSnapshotById(session.snapshotId);
+    if (snapshot && isPrivateCheckpoint(snapshot)) {
+      await deps.store.revokeSession(session.id, PRIVATE_CHECKPOINT.code);
+      return { status: 410, error: PRIVATE_CHECKPOINT.error };
+    }
+  }
   const target = new Date(Math.min(
     Math.floor((now.getTime() + STORAGE_SESSION_LEASE_MS) / 1000) * 1000,
     session.deadline.getTime(),

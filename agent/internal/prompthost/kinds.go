@@ -77,6 +77,15 @@ func (h *Host) IsOpen(id string) bool {
 	return rec != nil && rec.lingerUntil.IsZero()
 }
 
+// Decided reports whether showing id now would be refused because it was
+// answered (or closed for good) in the last 24 hours. It survives an agent
+// restart.
+func (h *Host) Decided(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.tombs.has(id, h.clock.Now())
+}
+
 // CloseScope closes every open prompt created under the MSP scope scopeID
 // (its identityRef), on every renderer, and returns how many it closed. The
 // heartbeat calls it when the device leaves that scope (org move, partner

@@ -373,9 +373,9 @@ Once a company is mapped, Breeze syncs in the background: endpoint inventory hou
 
 ## Promote to Incident
 
-From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item, confirm the pre-filled title and severity (mapped from the EDR severity level), and Breeze creates the incident and navigates you to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
+From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. Breeze names the device and the threat and asks you to confirm; it then creates the incident, with a severity mapped from the EDR severity level, and links to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
 
-Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions.
+Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions. Users without them do not see the action.
 
 ---
 

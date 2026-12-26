@@ -175,7 +175,7 @@ describe('RemoteAccessTab inheritance (#5080)', () => {
     // #5314: Revert to Parent now asks for confirmation first.
     fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
 
-    expect(removeMock).toHaveBeenCalledWith('link-own');
+    expect(removeMock).toHaveBeenCalledWith('link-own', { toParent: true });
     // The detail page's own featureLinks state must be told the override is
     // gone (#5080) — otherwise it stays stale after a successful revert.
     await waitFor(() => expect(onLinkChanged).toHaveBeenCalledWith(null, 'remote_access'));

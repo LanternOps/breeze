@@ -69,6 +69,16 @@ func CreateRegistryKey(payload map[string]any) CommandResult {
 	return createRegistryKeyOS(hive, path, startTime)
 }
 
+// createdKeyAnswer says whether the key was made now or was there already, which
+// is no error: nothing in it was changed.
+func createdKeyAnswer(path string, existed bool) map[string]any {
+	return map[string]any{
+		"path":    path,
+		"created": !existed,
+		"existed": existed,
+	}
+}
+
 // DeleteRegistryKey deletes a registry key
 func DeleteRegistryKey(payload map[string]any) CommandResult {
 	startTime := time.Now()

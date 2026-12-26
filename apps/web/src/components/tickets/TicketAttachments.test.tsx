@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
@@ -102,5 +102,41 @@ describe('TicketAttachmentList', () => {
       <TicketAttachmentList ticketId="t-1" attachments={[pdf('a-6')]} canDelete onDelete={onDelete} />
     );
     expect(await screen.findByTestId('ticket-attachment-delete-a-6')).toBeInTheDocument();
+  });
+
+  const OK = { ok: true, blob: async () => new Blob(['x']) };
+  const failures: Array<[string, () => Promise<unknown>]> = [
+    ['a 500', async () => ({ ok: false, status: 500 })],
+    ['no network', async () => { throw new Error('offline'); }],
+  ];
+
+  it.each(failures)('F15: %s for an image has a Retry that shows it', async (_name, answer) => {
+    fetchWithAuthMock.mockImplementation(answer);
+    render(<TicketAttachmentList ticketId="t-1" attachments={[image('a-7')]} />);
+    expect(await screen.findByTestId('ticket-attachment-error-a-7')).toHaveTextContent("Couldn't load a-7.png");
+    fetchWithAuthMock.mockResolvedValue(OK);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-attachment-thumb-a-7')).toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(failures)('F15: %s for a file has a Retry that opens it', async (_name, answer) => {
+    const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
+    fetchWithAuthMock.mockImplementation(answer);
+    render(<TicketAttachmentList ticketId="t-1" attachments={[pdf('a-8')]} />);
+    fireEvent.click(screen.getByTestId('ticket-attachment-file-a-8'));
+    expect(await screen.findByTestId('ticket-attachment-error-a-8')).toBeInTheDocument();
+    fetchWithAuthMock.mockResolvedValue(OK);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-attachment-file-a-8')).toBeInTheDocument();
+    expect(openWindow).toHaveBeenCalledTimes(1);
+    openWindow.mockRestore();
+  });
+
+  it('F15: a refused attachment says that access is missing, without Retry', async () => {
+    fetchWithAuthMock.mockResolvedValue({ ok: false, status: 403 });
+    render(<TicketAttachmentList ticketId="t-1" attachments={[image('a-9')]} />);
+    expect(await screen.findByTestId('ticket-attachment-error-a-9')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });

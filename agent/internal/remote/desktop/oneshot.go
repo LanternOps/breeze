@@ -8,7 +8,7 @@ import (
 // A one-shot capture makes exactly one Capture() call, as before this path
 // had a fallback, so everything up to the fallback behaves as it always has.
 // A second DXGI read could take the ACCESS_LOST reinit path, whose internal
-// GDI fallback is primary-only and would answer for whatever display was
+// GDI fallback can answer with the main display whatever display was
 // requested. No repaint and no injected input either: this path runs in a
 // user's live session, often right after a computer_action input.
 const oneShotCaptureAttempts = 1

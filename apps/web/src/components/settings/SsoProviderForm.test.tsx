@@ -437,4 +437,14 @@ describe('SsoProviderForm preset switch resets preset-derived fields (#9948)', (
     expect(screen.queryByTestId('sso-preset-replace-confirm')).toBeNull();
     expect(field('attr-groups').value).toBe('groups');
   });
+
+  it('offers the connection test only where it does something', () => {
+    const { unmount } = render(<SsoProviderForm showOwnerScope roles={ROLES} />);
+    expect(screen.queryByRole('button', { name: 'Test Connection' })).toBeNull();
+    unmount();
+    const onTestConnection = vi.fn();
+    render(<SsoProviderForm showOwnerScope isEditing roles={ROLES} onTestConnection={onTestConnection} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Test Connection' }));
+    expect(onTestConnection).toHaveBeenCalledOnce();
+  });
 });

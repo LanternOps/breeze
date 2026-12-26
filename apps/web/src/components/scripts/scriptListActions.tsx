@@ -62,6 +62,8 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     [t],
   );
 
+  const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
+
   const close = () => {
     setPending(null);
     setCategory('');
@@ -75,7 +77,10 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
         errorFallback: t('scripts:scriptList.bulk.failed'),
       });
       close();
-      showBulkResult(result, labels);
+      showBulkResult(result, labels, {
+        action: body.action === 'delete' ? 'deleted' : 'moved',
+        nameOf: (id) => byId.get(id)?.name,
+      });
       onChanged();
     } catch (err) {
       // An ActionError was toasted by runAction; the dialog stays open to retry.
@@ -86,8 +91,6 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       setBusy(false);
     }
   };
-
-  const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
   const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
     const rowAction = (
@@ -107,7 +110,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       ...extra,
     });
     const list: ObjectAction<Script, unknown>[] = [
-      rowAction('run', t('common:actions.run'), onRun, { primary: true }),
+      ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
       rowAction('edit', t('common:actions.edit'), onEdit),
     ];
     if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate));

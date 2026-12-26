@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Ağ Proxy'si",
     "remoteQuickSupport": "Hızlı Destek",
     "remoteSessions": "Oturum Geçmişi",
+    "remoteDesktopDevice": "Uzak Masaüstü",
     "remoteTerminalDevice": "Uzak Terminal",
     "remoteTerminal": "Terminal Oturumu Başlat",
     "remoteTools": "Uzaktan Araçlar",
@@ -364,6 +365,9 @@
     "loading": "Uzaktan araçlar yükleniyor...",
     "loadingHint": "Uzaktan yönetim araçlarına erişmek için bir cihaz seçin"
   },
+  "remoteDesktopPage": {
+    "loading": "Uzak Masaüstü yükleniyor..."
+  },
   "remoteTerminalPage": {
     "loading": "Uzak terminal yükleniyor...",
     "loadingDeviceName": "Cihaz yükleniyor..."
@@ -378,5 +382,8 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
+  },
+  "breadcrumbs": {
+    "alertsDelivery": "Teslimat"
   }
 }

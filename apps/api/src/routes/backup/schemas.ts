@@ -339,6 +339,8 @@ export const verificationListSchema = z.object({
   backupJobId: z.string().optional(),
   verificationType: z.enum(['integrity', 'test_restore']).optional(),
   status: z.enum(['pending', 'running', 'passed', 'failed', 'partial']).optional(),
+  /** Failed and partial checks that no later passed check of the same device and kind has replaced. */
+  currentFailures: queryBoolean.optional(),
   from: z.string().optional(),
   to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional()

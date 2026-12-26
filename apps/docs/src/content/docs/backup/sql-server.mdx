@@ -58,7 +58,7 @@ SQL Server supports three backup types:
 | **Transaction Log** | Log entries since last log backup | `.trn` | Every 15–60 min (typical) |
 
 <Aside type="caution" title="No chain orchestration">
-  Breeze doesn't track an LSN chain or offer a point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
+  The **SQL Server** tab lists the backup chains, broken ones first, and says why a chain is broken: no full backup is stored for the chain, or a differential backup does not build on the chain's full backup. See [SQL Server backup chain broken](/backup/troubleshooting/#sql-server-backup-chain-broken). **No break recorded** means only that Breeze has not recorded a break; it doesn't check that every backup since the full one is still stored. Breeze doesn't use a chain for a restore, and there is no point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
 </Aside>
 
 ---
@@ -75,6 +75,10 @@ SQL Server supports three backup types:
 
 There's no field to choose the output path. Breeze runs `BACKUP DATABASE ... TO DISK` into the instance's **default backup directory**, under a `breeze` subfolder, then uploads the resulting `.bak`/`.trn` file and deletes the local copy — it doesn't accumulate on the SQL Server host. Backups are compressed except on **Express Edition**, which doesn't support backup compression.
 
+**How long it may take.** A backup can run for up to 24 hours, whether you start it by hand or a policy does, on its schedule or with **Run now**. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**. A backup that waits for another one on the same device keeps waiting until the time in which its result can be recorded runs out, 7 days after it was sent to the device; its 24 hours to run are counted from its own start. The job is marked failed earlier if the device goes offline or stops reporting.
+
+**A result that arrives late.** If a successful result still arrives after the job was marked failed for one of these reasons, it is recorded as a restore point, unless you cancelled the job. This is possible for 7 days after the backup was sent to the device. For a backup that a policy started, the result must also arrive within 24 hours of the last sign of life Breeze recorded for the running job. On a destination that uses a storage session, the upload must have finished before the job was marked failed, because the session ends with the job. The session also lasts at most 24 hours from when the backup was sent, including any time the backup waited for another one, so on such a destination a backup that waited longer than that cannot be stored.
+
 ### Scheduled Backups
 
 Create a [backup policy](/backup/policies/) with the **MSSQL** mode to automate SQL Server backups. Like Hyper-V, MSSQL mode uses **all-by-default targeting** against the discovered inventory — see the discovery note above. Use exclude lists for databases that don't need backup (e.g., `tempdb`).
@@ -82,6 +86,24 @@ Create a [backup policy](/backup/policies/) with the **MSSQL** mode to automate 
 <Aside type="note">
   Scheduling a combination — weekly full + daily differential + frequent log — gives you the raw backups needed to reconstruct a point in time, but Breeze doesn't chain them for you; see the caution in [Backup Types](#backup-types) above. The backup policy schedule controls the primary backup type; you may want separate policies for different backup frequencies.
 </Aside>
+
+### How Long Backups Are Kept
+
+A SQL Server backup can stay longer than the retention period and the version count of its [policy](/backup/policies/) say, because other stored backups cannot be restored without it:
+
+- A **full** backup stays as long as a differential backup that builds on it is kept, or a log backup that has no later full backup to start from.
+- A **log** backup stays as long as a later log backup needs it. Log backups are restored in order, and one that is missing ends the sequence.
+- A **differential** backup stays when the log backups after it need it because the ones before it are gone. While the full backup and all log backups since are still stored, they are enough, and it expires as usual.
+
+For example, with a weekly full backup, daily differentials, and 30 days of retention, the full backup stays up to 6 days longer: until the last differential on it has expired.
+
+Such a backup is removed by the first cleanup after the last backup that needs it has expired or is beyond the version count. No backup is kept for one that has expired itself, unless that one stays because of its own legal hold or immutability, or as the last restore point of its device and configuration. None is kept either for a log backup that cannot be restored anyway because a log backup before it is missing.
+
+Schedule full backups even if you rely on log backups. While no new full or differential backup is made, every log backup needs all the ones before it, so none of them can be removed.
+
+After you put a database back to an earlier state, make a full backup. SQL Server then uses the same log positions a second time, and Breeze cannot always tell which of the older backups the next log backups need.
+
+The newest full backup of a database always stays until the next one has taken its place, however old it is. A copy-only full backup keeps nothing and is not kept: it expires as usual. For a backup made by an older agent that did not report log positions, Breeze goes by time: a differential backup keeps the newest full backup taken before it, and a log backup keeps nothing.
 
 ---
 

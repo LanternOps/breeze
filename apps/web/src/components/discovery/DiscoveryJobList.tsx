@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle, Clock, AlertTriangle, PlayCircle, X, ArrowRight, CalendarClock, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { widthPercentClass } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
@@ -161,6 +162,7 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<DiscoveryJobStatus | null>(null);
   const [subnetFilter, setSubnetFilter] = useState<string | null>(null);
@@ -172,6 +174,8 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
       }
       setError(undefined);
       const response = await fetchWithAuth('/discovery/jobs');
+      setDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveryJobList.errors.fetch'));
       }
@@ -278,6 +282,8 @@ export default function DiscoveryJobList({ timezone, profileFilter, profileSubne
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="discovery-jobs-denied" />;
 
   if (error && jobs.length === 0) {
     return (

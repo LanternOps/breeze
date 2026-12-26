@@ -35,9 +35,13 @@ vi.mock('postgres', async (importOriginal) => {
 });
 
 import { getProcessAutoPrepareAdmission, startAutoPrepareCounting, stopAutoPrepareLog } from '../../db/autoPrepare';
+import { db, withSystemDbAccessContext } from '../../db';
 import { deviceCommands } from '../../db/schema';
 import { sweepReconcileConnections } from '../../routes/agentWsReconcile';
-import { COMMAND_RECONCILE_POLICY_REGISTRY, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
+import { COMMAND_RECONCILE_POLICY_REGISTRY, typesDeliveredInOrder, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
+import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { commandsBehindOlder } from '../../services/commandOlderInFlight';
+import { executeCommand, queueCommand } from '../../services/commandQueue';
 import { connectAgent, lostCommand, rowOf, seedDevice, type AgentSocket, type Seeded } from './commandReconcileFixtures';
 import { getTestDb } from './setup';
 
@@ -135,6 +139,101 @@ describe('the look for a newer command before a re-send', () => {
       expect(isPrepared(take)).toBe(false);
     },
   );
+});
+
+describe('the look for an older command that waits or is on its way', () => {
+  const ORDERED = Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY).filter((type) => typesDeliveredInOrder(type).length > 0);
+  const LOOK = 'select "own"."id" from "device_commands" "own"';
+  const beat = () => withSystemDbAccessContext(() => claimPendingCommandsForDevice(
+    { deviceId: device.deviceId, agentId: device.agentId, installIncarnation: device.installIncarnation },
+    10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 },
+  ));
+
+  /** A fleet with a long past and much that is open, of the type. */
+  async function busyFleet(type: string): Promise<void> {
+    await finishedElsewhere(type, new Date(Date.now() - 30 * 24 * 3_600_000));
+    // The device's own past, which may be long too.
+    await getTestDb().execute(sql`
+      INSERT INTO device_commands (device_id, type, payload, status, created_at, executed_at, completed_at)
+      SELECT ${device.deviceId}::uuid, ${type}, '{}', 'completed', t, t, t
+        FROM (SELECT now() - i * interval '1 minute' AS t FROM generate_series(1, 5000) i) AS times`);
+    // And what waits for the rest of the fleet.
+    await getTestDb().execute(sql`
+      WITH fleet AS (
+        INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+        SELECT org_id, site_id, 'fleet-' || i, 'fleet-' || i, os_type, os_version, architecture, agent_version
+          FROM devices, generate_series(1, 500) i WHERE id = ${device.deviceId}::uuid
+        RETURNING id
+      )
+      INSERT INTO device_commands (device_id, type, payload, status, created_at, executed_at)
+      SELECT id, ${type}, '{}', CASE i WHEN 1 THEN 'sent' ELSE 'pending' END, now() - i * interval '1 minute', CASE i WHEN 1 THEN now() END
+        FROM fleet, generate_series(1, 3) i`);
+    await getTestDb().execute(sql`ANALYZE device_commands`);
+  }
+
+  it.each(ORDERED)('%s: reads the device\'s own open commands before a push and in both claims, once each, and is never prepared', async (type) => {
+    await busyFleet(type);
+    const one = await queueCommand(device.deviceId, type, {});
+    const looks = [
+      await sentBy(LOOK, () => withSystemDbAccessContext(() => commandsBehindOlder(db, [one], { now: new Date() }))),
+      await sentBy(LOOK, () => withSystemDbAccessContext(() => claimPendingCommandForDelivery(one.id))),
+    ];
+    for (let i = 0; i < 12; i++) await queueCommand(device.deviceId, type, {});
+    looks.push(await sentBy(LOOK, beat));
+    for (const look of looks) {
+      const reads = await readsOf(look);
+      expect(reads).toHaveLength(2);
+      expect(reads).toContain('device_commands_pkey');
+      expect(reads, reads.join()).toContain('idx_device_commands_device_open');
+      expect(isPrepared(look)).toBe(false);
+    }
+  });
+
+  it('the claim of a heartbeat has a rule for equal times, and is planned as it was by age alone', async () => {
+    await busyFleet('refresh_inventory');
+    await queueCommand(device.deviceId, 'refresh_inventory', {});
+    const scan = await sentBy('select "id", "device_id"', beat);
+    const [select, order] = scan.query.split(' order by ') as [string, string];
+    expect(order).toMatch(/^"device_commands"."created_at", CASE WHEN .* NULLS FIRST, "device_commands".ctid limit \$\d+ for update skip locked$/);
+    // The types in the CASE are the last parameters but one.
+    const params = [...scan.params.slice(0, -1 - ORDERED.length), scan.params.at(-1)];
+    const byAge = { query: `${select} order by "device_commands"."created_at" limit $${params.length} for update skip locked`, params };
+    expect(await readsOf(scan)).toEqual(await readsOf(byAge));
+  });
+
+  // The claim runs for every agent at every heartbeat: a type whose order does not matter must not pay for this.
+  it('a push and a heartbeat with commands of other types, and one with none, send the statements they sent before', async () => {
+    const statements = async (act: () => Promise<unknown>) => {
+      sent.length = 0;
+      await act();
+      expect(sent.length).toBeGreaterThan(0);
+      return sent.map(({ query }) => query);
+    };
+    const looks = (queries: string[]) => queries.filter((query) => query.includes('"own"')).length;
+
+    expect(looks(await statements(beat))).toBe(0);
+    for (const type of ['refresh_inventory', 'list_processes', 'patch_scan']) await queueCommand(device.deviceId, type, {});
+    expect(looks(await statements(beat))).toBe(0);
+    const { id } = await queueCommand(device.deviceId, 'refresh_inventory', {});
+    const other = await statements(() => withSystemDbAccessContext(() => claimPendingCommandForDelivery(id)));
+    expect(looks(other)).toBe(0);
+    const ordered = await queueCommand(device.deviceId, 'set_auto_update', {});
+    const one = await statements(() => withSystemDbAccessContext(() => claimPendingCommandForDelivery(ordered.id)));
+    expect([looks(one), one.length - other.length]).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['refresh_inventory', 'pending', 0],
+    ['set_log_level', 'sent', 2],
+    ['set_log_level', 'pending', 2],
+  ] as const)('%s behind an older %s one: its caller looks %i times in a wait of six seconds', async (type, status, looks) => {
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: device.deviceId, type, payload: {}, status, createdAt: new Date(Date.now() - 60_000), ...(status === 'sent' ? { executedAt: new Date() } : {}),
+    });
+    sent.length = 0;
+    await withSystemDbAccessContext(() => executeCommand(device.deviceId, type, {}, { timeoutMs: 5_900 }));
+    expect(sent.filter(({ query }) => query.startsWith(LOOK))).toHaveLength(looks);
+  });
 });
 
 describe('the read of the open commands', () => {

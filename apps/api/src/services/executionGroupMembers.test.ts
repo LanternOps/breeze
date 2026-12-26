@@ -395,10 +395,21 @@ describe('executionGroupsForDevices', () => {
 
     await executionGroupsForDevices([D(1), D(2)], { scope: 'device' });
 
-    expect(judgeMock.mock.calls.map((call) => call[1])).toEqual([
-      { members: { scope: 'device', deviceId: D(1) } },
-      { members: { scope: 'device', deviceId: D(2) } },
+    // Each device is asked about by itself; the groups' rows are read once for both.
+    const members = judgeMock.mock.calls.map((call) => (call[1] as { members: { batch: unknown } }).members);
+    expect(members).toEqual([
+      expect.objectContaining({ scope: 'device', deviceId: D(1) }),
+      expect.objectContaining({ scope: 'device', deviceId: D(2) }),
     ]);
+    expect(members[0]!.batch).toMatchObject({ deviceIds: [D(1), D(2)] });
+    expect(members[1]!.batch).toBe(members[0]!.batch);
+  });
+
+  it('one device reads its own rows, with no batch', async () => {
+    rows.readStoredDeviceGroupRows.mockResolvedValue([{ deviceId: D(1), groupId: G(1), revision: 3 }]);
+    judgeMock.mockResolvedValue(judgement({ allowedGroupIds: [G(1)], revisions: { [G(1)]: 3 } }));
+    await executionGroupsForDevices([D(1)], { scope: 'device' });
+    expect(judgeMock.mock.calls.map((call) => call[1])).toEqual([{ members: { scope: 'device', deviceId: D(1) } }]);
   });
 });
 

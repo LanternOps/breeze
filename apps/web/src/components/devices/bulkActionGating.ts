@@ -92,6 +92,12 @@ export function isCommandQueueable(status: string): boolean {
  * is not. Un-gating this reintroduces the doomed-request bug (#3987 fix wave):
  * select several already-removed devices, hit "Remove Selected", and every one
  * of them 400s into a "Bulk Remove Failed" toast instead of being skipped.
+ *
+ * `wake`, `maintenance-on` and `deploy-software` are here because the API also
+ * refuses them for a removed device: wake and maintenance with a per-device
+ * `DECOMMISSIONED` failure, a deployment with a failed result per device. None
+ * may ever be gated on `online`: wake exists to reach a device that is NOT
+ * running, and the other two act on an offline device as well.
  */
 export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'reboot',
@@ -101,6 +107,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
   'run-script',
   'send-message',
   'decommission',
+  'wake',
+  'maintenance-on',
+  'deploy-software',
 ]);
 
 /**
@@ -109,14 +118,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
  * one set or the other, so a future "gate everything that touches a device" sweep
  * can't quietly break them.
  *
- *   wake            — NOT gated here, on two separate grounds. Keep them apart:
- *                     (a) it must never be gated on `online` — it exists precisely
- *                         to reach a device that is NOT running. That's the trap a
- *                         "gate everything" sweep falls into; pinned by test.
- *                     (b) it is not gated on `decommissioned` either — see the NOTE
- *                         below. That one is a deferral, not a principle.
- *   maintenance-*   — a DB flag, not an agent command. (Also see the NOTE.)
- *   deploy-software — navigates to /software; sends no command from here.
+ *   maintenance-off — takes only a device in maintenance, which a removed one
+ *                     never counts as; `bulkEligibility` (list/deviceActions.ts)
+ *                     holds that rule.
  *   link-*          — DB-only topology linkage; no agent involved.
  *   compare         — navigates to /devices/compare; read-only comparison
  *                     view, sends no commands. (It shows stored metrics where
@@ -132,21 +136,9 @@ export const DECOMMISSION_BLOCKED_BULK_ACTIONS: ReadonlySet<string> = new Set([
  *                     status, and removing a retired device from a group is a
  *                     legitimate cleanup. Same per-SELECTION rule as
  *                     move-site, own cap: {@link bulkGroupMembershipBlock}.
- *
- * NOTE (follow-up, deliberately out of scope): the API *also* refuses
- * `decommissioned` for bulk wake (`commands.ts:89`) and for maintenance
- * (`commands.ts:382`). So a decommissioned device in either of those batches is
- * still a doomed target today. It degrades gracefully — the API returns a
- * per-device `DECOMMISSIONED` failure and the UI surfaces a partial-failure toast,
- * rather than the silent no-op #2465 was about — so extending the skip treatment to
- * them is a real but separate behaviour change from what #2465 asked for. Flagged in
- * the PR for the maintainer rather than smuggled in here.
  */
 export const INTENTIONALLY_UNGATED_BULK_ACTIONS: ReadonlySet<string> = new Set([
-  'wake',
-  'maintenance-on',
   'maintenance-off',
-  'deploy-software',
   'link-multiboot',
   'link-vm-host',
   'compare',

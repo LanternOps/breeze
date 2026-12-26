@@ -2,7 +2,7 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import NetworkBaselinesPanel from './NetworkBaselinesPanel';
@@ -97,5 +97,59 @@ describe('NetworkBaselinesPanel topology note (site location W2)', () => {
     render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId="site-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} onViewChanges={vi.fn()} />);
     await screen.findAllByText('192.0.2.0/24');
     expect(screen.getByText("Subnets here also identify this site's networks on the topology map.")).toBeInTheDocument();
+  });
+});
+
+describe('baselines that could not be read', () => {
+  const panel = () => render(
+    <NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={null} siteOptions={[{ id: 'site-1', name: 'HQ' }]} onViewChanges={vi.fn()} />,
+  );
+
+  it('draws the failure with Retry in place of the count and the list', async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes({ error: 'Database is down' }, 500));
+    fetchMock.mockResolvedValue(jsonRes({ data: [BASELINE] }));
+    panel();
+    expect(await screen.findByTestId('baselines-load-error')).toHaveTextContent('Database is down');
+    expect(screen.queryByText(/baselines? configured/)).toBeNull();
+    expect(screen.queryByText(/No network baselines yet/)).toBeNull();
+    fireEvent.click(screen.getByTestId('baselines-load-error-retry'));
+    expect(await screen.findAllByText('192.0.2.0/24')).not.toHaveLength(0);
+    expect(screen.getByText('1 baseline configured')).toBeInTheDocument();
+    expect(screen.queryByTestId('baselines-load-error')).toBeNull();
+  });
+
+  it('says that access was refused, without Retry', async () => {
+    fetchMock.mockResolvedValue(jsonRes({ error: 'Forbidden' }, 403));
+    panel();
+    expect(await screen.findByTestId('baselines-load-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('baselines-load-error-retry')).toBeNull();
+  });
+
+  it('keeps the rows when a refresh fails', async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes({ data: [BASELINE] }));
+    fetchMock.mockResolvedValue(jsonRes({}, 500));
+    panel();
+    await screen.findAllByText('192.0.2.0/24');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('baselines-load-error')).toBeInTheDocument();
+    expect(screen.getAllByText('192.0.2.0/24')).not.toHaveLength(0);
+  });
+
+  it('says there are none only after a read that answered', async () => {
+    fetchMock.mockResolvedValue(jsonRes({ data: [] }));
+    panel();
+    expect(screen.queryByText(/No network baselines yet/)).toBeNull();
+    expect(await screen.findAllByText(/No network baselines yet/)).not.toHaveLength(0);
+  });
+
+  it('shows no rows of the organization before while the next one loads', async () => {
+    routeFetch({ status: 200, payload: {} });
+    const view = panel();
+    await screen.findAllByText('192.0.2.0/24');
+    vi.mocked(fetchWithAuth).mockImplementation(() => new Promise(() => {}));
+    view.rerender(
+      <NetworkBaselinesPanel currentOrgId="org-2" currentSiteId={null} siteOptions={[{ id: 'site-9', name: 'Depot' }]} onViewChanges={vi.fn()} />,
+    );
+    await waitFor(() => expect(screen.queryByText('192.0.2.0/24')).toBeNull());
   });
 });

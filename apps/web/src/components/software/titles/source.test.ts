@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { createSoftwareTitleSource } from './source';
+import { filterForPolicyStatuses } from './StatusFilter';
 import { titleKeyFromRowId, titleRowId } from './types';
 import type { ListQueryState } from '../../shared/list/types';
 
@@ -28,6 +29,27 @@ function urlOf(call = 0): URLSearchParams {
 beforeEach(() => {
   fetchMock.mockReset();
   plainFetch.impl = null;
+});
+
+describe('software title source: the filters it takes', () => {
+  const supports = createSoftwareTitleSource({ orgId: 'o1', siteId: null }).supports!;
+  const status = (value: unknown, operator = 'in') => ({ field: 'policyStatus', operator, value });
+  const ok_ = (operator: 'AND' | 'OR', ...conditions: unknown[]) => supports({ operator, conditions } as never).ok;
+
+  it('takes what the status chips write', () => {
+    expect(supports(filterForPolicyStatuses(['blocked', 'audit'])!).ok).toBe(true);
+    expect(ok_('OR', status(['blocked']), status(['audit']))).toBe(true);
+  });
+
+  it('refuses everything it would leave out of the request', () => {
+    expect(ok_('AND', status('blocked', 'equals'))).toBe(false);
+    expect(ok_('AND', status(['blocked'], 'notIn'))).toBe(false);
+    expect(ok_('AND', status(['blocked', 'bogus']))).toBe(false);
+    expect(ok_('AND', status([]))).toBe(false);
+    expect(ok_('AND', status(['blocked']), status(['audit']))).toBe(false);
+    expect(ok_('AND', status(['blocked']), { field: 'name', operator: 'contains', value: 'x' })).toBe(false);
+    expect(ok_('AND', { operator: 'AND', conditions: [status(['blocked'])] })).toBe(false);
+  });
 });
 
 describe('software title source', () => {

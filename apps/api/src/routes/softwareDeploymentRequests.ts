@@ -32,6 +32,7 @@ import {
   fleetDeploymentRequestSchema,
 } from '../services/fleetDeploymentTargets';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { deploymentListFilterFields } from '../services/softwareDeploymentQueries';
 
 export const softwareDeploymentRequestRoutes = new Hono();
 softwareDeploymentRequestRoutes.use('*', authMiddleware);
@@ -47,6 +48,7 @@ function callerPartner(c: Context): { partnerId: string } | Response {
 }
 
 const listQuerySchema = z.object({
+  ...deploymentListFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -104,8 +106,7 @@ softwareDeploymentRequestRoutes.get(
   async (c) => {
     const caller = callerPartner(c);
     if (caller instanceof Response) return caller;
-    const { page, limit } = c.req.valid('query');
-    return c.json(await listFleetDeploymentRequests({ auth: c.get('auth'), page, limit }), 200);
+    return c.json(await listFleetDeploymentRequests({ auth: c.get('auth'), ...c.req.valid('query') }), 200);
   },
 );
 

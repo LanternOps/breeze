@@ -15,7 +15,8 @@ import { useListOptionsOrgId } from './listOptionsOrg';
 
 const NONE: CustomFieldDefinition[] = [];
 
-export function useCustomFieldDefinitionsFor(pinnedOrgId: string | null): CustomFieldDefinition[] {
+/** `enabled` false reads nothing and answers with none. */
+export function useCustomFieldDefinitionsFor(pinnedOrgId: string | null, enabled = true): CustomFieldDefinition[] {
   const switcherDefinitions = useCustomFieldDefinitionsStore((s) => s.definitions);
   const fetchForSwitcher = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
   const pinned = useCustomFieldDefinitionsStore((s) => (pinnedOrgId ? s.byOrg[pinnedOrgId] : undefined));
@@ -23,6 +24,7 @@ export function useCustomFieldDefinitionsFor(pinnedOrgId: string | null): Custom
   const pinnedRead = pinned !== undefined;
 
   useEffect(() => {
+    if (!enabled) return;
     if (pinnedOrgId === null) {
       void fetchForSwitcher();
       return;
@@ -30,13 +32,14 @@ export function useCustomFieldDefinitionsFor(pinnedOrgId: string | null): Custom
     // Absent = never read, or dropped by a scope change: read it (again). A
     // failed read stays failed until the next scope change, as the shared one does.
     if (!pinnedRead) void fetchForOrg(pinnedOrgId);
-  }, [pinnedOrgId, pinnedRead, fetchForSwitcher, fetchForOrg]);
+  }, [enabled, pinnedOrgId, pinnedRead, fetchForSwitcher, fetchForOrg]);
 
+  if (!enabled) return NONE;
   if (pinnedOrgId === null) return switcherDefinitions;
   return pinned?.definitions ?? NONE;
 }
 
 /** The definitions for the organization of the list this component is in. */
-export function useListCustomFieldDefinitions(): CustomFieldDefinition[] {
-  return useCustomFieldDefinitionsFor(useListOptionsOrgId());
+export function useListCustomFieldDefinitions(enabled = true): CustomFieldDefinition[] {
+  return useCustomFieldDefinitionsFor(useListOptionsOrgId(), enabled);
 }

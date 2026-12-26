@@ -54,7 +54,7 @@ import { Hono } from 'hono';
 import { db, withSystemDbAccessContext } from '../db';
 import { enrollmentKeys, installerBootstrapTokens, organizationUsers } from '../db/schema';
 import { createAccessToken, type TokenPayload } from '../services/jwt';
-import { createSite, setupTestEnvironment, type TestEnvironment } from '../__tests__/integration/db-utils';
+import { createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from '../__tests__/integration/db-utils';
 import { enrollmentKeyRoutes } from './enrollmentKeys';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -434,5 +434,75 @@ describe('POST /enrollment-keys/purge-expired — live bootstrap token exemption
     expect((await res.json()).deletedCount).toBe(1);
     expect(await keyRowExists(allowedKeyId)).toBe(false);
     expect(await keyRowExists(hiddenKeyId)).toBe(true);
+  });
+});
+
+describe('purge-expired for a caller with two organizations (real Postgres)', () => {
+  const partnerToken = (env: TestEnvironment) => createAccessToken({
+    sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: null, partnerId: env.partner.id,
+    scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+  });
+
+  async function seedTwoOrgs() {
+    const unique = randomUUID().slice(0, 8);
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const second = await createOrganization({ partnerId: env.partner.id, name: `Second ${unique}` });
+    const secondSite = await createSite({ orgId: second.id });
+    const stranger = await setupTestEnvironment({ scope: 'partner' });
+    const seed = async (orgId: string, siteId: string, name: string) =>
+      (await seedKey({ orgId, siteId, unique: `${unique}-${name}` })).keyId;
+    return {
+      env, second, stranger, token: await partnerToken(env),
+      first: [
+        await seed(env.organization.id, env.site.id, 'a1'),
+        await seed(env.organization.id, env.site.id, 'a2'),
+      ],
+      other: await seed(second.id, secondSite.id, 'b1'),
+      foreign: await seed(stranger.organization.id, stranger.site.id, 'x1'),
+    };
+  }
+  const call = (token: string, method: string, query = '') =>
+    makeApp().request(`/enrollment-keys/purge-expired${query}`, { method, headers: { Authorization: `Bearer ${token}` } });
+
+  runDb('deletes only the chosen organization\'s keys', async () => {
+    const s = await seedTwoOrgs();
+    const res = await call(s.token, 'POST', `?orgId=${s.env.organization.id}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, deletedCount: 2 });
+    for (const id of s.first) expect(await keyRowExists(id)).toBe(false);
+    expect(await keyRowExists(s.other)).toBe(true);
+    expect(await keyRowExists(s.foreign)).toBe(true);
+  });
+
+  runDb('says beforehand what it would delete, per organization, and then deletes exactly that', async () => {
+    const s = await seedTwoOrgs();
+    const preview = await call(s.token, 'GET');
+    expect(preview.status).toBe(200);
+    const body = (await preview.json()) as { total: number; expiredBefore: string; organizations: unknown[] };
+    expect(body.total).toBe(3);
+    expect(body.organizations).toHaveLength(2);
+    expect(body.organizations).toEqual(expect.arrayContaining([
+      { orgId: s.env.organization.id, name: s.env.organization.name, count: 2 },
+      { orgId: s.second.id, name: s.second.name, count: 1 },
+    ]));
+    expect(await keyRowExists(s.other)).toBe(true); // a preview deletes nothing
+
+    // A key that expires after the question was asked is not part of the answer.
+    const { keyId: later } = await seedKey({
+      orgId: s.second.id, siteId: (await createSite({ orgId: s.second.id })).id, unique: randomUUID(), expiredMinutesAgo: 0,
+    });
+    const res = await call(s.token, 'POST', `?expiredBefore=${encodeURIComponent(body.expiredBefore)}`);
+    expect(await res.json()).toEqual({ success: true, deletedCount: 3 });
+    expect(await keyRowExists(later)).toBe(true);
+    expect(await keyRowExists(s.foreign)).toBe(true);
+  });
+
+  runDb('refuses an organization of another partner and deletes nothing', async () => {
+    const s = await seedTwoOrgs();
+    for (const method of ['GET', 'POST']) {
+      expect((await call(s.token, method, `?orgId=${s.stranger.organization.id}`)).status).toBe(403);
+    }
+    expect(await keyRowExists(s.foreign)).toBe(true);
+    for (const id of s.first) expect(await keyRowExists(id)).toBe(true);
   });
 });

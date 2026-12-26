@@ -175,6 +175,16 @@ describe('WindowStep (#8313 W6)', () => {
     expect(windowPosts()).toHaveLength(1);
   });
 
+  it('says a wrong code in words', async () => {
+    respond(stepUpRequired());
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderStep();
+    fireEvent.click(screen.getByTestId('ticket-import-window-open-submit'));
+    fireEvent.change(await screen.findByTestId('ticket-import-window-stepup-code'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByTestId('ticket-import-window-open-submit'));
+    expect(await screen.findByTestId('ticket-import-window-error')).toHaveTextContent(/^This code is wrong\./);
+  });
+
   it('only the principal owner can open it', () => {
     userState.id = 'someone-else';
     renderStep();

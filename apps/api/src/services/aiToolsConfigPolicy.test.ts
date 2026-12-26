@@ -171,6 +171,12 @@ vi.mock('../db/schema', () => ({
     configPolicyId: 'configPolicyFeatureLinks.configPolicyId',
     featureType: 'configPolicyFeatureLinks.featureType',
   },
+  configPolicyEffectiveFeatureLinks: {
+    id: 'configPolicyEffectiveFeatureLinks.id',
+    configPolicyId: 'configPolicyEffectiveFeatureLinks.configPolicyId',
+    featureType: 'configPolicyEffectiveFeatureLinks.featureType',
+    inherited: 'configPolicyEffectiveFeatureLinks.inherited',
+  },
   configPolicyAssignments: {
     id: 'configPolicyAssignments.id',
     configPolicyId: 'configPolicyAssignments.configPolicyId',
@@ -181,10 +187,10 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../routes/policyManagement/helpers', () => ({
-  getConfigPolicyComplianceRuleInfo: vi.fn(),
-  getConfigPolicyComplianceStats: vi.fn(),
-  buildComplianceSummary: vi.fn(),
+  getConfigPolicyComplianceByPolicy: vi.fn(async () => new Map()),
+  complianceDeviceInOrg: vi.fn(() => undefined),
   complianceSiteCondition: vi.fn(() => undefined),
+  currentConfigRuleResult: vi.fn(() => undefined),
 }));
 
 vi.mock('./configPolicyLegibleAssignments', () => ({ filterLegibleAssignments: filterLegibleMock }));
@@ -1261,7 +1267,7 @@ describe('configuration policy AI tools', () => {
 
     // configuration_policy_compliance status: read access.
     vi.mocked(getConfigPolicy).mockResolvedValue(policy as never);
-    vi.mocked(listFeatureLinks).mockResolvedValue([] as never);
+    mockSelectWhereRows([]);
     await tools.get('configuration_policy_compliance')!.handler({ action: 'status', policyId: POLICY_ID }, auth);
     expect(getConfigPolicy).toHaveBeenLastCalledWith(POLICY_ID, auth, { access: 'read' });
   });

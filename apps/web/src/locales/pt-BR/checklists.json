@@ -35,6 +35,11 @@
     "confirm": "Resolver mesmo assim",
     "cancel": "Voltar"
   },
+  "deleteConfirm": {
+    "title": "Excluir etapa?",
+    "message": "“{{step}}” será removida permanentemente do checklist. Isso não pode ser desfeito.",
+    "notKnown": "Nenhuma resposta chegou, então não se sabe se a etapa foi excluída. O checklist é carregado novamente."
+  },
   "errors": {
     "loadFailed": "Falha ao carregar o checklist.",
     "saveFailed": "Falha ao salvar a etapa do checklist.",

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { connectVnc, type VncDeps } from './vnc';
+import { ENGLISH } from '../strings/types';
 
 // Mock the noVNC wrapper. RFB is a constructor that records listeners.
 vi.mock('../novnc', () => {
@@ -50,11 +51,13 @@ class MockWebSocket {
 
 function makeDeps(overrides: Partial<VncDeps> = {}): VncDeps {
   return {
+    strings: ENGLISH,
     container: document.createElement('div'),
     onStatus: vi.fn(),
     onError: vi.fn(),
     onCredentialsRequired: vi.fn(),
     onAgentMoved: vi.fn(),
+    onCredentialsRejected: vi.fn(),
     ...overrides,
   };
 }
@@ -209,6 +212,39 @@ describe('connectVnc', () => {
     expect(rfb.sendCredentials).toHaveBeenCalledWith({ username: 'olive', password: 'secret' });
   });
 
+  describe('a refused name or password (#15022)', () => {
+    async function setup(submit: boolean) {
+      const deps = makeDeps();
+      await connectVnc({ tunnelId: 't1', wsUrl: 'wss://api/x' }, deps);
+      const { RFB } = await import('../novnc');
+      const rfb = (RFB as unknown as { mock: { results: Array<{ value: any }> } }).mock.results[0].value;
+      if (submit) {
+        await fireEvent(rfb, 'credentialsrequired', { types: ['username', 'password'] });
+        vi.mocked(deps.onCredentialsRequired).mock.calls[0][1]({ username: 'olive', password: 'wrong' });
+      }
+      return { deps, rfb };
+    }
+
+    it('reports it once, as itself and not as an error or a lost connection', async () => {
+      const { deps, rfb } = await setup(true);
+      await fireEvent(rfb, 'securityfailure', { status: 1, reason: 'Authentication failed' });
+      // noVNC drops the connection right after.
+      await fireEvent(rfb, 'disconnect', { clean: false });
+      expect(deps.onCredentialsRejected).toHaveBeenCalledTimes(1);
+      expect(deps.onError).not.toHaveBeenCalled();
+      expect(deps.onStatus).not.toHaveBeenCalledWith('error');
+      expect(deps.onStatus).not.toHaveBeenCalledWith('disconnected');
+    });
+
+    it.each([[false, 1], [true, 2]])('submitted %s, status %i: still a security error', async (submit, status) => {
+      const { deps, rfb } = await setup(submit);
+      await fireEvent(rfb, 'securityfailure', { status });
+      expect(deps.onCredentialsRejected).not.toHaveBeenCalled();
+      expect(deps.onStatus).toHaveBeenCalledWith('error');
+      expect(deps.onError).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('fires onError with sanitised fallback when server reason is unknown', async () => {
     const deps = makeDeps();
     await connectVnc({ tunnelId: 't1', wsUrl: 'wss://api/x' }, deps);
@@ -224,6 +260,7 @@ describe('connectVnc', () => {
   it('wires the clipboard under the policy reported with the tunnel, and detaches it on close', async () => {
     const container = document.createElement('div');
     const deps = makeDeps({
+      strings: ENGLISH,
       container,
       clipboard: { readLocalText: vi.fn(), writeLocalText: vi.fn(), hasFocus: () => true },
     });

@@ -22,7 +22,7 @@ Choose **New automation** on the Flows page to open the editor at `/flows/new`. 
 ### Form
 
 - **Trigger.** A schedule (cron expression and time zone), an event (event type plus an exact-match filter), a webhook (HMAC or token authentication), or manual. For an all-organizations flow, a webhook trigger also asks which body field identifies the organization a delivery belongs to, and whether that value is an external system's identifier (name the system) or a Breeze organization ID.
-- **Target.** The devices the script and alert actions run on. A new flow starts with none chosen, and Save waits until you choose. The editor never chooses all devices for you. When every trigger is an event, you can also choose the device that raised the event. If you then add a schedule or webhook trigger, or remove the last trigger, that choice is cleared and you choose again. Other choices are kept when the triggers change. Some events can arrive without a device. For `alert.triggered` and `alert.resolved` no run starts. For the Huntress and SentinelOne events the run starts and fails. The editor says which applies to the event you pick. An all-organizations flow can target all devices or a filter only.
+- **Target.** The devices the script and alert actions run on. A new flow starts with none chosen, and Save waits until you choose. The editor never chooses all devices for you. When every trigger is an event, you can also choose the device that raised the event. If you then add a schedule or webhook trigger, or remove the last trigger, that choice is cleared and you choose again. Other choices are kept when the triggers change. Some events can arrive without a device. For `alert.triggered` and `alert.resolved` no run starts. For the Huntress and SentinelOne events the run starts and fails. The editor says which applies to the event you pick. An all-organizations flow can target all devices, partner-wide device groups or a filter. For all devices and a filter, the form says [how many devices a run started now would reach](/features/automations/#how-many-devices-a-target-reaches). When you change who a new flow belongs to, Breeze asks before it removes the devices, device groups and sites you picked.
 - **Actions, in order.** Run a script; send a notification (one message per run that links to the run, with succeeded and failed device counts appended when a script runs first); raise an alert on each device. There is no command action: save the command as a script and run that. Reordering actions renumbers the step ids.
 - **If the script can't be sent to a device.** Stop, continue, or notify channels. **Notify** sends one summary per channel for each script that had failures, with the succeeded and failed device counts. A flow moved from a Job keeps the older shape (one notice per failed device, at most 20 notices per run). To change such a flow to the summary, choose another option and then **Notify** again.
 
@@ -36,7 +36,7 @@ If a document contains something the form cannot fully represent (custom timeout
 
 Save sends the version you loaded. If someone else saved first, you keep your changes and can reload. An unchanged document is never saved again.
 
-**Save and enable** opens the enable dialog. If you tick pre-approval on a script step, you must enter a maximum number of target devices (1 to 500) before **Confirm** is active.
+**Save and enable** opens the enable dialog, which names the number of devices a run started now would reach. It names none for a flow that runs on the device that raised the event, or for a document the form can't show. If you tick pre-approval on a script step, you must enter a maximum number of target devices (1 to 500) before **Confirm** is active.
 
 If your access is limited to some sites, a draft can name only devices and device groups at those sites. A group that has no site is outside them. This applies when you save a draft and when you check one, in the editor, over the API and from Breeze AI. When an AI agent run that is limited to specific devices checks a draft, the draft can name only those devices, and no device group.
 
@@ -87,6 +87,16 @@ Enabling, disabling, starting and cancelling a flow all require a session that h
 <Aside type="caution">
 Event flows react to platform events whatever caused them. An alert resolved by an AI action, for example, can trigger an event flow that has a pre-approved script. The script and its parameters are fixed, so the event can only choose which single device in the organization it runs on. Enable event flows with that in mind.
 </Aside>
+
+## The flow page
+
+The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Weekly on Tuesday at 09:00 (UTC)". A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice names its channel, and **Open delivery settings** opens the page where channels are set up. With **All organizations** selected in the header, that page lists only your partner-wide channels: select an organization to see its own channels. If you can't open a script or a channel, you see its ID as plain text.
+
+The **Runs** tab lists the runs of the flow, newest first, with the number of all runs that match the filter. **Load more** adds the next 50.
+
+- While you have more than one page loaded, new runs do not move the list. A line above it says how many there are, and **Show the newest runs** takes you to them.
+- The status filter and the number of loaded pages are part of the address, so they survive a reload and are in a link you share. An address restores up to 20 pages; use **Load more** for the rest.
+- For an all-organizations flow, the tab shows only the runs of the organization selected in the header, and says so. **Show all organizations** lifts that limit when you have access to more than one organization.
 
 ## Approvals
 
@@ -237,7 +247,7 @@ Webhook runs never use pre-approvals. Every step that requires approval waits fo
 
 ### Delivery log
 
-The Webhook tab lists deliveries with one of these statuses: `accepted`, `org_unresolved`, `refused`, `invalid_body`.
+The Webhook tab lists deliveries with one of these statuses: `accepted`, `org_unresolved`, `refused`, `invalid_body`. **Load more** adds older ones.
 
 Requests that fail authentication are never logged as deliveries. The tab shows the reason for the last refused request instead. Users limited to some sites or devices see deliveries without the delivery id and the resolver value.
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
+import { TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE } from '../constants/timeEntryLimits';
 import { retiredLabourPricingFields } from './retiredLabourPricing';
 import { positiveMoneyAmountSchema } from './ticketApproval';
 
@@ -132,7 +133,7 @@ export const createTicketFromChatSchema = z
     description: z.string().max(50_000).optional(),
     status: z.enum(['open', 'resolved']),
     resolutionNote: z.string().max(50_000).optional(),
-    timeMinutes: z.number().int().min(0).max(24 * 60),
+    timeMinutes: z.number().int().min(0).max(TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE),
     billable: z.boolean().optional(),
     priority: ticketPrioritySchema.optional(),
   })
@@ -341,7 +342,7 @@ export const ticketCategoryInputSchema = z.object({
   // #4615 / spec §3.1: applied server-side at stamp time when the entry has
   // no workTypeId. The work type selects a row in the resolved billing profile.
   defaultWorkTypeId: z.string().uuid().nullable().optional(),
-  defaultTimeEntryMinutes: z.number().int().min(1).max(1440).nullable().optional(),
+  defaultTimeEntryMinutes: z.number().int().min(1).max(TIME_ENTRY_MAX_MINUTES).nullable().optional(),
   sortOrder: z.number().int().optional(),
   isActive: z.boolean().optional()
 });

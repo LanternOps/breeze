@@ -23,7 +23,6 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { db } from '../db';
 import { canAccessOrg, canAccessSite, hasPermission, type Permission, type UserPermissions } from './permissions';
-import { toRequesterPermissions } from './scriptRequesterAuthority';
 
 /** `device_commands.result.reason` of a row cancelled by this check. */
 export const AUTHORIZATION_REVOKED_REASON = 'authorization_revoked';
@@ -82,6 +81,74 @@ export type SubjectAuthorities = {
   requesters: ReadonlyMap<string, { platformAdmin: boolean; memberships: UserPermissions[] }>;
 };
 
+type AuthorityJson = {
+  scope?: unknown;
+  roleId?: unknown;
+  orgAccess?: unknown;
+  allowedOrgIds?: unknown;
+  allowedSiteIds?: unknown;
+  permissions?: unknown;
+};
+
+function listOrUndefined(value: unknown): string[] | undefined {
+  if (value === null || value === undefined) return undefined;
+  // A non-array value is passed through untouched so canAccessSite's
+  // malformed-allowlist handling fails it closed (#6790) instead of it being
+  // read as "unrestricted".
+  return value as string[];
+}
+
+function isGrant(value: unknown): value is Permission {
+  return !!value
+    && typeof value === 'object'
+    && typeof (value as Permission).resource === 'string'
+    && typeof (value as Permission).action === 'string';
+}
+
+/**
+ * Shapes the resolver's JSON into the `UserPermissions` that
+ * `getUserPermissions(userId, { orgId, partnerId: users.partner_id })` builds
+ * (same axis precedence, grants, org-access and site allowlists). Anything
+ * unrecognised returns null; no caller treats that as authority.
+ */
+export function toRequesterPermissions(raw: unknown, orgId: string): UserPermissions | null {
+  const value = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+  if (!value || typeof value !== 'object') return null;
+  const authority = value as AuthorityJson;
+  if (typeof authority.roleId !== 'string' || !Array.isArray(authority.permissions)) return null;
+
+  const permissions = authority.permissions
+    .filter(isGrant)
+    .map((p) => ({ resource: p.resource, action: p.action }));
+
+  if (authority.scope === 'organization') {
+    return {
+      permissions,
+      partnerId: null,
+      orgId,
+      roleId: authority.roleId,
+      scope: 'organization',
+      allowedSiteIds: listOrUndefined(authority.allowedSiteIds),
+    };
+  }
+
+  if (authority.scope === 'partner') {
+    const { orgAccess } = authority;
+    if (orgAccess !== 'all' && orgAccess !== 'selected' && orgAccess !== 'none') return null;
+    return {
+      permissions,
+      partnerId: null,
+      orgId,
+      roleId: authority.roleId,
+      scope: 'partner',
+      orgAccess,
+      allowedOrgIds: listOrUndefined(authority.allowedOrgIds),
+    };
+  }
+
+  return null;
+}
+
 type SavepointReader = Pick<Parameters<Parameters<typeof db.transaction>[0]>[0], 'transaction'>;
 
 /**
@@ -109,7 +176,15 @@ export async function loadSubjectAuthorities(
   `)) as unknown as Array<{ org_id: string; site_id: string; requesters: unknown }>);
   const row = rows[0];
   if (!row) throw new Error('requester check: the device is not readable on the claim connection');
-  const raw = typeof row.requesters === 'string' ? (JSON.parse(row.requesters) as unknown) : row.requesters;
+  return { orgId: row.org_id, siteId: row.site_id, requesters: parseRequesterMemberships(row.requesters, row.org_id) };
+}
+
+/**
+ * `breeze_command_requester_memberships`' answer for one org, keyed by lower-case
+ * user id. Throws on an answer it cannot use, for the reason above.
+ */
+export function parseRequesterMemberships(answer: unknown, orgId: string): SubjectAuthorities['requesters'] {
+  const raw = typeof answer === 'string' ? (JSON.parse(answer) as unknown) : answer;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('requester check: the resolver declined to answer for the device\'s organization');
   }
@@ -119,13 +194,13 @@ export async function loadSubjectAuthorities(
     const entry = value as { platformAdmin?: unknown; memberships?: unknown } | null;
     if (!entry || !Array.isArray(entry.memberships)) throw new Error('requester check: unreadable requester entry');
     const memberships = entry.memberships.map((membership) => {
-      const permissions = toRequesterPermissions(membership, row.org_id);
+      const permissions = toRequesterPermissions(membership, orgId);
       if (!permissions) throw new Error('requester check: unreadable membership');
       return permissions;
     });
     requesters.set(userId.toLowerCase(), { platformAdmin: entry.platformAdmin === true, memberships });
   }
-  return { orgId: row.org_id, siteId: row.site_id, requesters };
+  return requesters;
 }
 
 /**

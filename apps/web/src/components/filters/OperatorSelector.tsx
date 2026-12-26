@@ -8,6 +8,8 @@ interface OperatorSelectorProps {
   operators: FilterOperator[];
   fieldType: FilterFieldType;
   className?: string;
+  /** Accessible name, where no visible label names it. */
+  label?: string;
 }
 
 // One wording for every operator: the group dialog, the list's filter builder
@@ -63,7 +65,8 @@ export function OperatorSelector({
   onChange,
   operators,
   fieldType,
-  className = ''
+  className = '',
+  label
 }: OperatorSelectorProps) {
   // Subscribes the dropdown to language changes; the words come from operatorLabel.
   useTranslation('common');
@@ -82,11 +85,13 @@ export function OperatorSelector({
 
   return (
     <select
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value as FilterOperator)}
       className={`min-w-[140px] rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
     >
-      {availableOperators.map((operator) => (
+      {/* One the field does not take is shown as it is stored, not as the first choice. */}
+      {(availableOperators.includes(value) ? availableOperators : [value, ...availableOperators]).map((operator) => (
         <option key={operator} value={operator}>
           {operatorLabel(operator)}
         </option>

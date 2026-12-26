@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
@@ -33,6 +34,12 @@ vi.mock('../../db/schema', () => ({
     threatsFound: 'securityScans.threatsFound',
     duration: 'securityScans.duration',
     initiatedBy: 'securityScans.initiatedBy',
+    commandId: 'securityScans.commandId',
+  },
+  deviceCommands: {
+    id: 'deviceCommands.id',
+    deviceId: 'deviceCommands.deviceId',
+    status: 'deviceCommands.status',
   },
 }));
 
@@ -385,6 +392,83 @@ describe('GET /scans/:deviceId — sweep id and rule-set errors (#10049)', () =>
   });
 });
 
+describe('GET /scans/:deviceId — a scan whose command was not delivered', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+  });
+
+  const base = {
+    scanType: 'quick', threatsFound: null, duration: null,
+    startedAt: new Date('2026-12-01T10:00:00.000Z'), completedAt: null,
+  };
+
+  function mockScanRows(rows: unknown[]) {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) }),
+      }),
+    } as any);
+  }
+
+  function mockPendingCommands(ids: string[]) {
+    const where = vi.fn().mockResolvedValue(ids.map((id) => ({ id })));
+    vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) } as any);
+    return where;
+  }
+
+  const get = async (query = '') => {
+    const res = await buildApp().request(`/security/scans/${DEVICE_ID}${query}`, { method: 'GET' });
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  it('says which running scans still wait for the device, and keeps their status', async () => {
+    mockDeviceSelect();
+    mockScanRows([
+      { ...base, id: 'undelivered', status: 'running', commandId: 'cmd-1' },
+      { ...base, id: 'delivered', status: 'running', commandId: 'cmd-2' },
+      { ...base, id: 'done', status: 'completed', commandId: 'cmd-3' },
+    ]);
+    const where = mockPendingCommands(['cmd-1']);
+
+    const body = await get();
+
+    expect(body.data.map((s: any) => [s.id, s.status, s.waitingForDevice])).toEqual([
+      ['undelivered', 'running', true],
+      ['delivered', 'running', false],
+      ['done', 'completed', false],
+    ]);
+    // Only this device's commands, and only those of the running scans.
+    const { sql, params } = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
+    expect(sql).toContain('in (');
+    expect(params).toEqual(expect.arrayContaining([DEVICE_ID, 'cmd-1', 'cmd-2', 'pending']));
+    expect(params).not.toContain('cmd-3');
+  });
+
+  it('reads no commands when no scan runs', async () => {
+    mockDeviceSelect();
+    mockScanRows([{ ...base, id: 'done', status: 'completed', commandId: 'cmd-3' }]);
+
+    const body = await get();
+
+    expect(body.data[0].waitingForDevice).toBe(false);
+    expect(db.select).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the page and the total of the whole list', async () => {
+    mockDeviceSelect();
+    mockScanRows([1, 2, 3].map((n) => ({ ...base, id: `s${n}`, status: 'completed', commandId: null })));
+
+    const body = await get('?page=2&limit=2');
+
+    expect(body.data.map((s: any) => s.id)).toEqual(['s3']);
+    expect(body.pagination).toEqual({ page: 2, limit: 2, total: 3, totalPages: 2 });
+  });
+});
 
 describe('POST /scan/:deviceId and POST /scans/:scanId/cancel (#10057 gap 2)', () => {
   const SCAN_ID = '33333333-3333-4333-8333-333333333333';

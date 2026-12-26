@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, Layers } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { usePermissions } from "@/lib/permissions";
 import { friendlyFetchError } from "../../lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -33,6 +34,9 @@ function summarize(settings: Record<string, unknown> | null): string[] {
 export default function BreezeDefaultsPage() {
   useTranslation("policies");
   useTranslation("policies");
+  const { can, permissions } = usePermissions();
+  // UX only; the create route re-checks. An unknown permission list is left to the server.
+  const canCreate = permissions === undefined || can("devices", "write");
   const [features, setFeatures] = useState<BaselineFeature[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -137,14 +141,14 @@ export default function BreezeDefaultsPage() {
                   ))}
                 </ul>
               )}
-              <a
+              {canCreate && <a
                 href={`/configuration-policies/new?feature=${encodeURIComponent(f.featureType)}`}
                 className="mt-3 inline-block text-xs font-medium text-primary hover:underline"
               >
                 {i18n.t(
                   "policies:configurationPolicies.breezeDefaultsPage.createOverridePolicy",
                 )}
-              </a>
+              </a>}
             </div>
           );
         })}

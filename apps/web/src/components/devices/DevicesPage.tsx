@@ -1,15 +1,16 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS } from '@breeze/shared';
+import { useSoftwareNameOptions } from './useSoftwareNameOptions';
 import { type Device } from './deviceTypes';
 import DeviceCard from './DeviceCard';
-import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
+import { useScriptRun } from './useScriptRun';
+import { useRemovedDeviceSkip } from './useRemovedDeviceSkip';
 import SendMessageDialog from '../endpointMessages/SendMessageDialog';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
 import { BulkPurgeDialog } from './BulkPurgeDialog';
@@ -26,7 +27,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
@@ -50,6 +51,7 @@ import {
 } from './list/DeviceListView';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
+import { useShowRemovedDevices } from './list/removedDevices';
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
@@ -57,8 +59,7 @@ import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
-import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
-import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
   lockSkipCountsFromResult,
@@ -67,8 +68,14 @@ import {
   partitionLockTargets,
 } from './lockEligibility';
 import ChangeSiteModal from './ChangeSiteModal';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
 import BulkGroupMembershipDialog, { type BulkGroupMembershipMode } from './BulkGroupMembershipDialog';
+import { purgeSkipReason } from './purgeSkipReason';
 import { summarizeBulkSiteMove, type BulkSiteMoveFailureOutcome, type BulkSiteMoveResponse } from './bulkSiteMove';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { readBody } from '../shared/states/useRead';
+import { StateRegion } from '../shared/states/StateRegion';
 import { asList } from '@/lib/asList';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -85,6 +92,10 @@ const VIEW_HASH_KEY = 'view';
 function viewModeInHash(hash: string): ViewMode {
   return parseHashGrammar(hash, DEVICES_DIALOG_TOKENS).params[VIEW_HASH_KEY]?.[0] === 'grid' ? 'grid' : 'list';
 }
+
+/** What the filter bar's pickers offer. */
+const SUPPORT_PARTS = ['orgs', 'sites', 'groups'] as const;
+type SupportPart = (typeof SUPPORT_PARTS)[number];
 
 type Org = {
   id: string;
@@ -383,6 +394,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
+  const connect = useDeviceConnect();
   // #14309: the asset adds and both custom-field import routes require
   // devices:write. UX only; the API enforces it. Also closes their dialogs
   // when a deep link (#add-manual-asset, #import-definitions, …) names one.
@@ -443,6 +455,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   // A pinned or hosted list draws at once; its pickers fill in when their reads land.
   const [loading, setLoading] = useState(!pinnedOrgId && !hosted);
+  // Which of the filter bar's choices could not be read, and why.
+  const [supportFailures, setSupportFailures] = useState<ReadonlyMap<SupportPart, LoadError>>(() => new Map());
+  const supportSignal = useRef<AbortSignal | null>(null);
   // Inside another page the hash is the host's and there is no toggle: always the list.
   const [viewMode, setViewMode] = useHashState<ViewMode>('list', (h) => (inHost ? 'list' : viewModeInHash(h)));
   const chooseViewMode = (mode: ViewMode) => {
@@ -491,7 +506,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
     dialogTokenIn(h) === 'import-definitions' || dialogTokenIn(h) === 'import-values' ? true : undefined,
   );
-  const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
   // the SET (not just a flag) is what lets the completion handler name the
   // devices the server reported back on.
@@ -499,23 +513,20 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // vm_host link creation (#2308): the bulk action opens a host-picker modal
   // over the selected devices; null = closed.
   const [vmHostPickerDevices, setVmHostPickerDevices] = useState<Device[] | null>(null);
-  const [scriptTargetDevices, setScriptTargetDevices] = useState<Device[]>([]);
-  type PendingScriptRun = { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown>; devices: Device[] };
-  const [pendingScriptRun, setPendingScriptRun] = useState<PendingScriptRun | null>(null);
   // #2465: a bulk agent command whose selection included decommissioned devices
   // (the one status the API refuses). `devices` is the eligible subset the action
   // will actually run on — offline devices stay IN, since their command queues
   // and runs on reconnect. The dialog reports what is being dropped so the user
   // confirms the reduced target set rather than having part of their selection
   // silently discarded.
-  type PendingDecommissionedSkip = { action: string; devices: Device[]; skippedCount: number; totalCount: number };
-  const [pendingDecommissionedSkip, setPendingDecommissionedSkip] = useState<PendingDecommissionedSkip | null>(null);
   // #9032: bulk agent commands that fire immediately (reboot/shutdown/lock/
   // wake/maintenance-off) ask once, naming verb, online/queued split and org(s).
   // #13204: `skipBitLockerSuspend` is the confirm's "Don't suspend BitLocker
   // this time" box. It lives in the pending object, so every opening (a new
   // object) starts unticked and the answer cannot reach another command.
   const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[]; skipBitLockerSuspend?: boolean } | null>(null);
+  // Which ticked devices the pending bulk Lock leaves out, and why.
+  const [lockSkippedNote, setLockSkippedNote] = useState<string | null>(null);
   // #3698: single-device destructive actions from the row kebab. The device
   // DETAIL page has always confirmed these (DeviceActions.tsx); the list did
   // not, so whether rebooting a production box asked "are you sure?" depended
@@ -558,42 +569,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // Pinned by DevicesPage.deepLink.test.tsx.
   useOrgIdFromHash(!pinnedOrgId && !hosted);
 
-  // #1459 — distinct software names for the filter picker, fetched server-side
-  // (debounced) as the user types so the picker searches the real inventory
-  // instead of falling back to free-text. Passing a defined array also flips
-  // SoftwareMultiSelect out of its `noBackend` CSV fallback.
-  const [softwareOptions, setSoftwareOptions] = useState<string[]>([]);
-  const softwareSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const softwareSearchAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    if (softwareSearchTimerRef.current) clearTimeout(softwareSearchTimerRef.current);
-    softwareSearchAbortRef.current?.abort();
-  }, []);
-  const handleSoftwareSearch = useCallback((q: string) => {
-    if (softwareSearchTimerRef.current) clearTimeout(softwareSearchTimerRef.current);
-    const term = q.trim();
-    if (!term) {
-      setSoftwareOptions([]);
-      return;
-    }
-    softwareSearchTimerRef.current = setTimeout(async () => {
-      softwareSearchAbortRef.current?.abort();
-      const ctrl = new AbortController();
-      softwareSearchAbortRef.current = ctrl;
-      try {
-        const res = await fetchWithAuth(
-          `/software-inventory/names?q=${encodeURIComponent(term)}`,
-          { signal: ctrl.signal, ...pinnedReadInit }
-        );
-        if (!res.ok) return;
-        const body = await res.json();
-        setSoftwareOptions(Array.isArray(body.data) ? body.data : []);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return;
-        console.warn('Failed to fetch software names:', err);
-      }
-    }, 250);
-  }, [pinnedReadInit]);
+  const { softwareOptions, onSoftwareSearch: handleSoftwareSearch } = useSoftwareNameOptions(pinnedReadInit);
 
   // Track every in-flight wake watcher so navigating away aborts the
   // long-running poll loop. Without this, each wake fired on this page
@@ -610,32 +586,26 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     };
   }, []);
 
-  const scriptTargetLabel =
-    scriptTargetDevices.length === 1
-      ? scriptTargetDevices[0].hostname
-      : scriptTargetDevices.length > 1
-        ? `${scriptTargetDevices.length} devices`
-        : 'selected devices';
-
-  const scriptTargetOs = useMemo(() => {
-    // A device the new list resolved but never showed has no OS here (#13860).
-    const unique = [...new Set(scriptTargetDevices.map(d => d.os).filter(Boolean))];
-    return unique.length > 0 ? unique : undefined;
-  }, [scriptTargetDevices]);
-
   // The new list filters on the server, so its rows are checked against the
   // rows it handed over (`devices` holds them), not this page's filters.
-  const canActOnDevices = (targets: Device[]) =>
+  const canActOnDevices = (targets: ReadonlyArray<Pick<Device, 'id'>>) =>
     targets.length > 0 && targets.every(target =>
       listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id));
+  const scriptRun = useScriptRun({
+    scopeKey: orgScopeKey,
+    orgId: pinnedOrgId ?? undefined,
+    canAct: canActOnDevices,
+    busy: actionInProgress,
+    setBusy: setActionInProgress,
+  });
+  const removedSkip = useRemovedDeviceSkip<Device>({
+    scopeKey: orgScopeKey,
+    onProceed: (action, targets) => proceedBulkAction(action, targets),
+  });
   useEffect(() => {
     listV2MatchingIds.current = new Set();
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
-    setPendingDecommissionedSkip(null);
-    setPendingScriptRun(null);
-    setScriptPickerOpen(false);
-    setScriptTargetDevices([]);
     setMaintenanceDialogDevices(null);
     setVmHostPickerDevices(null);
   }, [orgScopeKey]);
@@ -645,38 +615,35 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
    * toolbar and Agent Version column need: organizations, sites and groups
    * (without memberships). The rows themselves are the list's own reads.
    */
-  const fetchListV2Support = useCallback(async (signal: AbortSignal) => {
-    try {
-      const [orgsResponse, sitesResult, groupsResponse] = await Promise.all([
-        // A pinned list names its one organization itself.
-        pinnedOrgId ? null : fetchWithAuth('/orgs', { signal }),
-        fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit }).catch((err) => {
-          if (err instanceof Error && err.name === 'AbortError') throw err;
-          console.warn('Failed to fetch sites:', err);
-          return [] as Site[];
-        }),
-        fetchWithAuth('/device-groups', { signal, ...pinnedReadInit }).catch((err) => {
-          if (err instanceof Error && err.name === 'AbortError') throw err;
-          console.warn('Failed to fetch device groups:', err);
-          return null;
-        }),
-      ]);
-      let orgsList: Org[] = [];
-      if (!orgsResponse) orgsList = pinnedOrgId ? [{ id: pinnedOrgId, name: pinnedOrgName }] : [];
-      else if (orgsResponse.ok) orgsList = asList(await orgsResponse.json(), 'orgs');
-      else console.warn('Failed to fetch orgs:', orgsResponse.status);
-      let groupsList: DeviceGroup[] = [];
-      if (groupsResponse?.ok) {
-        const groupsData = await groupsResponse.json();
-        groupsList = groupsData.data ?? groupsData.groups ?? [];
-      } else if (groupsResponse) {
-        console.warn('Failed to fetch device groups:', groupsResponse.status);
+  const fetchListV2Support = useCallback(async (signal: AbortSignal, parts: readonly SupportPart[] = SUPPORT_PARTS) => {
+    const failures = new Map<SupportPart, LoadError>();
+    // Null for a part that is not asked for; a part that fails has no choices and is named at the filter bar.
+    const read = async <T,>(part: SupportPart, load: () => Promise<T[]>): Promise<T[] | null> => {
+      if (!parts.includes(part)) return null;
+      try {
+        return await load();
+      } catch (err) {
+        const failure = signal.aborted ? null : loadErrorFromThrown(err);
+        if (failure) failures.set(part, failure);
+        return [];
       }
+    };
+    try {
+      const [orgsList, sitesList, groupsList] = await Promise.all([
+        // A pinned list names its one organization itself.
+        read<Org>('orgs', async () => pinnedOrgId
+          ? [{ id: pinnedOrgId, name: pinnedOrgName }]
+          : asList(await readBody(await fetchWithAuth('/orgs', { signal })), 'orgs')),
+        read<Site>('sites', () => fetchAllSites<Site>('/orgs/sites', { signal, ...pinnedReadInit })),
+        read<DeviceGroup>('groups', async () =>
+          asList(await readBody(await fetchWithAuth('/device-groups', { signal, ...pinnedReadInit })), 'groups')),
+      ]);
       if (signal.aborted) return;
-      setOrgs(orgsList);
-      setSites(sitesResult);
-      setDeviceGroups(groupsList);
-      const orgIdsForVersions = [...new Set(orgsList.map((o) => o.id))];
+      if (orgsList) setOrgs(orgsList);
+      if (sitesList) setSites(sitesList);
+      if (groupsList) setDeviceGroups(groupsList);
+      setSupportFailures((prev) => new Map([...[...prev].filter(([part]) => !parts.includes(part)), ...failures]));
+      const orgIdsForVersions = [...new Set((orgsList ?? []).map((o) => o.id))];
       if (orgIdsForVersions.length > 0) {
         const res = await fetchWithAuth(`/agent-versions/effective?orgIds=${orgIdsForVersions.join(',')}`, { signal, ...pinnedReadInit });
         const data = res.ok ? (await res.json())?.data : null;
@@ -684,8 +651,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
-      // The list still loads; only the toolbar's value pickers and the version tint go without.
-      console.warn('Failed to load the device list filter options:', err);
+      // The list still loads; only the version tint goes without.
+      console.warn('Failed to load the agent version targets:', err);
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -710,6 +677,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // via orgScopeKey, which re-runs this effect.
     if (orgScopeResolving || orgContextFailed) return;
     const controller = new AbortController();
+    supportSignal.current = controller.signal;
+    // What failed for another scope says nothing about this one.
+    setSupportFailures((prev) => (prev.size === 0 ? prev : new Map()));
     void fetchListV2Support(controller.signal);
     return () => controller.abort();
   }, [fetchListV2Support, orgScopeResolving, orgContextFailed, orgScopeKey]);
@@ -774,79 +744,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     void navigateTo(`/devices/${device.id}`);
   };
 
-  const openScriptPicker = (targetDevices: Device[]) => {
-    if (targetDevices.length === 0) {
-      showToast({ type: 'error', message: t('devicesPage.toasts.selectDeviceForScript') });
-      return;
-    }
-    setScriptTargetDevices(targetDevices);
-    setScriptPickerOpen(true);
-  };
-
-  const closeScriptPicker = () => {
-    setScriptPickerOpen(false);
-    setScriptTargetDevices([]);
-  };
-
-  const handleScriptSelect = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, _targetSessionId?: number) => {
-    if (!canActOnDevices(scriptTargetDevices)) return;
-    // Gate script execution behind a scope-naming confirm dialog. Capture the
-    // target devices now: ScriptPickerModal calls onClose() right after
-    // onSelect(), and closeScriptPicker() resets scriptTargetDevices to [] —
-    // so doExecuteScript can't read that state later or it sends an empty
-    // deviceIds array (API 400 "Array must contain at least one item").
-    setPendingScriptRun({ script, runAs, parameters, devices: scriptTargetDevices });
-  };
-
-  const doExecuteScript = async (pending: PendingScriptRun) => {
-    if (!canActOnDevices(pending.devices)) return;
-    if (actionInProgress) return;
-    try {
-      setActionInProgress(true);
-      const { script, runAs, parameters, devices } = pending;
-      const deviceIds = devices.map(d => d.id);
-      const result = await executeScript(script.id, deviceIds, parameters, runAs);
-      const admitted = result.targets.filter(target => target.admission === 'admitted');
-      const refused = result.targets.filter(target => target.admission !== 'admitted');
-
-      if (admitted.length === 0) {
-        const reasons = admissionReasonsSummary(t, refused);
-        showToast({ type: 'error', message: `${t('devicesPage.toasts.scriptQueueFailed')}: ${reasons}` });
-        return;
-      }
-
-      if (refused.length > 0) {
-        const reasons = admissionReasonsSummary(t, refused);
-        showToast({
-          type: 'warning',
-          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
-            admitted: admitted.length,
-            total: result.targets.length,
-            refused: refused.length,
-            reasons,
-          }),
-        });
-      } else if (devices.length === 1) {
-        // #11553: an offline device only picks the script up on reconnect; say so.
-        const queuedParams = { script: script.name, hostname: devices[0].hostname };
-        showToast({
-          type: 'success',
-          message: admitted[0]?.delivery === 'queued_offline'
-            ? t('devicesPage.toasts.scriptQueuedOneOffline', queuedParams)
-            : t('devicesPage.toasts.scriptQueuedOne', queuedParams),
-        });
-      } else {
-        showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }) });
-      }
-
-      closeScriptPicker();
-    } catch (err) {
-      showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.scriptQueueFailed') });
-    } finally {
-      setActionInProgress(false);
-    }
-  };
-
   // #11153: `force` is only ever true when the operator chose "Delete anyway"
   // in the force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
   const runPermanentDelete = async (device: Device, force: boolean) => {
@@ -873,7 +770,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   };
 
   const handleDeviceAction = async (action: string, device: Device) => {
-    if (actionInProgress) return;
+    // A session is no command of this page: one that is still being sent does not hold it back.
+    const connects = action === 'connect' || action === 'connect-with';
+    if (actionInProgress && !connects) return;
     // #4014: every branch of runDeviceAction below addresses an enrolled agent
     // through a `/devices/:id` endpoint, but a network row's `id` is a
     // `discovered_assets.id`, NOT a `devices.id` (#1322) — it matches no device
@@ -895,6 +794,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     }
     if ((device.deviceClass ?? 'agent') === 'manual' && action !== 'delete-manual') {
       showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyActionManual') });
+      return;
+    }
+    if (connects) {
+      connect.open(device, action === 'connect' ? 'start' : 'choose');
       return;
     }
     if (CONFIRM_REQUIRED_ACTIONS.has(action)) {
@@ -1055,7 +958,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           return;
 
         case 'run-script':
-          openScriptPicker([device]);
+          scriptRun.open([device]);
           break;
 
         case 'edit-details':
@@ -1422,11 +1325,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         });
         return;
       }
-      if (skippedCount > 0) {
-        showToast({
-          type: 'warning',
-          message: t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) }),
-        });
+      const skippedNote = skippedCount > 0
+        ? t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) })
+        : null;
+      // Also said in the confirm, which covers the toast.
+      setLockSkippedNote(skippedNote);
+      if (skippedNote) {
+        showToast({ type: 'warning', message: skippedNote });
       }
       selectedDevices = eligible;
     }
@@ -1450,27 +1355,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // includes them (or the #2251 "show" hint) puts them back in reach of a
     // select-all, which is how they land in a mixed batch.
     if (DECOMMISSION_BLOCKED_BULK_ACTIONS.has(action)) {
-      const eligibleDevices = selectedDevices.filter(d => isCommandQueueable(d.status));
-      const skippedDecommissionedCount = selectedDevices.length - eligibleDevices.length;
-
-      if (eligibleDevices.length === 0) {
-        showToast({
-          type: 'error',
-          message: t('devicesPage.toasts.bulkAllDecommissioned', { count: selectedDevices.length }),
-        });
-        return;
-      }
-      if (skippedDecommissionedCount > 0) {
-        setPendingDecommissionedSkip({
-          action,
-          devices: eligibleDevices,
-          skippedCount: skippedDecommissionedCount,
-          totalCount: selectedDevices.length,
-        });
-        return;
-      }
+      await removedSkip.start(action, selectedDevices);
+      return;
     }
+    await proceedBulkAction(action, selectedDevices);
+  };
 
+  // The devices are vetted. #9032: the skip question names neither verb nor
+  // orgs, so the confirm-required commands still get their own confirm.
+  const proceedBulkAction = async (action: string, selectedDevices: Device[]) => {
     if (CONFIRM_REQUIRED_BULK_COMMANDS.has(action)) {
       setPendingBulkCommand({ action, devices: selectedDevices });
       return;
@@ -1497,7 +1390,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     const deviceCount = selectedDevices.length;
 
     if (action === 'run-script') {
-      openScriptPicker(selectedDevices);
+      scriptRun.open(selectedDevices);
       return;
     }
 
@@ -1845,7 +1738,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         .map(([code, count]) =>
           code === 'UNINSTALL_NOT_CONFIRMED'
             ? t('devicesPage.toasts.bulkPurgeSkipUninstallNotConfirmed', { count })
-            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, code }),
+            : t('devicesPage.toasts.bulkPurgeSkipOther', { count, reason: purgeSkipReason(code) }),
         )
         .join(' '),
     [t],
@@ -2085,6 +1978,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
   const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
+  const showRemoved = useShowRemovedDevices({ hashPrefix: pinned?.list.hashPrefix, enabled: !hosted, testId: 'devices-page-show-removed' });
   // Offline boot profiles fold out of sight only where the earlier list
   // folded them: this page and an organization's Devices list (#14464), and a
   // site's (#14516), both pinned lists.
@@ -2096,7 +1990,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       label={t('devicesPage.moreActions')}
       testId="devices-page-more"
       triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-muted"
-      items={[collapseLinkedItem]}
+      items={[showRemoved.item, collapseLinkedItem]}
     />
   ) : undefined;
   const viewToggle = (
@@ -2165,7 +2059,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
-  for (const id of ['terminal', 'edit-details'] as const) {
+  for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
     listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
   }
   // "All matching" on the new list: the server resolved and the user confirmed
@@ -2233,6 +2127,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // asked the restart's BitLocker question (#13204).
     await runBulkAction(gatingActionId(id), targets, bitLockerChoice ? { bitLockerChoice } : undefined);
   };
+  const partsWith = (denied: boolean) =>
+    SUPPORT_PARTS.filter((part) => {
+      const failure = supportFailures.get(part);
+      return failure !== undefined && (failure.kind === 'forbidden') === denied;
+    });
+  const failedParts = partsWith(false);
+  const deniedParts = partsWith(true);
+  const partNames = (parts: readonly SupportPart[]) =>
+    parts.map((part) => t(/* i18n-dynamic */ `devicesPage.filterChoices.${part}`)).join(', ');
   const headingScope =
     orgScope.status !== 'resolved'
       ? null
@@ -2370,7 +2273,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               label={t('devicesPage.moreActions')}
               testId="devices-page-more"
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
-              items={[collapseLinkedItem]}
+              items={[showRemoved.item, collapseLinkedItem]}
             />
           </div>
         )}
@@ -2387,6 +2290,21 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         </div>
       )}
 
+      <StateRegion label={t('devicesPage.title')} className="space-y-6">
+      {!listV2Denied && failedParts.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('devicesPage.filterChoices.failed', { names: partNames(failedParts) })}
+          onRetry={() => (supportSignal.current ? fetchListV2Support(supportSignal.current, failedParts) : undefined)}
+          testId="devices-filter-choices-failed"
+          retryTestId="devices-filter-choices-retry"
+        />
+      )}
+      {!listV2Denied && deniedParts.length > 0 && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="devices-filter-choices-denied">
+          {t('devicesPage.filterChoices.denied', { names: partNames(deniedParts) })}
+        </p>
+      )}
       <DeviceListView
         context={listV2Context}
         handlers={listV2Handlers}
@@ -2396,6 +2314,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
+        includeDecommissioned={showRemoved.shown}
         multibootGroups={multibootGroups}
         toolbarEnd={inHost ? pinnedListMenu : viewToggle}
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
@@ -2435,6 +2354,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         {...pinned?.list}
         {...hostedListProps(hosted)}
       />
+      </StateRegion>
 
       {!inHost && <AddDeviceModal isOpen={showAddDevice} initialSiteId={addDeviceSiteId} onClose={() => {
         setShowAddDevice(false);
@@ -2530,42 +2450,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         />
       )}
 
-      <ScriptPickerModal
-        isOpen={scriptPickerOpen}
-        orgId={pinnedOrgId ?? undefined}
-        onClose={closeScriptPicker}
-        onSelect={handleScriptSelect}
-        deviceHostname={scriptTargetLabel}
-        deviceOs={scriptTargetOs}
-      />
-
-      {pendingScriptRun && (() => {
-        const distinctOrgIds = [...new Set(pendingScriptRun.devices.map(d => d.orgId).filter(Boolean))];
-        const scriptOrgNames = distinctOrgIds.length > 0
-          ? distinctOrgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
-          : [t('devicesPage.selectedOrganization')];
-        return (
-          <ConfirmDialog
-            open={true}
-            onClose={() => setPendingScriptRun(null)}
-            onConfirm={() => {
-              const p = pendingScriptRun;
-              setPendingScriptRun(null);
-              void doExecuteScript(p);
-            }}
-            title={t('devicesPage.confirmScriptRun')}
-            variant="warning"
-            confirmLabel={t('common:actions.run')}
-            confirmTestId="confirm-fleet-action"
-            message={scopeConfirmMessage({
-              action: t('devicesPage.confirmRunAction', { script: pendingScriptRun.script.name }),
-              deviceCount: pendingScriptRun.devices.length,
-              orgNames: scriptOrgNames,
-            })}
-            isLoading={actionInProgress}
-          />
-        );
-      })()}
+      {scriptRun.dialogs}
 
       {pendingBulkCommand && (() => {
         const { action, devices: targets } = pendingBulkCommand;
@@ -2618,7 +2503,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               })}
             isLoading={actionInProgress}
           >
-            {bitLockerBoxVisible ? (
+            {action === 'lock' && lockSkippedNote ? (
+              <p className="text-sm text-muted-foreground" data-testid="confirm-bulk-command-skipped">{lockSkippedNote}</p>
+            ) : bitLockerBoxVisible ? (
               <RestartBitLockerChoiceBox
                 visible
                 checked={pendingBulkCommand.skipBitLockerSuspend === true}
@@ -2637,43 +2524,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           offline device is removed immediately (an immediate `DELETE`, not a
           queued command) — see DECOMMISSION_BLOCKED_BULK_ACTIONS in
           bulkActionGating.ts. */}
-      {pendingDecommissionedSkip && (
-        <ConfirmDialog
-          open={true}
-          onClose={() => setPendingDecommissionedSkip(null)}
-          // Double-click safety lives in the shared components now (#3705), not
-          // in this call site. ConfirmDialog holds a synchronous ref latch, so
-          // the fleet cannot reboot twice even if the dialog stayed mounted;
-          // and Dialog swallows the tail of the gesture after its portal is
-          // torn out, so the second press cannot hit-test through to a device
-          // row underneath. Previously only the unmount protected this, and it
-          // protected only the first of those two failures.
-          // (The set-state/dispatch ORDER below is not load-bearing either:
-          // React batches both.) The click-through half is pinned in
-          // DevicesPage.test.tsx; the latch half in ConfirmDialog.test.tsx,
-          // which can hold the dialog mounted the way this call site does not.
-          onConfirm={() => {
-            const p = pendingDecommissionedSkip;
-            setPendingDecommissionedSkip(null);
-            // #9032: the skip dialog names neither verb nor orgs, so the
-            // confirm-required commands still get their own confirm.
-            if (CONFIRM_REQUIRED_BULK_COMMANDS.has(p.action)) {
-              setPendingBulkCommand({ action: p.action, devices: p.devices });
-              return;
-            }
-            void runBulkAction(p.action, p.devices);
-          }}
-          title={t('devicesPage.confirmDecommissionedSkip.title')}
-          variant="warning"
-          confirmLabel={t('common:actions.confirm')}
-          confirmTestId="confirm-decommissioned-skip"
-          message={t('devicesPage.confirmDecommissionedSkip.message', {
-            skipped: pendingDecommissionedSkip.skippedCount,
-            total: pendingDecommissionedSkip.totalCount,
-            count: pendingDecommissionedSkip.devices.length,
-          })}
-        />
-      )}
+      {removedSkip.dialog}
+
+      {connect.dialog}
 
       {forceDelete && (
         <ForcePermanentDeleteDialog

@@ -43,6 +43,8 @@ const ORG_ID = '22222222-2222-4222-8222-222222222222';
 const ROLE_ID = '55555555-5555-4555-8555-555555555555';
 
 vi.mock('../../middleware/auth', () => ({
+  dbAccessContextFromAuth: () => ({}),
+  withAuthDbAccessContext: (_auth: unknown, fn: () => Promise<unknown>) => fn(),
   authMiddleware: async (c: any, next: () => Promise<void>) => {
     c.set('auth', authState.current);
     await next();
@@ -55,6 +57,8 @@ vi.mock('../../middleware/auth', () => ({
 
 vi.mock('../../services/commandQueue', () => ({
   executeCommand: executeCommandMock,
+  executeCommandWithCallerPrecheck: (deviceId: unknown, type: unknown, payload: unknown, _context: unknown, options: unknown) =>
+    executeCommandMock(deviceId, type, payload, options),
   CommandTypes: {
     FILE_READ: 'FILE_READ',
     FILE_LIST: 'FILE_LIST',

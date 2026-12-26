@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -21,7 +21,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector?: (state: typeof orgState.current) => unknown) =>
@@ -52,6 +52,10 @@ function mockEndpoints(automation: unknown) {
   fetchMock.mockImplementation((url: string) => {
     if (url === '/automations/automation-1') {
       return Promise.resolve(json({ automation }));
+    }
+    if (url.startsWith('/alerts/channels')) {
+      const data = ['c1', 'c2', 'c3'].map((id) => ({ id, name: `Channel ${id}`, type: 'email' }));
+      return Promise.resolve(json({ data, pagination: { page: 1, limit: 100, total: 3 } }));
     }
     return Promise.resolve(json({ data: [] }));
   });
@@ -317,7 +321,7 @@ function sentBody(method: 'PUT' | 'POST'): Record<string, unknown> {
 }
 
 async function renameAndSave(name: string) {
-  fireEvent.change(await screen.findByLabelText('Automation name'), { target: { value: name } });
+  fireEvent.change(await screen.findByLabelText('Job name'), { target: { value: name } });
   fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
   await waitFor(() => expect(sentBody('PUT')).toBeTruthy());
 }
@@ -368,7 +372,7 @@ describe('AutomationEditPage — the time zone of a schedule', () => {
       render(<AutomationEditPage automationId="automation-1" />);
       expect(await screen.findByTestId('automation-timezone-select-invalid')).toHaveTextContent('Mars/Olympus');
 
-      fireEvent.change(screen.getByLabelText('Automation name'), { target: { value: 'Renamed' } });
+      fireEvent.change(screen.getByLabelText('Job name'), { target: { value: 'Renamed' } });
       fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
       await waitFor(() => expect(screen.getByTestId('automation-timezone-select-trigger')).toHaveFocus());
       expect(screen.getByTestId('automation-timezone-select-trigger')).toHaveAccessibleName('Time zone: Mars/Olympus');
@@ -398,7 +402,7 @@ describe('AutomationEditPage — the time zone of a schedule', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Schedule/ }));
     expect(screen.getByTestId('automation-schedule-timezone')).toHaveTextContent('America/Denver');
 
-    fireEvent.change(screen.getByLabelText('Automation name'), { target: { value: 'Nightly' } });
+    fireEvent.change(screen.getByLabelText('Job name'), { target: { value: 'Nightly' } });
     fireEvent.click(screen.getByRole('button', { name: /Create/i }));
     await waitFor(() => expect(sentBody('POST').trigger).toMatchObject({ type: 'schedule', timezone: 'America/Denver' }));
   });
@@ -507,7 +511,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     function mockJobAndChannels(channelIds: string[]) {
       fetchMock.mockImplementation((url: string) => {
         if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
-        if (url === '/alerts/channels') {
+        if (url.startsWith('/alerts/channels')) {
           return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
         }
         return Promise.resolve(json({ data: [] }));
@@ -539,7 +543,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
       mockJobAndChannels(['c1', 'c3']);
       render(<AutomationEditPage automationId="automation-1" />);
       expect(await screen.findByText('Channel c3')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Unknown channel (c2)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying c2 (not in the list)' }));
       await renameAndSave('Renamed');
       expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c1', 'c3'], emails: ['oncall@example.com'] });
     });
@@ -553,13 +557,13 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     async function open(job: Partial<typeof fullJob>, channelIds: string[]) {
       fetchMock.mockImplementation((url: string) => {
         if (url === '/automations/automation-1') return Promise.resolve(json({ automation: { ...fullJob, ...job } }));
-        if (url === '/alerts/channels') {
+        if (url.startsWith('/alerts/channels')) {
           return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
         }
         return Promise.resolve(json({ data: [] }));
       });
       render(<AutomationEditPage automationId="automation-1" />);
-      await screen.findByLabelText('Automation name');
+      await screen.findByLabelText('Job name');
     }
 
     it('with every channel taken off, "notify" is refused before saving and "stop" clears them', async () => {
@@ -580,7 +584,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
       await open({ notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
       const select = screen.getByTestId<HTMLSelectElement>('automation-failure-channel');
       await waitFor(() => expect(select).toHaveTextContent('Channel c1'));
-      expect(select.selectedOptions[0]).toHaveTextContent('Unknown channel (gone)');
+      expect(select.selectedOptions[0]).toHaveTextContent('gone (not in the list)');
 
       fireEvent.click(screen.getByRole('button', { name: /^Stop Execution/ }));
       save();
@@ -603,13 +607,16 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     // Not in use and not on screen: an unrelated edit leaves them alone.
     it('a job that already stops keeps its stored channels when it is renamed', async () => {
       await open({ onFailure: 'stop', notificationTargets: { channelIds: ['c1'], emails: [] } }, ['c1']);
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/channels'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
       await renameAndSave('Renamed');
       expect(sentBody('PUT')).not.toHaveProperty('notificationTargets');
     });
 
     it('a job that already stops is saved without a stored channel that no longer exists', async () => {
       await open({ onFailure: 'stop', notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
+      // The list must be read before it can say that a channel is gone.
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
+      await act(async () => {});
       await renameAndSave('Renamed');
       expect(sentBody('PUT').notificationTargets).toBeNull();
     });

@@ -6,6 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/auth';
 import { CREATE_SHORTCUTS, GO_TO_SHORTCUTS, type CreateShortcut, type GoToShortcut } from '../../lib/keyboard/goToShortcuts';
 import { QUEUE_SHORTCUTS, queueKeyLabel } from '../tickets/queueShortcuts';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 function Kbd({ children }: { children: ReactNode }) {
   return (
@@ -163,7 +164,14 @@ export default function KeyboardShortcutsHelp() {
       <p className="mt-5 text-xs text-muted-foreground">{t('layout.shortcuts.typingNote')}</p>
       <p className="mt-2 text-xs text-muted-foreground" data-testid="char-key-state">
         {charKeysOn ? t('layout.shortcuts.charKeysOn') : t('layout.shortcuts.charKeysOff')}{' '}
-        <a href="/settings/profile#character-key-shortcuts" className="underline hover:text-foreground">
+        <a
+          href="/settings/profile#character-key-shortcuts"
+          onClick={(event) => {
+            // On the profile page itself nothing reloads, so the dialog must make way.
+            if (claimSamePageHashClick(event)) close();
+          }}
+          className="underline hover:text-foreground"
+        >
           {t('layout.shortcuts.charKeysManage')}
         </a>
       </p>

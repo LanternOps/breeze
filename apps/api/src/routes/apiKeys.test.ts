@@ -42,9 +42,10 @@ vi.mock('../services/tenantStatus', () => ({
   getActiveOrgTenant: vi.fn(async (orgId: string) => ({ orgId, partnerId: 'partner-1' })),
 }));
 
-vi.mock('../db/schema', () => ({
-  apiKeys: { mcpDomains: { col: 'api_keys.mcp_domains' }, mcpToolListMode: { col: 'api_keys.mcp_tool_list_mode' } },
-  organizations: {},
+vi.mock('../db/schema', async () => ({
+  // The real columns, so that a query on the wrong one shows in its SQL.
+  apiKeys: (await vi.importActual<typeof import('../db/schema/apiKeys')>('../db/schema/apiKeys')).apiKeys,
+  organizations: (await vi.importActual<typeof import('../db/schema/orgs')>('../db/schema/orgs')).organizations,
   // Sentinel columns so the mint guard's WHERE predicate can be inspected.
   users: {
     id: { col: 'users.id' },
@@ -179,7 +180,7 @@ describe('api keys routes', () => {
         })
       } as any)
       .mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockReturnValue({
               limit: vi.fn().mockReturnValue({
@@ -187,7 +188,7 @@ describe('api keys routes', () => {
               })
             })
           })
-        })
+        }) })
       } as any);
 
     const res = await app.request('/api-keys?page=1&limit=50', {
@@ -199,6 +200,65 @@ describe('api keys routes', () => {
     const body = await res.json();
     expect(body.data).toHaveLength(1);
     expect(body.pagination.total).toBe(1);
+  });
+
+  it('searches name and prefix over every page, counts the matches and names the organization', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const countWhere = vi.fn().mockResolvedValue([{ count: 73 }]);
+    const rowsWhere = vi.fn().mockReturnValue({
+      orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([{ id: KEY_ID, orgId: ORG_ID, orgName: 'Acme', name: '50%_off', scopes: [] }]) }) })
+    });
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: countWhere }) } as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({ where: rowsWhere }) }) } as any);
+
+    const res = await app.request(`/api-keys?page=2&status=revoked&search=${encodeURIComponent('50%_')}`, { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.pagination.total).toBe(73);
+    expect(body.data[0].orgName).toBe('Acme');
+    const counted = new PgDialect().sqlToQuery(countWhere.mock.calls[0]![0]);
+    const listed = new PgDialect().sqlToQuery(rowsWhere.mock.calls[0]![0]);
+    expect(counted).toEqual(listed);
+    expect(counted.sql).toContain('("api_keys"."name" ilike $3 or "api_keys"."key_prefix" ilike $4)');
+    expect(counted.params).toEqual(expect.arrayContaining(['revoked', '%50\\%\\_%']));
+  });
+
+  it('a key past its date is expired in the filter and in the row, before anybody tries it', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const ask = async (status: string) => {
+      const countWhere = vi.fn().mockResolvedValue([{ count: 1 }]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: countWhere }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([
+            { id: KEY_ID, orgId: ORG_ID, name: 'Old', scopes: [], status: 'active', expiresAt: new Date('2020-01-01T00:00:00Z') },
+          ]) }) })
+        }) }) }) } as any);
+      const res = await app.request(`/api-keys?status=${status}`, { headers: { Authorization: 'Bearer token' } });
+      return { body: await res.json(), sql: new PgDialect().sqlToQuery(countWhere.mock.calls[0]![0]).sql };
+    };
+    const expired = await ask('expired');
+    expect(expired.body.data[0].status).toBe('expired');
+    expect(expired.sql).toContain('("api_keys"."status" = $2 or ("api_keys"."status" = $3 and "api_keys"."expires_at" < $4))');
+    expect((await ask('active')).sql).toContain('("api_keys"."status" = $2 and ("api_keys"."expires_at" is null or "api_keys"."expires_at" >= $3))');
+  });
+
+  it('says the same about a key past its date in its details and after a change', async () => {
+    const past = { id: KEY_ID, orgId: ORG_ID, name: 'Old', keyPrefix: 'brz_abc12345', scopes: [], status: 'active', expiresAt: new Date('2020-01-01T00:00:00Z') };
+    const one = (row: unknown) => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }) as any;
+    const headers = { Authorization: 'Bearer token', 'Content-Type': 'application/json' };
+
+    for (const [stored, shown] of [['active', 'expired'], ['revoked', 'revoked']] as const) {
+      vi.mocked(db.select).mockReturnValueOnce(one({ ...past, status: stored }));
+      expect(await (await app.request(`/api-keys/${KEY_ID}`, { headers })).json()).toMatchObject({ status: shown });
+    }
+
+    vi.mocked(db.select).mockReturnValueOnce(one(past));
+    vi.mocked(db.update).mockReturnValueOnce({ set: () => ({ where: () => ({ returning: async () => [past] }) }) } as any);
+    const patched = await app.request(`/api-keys/${KEY_ID}`, { method: 'PATCH', headers, body: JSON.stringify({ name: 'Old' }) });
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({ status: 'expired' });
   });
 
   describe('the partner\'s Quick Support org', () => {
@@ -849,13 +909,13 @@ describe('api keys routes', () => {
         mcpDomains: ['tickets'], status: 'active'
       };
       const listSelect = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockReturnValue({
               limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([row]) })
             })
           })
-        })
+        }) })
       });
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -1008,11 +1068,11 @@ describe('api keys routes', () => {
         const row = { id: KEY_ID, orgId: ORG_ID, name: 'K', keyPrefix: 'brz_abc12345', scopes: ['ai:read'], status: 'active' };
         const rows = [{ ...row, mcpToolListMode: 'full' }, { ...row, mcpToolListMode: null }];
         const listSelect = vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
               orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue(rows) }) })
             })
-          })
+          }) })
         });
         vi.mocked(db.select)
           .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) }) } as any)

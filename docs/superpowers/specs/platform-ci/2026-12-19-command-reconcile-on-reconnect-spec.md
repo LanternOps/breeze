@@ -188,7 +188,8 @@ the agent does not advertise the capability and behaves as today.
 
 ### 4.2 When the record is written
 
-The order for every journalable command (the `journalable` rule of §2.2, unchanged). Every intake
+The order for every journalable command (the `journalable` rule of §2.2, narrowed to the 36-character
+form of a UUID, the only one the server sends and the store takes). Every intake
 path goes through one store lock: the WebSocket path in `HandleCommand`, the heartbeat path before
 `dispatchPolledCommand`, and the lifecycle commands that bypass the pool on both paths
 (`heartbeat.go:6671-6677`, verified). The lookup and the append in steps 1 and 2 happen under that
@@ -203,7 +204,8 @@ lock, so two deliveries of one id on two transports cannot both find it absent.
      here would end the row before the re-send arrives.
 2. **Unknown:** append `accepted` and `fsync` the log. Only then submit to the pool. A command is
    never queued, and never started, before its acceptance is durable.
-3. **The acceptance cannot be made durable:** see §4.4. The command is not run without it.
+3. **The acceptance cannot be made durable:** see §4.4. A command the server can ask about later is not
+   run without it. Any other command runs without a record.
 4. **Pool rejected it:** append `finished` with the existing synthetic failure "command rejected,
    worker pool full" and deliver it. This changes one thing: a heartbeat-delivered command rejected by
    a full pool now gets a failure result instead of being dropped (§2.1).
@@ -212,7 +214,47 @@ lock, so two deliveries of one id on two transports cannot both find it absent.
 6. **The server acknowledges** (`ack` frame, or HTTP 200 on the REST submit): append `acked`, delete
    the result file.
 
-The in-memory dedupe map stays as a fast path. For journalable types the store is authoritative.
+For journalable types the store is authoritative. The in-memory dedupe stays for what the store cannot
+know: an id it dropped in a rotation, and a command it could not record (§4.4). In one process an id is let
+through once, or refused, and never both; that holds for a re-send too. A command whose result is still
+stored never runs either, and is listed as `finished` at the next start if the store does not have it.
+
+The in-flight journal file (§2.2) is still written while a command runs, beside the `accepted` line. A
+start that cannot open the store reports interrupted commands from it, and so does an older release after
+a downgrade. The three types that do not wait for the disk (below) have no such file: a worker that hangs in one
+would hold them up.
+
+No step waits for the disk without a bound. The store counts as stuck when it has completed no call for 10
+seconds while some are waiting; commands that only wait for each other's writes do not make it so.
+
+| Delivery | Waits for its record | Then |
+|---|---|---|
+| The server can ask about it: it named a session, and the server offered `command_reconcile_v1` on the connection that brought it. A heartbeat names a session only where that is so (§4.3). Or it is a re-send (§5.2). | Up to 60 seconds, also while the store is stuck | It is refused (§4.4). |
+| `script_cancel`, `script_list_running`, `network_diagnostic_cancel` | About 1 second, and not at all while the store is stuck | It runs without a record. They stop other work or only ask, and the server never sends them again (§6.3). |
+| Any other | Up to 10 seconds, and not at all while the store is stuck | It runs without a record. |
+
+The server hands commands to a connection, and records those deliveries, before it writes the welcome that
+offers reconcile. So a command that arrives before the welcome and cannot be recorded waits up to 60 seconds
+for it, and is refused if it does not come. A connection that ends without a welcome counts as one that offered
+reconcile too: the delivery can be on record.
+
+Commands go to work in the order they arrived, on whatever path. One that has its record, or needs none, waits
+until every earlier one is in its pool or will not run: a `cancel_reboot` must not overtake its
+`schedule_reboot`. All of them wait for the disk at the same time, so a command is held back for at most 60
+seconds after it arrived. With a disk that works, that is the time the flushes take. A command keeps the place of
+its first delivery, whichever of them the store records. The three types in the
+second row wait for nobody. Two commands that arrive on a websocket at the same moment have no order, as before.
+
+A `script_cancel` also stops a script that has not started, whether it waits for its record, for its turn or in
+its pool. The script never runs. The cancel answers `terminated`, and the script's own result says that it was
+cancelled, and by which command. While nothing can be written this lasts as long as the process: a restart forgets
+it. The server does not send a script again (§6.3), so nothing follows from that.
+
+A record that completes late is still taken over. The commands of one heartbeat wait side by side and are
+queued in order, so none is held back by the ones before it for more than those 60 seconds. The heartbeat
+itself waits for at most 5. In steps 5 and 6 the agent goes on after 10 seconds, because the stored result
+alone decides after a restart.
+
 Ephemeral types and the three desktop types that bypass dedupe (§2.1) never touch the store.
 
 **Cost.** One `fsync` at acceptance and two at completion per server-tracked command. Commands are
@@ -228,7 +270,12 @@ those gaps, and none of them uses a clock.
 **Sessions and lineage.** Each time a process opens a store, at startup or after a rotation, it
 creates a random **session id** and appends it to the store's lineage (`fsync`) before it connects.
 The agent sends its session id as a request header on the WebSocket upgrade and on every heartbeat
-request, so the server knows it from the first frame of a connection. Old servers ignore the header.
+request, so the server knows it from the first frame of a connection. Old servers ignore the header. An
+agent that cannot record what arrives (no store, a store in use by another process, or §4.4) sends none.
+On the websocket it sends the header whether or not the server offers reconcile, because it cannot know yet. It
+drops a connection to announce a changed session only if the server offered it there. A heartbeat names the
+session only while the welcome of the agent's current connection offered reconcile: the process that answers a
+heartbeat records its deliveries by its own switch, and may ask about them.
 
 **Delivery records on the server.** Every time the server hands a command to an agent, it records the
 receiving session id under the command: on the socket owner when the frame is written (beside the
@@ -273,8 +320,9 @@ meet. Such rows end as today (decision 12).
 |---|---|
 | Missing store (first start, or deleted) | Create a new one with a new `storeId` and a lineage holding only the new session. Import any old outbox and journal entries. Commands handed to earlier sessions fail rule 2 of §4.3. |
 | Unreadable end of the newest log (a torn last line) | Keep the lines that can be read, for local dedupe, but give the store a new `storeId` and a lineage holding only the new session. Everything handed to earlier sessions fails rule 2. Reason: a torn write is not distinguishable from damage to durable lines (a zero-filled tail, a flipped newline, a flipped bit in the last line), and that damage can take several accepted commands with it. The unreadable end stays in the old log until the new identity is on disk. |
-| Checksum fails elsewhere, unreadable header, or `agentId` differs | Move the directory aside as `commands.damaged-<time>` for diagnosis, salvage the valid result files for replay, start a new store. Everything outstanding fails rule 2. |
-| Cannot write or `fsync` the acceptance (disk full, I/O error) | Delete the `reserve` file and retry once, so that cleanup commands can still be accepted on a full disk. If that fails too, do not run the command: answer it failed with `acceptance_not_recorded`. Running it without a durable record could let a later crash restore a store that does not list it, and the agent would then answer `never_accepted` for a command it ran. The reserve file is recreated when space allows. |
+| Checksum fails elsewhere, unreadable header, or `agentId` differs | Move the directory aside as `commands.damaged-<time>` for diagnosis, salvage the valid result files for replay, start a new store. Everything outstanding fails rule 2. Results of another `agentId` are not replayed: each result file names its agent, and those of an earlier enrolment are set aside. |
+| Cannot write or `fsync` the acceptance (disk full, I/O error, a stuck disk) | Delete the `reserve` file and retry once, so that cleanup commands can still be accepted on a full disk. If that fails too, a command the server can ask about (§4.2) is not run: answer it failed with `acceptance_not_recorded`. Running it without a durable record could let a later crash restore a store that does not list it, and the agent would then answer `never_accepted` for a command it ran. Every other command runs, once per process, as on an agent without a store: a server with the switch off in every process records no delivery and never asks (for a switch that is on in some, see the next row). From then on the agent names no session (§4.3), and reconnects if the server offered reconcile, so that what arrives next is an unknown delivery, which rule 1 never believes. The session is named again once the store records a command at least a minute after its last failure. That pause doubles with each relapse, up to an hour, and is a minute again after an hour without one. The reserve file is recreated when space allows. |
+| A command ran without a record although its delivery named a session, and the record never completed | The delivery can be recorded although the agent saw no offer. The API process that claims a command decides whether to record it, by its own switch, and the welcome of a websocket connection can come from one with another. (A heartbeat names no session without an offer, §4.3.) So before the session is named again the store takes a new `storeId` and a lineage holding only a new session. Everything handed to the old one fails rule 2. This happens only once the disk works again, and the agent can end before that. So the server counts a delivery on a connection that it offered nothing as one to an unknown session, which rule 1 never believes (#14985). |
 | Cannot write a result file | Deliver the result directly. If that also fails, keep the `accepted` line, so the next start reports the command interrupted (today's journal rule, §2.2). |
 | Cannot append `disowned` | Answer `indeterminate` for that id. |
 | A rotation while the process runs (a line cap, §4.5) | The new store gets a new session id; the agent reconnects so the server sees it. Commands handed to the old session fail rule 2. |
@@ -369,6 +417,18 @@ The agent answers from its store alone, without running anything:
 | `finished` | `finished` or `acked`. The agent then replays the result through the normal `command_result` path if it is not yet acknowledged. The answer never carries the result itself, so there is one result path with one acceptance rule. |
 | `never_accepted` | Store intact, not degraded, id absent, and a `disowned` line for the id and this request is durable (§4.3). Already `disowned` in an earlier request: `indeterminate`. |
 | `indeterminate` | Anything else: degraded, the `disowned` line could not be written, the type in the record differs from the type asked, or the id is not journalable |
+
+The process also counts what the store cannot know. An id whose result is stored is `finished`. One that ran
+without a record, was refused, or has arrived and is not decided on yet is `indeterminate`, and is never
+disowned. So is a missing command of the three types that run without waiting for a record (§4.2). An original that arrives while its id is being disowned either runs, and the answer is
+`indeterminate`, or is ignored, and the answer is `never_accepted`: one step in memory decides which. The store
+must still have the `storeId` of this connection's hello when the `disowned` line is written.
+
+The agent gives an answer 20 seconds. What it could not disown by then, because the disk is slow or hangs, is
+`indeterminate`. A `disowned` line that lands later stays: nobody was told, so that row ends at its deadline. A
+hello and an answer are written to their own connection or not at all. A request is not answered, and nothing is
+given up for it, if it comes before the hello, is the sixth of its connection, or asks for none or for more than
+100 commands.
 
 **The re-send frame** is the original command frame (same id, type and payload) with one extra
 field, `"redeliveryOf": <requestId>`. An agent runs it only if its store holds `disowned` for that id

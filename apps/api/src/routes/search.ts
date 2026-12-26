@@ -11,6 +11,7 @@ import { ticketNumberTerm, ticketSearchCondition, ticketSourceNumberMatch } from
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildScopeConditions, SCOPE_MISSING, ticketListReachConditions } from './tickets/siteScope';
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
+import { escapeLike } from '../utils/sql';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
@@ -172,7 +173,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   // palette's default request) and a full page of records never crowds out the
   // organization or the ticket.
   const perCategoryLimit = Math.max(1, Math.min(8, Math.ceil(limit / 4)));
-  const searchTerm = `%${q}%`;
+  const searchTerm = `%${escapeLike(q)}%`;
   // Pass the token scope, as requirePermission does (#5733): the resolver's
   // platform-admin branch needs it, and without it a system token resolved to
   // null and every category below came back empty.

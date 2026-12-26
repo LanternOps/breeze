@@ -7,9 +7,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterFieldDefinition } from '@breeze/shared';
 
-import { defaultConditionForField } from './FilterChipBar';
+import { defaultConditionForField } from './defaultFilterValue';
 import { FilterValueEditor, summarizeCondition } from './FilterValueEditor';
-import { FilterSentenceBuilder } from './FilterSentenceBuilder';
+import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { getAllFilterFields } from './filterFields';
 import { PageFilterFieldsContext } from './pageFilterFields';
 import { securityFilterField } from '../security/securityDeviceList';
@@ -40,15 +40,16 @@ describe('a yes/no field starts at Yes', () => {
     expect(onChange).toHaveBeenCalledWith({ field: firewall.key, operator: 'notEquals', value: true });
   });
 
-  it('the Advanced builder adds a yes/no field at Yes', () => {
+  it('Advanced sets a yes/no field at Yes', () => {
     const onChange = vi.fn();
     render(
       <PageFilterFieldsContext.Provider value={[firewall]}>
-        <FilterSentenceBuilder value={{ operator: 'AND', conditions: [] }} onChange={onChange} />
+        <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />
       </PageFilterFieldsContext.Provider>,
     );
-    // The page's fields come first, so the new row is the Firewall field.
-    fireEvent.click(screen.getByTestId('sentence-add-condition-0'));
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    fireEvent.click(screen.getByTestId('condition-field-button'));
+    fireEvent.click(screen.getByTestId(`condition-field-${firewall.key}`));
     const added = onChange.mock.calls.at(-1)![0].conditions[0] as FilterCondition;
     expect(added).toEqual({ field: firewall.key, operator: 'equals', value: true });
   });

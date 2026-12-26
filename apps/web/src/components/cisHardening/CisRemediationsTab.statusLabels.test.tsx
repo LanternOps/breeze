@@ -43,6 +43,7 @@ beforeEach(() => {
   fetchWithAuth.mockResolvedValue({
     ok: true, status: 200, statusText: 'OK',
     json: async () => ({
+      pagination: { total: 3 },
       data: [
         row('1', 'pending_approval', 'pending'),
         row('2', 'in_progress', 'approved'),

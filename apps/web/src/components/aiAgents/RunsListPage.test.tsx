@@ -48,6 +48,7 @@ const RUN_1 = {
   profile: 'full' as const,
   runVerdict: 'remediated' as const,
   queuedAt: '2026-08-20T10:00:00.000Z',
+  startedAt: '2026-08-20T10:01:00.000Z' as string | null,
   finishedAt: '2026-08-20T10:05:00.000Z',
   costCents: 42,
   findingsToReview: 0,
@@ -67,6 +68,7 @@ const RUN_2 = {
   profile: 'full' as const,
   runVerdict: null,
   queuedAt: '2026-08-19T10:00:00.000Z',
+  startedAt: '2026-08-19T10:00:30.000Z' as string | null,
   finishedAt: null,
   costCents: 0,
   findingsToReview: 0,
@@ -356,7 +358,7 @@ describe('RunsListPage columns', () => {
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     const time = screen.getByTestId('runs-list-row-run-1').querySelector('time');
     expect(time).not.toBeNull();
-    expect(time).toHaveAttribute('dateTime', RUN_1.queuedAt);
+    expect(time).toHaveAttribute('dateTime', RUN_1.startedAt);
     const title = time!.getAttribute('title');
     expect(title).toBeTruthy();
     // Review finding #4: `<time>` maps to the ARIA `generic` role, which
@@ -369,16 +371,30 @@ describe('RunsListPage columns', () => {
     expect(srOnly).not.toBeNull();
     expect(srOnly!.textContent).toContain(title);
     // The visible text is relative, not the raw ISO timestamp.
-    expect(time!.textContent).not.toBe(RUN_1.queuedAt);
+    expect(time!.textContent).not.toBe(RUN_1.startedAt);
   });
 
-  it('computes Duration from queuedAt to finishedAt for a finished run', async () => {
-    const run = { ...RUN_1, queuedAt: '2026-08-20T10:00:00.000Z', finishedAt: '2026-08-20T10:05:12.000Z' };
+  it('computes Duration from the start, not from the time in the queue', async () => {
+    const run = {
+      ...RUN_1,
+      queuedAt: '2026-08-20T09:00:00.000Z',
+      startedAt: '2026-08-20T10:00:00.000Z',
+      finishedAt: '2026-08-20T10:05:12.000Z',
+    };
     mockEndpoints({ runs: [run] });
     render(<RunsListPage />);
 
     await waitFor(() => expect(screen.getByTestId('runs-list-row-run-1')).toBeInTheDocument());
     expect(screen.getByTestId('runs-list-row-run-1')).toHaveTextContent('5m 12s');
+  });
+
+  it('says that a queued run has not started, instead of showing when it was queued', async () => {
+    mockEndpoints({ runs: [{ ...RUN_1, status: 'queued', startedAt: null, finishedAt: null }] });
+    render(<RunsListPage />);
+
+    const row = await screen.findByTestId('runs-list-row-run-1');
+    expect(row).toHaveTextContent('Not started');
+    expect(row.querySelector('time')).toBeNull();
   });
 
   it('shows a Duration column header even for a run that has not finished', async () => {

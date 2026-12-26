@@ -22,11 +22,16 @@ import (
 type seriesServer struct {
 	limits                    manifestLimits
 	seedNow                   func() time.Time
-	mountStat                 func(string) (os.FileInfo, error)
+	mountStat, nameStat       func(string) (os.FileInfo, error)
+	readDir                   func(*os.File, int) ([]os.DirEntry, error)
 	root, stage, base         string
 	defaultState              bool
+	autoEnabled               bool
+	overlap                   bool // selected folders overlap, so names repeat
+	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -175,7 +180,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 				return fmt.Errorf("missed stop")
 			}
 		}
-	case "object":
+	case "object", "takeover-object":
+		if mode == "takeover-object" {
+			p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeTakeover, nil }
+		}
 		s.issued = time.Now()
 		capture := s.crashImage(t, true)
 		p.interrupt = func(context.Context) error {
@@ -199,7 +207,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			}
 			return providers.ResumeTakeover, nil
 		}
-	case "resume", "adopt":
+	case "resume", "adopt", "redelivery":
 		p.resume = func(string) (providers.ResumeMode, error) {
 			if mode == "adopt" {
 				return providers.ResumeReadOnlyCompletion, nil
@@ -211,10 +219,13 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.defaultState {
 		m.seedJournalForTest = ""
 	}
-	if mode == "takeover" || mode == "redispatch" {
+	if mode == "takeover" || mode == "redispatch" || mode == "takeover-object" || mode == "redelivery" {
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+	}
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
@@ -222,7 +233,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
@@ -290,7 +301,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	seen := map[string]bool{}
 	var size int64
 	for _, f := range wire.Files {
-		if seen[f.SourcePath] {
+		if seen[f.SourcePath] && !s.overlap {
 			t.Fatalf("duplicate %q", f.SourcePath)
 		}
 		seen[f.SourcePath] = true

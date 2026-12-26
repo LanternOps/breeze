@@ -49,6 +49,7 @@ describe('SiteRecordPage', () => {
     fetchMock.mockReturnValue(new Promise(() => undefined));
     render(<SiteRecordPage siteId={SITE_ID} />);
     expect(screen.getByTestId('site-record-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Site');
   });
 
   it('opens on Overview and anchors the assistant to the site', async () => {
@@ -92,6 +93,10 @@ describe('SiteRecordPage', () => {
     expect(await screen.findByTestId('site-record-forbidden')).toHaveTextContent('You do not have access to this site');
     expect(screen.getByTestId('site-record-forbidden-action')).toHaveAttribute('href', '/settings/sites');
     expect(screen.queryByTestId('site-record-not-found')).toBeNull();
+    fetchMock.mockResolvedValue(res(200, SITE));
+    fireEvent.click(screen.getByTestId('site-record-forbidden-retry'));
+    expect(await screen.findByTestId('site-overview-facts')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url === `/orgs/sites/${SITE_ID}`)).toHaveLength(2);
   });
 
   it('a 404 renders not-found, and the two are told apart by status, not by message', async () => {
@@ -100,6 +105,17 @@ describe('SiteRecordPage', () => {
     render(<SiteRecordPage siteId={SITE_ID} />);
     expect(await screen.findByTestId('site-record-not-found')).toBeInTheDocument();
     expect(screen.queryByTestId('site-record-forbidden')).toBeNull();
+  });
+
+  it.each([
+    [403, 'site-record-forbidden'],
+    [404, 'site-record-not-found'],
+    [500, 'site-record-error'],
+  ])('a %i has exactly one first-level heading', async (status, testId) => {
+    fetchMock.mockResolvedValue(res(status));
+    render(<SiteRecordPage siteId={SITE_ID} />);
+    await screen.findByTestId(testId);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
   it('a non-uuid id renders not-found without reading anything', async () => {

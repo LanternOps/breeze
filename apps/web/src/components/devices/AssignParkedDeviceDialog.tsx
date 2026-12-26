@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { useReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
@@ -17,7 +19,9 @@ import {
   type ParkedAssignResource,
 } from '../../lib/parkedAssignResource';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { StateRegion } from '../shared/states/StateRegion';
 import ReattachDeviceForm from './ReattachDeviceForm';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
@@ -92,7 +96,6 @@ export default function AssignParkedDeviceDialog({
   fullAdmin = true,
 }: AssignParkedDeviceDialogProps) {
   const { t } = useTranslation('devices');
-  const stableT = useStableT(t);
   const organizations = useOrgStore((s) => s.organizations);
   const fetchOrganizations = useOrgStore((s) => s.fetchOrganizations);
   const bulk = devices.length > 1;
@@ -108,6 +111,8 @@ export default function AssignParkedDeviceDialog({
   const [targetSiteId, setTargetSiteId] = useState('');
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
+  const [sitesFailure, setSitesFailure] = useState<LoadError | null>(null);
+  const [sitesAttempt, setSitesAttempt] = useState(0);
   const [possessionConfirmed, setPossessionConfirmed] = useState(false);
   const [collision, setCollision] = useState(false);
   const [acceptCollision, setAcceptCollision] = useState(false);
@@ -179,13 +184,20 @@ export default function AssignParkedDeviceDialog({
     if (!open || !targetOrgId) { setSites([]); return; }
     let cancelled = false;
     setSitesLoading(true);
+    setSitesFailure(null);
     setTargetSiteId('');
     fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`)
-      .then((list) => { if (!cancelled) setSites(list); })
-      .catch(() => { if (!cancelled) { setSites([]); setError(stableT('assignParkedDialog.genericError')); } })
-      .finally(() => { if (!cancelled) setSitesLoading(false); });
+      .then((list) => { if (!cancelled) { setSites(list); setSitesLoading(false); } })
+      .catch((err: unknown) => {
+        const failure = loadErrorFromThrown(err);
+        // Null: the session ended and the auth redirect takes over.
+        if (cancelled || !failure) return;
+        setSites([]);
+        setSitesFailure(failure);
+        setSitesLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [open, targetOrgId, stableT]);
+  }, [open, targetOrgId, sitesAttempt]);
 
   const noUsableFactor = phase === 'stepUp' && tier === 'password';
 
@@ -213,7 +225,7 @@ export default function AssignParkedDeviceDialog({
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('assignParkedDialog.genericError'));
+        setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('assignParkedDialog.genericError')));
         return;
       }
     }
@@ -470,10 +482,21 @@ export default function AssignParkedDeviceDialog({
           </div>
 
           {targetOrgId !== '' && (
-            <div className="space-y-2">
+            <StateRegion label={t('assignParkedDialog.targetSiteLabel')} className="space-y-2">
               <label className="text-sm font-medium" htmlFor="assign-parked-target-site">{t('assignParkedDialog.targetSiteLabel')}</label>
               {sitesLoading ? (
-                <p className="text-xs text-muted-foreground">{t('assignParkedDialog.loadingSites')}</p>
+                <p className="text-xs text-muted-foreground" data-state-loading="">{t('assignParkedDialog.loadingSites')}</p>
+              ) : sitesFailure?.kind === 'forbidden' ? (
+                <p className="text-xs text-destructive" role="alert" data-testid="assign-parked-sites-denied">
+                  {t('assignParkedDialog.sitesFailed')} {t('common:shared.accessDenied.message')}
+                </p>
+              ) : sitesFailure ? (
+                <ReadFailed
+                  message={t('assignParkedDialog.sitesFailed')}
+                  onRetry={() => setSitesAttempt((n) => n + 1)}
+                  testId="assign-parked-sites-error"
+                  retryTestId="assign-parked-sites-retry"
+                />
               ) : sites.length === 0 ? (
                 <p className="text-xs text-muted-foreground" data-testid="assign-parked-no-sites">{t('assignParkedDialog.noSites')}</p>
               ) : (
@@ -489,7 +512,7 @@ export default function AssignParkedDeviceDialog({
                   {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               )}
-            </div>
+            </StateRegion>
           )}
 
           <label className="flex items-start gap-2 text-sm">
@@ -539,6 +562,7 @@ export default function AssignParkedDeviceDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

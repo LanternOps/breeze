@@ -3,6 +3,7 @@ import { admissionReasonMessage } from './admissionReason';
 import { useTranslation } from 'react-i18next';
 import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -23,6 +24,9 @@ import {
   type ScriptExecuteResult,
   type ScriptRunTarget,
 } from '../../lib/scriptExecute';
+import { ActionError } from '../../lib/runAction';
+import { isUnknownOutcome } from '../../lib/unknownOutcome';
+import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 
 export type Device = {
   id: string;
@@ -64,6 +68,18 @@ type ScriptExecutionModalProps = {
 };
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
+
+/**
+ * True when the server said why it did not start the run. "Internal Server
+ * Error" is what the API answers for any failure, also one after the runs were
+ * stored, and a 503 can come from there too: neither says that nothing runs.
+ */
+function isClearRefusal({ status, code, body }: ActionError): boolean {
+  if (status === 408 || isUnknownOutcome(status, code, body)) return false;
+  if (status < 500) return true;
+  const reason = (body as { error?: unknown } | null)?.error;
+  return status === 500 && typeof reason === 'string' && reason !== 'Internal Server Error';
+}
 
 export default function ScriptExecutionModal({
   script,
@@ -229,7 +245,12 @@ export default function ScriptExecutionModal({
     [filterSettled, selectedOutside]
   );
 
+  // Ticked devices outside the filters that the last Select all took out of the selection.
+  const [removedOutside, setRemovedOutside] = useState(0);
+  useEffect(() => setRemovedOutside(0), [advancedFilter, showAdvancedFilter, query, statusFilter, siteFilter, isOpen]);
+
   const handleSelectedIdsChange = (ids: string[]) => {
+    setRemovedOutside(0);
     const listed = new Map(deviceOptions.options.map((option) => [option.id, option]));
     setPickedOptions(new Map(ids.flatMap((id) => {
       const option = listed.get(id) ?? pickedOptions.get(id);
@@ -237,6 +258,12 @@ export default function ScriptExecutionModal({
     })));
     setSelectedDeviceIds(new Set(ids));
     setShowConfirm(false);
+  };
+
+  const handleSelectAll = (ids: string[]) => {
+    const kept = new Set(ids);
+    handleSelectedIdsChange(ids);
+    setRemovedOutside([...selectedDeviceIds].filter((id) => !kept.has(id)).length);
   };
 
   // #4172 re-port (spec D4): the status filter defaults to 'online', so a fleet
@@ -368,7 +395,7 @@ export default function ScriptExecutionModal({
 
   const handleClearSelection = () => {
     if (groupMode) setSelectedGroupIds([]);
-    else setSelectedDeviceIds(new Set());
+    else handleSelectedIdsChange([]);
   };
 
   const selectedTargetCount = groupMode ? selectedGroupIds.length : selectedDeviceIds.size;
@@ -383,10 +410,16 @@ export default function ScriptExecutionModal({
     [deviceOptions.options, selectedDeviceIds]
   );
   const overGroupCap = groupDeviceCount !== null && groupDeviceCount > MAX_SCRIPT_RUN_TARGETS;
+  const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    // The values were checked when the question was asked; another value is checked and asked about again.
+    setShowConfirm(false);
+    // What was said about the value before is not about this one. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
   };
 
   const validateParameters = (): boolean => {
@@ -400,6 +433,7 @@ export default function ScriptExecutionModal({
   };
 
   const handleExecute = async () => {
+    if (overDeviceCap) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
       if (selectedTargetCount === 0) {
@@ -407,6 +441,7 @@ export default function ScriptExecutionModal({
         return;
       }
       if (overGroupCap) return;
+      setErrorMessage(undefined);
       setShowConfirm(true);
       return;
     }
@@ -434,8 +469,17 @@ export default function ScriptExecutionModal({
       // and the inline admission panel alone doesn't say so. `deliverBy` isn't
       // on the admission contract yet, so this is always the no-expiry copy
       // for now.
-      if (result.targets.some(target => target.delivery === 'queued_offline')) {
-        showToast({ type: 'success', message: t('scriptExecutionModal.toasts.runsWhenOnline') });
+      const waiting = result.targets.filter(target => target.delivery === 'queued_offline').length;
+      if (waiting > 0) {
+        showToast({
+          type: 'success',
+          // For some of them only: the others start at once.
+          message: result.targets.length > 1
+            ? t('scriptExecutionModal.toasts.someRunWhenOnline', {
+              count: waiting, formatted: formatNumber(waiting), total: formatNumber(result.targets.length),
+            })
+            : t('scriptExecutionModal.toasts.runsWhenOnline'),
+        });
       }
       // Keep the modal open when the server attached notes (a refused group,
       // devices dropped for site access): a fully admitted run that silently
@@ -452,7 +496,18 @@ export default function ScriptExecutionModal({
         }, 1500);
       }
     } catch (err) {
-      setExecutionState('transport_error');
+      if (toastUnknownScriptOutcome(err, script.id, t)) {
+        // It may be running. The toast stays and links to the runs; an open
+        // form with the same devices would only invite a second run.
+        setExecutionState('idle');
+        setShowConfirm(false);
+        onClose();
+        return;
+      }
+      // A clear refusal started nothing: the person can correct the form and try
+      // again, through the confirmation. Anything less clear stays final here.
+      const refused = err instanceof ActionError && isClearRefusal(err);
+      setExecutionState(refused ? 'idle' : 'transport_error');
       setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);
     }
@@ -697,6 +752,7 @@ export default function ScriptExecutionModal({
               result={deviceOptions}
               selectedIds={[...selectedDeviceIds]}
               onSelectedIdsChange={handleSelectedIdsChange}
+              onSelectAll={handleSelectAll}
               search={query}
               onSearchChange={setQuery}
               showSelectAll
@@ -705,6 +761,25 @@ export default function ScriptExecutionModal({
                 ? t('scriptExecutionModal.advancedFilter.outside')
                 : t('scriptExecutionModal.advancedFilter.notLoaded')}
             />
+
+            {removedOutside > 0 && (
+              <p
+                role="status"
+                data-testid="script-selection-removed"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                {t('scriptExecutionModal.advancedFilter.removedOutside', { count: removedOutside })}
+              </p>
+            )}
+            {overDeviceCap && (
+              <div
+                role="alert"
+                data-testid="device-over-cap"
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS })}
+              </div>
+            )}
 
             {/* #4172: offline-vs-OS disambiguation for the empty picker, shown
                 only where the evidence supports it (`emptyBlame`). The picker
@@ -892,7 +967,7 @@ export default function ScriptExecutionModal({
               disabled={
                 executionState !== 'idle'
                 || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : !deviceOptions.canSubmit)
+                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
               }
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',

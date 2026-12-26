@@ -1,8 +1,11 @@
 import '@/lib/i18n';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import AlertActionDialogs from '../alerts/AlertActionDialogs';
+import { useAlertActions } from '../alerts/useAlertActions';
 import { SlaTimers } from './SlaTimers';
 import TicketChecklistCard from './TicketChecklistCard';
+import TicketAlertRow from './TicketAlertRow';
 import TicketEndpointPanel from './TicketEndpointPanel';
 import TicketRequesterBlock from './TicketRequesterBlock';
 import TicketDetailsSections from './TicketDetailsSections';
@@ -33,15 +36,12 @@ interface Props {
   onConfirmDevice: (deviceId: string) => void;
   /** The requester contact was confirmed: reload the ticket. */
   onContactConfirmed: () => void;
+  /**
+   * An alert was acted on. The host paints the links it is given and reads the
+   * ticket again; without links only the read is wanted.
+   */
+  onAlertLinksChange: (alertLinks?: TicketDetail['alertLinks']) => void;
 }
-
-// Linked-alert severity reads as status: tint + ink, plus the printed word.
-const ALERT_SEVERITY_CLASS: Record<string, string> = {
-  critical: 'bg-destructive/15 text-destructive-ink border-destructive/30',
-  high: 'bg-warning/15 text-warning-ink border-warning/30',
-  medium: 'bg-warning/10 text-warning-ink border-warning/20',
-};
-const KNOWN_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
 
 /**
  * The situation beside the conversation, in the order a tech asks about it:
@@ -51,10 +51,28 @@ const KNOWN_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
 export default function TicketSituationColumn({
   ticket, merged, canEdit, mergedInto, categories, currencyCode, callerRevision, verificationHash, onCallerChanged,
   onFieldSave, onTypeChange, onCategoryChange, onChecklistCounts, canSavePartnerWideChecklist, endpoint,
-  onConfirmDevice, onContactConfirmed,
+  onConfirmDevice, onContactConfirmed, onAlertLinksChange,
 }: Props) {
   const { t } = useTranslation('tickets');
-  const { t: tAlerts } = useTranslation('alerts');
+  // One alert can stand in both lists, so both take their actions from here.
+  // A change is painted where the alert is shown and then read from the server.
+  const ticketDone = useRef(false);
+  const alertActions = useAlertActions({
+    patchAlert: (id, patch) => {
+      if (typeof patch.status !== 'string') return;
+      const status = patch.status;
+      endpoint?.patchAlert?.(id, status);
+      // The ticket shows its linked alerts only: any other leaves it as it was.
+      ticketDone.current = true;
+      if (!ticket.alertLinks.some((l) => l.alertId === id)) return;
+      onAlertLinksChange(ticket.alertLinks.map((l) => (l.alertId === id ? { ...l, alertStatus: status } : l)));
+    },
+    refresh: () => {
+      void endpoint?.refreshAlerts?.();
+      if (!ticketDone.current) onAlertLinksChange();
+      ticketDone.current = false;
+    },
+  });
 
   return (
     <div className="space-y-4 p-4 text-sm">
@@ -81,6 +99,7 @@ export default function TicketSituationColumn({
           linkTrust={ticket}
           onConfirmDevice={onConfirmDevice}
           endpoint={endpoint}
+          alertActions={alertActions}
         />
       </div>
 
@@ -108,28 +127,16 @@ export default function TicketSituationColumn({
         {ticket.alertLinks.length === 0 ? (
           <p className="mt-0.5 text-xs text-muted-foreground">{t('common:labels.none')}</p>
         ) : (
-          <ul className="mt-1 space-y-1">
-            {ticket.alertLinks.map((l) => {
-              const sev = l.alertSeverity && KNOWN_SEVERITIES.has(l.alertSeverity.toLowerCase()) ? l.alertSeverity.toLowerCase() : null;
-              return (
-                <li key={l.id} className="flex min-w-0 items-center gap-1.5 text-xs">
-                  {sev && (
-                    <span
-                      className={cn(
-                        'inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 font-medium',
-                        ALERT_SEVERITY_CLASS[sev] ?? 'bg-muted text-foreground/70 border-border dark:text-muted-foreground'
-                      )}
-                      data-testid={`ticket-alert-severity-${l.alertId}`}
-                    >
-                      {tAlerts(/* i18n-dynamic */ `alertDetails.severity.${sev}`)}
-                    </span>
-                  )}
-                  <a href={`/alerts#${l.alertId}`} className="min-w-0 truncate hover:underline" title={l.alertTitle ?? l.alertId} data-testid={`ticket-alert-link-${l.alertId}`}>
-                    {l.alertTitle ?? l.alertId}
-                  </a>
-                </li>
-              );
-            })}
+          <ul className="mt-1 space-y-1.5">
+            {ticket.alertLinks.map((l) => (
+              <TicketAlertRow
+                key={l.id}
+                alert={{ id: l.alertId, title: l.alertTitle, severity: l.alertSeverity, status: l.alertStatus }}
+                fallbackTitle={l.alertId}
+                testId="ticket-alert"
+                actions={alertActions}
+              />
+            ))}
           </ul>
         )}
       </div>
@@ -149,6 +156,7 @@ export default function TicketSituationColumn({
         onCategoryChange={onCategoryChange}
         onFieldSave={onFieldSave}
       />
+      <AlertActionDialogs actions={alertActions} />
     </div>
   );
 }

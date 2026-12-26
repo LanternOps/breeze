@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { usePageHistory } from '@/lib/usePageHistory';
 import '@/lib/i18n';
 import { BarChart3, ListChecks, ShieldCheck } from 'lucide-react';
 import { useHashTab } from '@/lib/useHashState';
@@ -18,6 +19,7 @@ type TabId = (typeof tabs)[number]['id'];
 const TAB_IDS = tabs.map((tab) => tab.id);
 
 export default function AuditBaselinesPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashTab<TabId>(TAB_IDS, 'dashboard');

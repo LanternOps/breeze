@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
 
@@ -62,13 +62,34 @@ describe('ConfigPolicyList device counts', () => {
     expect(askedIds(reachCalls()[1]!)).toEqual([id(10), id(11)]);
   });
 
-  it('a reach failure leaves the counts out and the page usable', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ error: 'boom' }, 500));
+  it.each([
+    ['a server fault', async () => jsonResponse({ error: 'boom' }, 500)],
+    ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+  ])('%s is said once with Retry and in each row, and the page stays usable', async (_name, failure) => {
+    const user = userEvent.setup();
+    const read = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(failure);
     render(<ConfigPolicyList policies={policies(3)} pageSize={10} />);
     await waitFor(() => expect(reachCalls()).toHaveLength(1));
     expect(screen.getAllByTestId('config-policy-row')).toHaveLength(3);
     expect(screen.queryByTestId('config-policy-applies-to-reach')).toBeNull();
     expect(screen.getAllByTestId('config-policy-applies-to-cell')[0]).toHaveTextContent('Acme');
+    const notice = await screen.findByTestId('config-policies-reach-failed');
+    expect(screen.getAllByTestId('config-policy-applies-to-reach-unknown')).toHaveLength(3);
+    expect(screen.queryByText(/0 devices/)).toBeNull();
+    fetchWithAuth.mockImplementation(read);
+    await user.click(within(notice).getByRole('button'));
+    await waitFor(() => expect(screen.getAllByTestId('config-policy-applies-to-reach')).toHaveLength(3));
+    expect(reachCalls()).toHaveLength(2);
+    expect(screen.queryByTestId('config-policies-reach-failed')).toBeNull();
+    expect(screen.queryByTestId('config-policy-applies-to-reach-unknown')).toBeNull();
+  });
+
+  it('refused counts say that access is missing, without Retry', async () => {
+    fetchWithAuth.mockResolvedValue(jsonResponse({ error: 'Permission denied' }, 403));
+    render(<ConfigPolicyList policies={policies(1)} pageSize={10} />);
+    expect(within(await screen.findByTestId('config-policies-reach-denied')).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('config-policies-reach-failed')).toBeNull();
   });
 
   it('a later read that leaves a policy out, or fails, shows no old count for it', async () => {

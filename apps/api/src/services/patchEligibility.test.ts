@@ -57,7 +57,7 @@ import { loadPolicyLocalPatchConfig } from './configPolicyPatching';
 import { captureException } from './sentry';
 import type { ApprovalEvaluationConfig } from './patchApprovalEvaluator';
 import {
-  areAllPendingPatchesManagedByVendorLane,
+  whyNoPendingPatchInstalls,
   evaluatePatchInstallEligibility,
   resolveApprovedPatchesForDevice,
   resolveDevicePatchEvaluation,
@@ -93,7 +93,7 @@ const row = (o: Partial<Row>): Row => ({
   source: 'microsoft', packageId: null, version: null, firstSeenAt: null, status: 'pending',
   supersededBy: null, scope: null, reportedUpdateOwner: 'dell', titleReported: true, ...o,
 });
-type Approval = { patchId: string; status: string; ringId: string | null; updatedAt?: Date };
+type Approval = { patchId: string; status: string; ringId: string | null; updatedAt?: Date; deferUntil?: Date | null };
 
 function chain(resolveAt: 'where' | 'limit', rows: unknown[]) {
   const c: Record<string, unknown> = {};
@@ -312,26 +312,39 @@ describe('evaluatePatchInstallEligibility — one owner per update class (#11073
   });
 });
 
-describe('areAllPendingPatchesManagedByVendorLane (#11243)', () => {
+describe('whyNoPendingPatchInstalls (#11243)', () => {
   const delivering = () => vi.mocked(getVendorLaneDelivery).mockResolvedValue({ lane: 'dell', classes: new Set(['driver']) });
   const drv = (patchId: string) => row({ patchId, category: 'driver', reportedUpdateType: 'driver' });
-  const ask = () => areAllPendingPatchesManagedByVendorLane(DEV, ORG, ringConfig());
+  const ask = () => whyNoPendingPatchInstalls(DEV, ORG, ringConfig());
 
-  it('true when every pending update is left to the lane', async () => {
+  it('the vendor lane, when every pending update is left to it', async () => {
     delivering();
     mockEvaluatorReads([drv(P1), drv(P2)], []);
-    expect(await ask()).toBe(true);
+    expect(await ask()).toBe('vendor_lane');
   });
 
-  it('false when something else is pending too (still needs an approval)', async () => {
+  it('no one cause when something else is pending too (still needs an approval)', async () => {
     delivering();
     mockEvaluatorReads([drv(P1), row({ patchId: P2 })], []);
-    expect(await ask()).toBe(false);
+    expect(await ask()).toBeNull();
   });
 
-  it('false when nothing is pending', async () => {
+  it('no cause when nothing is pending', async () => {
     mockEvaluatorReads([], []);
-    expect(await ask()).toBe(false);
+    expect(await ask()).toBeNull();
+  });
+
+  const declined = { patchId: P1, status: 'rejected', ringId: RING };
+  const deferred = { patchId: P2, status: 'deferred', ringId: null };
+
+  it('decisions, when every pending update is declined or deferred', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], [declined, deferred]);
+    expect(await ask()).toBe('decisions');
+  });
+
+  it('not decisions, when one of them only waits for an approval', async () => {
+    mockEvaluatorReads([row({ patchId: P1 }), row({ patchId: P2 })], [declined]);
+    expect(await ask()).toBeNull();
   });
 });
 
@@ -1551,3 +1564,29 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
   });
 });
 
+describe('a deferral decided by a person', () => {
+  const autoApprove = { enabled: true, severities: ['critical'], deferralDays: 0 };
+  const judge = async (approvals: Approval[], config: Partial<ApprovalEvaluationConfig> = {}) => {
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([row({ patchId: P1 })], approvals);
+    return evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ autoApprove, ...config }) });
+  };
+  const inAWeek = new Date(Date.now() + 7 * 86_400_000);
+
+  it('holds a patch the ring approves by itself, until the date', async () => {
+    expect((await judge([])).eligible).toHaveLength(1);
+    const held = await judge([{ patchId: P1, status: 'deferred', ringId: RING, deferUntil: inAWeek }]);
+    expect(held.eligible).toEqual([]);
+    expect(held.ineligible).toEqual([{ patchId: P1, reason: 'deferred_by_decision', holdUntil: inAWeek.toISOString() }]);
+  });
+
+  it('lets the ring decide again after the date', async () => {
+    const res = await judge([{ patchId: P1, status: 'deferred', ringId: null, deferUntil: new Date(Date.now() - 1000) }]);
+    expect(res.eligible[0]?.approvalReason).toBe('ring_auto_approve');
+  });
+
+  it('holds without an end when the row has no date, also on a device without a ring', async () => {
+    const res = await judge([{ patchId: P1, status: 'deferred', ringId: null, deferUntil: null }], { ringId: null, ringPartnerId: null });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'deferred_by_decision', holdUntil: null }]);
+  });
+});

@@ -15,10 +15,7 @@ vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => sho
 import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => <div data-testid="compliance-tab" /> }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // No /users/me answer: canManagePartnerWide is absent, so writes stay enabled (#14047).
@@ -112,6 +109,7 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
     expect(screen.queryByText('Failed to approve patches')).toBeNull();
@@ -172,6 +170,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Feature Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 2' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -250,72 +249,6 @@ describe('PatchesPage', () => {
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
   });
 
-  // #5585 follow-up: bulk decline now includes already-approved rows
-  // (PatchList's selectedDeclinableIds), and an approved patch can carry
-  // BOTH a blanket approval and ring-specific ones — a plain scoped decline
-  // would silently leave the other rings' approvals live. handleBulkDecline
-  // must route an approved row through allRings, while a still-pending row
-  // (nothing to clear elsewhere) keeps the ordinary scoped decline.
-  it('bulk decline sends allRings for an already-approved row but a scoped decline for a pending one', async () => {
-    orgState.currentOrgId = 'org-1';
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
-      if (url === '/update-rings') return makeJsonResponse({ data: [] });
-
-      if (url === '/patches?limit=200') {
-        return makeJsonResponse({
-          data: [
-            {
-              id: 'patch-approved',
-              title: 'Approved Patch',
-              severity: 'critical',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-01T00:00:00.000Z',
-              approvalStatus: 'approved',
-            },
-            {
-              id: 'patch-pending',
-              title: 'Pending Patch',
-              severity: 'important',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-02T00:00:00.000Z',
-              approvalStatus: 'pending',
-            },
-          ],
-        });
-      }
-
-      if (url === '/patches/patch-approved/decline' || url === '/patches/patch-pending/decline') {
-        return makeJsonResponse({ id: 'ok', status: 'declined' });
-      }
-
-      return makeJsonResponse({}, false, 404);
-    });
-
-    render(<PatchesPage />);
-
-    await screen.findAllByText('Approved Patch');
-    await screen.findAllByText('Pending Patch');
-
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Approved Patch' }));
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Pending Patch' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline 2' }));
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/patches/patch-approved/decline',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ allRings: true }) })
-      );
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/patches/patch-pending/decline',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ringId: undefined }) })
-    );
-  });
-
   it('shows the API 403 reason when a partner user without full org access bulk-declines', async () => {
     orgState.currentOrgId = null;
     jwtScope.scope = 'partner';
@@ -349,9 +282,9 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
-    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
+    expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {
@@ -509,6 +442,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     // Guard must NOT throw — the request must fire
     await waitFor(() => {
@@ -550,6 +484,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await screen.findByText(/patch approvals are managed at the partner level/i);
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
@@ -592,7 +527,7 @@ describe('PatchesPage', () => {
     // Feedback toast fires and the Compliance tab content renders.
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: expect.stringMatching(/Compliance tab/i) })
+        expect.objectContaining({ type: 'info', message: expect.stringMatching(/Choose the devices/i) })
       );
     });
   });
@@ -666,10 +601,7 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    // The Compliance tab content (PatchComplianceView fetches /patches/compliance) renders.
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('/patches/compliance');
-    });
+    expect(await screen.findByTestId('compliance-tab')).toBeInTheDocument();
     // The Compliance nav tab carries the active styling (it is the first match).
     const [complianceTab] = screen.getAllByRole('button', { name: /Compliance/i });
     expect(complianceTab).toHaveClass('border-primary');
@@ -738,7 +670,7 @@ describe('PatchesPage', () => {
 
   // The tab nav buttons are the only buttons carrying the `border-b-2` class; this
   // disambiguates them from any same-named buttons rendered by the tab bodies
-  // (e.g. PatchComplianceView also surfaces "Compliance" text).
+  // (e.g. the summary strip also surfaces "Compliance" text).
   const navTab = (name: string) =>
     screen.getAllByRole('button', { name }).find(b => b.className.includes('border-b-2'))!;
 
@@ -902,10 +834,10 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
+    await screen.findByTestId('patch-list-empty');
 
     // Click "Run Scan" — this should NOT yet fire the POST
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // The confirmation dialog must appear with a message naming the organizations.
     // scopeConfirmMessage formats multi-org as "across N organizations (Acme Corp, Globex)?"
@@ -981,8 +913,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1033,8 +965,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
     await screen.findByTestId('confirm-fleet-action');
     fireEvent.click(screen.getByTestId('confirm-fleet-action'));
 
@@ -1075,8 +1007,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
     await screen.findByTestId('confirm-fleet-action');
     fireEvent.click(screen.getByTestId('confirm-fleet-action'));
 
@@ -1112,8 +1044,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1151,8 +1083,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
@@ -1188,8 +1120,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
@@ -1234,8 +1166,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1282,8 +1214,8 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1331,8 +1263,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1387,8 +1319,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1438,8 +1370,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Confirmation must reflect the two actual target orgs
     const confirmDialog = await screen.findByTestId('confirm-fleet-action');
@@ -1482,8 +1414,8 @@ describe('PatchesPage', () => {
     });
 
     render(<PatchesPage />);
-    await screen.findAllByText('No patches found. Try adjusting your search or filters.');
-    fireEvent.click(screen.getByRole('button', { name: 'Run Scan' }));
+    await screen.findByTestId('patch-list-empty');
+    fireEvent.click(screen.getByTestId('patch-run-scan'));
 
     // Wait for confirm dialog and click confirm
     await screen.findByTestId('confirm-fleet-action');
@@ -1731,7 +1663,7 @@ describe('PatchesPage', () => {
       expect(chip.textContent).toContain('333');
     });
 
-    it('shows an error over the stale list when a refresh fails, not a silent swap', async () => {
+    it('shows an error in place of the list when another ring cannot be read, not a silent swap', async () => {
       // Regression: PatchList's full-page error state only renders when the
       // list is EMPTY, and a failed walk deliberately keeps the previous array.
       // Without a banner, switching rings and having the walk fail would show
@@ -1767,10 +1699,9 @@ describe('PatchesPage', () => {
 
       await waitFor(() => expect(ringPageOneFails).toBe(true));
 
-      // The stale rows are still on screen — so the failure MUST be visible.
-      const banner = await screen.findByTestId('patch-list-stale-error');
-      expect(banner.textContent).toContain('Failed to fetch patches');
-      expect(screen.getAllByText('All Rings Patch').length).toBeGreaterThan(0);
+      // The rows on screen were of another ring: they go, and the failure is said.
+      expect(await screen.findByTestId('patch-list-failed')).toHaveTextContent('The patches could not be loaded.');
+      expect(screen.queryAllByText('All Rings Patch')).toHaveLength(0);
     });
 
     it('end-to-end: 333 patches walk in, select-all-matching, and all 333 are approved', async () => {
@@ -1813,6 +1744,7 @@ describe('PatchesPage', () => {
       expect(screen.getByText('333 selected')).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       await waitFor(() => {
         const submitted = approvedBatches.flat();
@@ -1869,6 +1801,7 @@ describe('PatchesPage', () => {
       fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
       fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       // The abort message must not erase the 3 the server already refused.
       const err = await screen.findByText(/3 patches were also rejected/);
@@ -1946,7 +1879,7 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      await screen.findByText('Failed to fetch patches');
+      await screen.findByTestId('patch-list-failed');
     });
   });
 

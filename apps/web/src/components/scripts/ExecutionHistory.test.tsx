@@ -4,6 +4,12 @@ import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+// The runs fit on one page, unless a test says otherwise.
+const onePage = {
+  page: 1, pageSize: 50, total: 1, status: 'all',
+  onPageChange: vi.fn(), onPageSizeChange: vi.fn(), onStatusChange: vi.fn(),
+} as const;
+
 // The list endpoint omits `scriptName` on some rows and the device join can be
 // null, so both fields arrive as undefined/null in production payloads. Typed
 // as ScriptExecution deliberately via a cast: the type claims they're required,
@@ -53,7 +59,7 @@ function bodyRows(): HTMLElement[] {
 
 describe('ExecutionHistory filter selects accessible name (#7156)', () => {
   it('gives the status and date-range filter selects a real accessible name', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
     expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
@@ -62,14 +68,14 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 
 describe('ExecutionHistory', () => {
   it('shows the device of each run as a link to the device record', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
     expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
   });
 
   it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
-    const search = screen.getByPlaceholderText('Search...');
+    const search = screen.getByPlaceholderText('Search this page…');
     // Unguarded `.toLowerCase()` on the undefined scriptName of row e2 throws a
     // TypeError out of the filter useMemo, killing the whole render.
     fireEvent.change(search, { target: { value: 'alpha' } });
@@ -82,9 +88,9 @@ describe('ExecutionHistory', () => {
   });
 
   it('matches on the device hostname of a row whose script name is missing', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
-    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'beta' } });
+    fireEvent.change(screen.getByPlaceholderText('Search this page…'), { target: { value: 'beta' } });
 
     expect(screen.getByText('beta-02')).toBeInTheDocument();
     expect(bodyRows()).toHaveLength(1);
@@ -92,15 +98,15 @@ describe('ExecutionHistory', () => {
   });
 
   it('finds nothing (rather than throwing) for a term no row matches', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
-    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'zzz-nomatch' } });
+    fireEvent.change(screen.getByPlaceholderText('Search this page…'), { target: { value: 'zzz-nomatch' } });
 
     expect(screen.getByText(/No executions found/i)).toBeInTheDocument();
   });
 
   it('sorts by script name with missing script names present', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
     // localeCompare on an undefined scriptName throws out of the sort useMemo.
     fireEvent.click(screen.getByText('Script'));
@@ -117,7 +123,7 @@ describe('ExecutionHistory', () => {
   });
 
   it('sorts by device with a null device hostname present', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
     fireEvent.click(screen.getByText('Device'));
 
@@ -132,7 +138,7 @@ describe('ExecutionHistory', () => {
   });
 
   it('sorts by script and then by device in one session without throwing', () => {
-    render(<ExecutionHistory executions={rows} />);
+    render(<ExecutionHistory {...onePage} executions={rows} />);
 
     fireEvent.click(screen.getByText('Script'));
     fireEvent.click(screen.getByText('Device'));
@@ -143,7 +149,7 @@ describe('ExecutionHistory', () => {
 
   it('reports the view-details row to the caller when the eye action is clicked', () => {
     const onViewDetails = vi.fn();
-    render(<ExecutionHistory executions={rows} onViewDetails={onViewDetails} />);
+    render(<ExecutionHistory {...onePage} executions={rows} onViewDetails={onViewDetails} />);
 
     fireEvent.click(screen.getAllByTitle('View details')[0]);
 
@@ -155,7 +161,7 @@ describe('ExecutionHistory', () => {
   // reader has no way to represent an interactive element nested inside
   // another interactive element. The buttons are the only controls now.
   it('does not expose the row itself as an interactive control', () => {
-    render(<ExecutionHistory executions={rows} onViewDetails={vi.fn()} />);
+    render(<ExecutionHistory {...onePage} executions={rows} onViewDetails={vi.fn()} />);
 
     for (const row of bodyRows()) {
       expect(row).not.toHaveAttribute('role', 'button');
@@ -171,7 +177,7 @@ describe('ExecutionHistory device display name (#14316)', () => {
   ] as unknown as ScriptExecution[];
 
   it('shows the display name when set and the hostname when not', () => {
-    render(<ExecutionHistory executions={named} />);
+    render(<ExecutionHistory {...onePage} executions={named} />);
     expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
     expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
     expect(screen.getByText('alpha-01')).toHaveAttribute('title', 'alpha-01');
@@ -184,15 +190,15 @@ describe('ExecutionHistory device display name (#14316)', () => {
       { ...rows[0], deviceDisplayName: 'Zulu Desk' },
       { ...rows[1], deviceDisplayName: null },
     ] as unknown as ScriptExecution[];
-    render(<ExecutionHistory executions={mixed} />);
+    render(<ExecutionHistory {...onePage} executions={mixed} />);
     fireEvent.click(screen.getByText('Device'));
     expect(within(bodyRows()[0]).getByRole('link', { name: 'beta-02' })).toBeInTheDocument();
     expect(within(bodyRows()[1]).getByRole('link', { name: 'Zulu Desk' })).toBeInTheDocument();
   });
 
   it('search matches the display name and still matches the hostname', () => {
-    render(<ExecutionHistory executions={named} />);
-    const input = screen.getByPlaceholderText('Search...');
+    render(<ExecutionHistory {...onePage} executions={named} />);
+    const input = screen.getByPlaceholderText('Search this page…');
     fireEvent.change(input, { target: { value: 'front desk' } });
     expect(bodyRows()).toHaveLength(1);
     fireEvent.change(input, { target: { value: 'alpha-01' } });
@@ -217,7 +223,7 @@ describe('ExecutionHistory pending/duration rendering', () => {
       startedAt: null,
     } as unknown as ScriptExecution;
 
-    render(<ExecutionHistory executions={[pendingRow]} />);
+    render(<ExecutionHistory {...onePage} executions={[pendingRow]} />);
 
     const row = bodyRows()[0];
     // Columns: script, device, status, STARTED, duration, exit code, actions.
@@ -242,7 +248,7 @@ describe('ExecutionHistory pending/duration rendering', () => {
       // no `duration` field — exactly what the API returns today
     } as unknown as ScriptExecution;
 
-    render(<ExecutionHistory executions={[completedRow]} />);
+    render(<ExecutionHistory {...onePage} executions={[completedRow]} />);
 
     const row = bodyRows()[0];
     expect(within(row).getByText('1m 0s')).toBeInTheDocument();
@@ -264,13 +270,13 @@ describe('ExecutionHistory queued label follows the device status (#9563)', () =
   }] as unknown as ScriptExecution[];
 
   it('an online device reads awaiting pickup, not offline', () => {
-    render(<ExecutionHistory executions={queuedRow('online')} />);
+    render(<ExecutionHistory {...onePage} executions={queuedRow('online')} />);
     expect(within(bodyRows()[0]!).getByText('Queued — awaiting pickup')).toBeInTheDocument();
     expect(screen.queryByText(/device offline/i)).toBeNull();
   });
 
   it('an offline device reads device offline', () => {
-    render(<ExecutionHistory executions={queuedRow('offline')} />);
+    render(<ExecutionHistory {...onePage} executions={queuedRow('offline')} />);
     expect(within(bodyRows()[0]!).getByText('Queued — device offline')).toBeInTheDocument();
   });
 });
@@ -292,7 +298,7 @@ describe('ExecutionHistory cancelled rows (#13159)', () => {
   ] as unknown as ScriptExecution[];
 
   it('shows "Did not run" for the queued-cancelled row and real data for the running-cancelled row', () => {
-    render(<ExecutionHistory executions={cancelledRows} />);
+    render(<ExecutionHistory {...onePage} executions={cancelledRows} />);
     const [queued, running] = bodyRows();
     expect(within(queued).getByText('Did not run')).toBeInTheDocument();
     expect(within(queued).queryByText('23s')).not.toBeInTheDocument();

@@ -30,7 +30,7 @@ function reader(rows: unknown[]) {
   return { tx, chain };
 }
 function row(parameters: unknown) {
-  return { id: 'command', type: 'execute_containment', deviceId: device.id, payload: { actionType: 'network_isolation', parameters }, deviceIncarnation: 1, createdBy: null, submittedOrgId: device.orgId, deliverBy: null, bitlockerSuspend: false };
+  return { id: 'command', type: 'execute_containment', deviceId: device.id, payload: { actionType: 'network_isolation', parameters }, deviceIncarnation: 1, createdBy: null, submittedOrgId: device.orgId, deliverBy: null, bitlockerSuspend: false, authorizationSubject: null };
 }
 beforeEach(() => vi.clearAllMocks());
 describe('network isolation command bypasses', () => {

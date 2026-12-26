@@ -39,6 +39,8 @@ export type OemStatusView = {
   gates: Record<OemCategory, 'open' | 'closed'>;
   /** Why an assigned policy still runs nothing here. Null for no such reason; absent from an older API. */
   notRunReason?: OemNotRunReason | null;
+  /** The policy that reason is about. Null without a reason; absent from an older API. */
+  policyName?: string | null;
 };
 
 export type OemRunItem = OemUpdateRunResult['items'][number];

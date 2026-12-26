@@ -144,6 +144,20 @@ describe('DeviceVendorUpdatesSection', () => {
       expect(text).not.toMatch(/No policy schedules/);
     });
 
+    it('a manufacturer Breeze does not support yet: names the policy and when its updates run', async () => {
+      const text = await state({ notRunReason: 'vendor_not_available', policyName: 'Workstations' });
+      expect(text).toContain('The policy “Workstations” schedules Dell updates. They run once Breeze supports this manufacturer.');
+      expect(text).not.toMatch(/No policy schedules|on demand/);
+      expect(await state({ notRunReason: 'vendor_not_available' })).toContain('The assigned policy schedules Dell updates.');
+    });
+
+    it('offers a run on demand only while a category is open', async () => {
+      const closed = await state({ notRunReason: null });
+      expect(closed).toContain('No policy schedules vendor updates here, and Breeze does not run Dell updates yet.');
+      expect(closed).not.toMatch(/on demand/);
+      expect(await state({ notRunReason: null, gates: { ...CLOSED, driver: 'open' } })).toMatch(/You can still run them on demand/);
+    });
+
     it.each([
       ['no reason', { notRunReason: null }],
       ['an API older than the reason', {}],

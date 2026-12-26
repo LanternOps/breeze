@@ -496,6 +496,73 @@ describe('runDeviceListQuery', () => {
     });
   });
 
+  describe('the guest VMs of a VM host (#14585)', () => {
+    const site = '77777777-7777-4777-8777-777777777777';
+    const other = '88888888-8888-4888-8888-888888888888';
+    /** The count's own subselect, cut out of the page statement. */
+    const guestCount = (page: string) => /\(SELECT count\(\*\)::int FROM "devices" AS "vm_guest"[\s\S]*?\) END AS vm_guest_total/.exec(page)?.[0] ?? '';
+
+    it('are counted for host rows only, in the statement that reads the page', async () => {
+      for (const cls of ['agent', 'all'] as const) {
+        helper.pageSql.length = 0;
+        helper.countSql.length = 0;
+        helper.statements.length = 0;
+        helper.calls.length = 0;
+        await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: cls });
+        expect(helper.statements, cls).toEqual(['0:jit-off', '0:page', '1:jit-off', '1:count']);
+        const page = helper.pageSql[0]!;
+        expect(page.match(/AS vm_guest_total/g), cls).toHaveLength(1);
+        expect(page, cls).toMatch(/CASE WHEN "devices"\."link_group_role" = 'host' THEN \(SELECT count/);
+        // Read for the rows of the page, never while the page is ordered and cut.
+        expect(page.slice(0, page.indexOf('LIMIT')), cls).not.toContain('vm_guest');
+        expect(helper.countSql[0], cls).not.toContain('vm_guest');
+      }
+    });
+
+    it('follow the list\'s own exclusions, organizations and sites', async () => {
+      for (const cls of ['agent', 'all'] as const) {
+        helper.pageSql.length = 0;
+        await runDeviceListQuery(partnerAuth(1), { allowedSiteIds: [site] }, { ...baseQuery, class: cls });
+        const count = guestCount(helper.pageSql[0]!);
+        for (const part of [
+          /"vm_guest"\."link_group_id" = "devices"\."link_group_id"/, /"vm_guest"\."link_group_role" = 'guest'/,
+          /"vm_guest"\."is_ephemeral" = \$\d+/, /parked_org\.id = "vm_guest"\."org_id"/, /"vm_guest"\."status" <> \$\d+/,
+          /"vm_guest"\."org_id" = \$\d+/, /"vm_guest"\."site_id" in \(\$\d+\)/,
+        ]) expect(count, cls).toMatch(part);
+      }
+    });
+
+    it('ignore the request\'s filter, search, sites and groups, and count decommissioned ones only when the list does', async () => {
+      await runDeviceListQuery(partnerAuth(1), undefined, {
+        ...baseQuery,
+        search: 'web',
+        scope: { siteIds: [other] },
+        filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] },
+        includeDecommissioned: true,
+      } as DeviceListQueryInput);
+      const count = guestCount(helper.pageSql[0]!);
+      expect(count).toContain('"vm_guest"."org_id"');
+      for (const absent of ['site_id', 'os_type', 'hostname', '"vm_guest"."status"']) expect(count).not.toContain(absent);
+    });
+
+    it('reach the row as a number for a host and null for any other agent row', async () => {
+      const row = { org_id: 'o', hostname: 'pc', status: 'online' };
+      helper.agentRows.push({ ...row, id: 'a', vm_guest_total: 0 }, { ...row, id: 'b', vm_guest_total: 5 }, { ...row, id: 'c', vm_guest_total: null });
+      const page = await runDeviceListQuery(partnerAuth(1), undefined, baseQuery);
+      expect(page.data.map((r) => r.vmGuestTotal)).toEqual([0, 5, null]);
+    });
+
+    it('are left out of network and manual rows', async () => {
+      helper.unionRows.push(
+        { cls: 'network', row: { id: 'n', org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } },
+        { cls: 'manual', row: { id: 'm', org_id: 'o', name: 'spare' } },
+      );
+      const page = await runDeviceListQuery(partnerAuth(1), undefined, { ...baseQuery, class: 'all' });
+      expect(page.data).toHaveLength(2);
+      for (const r of page.data) expect(r).not.toHaveProperty('vmGuestTotal');
+    });
+  });
+
   it('refuses an organization outside the caller\'s access with 403 before any read', async () => {
     const error = await runDeviceListQuery(partnerAuth(1), undefined, {
       ...baseQuery,

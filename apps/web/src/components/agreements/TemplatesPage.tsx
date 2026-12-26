@@ -3,17 +3,23 @@ import { useTranslation } from 'react-i18next';
 import { FileText, Plus } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { ActionError, runAction, handleActionError } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import ReadFailed from '../shared/ReadFailed';
+import { Dialog } from '../shared/Dialog';
 import { StatusPill } from '../billing/shared/StatusPill';
 import {
   listContractTemplates,
   createContractTemplate,
   archiveContractTemplate,
+  restoreContractTemplate,
   type ContractTemplateWithLatest,
   type TemplateOwnerScope,
 } from '../../lib/api/contractTemplates';
+import ArchiveTemplateDialog from './ArchiveTemplateDialog';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -35,15 +41,21 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { scope, partnerId } = getJwtClaims();
-  const isPartnerScope = scope === 'partner' && !!partnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  // A failed read leaves the org column blank; the create dialog has to say so,
+  // because there an organization must be picked.
+  const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [includeArchived, setIncludeArchived] = useState(false);
+
+  // The template that the archive question names; the request takes its id.
+  const [archiving, setArchiving] = useState<{ id: string; name: string } | null>(null);
 
   // Create dialog state.
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -77,18 +89,18 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     void load();
   }, [load]);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
-        setOrgs(list);
-        setOrgNames(Object.fromEntries(list.map((o) => [o.id, o.name])));
-      } catch {
-        // Cosmetic org-name enrichment only — a failed GET just leaves the org
-        // column blank (and the create dialog without its org picker). No toast.
-      }
-    })();
+  const loadOrgs = useCallback(async () => {
+    setOrgsStatus('loading');
+    try {
+      const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
+      setOrgs(list);
+      setOrgNames(Object.fromEntries(list.map((o) => [o.id, o.name])));
+      setOrgsStatus('ready');
+    } catch {
+      setOrgsStatus('error');
+    }
   }, []);
+  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
   const openDialog = () => {
     setFormName('');
@@ -101,14 +113,15 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   // /agreements/templates/new renders this list with the create dialog already
   // open — openDialog resets every field, so this is exactly the "New" button.
-  // Deliberately keyed on `openCreate` alone: openDialog is recreated every
-  // render and re-running this on identity change would reopen the dialog the
-  // user just dismissed.
-  const openCreateRef = useRef(openCreate);
-  openCreateRef.current = openCreate;
+  // It opens once, when the scope is known: the owner's default follows from it,
+  // and a second run would reopen the dialog the user just dismissed.
+  const createPending = useRef(openCreate);
+  const scopeKnown = jwt.status === 'resolved';
   useEffect(() => {
-    if (openCreateRef.current) openDialog();
-  }, []);
+    if (!createPending.current || !scopeKnown) return;
+    createPending.current = false;
+    openDialog();
+  }, [scopeKnown]);
 
   const submitCreate = async () => {
     const name = formName.trim();
@@ -151,11 +164,39 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         request: () => archiveContractTemplate(id),
         errorFallback: t('contracts.templatesTab.archiveError'),
         successMessage: t('contracts.templatesTab.archiveSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       await load();
     } catch (err) {
-      handleActionError(err, t('contracts.templatesTab.archiveError'));
+      if (reportActionError(err, t('contracts.templatesTab.archiveError'))) await load();
+    }
+  };
+
+  // The templates that are being restored: a second press sends nothing.
+  const restoringRef = useRef(new Set<string>());
+  const [restoring, setRestoring] = useState<ReadonlySet<string>>(new Set());
+  const restore = async ({ id, name }: { id: string; name: string }) => {
+    if (restoringRef.current.has(id)) return;
+    restoringRef.current.add(id);
+    setRestoring(new Set(restoringRef.current));
+    try {
+      await runAction({
+        request: () => restoreContractTemplate(id),
+        errorFallback: t('contracts.templatesTab.restoreError'),
+        successMessage: t('contracts.templatesTab.restoreSuccess', { name }),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
+        onUnauthorized: UNAUTHORIZED,
+      });
+      await load();
+    } catch (err) {
+      const stale = err instanceof ActionError && err.status === 409; // restored by someone else
+      if (reportActionError(err, t('contracts.templatesTab.restoreError')) || stale) await load();
+    } finally {
+      restoringRef.current.delete(id);
+      setRestoring(new Set(restoringRef.current));
     }
   };
 
@@ -270,11 +311,23 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                     {tpl.status === 'active' && (
                       <button
                         type="button"
-                        onClick={() => void archive(tpl.id)}
+                        onClick={() => setArchiving({ id: tpl.id, name: tpl.name })}
                         data-testid="contract-template-archive"
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
                       >
                         {t('contracts.templatesTab.archive')}
+                      </button>
+                    )}
+                    {tpl.status === 'archived' && (
+                      <button
+                        type="button"
+                        onClick={() => void restore({ id: tpl.id, name: tpl.name })}
+                        disabled={restoring.has(tpl.id)}
+                        aria-label={t('contracts.templatesTab.restoreNamed', { name: tpl.name })}
+                        data-testid="contract-template-restore"
+                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                      >
+                        {t('contracts.templatesTab.restore')}
                       </button>
                     )}
                   </td>
@@ -285,124 +338,142 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         </div>
       )}
 
-      {dialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-md space-y-4 rounded-lg border bg-background p-5 shadow-lg"
-            data-testid="contract-template-create-dialog"
-          >
-            <h3 className="text-base font-semibold">{t('contracts.templatesTab.createDialog.title')}</h3>
+      <ArchiveTemplateDialog
+        template={archiving}
+        onClose={() => setArchiving(null)}
+        onConfirm={(id) => { setArchiving(null); void archive(id); }}
+      />
 
-            <div className="space-y-1">
-              <label htmlFor="tpl-name" className="text-sm font-medium">
-                {t('contracts.templatesTab.createDialog.name')}
+      <Dialog
+        open={dialogOpen}
+        onClose={() => { if (!submitting) setDialogOpen(false); }}
+        title={t('contracts.templatesTab.createDialog.title')}
+        labelledBy="contract-template-create-title"
+        maxWidth="md"
+        alignTop
+        className="p-5"
+      >
+        <div className="space-y-4" data-testid="contract-template-create-dialog">
+          <h3 id="contract-template-create-title" className="text-base font-semibold">{t('contracts.templatesTab.createDialog.title')}</h3>
+
+          <div className="space-y-1">
+            <label htmlFor="tpl-name" className="text-sm font-medium">
+              {t('contracts.templatesTab.createDialog.name')}
+            </label>
+            <input
+              id="tpl-name"
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              placeholder={t('contracts.templatesTab.createDialog.namePlaceholder')}
+              data-testid="contract-template-name"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="tpl-description" className="text-sm font-medium">
+              {t('contracts.templatesTab.createDialog.description')}
+            </label>
+            <input
+              id="tpl-description"
+              value={formDescription}
+              onChange={(e) => setFormDescription(e.target.value)}
+              placeholder={t('contracts.templatesTab.createDialog.descriptionPlaceholder')}
+              data-testid="contract-template-description"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          {isPartnerScope && (
+            <fieldset className="space-y-2 rounded-md border p-3" data-testid="contract-template-owner">
+              <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
+                {t('contracts.templatesTab.createDialog.scope')}
+              </legend>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="ownerScope"
+                  checked={formOwnerScope === 'partner'}
+                  onChange={() => setFormOwnerScope('partner')}
+                  data-testid="contract-template-owner-partner"
+                />
+                {t('contracts.templatesTab.createDialog.allOrganizations')}
+                <span className="text-muted-foreground">
+                  {t('contracts.templatesTab.createDialog.partnerWide')}
+                </span>
               </label>
-              <input
-                id="tpl-name"
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                placeholder={t('contracts.templatesTab.createDialog.namePlaceholder')}
-                data-testid="contract-template-name"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="tpl-description" className="text-sm font-medium">
-                {t('contracts.templatesTab.createDialog.description')}
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="ownerScope"
+                  checked={formOwnerScope === 'organization'}
+                  onChange={() => setFormOwnerScope('organization')}
+                  data-testid="contract-template-owner-org"
+                />
+                {t('contracts.templatesTab.createDialog.thisOrgOnly')}
               </label>
-              <input
-                id="tpl-description"
-                value={formDescription}
-                onChange={(e) => setFormDescription(e.target.value)}
-                placeholder={t('contracts.templatesTab.createDialog.descriptionPlaceholder')}
-                data-testid="contract-template-description"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              />
-            </div>
+            </fieldset>
+          )}
 
-            {isPartnerScope && (
-              <fieldset className="space-y-2 rounded-md border p-3" data-testid="contract-template-owner">
-                <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
-                  {t('contracts.templatesTab.createDialog.scope')}
-                </legend>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="ownerScope"
-                    checked={formOwnerScope === 'partner'}
-                    onChange={() => setFormOwnerScope('partner')}
-                    data-testid="contract-template-owner-partner"
-                  />
-                  {t('contracts.templatesTab.createDialog.allOrganizations')}
-                  <span className="text-muted-foreground">
-                    {t('contracts.templatesTab.createDialog.partnerWide')}
-                  </span>
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="ownerScope"
-                    checked={formOwnerScope === 'organization'}
-                    onChange={() => setFormOwnerScope('organization')}
-                    data-testid="contract-template-owner-org"
-                  />
-                  {t('contracts.templatesTab.createDialog.thisOrgOnly')}
-                </label>
-              </fieldset>
-            )}
-
-            {formOwnerScope === 'organization' && (
-              <div className="space-y-1">
-                <label htmlFor="tpl-org" className="text-sm font-medium">
-                  {t('contracts.templatesTab.createDialog.organization')}
-                </label>
-                <select
-                  id="tpl-org"
-                  value={formOrgId}
-                  onChange={(e) => setFormOrgId(e.target.value)}
-                  data-testid="contract-template-org"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('contracts.templatesTab.createDialog.selectOrg')}</option>
-                  {orgs.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {formError && (
-              <p className="text-sm text-destructive" data-testid="contract-template-create-error">
-                {formError}
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setDialogOpen(false)}
-                className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
+          {formOwnerScope === 'organization' && (
+            <div className="space-y-1">
+              <label htmlFor="tpl-org" className="text-sm font-medium">
+                {t('contracts.templatesTab.createDialog.organization')}
+              </label>
+              <select
+                id="tpl-org"
+                value={formOrgId}
+                onChange={(e) => setFormOrgId(e.target.value)}
+                data-testid="contract-template-org"
+                disabled={orgsStatus !== 'ready'}
+                className="disabled:opacity-50 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               >
-                {t('contracts.templatesTab.createDialog.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void submitCreate()}
-                disabled={submitting}
-                data-testid="contract-template-create-submit"
-                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {submitting
-                  ? t('contracts.templatesTab.createDialog.creating')
-                  : t('contracts.templatesTab.createDialog.create')}
-              </button>
+                <option value="">{orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}</option>
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              {orgsStatus === 'error' && (
+                <ReadFailed
+                  testId="contract-template-org-error"
+                  message={t('contracts.templatesTab.createDialog.orgsUnread')}
+                  onRetry={() => loadOrgs()}
+                />
+              )}
             </div>
+          )}
+
+          {formError && (
+            <p className="text-sm text-destructive" data-testid="contract-template-create-error">
+              {formError}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setDialogOpen(false)}
+              disabled={submitting}
+              className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
+            >
+              {t('contracts.templatesTab.createDialog.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitCreate()}
+              disabled={submitting}
+              data-testid="contract-template-create-submit"
+              className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              {submitting
+                ? t('contracts.templatesTab.createDialog.creating')
+                : t('contracts.templatesTab.createDialog.create')}
+            </button>
           </div>
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

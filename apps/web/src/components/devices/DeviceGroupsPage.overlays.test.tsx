@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import DeviceGroupsPage from './DeviceGroupsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockFetch.mockImplementation(async (url: string) => {
     const path = url.split('?')[0]!;
-    if (path.endsWith('/devices') && path.startsWith('/device-groups/')) return json({ data: [], total: 0 });
+    if (path.endsWith('/devices') && path.startsWith('/device-groups/')) return json({ data: [{ deviceId: 'd1', osType: 'linux' }], total: 1 });
     if (path in LIST) return json(LIST[path]);
     return json({ error: 'Not Found', path }, 404);
   });
@@ -58,16 +58,15 @@ describe('DeviceGroupsPage overlays use shared dialogs (#13450)', () => {
     await waitFor(() => expect(screen.queryByTestId('delete-group-dialog')).not.toBeInTheDocument());
   });
 
-  it('bulk run script renders in a labelled role=dialog', async () => {
+  it('run script opens the shared script dialog', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
     render(<DeviceGroupsPage />);
     await screen.findByText('Servers');
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
-    fireEvent.click(await screen.findByRole('button', { name: /^run script$/i }));
-    const body = await screen.findByTestId('bulk-script-dialog');
-    const dialog = body.closest('[role="dialog"]') as HTMLElement;
-    expect(dialog).not.toBeNull();
-    expect(dialog).toHaveAccessibleName(/run script on groups/i);
-    expect(within(body).getByLabelText(/^script$/i)).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleName(/select script/i);
+    expect(await within(dialog).findByTestId('script-picker-row-script-1')).toBeInTheDocument();
   });
 
   it('bulk apply policy renders in a labelled role=dialog', async () => {

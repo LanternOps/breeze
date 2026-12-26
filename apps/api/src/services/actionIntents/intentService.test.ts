@@ -3581,14 +3581,14 @@ describe('buildImpactSummary (#5106)', () => {
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', deferUntil: '2026-12-01' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch for every organization under the partner. Nothing installs now.',
+      expected: 'Defers the patch for every organization under the partner. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       name: 'manage_patches defer in one update ring',
       toolName: 'manage_patches',
       input: { action: 'defer', patchId: 'p1', ringId: 'r1' },
       guardrailDescription: 'CVEs: get_vulnerability_report.',
-      expected: 'Defers the patch in one update ring. Nothing installs now.',
+      expected: 'Defers the patch in one update ring. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).',
     },
     {
       // The handler refuses setup_auto_approval unconditionally, so there is

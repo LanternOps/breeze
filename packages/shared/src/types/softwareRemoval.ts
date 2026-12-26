@@ -18,6 +18,8 @@ export interface SoftwareRemovalPreviewOrg {
   offlineCount: number;
   samples: { deviceId: string; hostname: string }[];
   skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
+  /** Of `deviceIds`: devices whose automatic uninstall waits for a maintenance window to end; the removal replaces it (#14841). */
+  replacesWaiting: number;
   keepRemovingCoverage?: {
     governedByDefaultBlocklist: number;
     otherPolicies: { id: string; name: string; devices: number }[];
@@ -43,8 +45,12 @@ export interface SoftwareRemovalPreview {
 }
 
 export interface SoftwareRemovalRunResult {
-  /** Per organization: devices with an uninstall queued, skipped with a reason, and refused by the command queue. */
-  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number }[];
+  /**
+   * Per organization: devices with an uninstall queued, skipped with a reason,
+   * and refused by the command queue; `replaced` of the queued ones had an
+   * automatic uninstall waiting for a maintenance window (#14841).
+   */
+  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number; replaced: number }[];
   /** Posted device ids that no longer report the title; dropped, never replaced. */
   dropped: number;
   /** With `keepRemoving` (#8959 W4a): the keep-removing answer for the title. */
@@ -67,6 +73,22 @@ export interface KeepRemovingResult {
   cancelled?: number;
   /** A compliance check could not be queued; the next scheduled pass applies the change. */
   warning?: string;
+  /** Keep removing: devices where automatic uninstall had given up on this list and starts again; absent when none. */
+  devicesRestarted?: number;
+  /** Keep removing: the Default Blocklist is not active, so nothing is removed until it is. */
+  defaultBlocklistInactive?: true;
+  /** Keep removing: the software policies the Default Blocklist now takes precedence over, as Approve and Deny answer. */
+  overrides?: {
+    policyId: string | null;
+    name: string | null;
+    mode: string | null;
+    partnerWide: boolean;
+    configPolicyId: string;
+    configPolicyName: string | null;
+    deviceCount: number;
+  }[];
+  /** Keep removing: the list could not be linked to the organization's default configuration policy, as Approve and Deny answer. */
+  defaultConfigPolicyLink?: { linked: boolean; error?: string };
 }
 
 export interface SoftwareRemovalRunSummary {
@@ -107,10 +129,18 @@ export interface SoftwareRemovalTitleSummary {
    * or running, or one that failed in the last 24 hours (#14796).
    */
   automatic: Partial<Record<SoftwareRemovalAutomaticState, number>>;
+  /** With `automatic.waiting`: when the maintenance window ends (ISO 8601); null when the devices' windows end at different times. */
+  automaticWaitingUntil?: string | null;
   /** Why the removal routes refuse the title by its name; null when they do not. */
   refusal: SoftwareRemovalTitleRefusal | null;
   /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */
   keepRemoving: boolean;
+  /** With `keepRemoving`: that list is deactivated, so nothing is removed until it is active again. */
+  keepRemovingInactive?: boolean;
+  /** With `keepRemoving`: that list is active and enforces. False: nothing is removed until its enforcement is on. */
+  keepRemovingEnforced?: boolean;
+  /** With `keepRemoving`: devices that report the title on which the enforcing list stopped trying. */
+  keepRemovingGaveUp?: number;
   /** Devices of any run of the title that failed, expired or still had it, in the last 24 hours. */
   recentFailures: number;
 }

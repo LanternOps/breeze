@@ -1,5 +1,7 @@
 package desktop
 
+import "github.com/breeze-rmm/agent/internal/remote/rtcguard"
+
 // Copy chords: after the agent injects one, the clipboard watcher reads the
 // host clipboard at once instead of at its next poll, so a quick paste on the
 // viewer cannot push the operator's older clipboard over the fresh copy
@@ -48,12 +50,12 @@ type copyChordNotifier interface {
 // It runs on the input worker, so it only spawns: the worker must never wait
 // on Session.mu.
 func (s *Session) onCopyChordInjected() {
-	go func() {
+	go rtcguard.Func("copy chord notice", func() {
 		s.mu.RLock()
 		n := s.clipboardNotifier
 		s.mu.RUnlock()
 		if n != nil {
 			n.CopyChordInjected()
 		}
-	}()
+	})()
 }

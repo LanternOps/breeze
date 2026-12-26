@@ -5,13 +5,16 @@ import { Loader2 } from 'lucide-react';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { runAction, handleActionError, mayHaveHappened } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
-import { type InvoiceDetail as InvoiceDetailData, formatMoney } from './invoiceTypes';
+import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -25,7 +28,7 @@ type QueuedIssue = { kind: 'issue' | 'issueSend'; atFailureNonce: number };
 
 interface Props {
   detail: InvoiceDetailData;
-  onChanged?: () => void;
+  onChanged?: InvoiceReload;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -53,6 +56,9 @@ interface Props {
    *  the editor's deferred deletions (undo grace window) immediately, so the
    *  held Issue fires as soon as the DELETE lands (mirrors onSendWhilePending). */
   onIssueWhilePending?: () => void;
+  /** The page could not be read again. Issuing and sending are held until a read
+   *  succeeds: the customer may be another one, and it may have been sent already. */
+  stale?: boolean;
 }
 
 /**
@@ -64,7 +70,7 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending }: Props) {
+export default function InvoiceActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -81,9 +87,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // "Issuing…" label. Without it the disabled-but-still-"Issue" button + a
   // still-"Draft" header during the POST reads as "done but stuck" (#1418).
   const [issuing, setIssuing] = useState(false);
-  // Issue-and-send emails the customer and can't be undone, so it goes through a
-  // confirm step (plain Issue stays direct — it's reversible via Void).
+  // Issue-and-send emails the customer, so its composer is the confirm step.
   const [issueSendOpen, setIssueSendOpen] = useState(false);
+  // Plain Issue asks too: the invoice gets its number and can no longer be edited.
+  // Holds the id of the invoice that the question names, so that the question
+  // closes when the page shows another one.
+  const [issueAskedFor, setIssueAskedFor] = useState<string | null>(null);
   const [delOpen, setDelOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // During savePending an Issue click's job is the prerequisite: the click
@@ -102,9 +111,9 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   const [resendOpen, setResendOpen] = useState(false);
   const [resending, setResending] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
-  const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState(false);
-  const partnerDeviceAppendixLoaded = useRef(false);
-  const refresh = useCallback(() => onChanged?.(), [onChanged]);
+  // Null until read, and when it could not be read: the composer says so.
+  const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
+  const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
 
   const isDraft = invoice.status === 'draft';
   // An invoice with no customer-visible line can't be issued.
@@ -112,21 +121,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   // The appendix override is draft-only. Resolve the partner default before
   // opening the composer so a late read can never reset fields the operator has
-  // already started editing. A failed support read degrades to the server's
-  // false default; the send itself remains fully usable.
-  const openIssueSendComposer = useCallback(async () => {
-    if (!partnerDeviceAppendixLoaded.current) {
-      try {
-        const response = await fetchWithAuth('/orgs/partners/me');
-        if (response.ok) {
-          const partner = (await response.json()) as { invoiceDeviceAppendix?: boolean };
-          setPartnerDeviceAppendix(partner.invoiceDeviceAppendix === true);
-        }
-      } catch { /* keep the safe false default */ }
-      partnerDeviceAppendixLoaded.current = true;
-    }
-    setIssueSendOpen(true);
+  // already started editing. When it cannot be read the composer still opens,
+  // says so, and offers Retry; the send always carries the choice shown.
+  const loadPartnerDeviceAppendix = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth('/orgs/partners/me');
+      if (!response.ok) return;
+      const partner = (await response.json()) as { invoiceDeviceAppendix?: boolean } | null;
+      if (partner) setPartnerDeviceAppendix(partner.invoiceDeviceAppendix === true);
+    } catch { /* stays null: the composer reports it */ }
   }, []);
+  const openIssueSendComposer = useCallback(async () => {
+    if (partnerDeviceAppendix === null) await loadPartnerDeviceAppendix();
+    setIssueSendOpen(true);
+  }, [partnerDeviceAppendix, loadPartnerDeviceAppendix]);
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
@@ -137,6 +145,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       ? stableT('invoiceActions.sourceHeldForHourBlock')
       : approval(code));
     setIssuing(true);
+    let done = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -150,8 +159,11 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           }),
           errorFallback: stableT('invoiceActions.issueSendError'),
           friendly: issueFriendly,
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: (data) => requireApiAnswer(data) as { data: { emailed: boolean; reason?: string } },
           onUnauthorized: UNAUTHORIZED,
         });
+        done = true;
         if (result?.data?.reason === 'notice_queued') {
           showToast({ type: 'success', message: stableT('autopay.noticeQueued') });
         } else if (result?.data?.emailed) {
@@ -165,17 +177,21 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           errorFallback: stableT('invoiceActions.issueError'),
           successMessage: stableT('invoiceActions.issueSuccess'),
           friendly: issueFriendly,
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
+        done = true;
       }
     } catch (err) {
-      handleActionError(err, stableT('invoiceActions.issueError'));
+      reportActionError(err, stableT('invoiceActions.issueError'));
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      refresh();
-      setIssuing(false);
       setIssueSendOpen(false);
+      // Issue stays off until the page has its answer.
+      await refresh(done ? 'done' : undefined);
+      setIssuing(false);
     }
   }, [issuing, invoice.id, refresh, stableT]);
 
@@ -186,6 +202,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   const refuseForUnsaved = useCallback(() => {
     showToast({ type: 'warning', message: t('invoiceActions.issueBlockedUnsaved', { field: unsavedFieldLabel }) });
   }, [unsavedFieldLabel, t]);
+
+  const refuseForStale = useCallback(() => {
+    showToast({ type: 'warning', message: stableT('invoiceActions.staleHint') });
+  }, [stableT]);
 
   // One effect resolves the queue, in strict priority: failed → cancel;
   // still working → keep waiting; preconditions lapsed → refuse; otherwise fire.
@@ -208,6 +228,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
     }
     if (savePending) return;
     setQueued(null);
+    if (stale) {
+      refuseForStale();
+      return;
+    }
     // The unsaved-field refusal is re-checked here too: the click gate tests
     // savePending FIRST, so a click during a deferred delete queues even while
     // an earlier failed save (nonce already captured at click time — no new
@@ -225,11 +249,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       showToast({ type: 'warning', message: stableT('invoiceActions.noVisibleLineHint') });
       return;
     }
-    // Plain Issue runs directly (it's reversible via Void); Issue & Send opens
-    // its confirm dialog — the user still confirms the email before it sends.
-    if (queued.kind === 'issue') void issue(false);
+    // Both open their question: neither issues an invoice without a yes.
+    if (queued.kind === 'issue') setIssueAskedFor(invoice.id);
     else void openIssueSendComposer();
-  }, [queued, saveFailureNonce, savePending, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, issue, openIssueSendComposer, stableT]);
+  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, invoice.id, openIssueSendComposer, stableT]);
 
   // Slow-save backstop: with failures handled above, the only way a queue waits
   // this long is a save that is genuinely still in flight (or a pending-state
@@ -265,9 +288,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   // Shared by both composer intros. Spelled out per-key at the call sites (not
   // via a computed key) so the key-usage scanner can still resolve them.
+  // Issuing works the tax out again at the rate that applies then, so a draft's own
+  // total can be out of date. Without that rate a taxed line leaves the total open.
+  const issueTotals = invoiceTotalsAtRate(lines, detail.effectiveTaxRate, currency);
+  const taxOpen = detail.effectiveTaxRate == null && lines.some((l) => l.customerVisible && l.taxable && Number(l.lineTotal) !== 0);
+  const issueQuestion = (message: string) => (taxOpen ? `${message} ${t('invoiceActions.issueConfirm.taxAtIssue')}` : message);
   const composerIntroValues = {
     customer: invoice.billToName ?? t('invoiceActions.issueSendConfirm.customerFallback'),
     amount: formatMoney(invoice.total, currency),
+  };
+  const issueValues = {
+    ...composerIntroValues,
+    amount: taxOpen
+      ? t('invoiceActions.issueConfirm.beforeTax', { amount: formatMoney(issueTotals.subtotal, currency) })
+      : formatMoney(issueTotals.total, currency),
   };
 
   const resend = useCallback(async (opts: ComposedInvoiceEmail) => {
@@ -288,9 +322,6 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         onUnauthorized: UNAUTHORIZED,
       });
       setResendOpen(false);
-      // A first send stamps sent_at (which flips this very button's label), and
-      // even a re-send may reveal other stale detail — reconcile either way.
-      refresh();
       if (result?.data?.reason === 'notice_queued') {
         showToast({ type: 'success', message: stableT('autopay.noticeQueued') });
       } else if (result?.data?.emailed !== true) {
@@ -305,14 +336,34 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               : t('invoiceActions.resendSuccess'),
         });
       }
+      // A first send stamps sent_at (which flips this very button's label), and
+      // even a re-send may reveal other stale detail — reconcile either way.
+      // The button stays off until the page has its answer. No mail = nothing
+      // that could be said to have gone through.
+      const delivered = result?.data?.emailed === true || result?.data?.reason === 'notice_queued';
+      await refresh(delivered ? 'done' : undefined);
     } catch (err) {
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
       handleActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      // Read first whether it was sent after all, before the same button is
+      // offered again.
+      if (mayHaveHappened(err)) await refresh();
     } finally {
       setResending(false);
     }
   }, [resending, invoice.id, neverEmailed, partiallyPaid, refresh, t, stableT]);
+
+  // The read after a send without an answer found that it was sent: close the
+  // open message, so that the next press is not a second copy.
+  const sentAtRef = useRef(invoice.sentAt);
+  useEffect(() => {
+    const before = sentAtRef.current;
+    sentAtRef.current = invoice.sentAt;
+    if (before != null || invoice.sentAt == null || !resendOpen) return;
+    setResendOpen(false);
+    showToast({ type: 'warning', message: stableT('invoiceActions.sentMeanwhile') });
+  }, [invoice.sentAt, resendOpen, stableT]);
 
   // Copy the customer-facing DURABLE view-and-pay link without emailing
   // anything — for pasting into a chat/SMS/reply by hand. Mirrors the quote's
@@ -413,11 +464,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // Nothing to show (e.g. a viewer on an issued invoice) — render no empty container.
   if (!canIssue && !canDownload && !canDelete && !canResend && !canCopyInvoiceLink) return null;
 
-  const issueDisabled = issuing || !hasVisibleLines;
+  const issueDisabled = issuing || stale || !hasVisibleLines;
   // Why the money-buttons are held, if they are. 'saving' resolves on its own
   // and a click queues behind it; 'unsaved' never will, so a click refuses and
   // names the field. Order matters: a field mid-save is dirty AND in flight.
-  const heldReason: 'saving' | 'unsaved' | null = savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
+  // 'stale' comes first: nothing here is offered before a successful read.
+  const heldReason: 'stale' | 'saving' | 'unsaved' | null = stale ? 'stale' : savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
   const heldHintId = `invoice-issue-held-hint-${variant}`;
 
   return (
@@ -433,7 +485,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               onClick={() => {
                 if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
-                void issue(false);
+                setIssueAskedFor(invoice.id);
               }}
               disabled={issueDisabled}
               aria-describedby={
@@ -443,6 +495,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               }
               title={
                 !hasVisibleLines ? t('invoiceActions.noVisibleLineHint')
+                  : heldReason === 'stale' ? t('invoiceActions.staleHint')
                   : heldReason === 'saving' ? t('invoiceActions.savingTitle')
                   : heldReason === 'unsaved' ? t('invoiceActions.unsavedTitle', { field: unsavedFieldLabel })
                   : undefined
@@ -477,6 +530,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               }
               title={
                 !hasVisibleLines ? t('invoiceActions.noVisibleLineHint')
+                  : heldReason === 'stale' ? t('invoiceActions.staleHint')
                   : heldReason === 'saving' ? t('invoiceActions.savingTitle')
                   : heldReason === 'unsaved' ? t('invoiceActions.unsavedTitle', { field: unsavedFieldLabel })
                   : undefined
@@ -505,7 +559,9 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           <button
             type="button"
             onClick={() => setResendOpen(true)}
-            disabled={resending}
+            disabled={resending || stale}
+            aria-describedby={stale ? heldHintId : undefined}
+            title={stale ? t('invoiceActions.staleHint') : undefined}
             data-testid="invoice-resend"
             className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
           >
@@ -559,7 +615,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
             {t('invoiceActions.noVisibleLineHint')}
           </p>
         )}
-        {canIssue && hasVisibleLines && heldReason && (
+        {(stale ? canIssue || canResend : canIssue && hasVisibleLines && heldReason) && (
           // Same placement rules as the no-visible-lines hint above: the user must
           // be able to SEE why the money-buttons are held, not just hover for it.
           // The two reasons get different copy and different testids — telling a
@@ -567,15 +623,33 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           // advice they can follow forever without getting anywhere.
           <p
             id={heldHintId}
-            data-testid={heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
+            data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
             className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
           >
-            {heldReason === 'saving'
-              ? t('invoiceActions.savingHint')
+            {heldReason === 'stale' ? t('invoiceActions.staleHint')
+              : heldReason === 'saving' ? t('invoiceActions.savingHint')
               : t('invoiceActions.unsavedHint', { field: unsavedFieldLabel })}
           </p>
         )}
       </div>
+
+      <ConfirmDialog
+        open={canIssue && issueAskedFor === invoice.id}
+        onClose={() => setIssueAskedFor(null)}
+        onConfirm={() => {
+          setIssueAskedFor(null);
+          // The page may have changed behind the question.
+          if (stale) { refuseForStale(); return; }
+          if (unsavedFieldLabel) { refuseForUnsaved(); return; }
+          void issue(false);
+        }}
+        variant="warning"
+        title={t('invoiceActions.issueConfirm.title')}
+        message={issueQuestion(t('invoiceActions.issueConfirm.message', issueValues))}
+        confirmLabel={t('invoiceActions.issueConfirm.confirm')}
+        confirmTestId="invoice-issue-confirm"
+        dialogTestId="invoice-issue-question"
+      />
 
       <InvoiceSendComposer
         open={isDraft ? issueSendOpen : resendOpen}
@@ -587,7 +661,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         dueDate={invoice.dueDate}
         currencyCode={currency}
         amountPaid={invoice.amountPaid}
-        balance={invoice.balance}
+        balance={!isDraft ? invoice.balance : taxOpen ? undefined : issueTotals.total}
         depositDue={invoice.depositDue ?? null}
         documentLocale={invoice.documentLocale ?? null}
         isDraft={isDraft}
@@ -595,13 +669,16 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           ? t('invoiceActions.issueSendConfirm.title')
           : neverEmailed ? t('invoiceActions.sendConfirm.title') : t('invoiceActions.resendConfirm.title')}
         intro={isDraft
-          ? t('invoiceActions.issueSendConfirm.message', composerIntroValues)
+          ? issueQuestion(t('invoiceActions.issueSendConfirm.message', issueValues))
           : neverEmailed
           ? t('invoiceActions.sendConfirm.message', composerIntroValues)
           : t('invoiceActions.resendConfirm.message', composerIntroValues)}
         confirmLabel={isDraft ? t('invoiceActions.issueAndSend') : resendLabel}
         sendingLabel={isDraft ? t('invoiceActions.issuing') : t('invoiceActions.resending')}
-        partnerDeviceAppendix={partnerDeviceAppendix}
+        defaultDeviceAppendix={invoice.deviceAppendix ?? partnerDeviceAppendix}
+        onRetryDeviceAppendix={() => void loadPartnerDeviceAppendix()}
+        stale={stale}
+        onRetryStale={() => refresh()}
         confirmTestId={isDraft ? 'invoice-issue-send-confirm' : 'invoice-send-confirm'}
       />
       <ConfirmDialog

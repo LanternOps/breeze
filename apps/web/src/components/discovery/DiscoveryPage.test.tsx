@@ -225,17 +225,24 @@ describe('DiscoveryPage', () => {
   });
 
   describe('profile site move (edit)', () => {
-    const openEditor = async () => {
+    const openEditor = async (stored: Record<string, unknown> = {}) => {
       orgStoreState.sites = [{ id: 'site-1', name: 'HQ' }, { id: 'site-2', name: 'Branch' }];
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
-      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload.data[0]));
+      fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ ...profilesPayload.data[0], ...stored }));
       render(<DiscoveryPage />);
       await screen.findAllByText('HQ sweep');
       fireEvent.click(desktop().getByTitle('Edit profile'));
       await screen.findByTestId('mock-form-submit');
     };
 
-    it('sends siteId and moveDiscoveredAssets on PATCH and toasts what moved', async () => {
+    it('says that access to the profiles is missing when they are refused, without a retry', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<DiscoveryPage />);
+    expect(await screen.findByTestId('discovery-profiles-denied')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  it('sends siteId and moveDiscoveredAssets on PATCH and toasts what moved', async () => {
       await openEditor();
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({
         ...profilesPayload.data[0],
@@ -273,7 +280,10 @@ describe('DiscoveryPage', () => {
         expect(showToastMock).toHaveBeenCalledWith({ message: 'Discovery profile "HQ sweep v2" updated', type: 'success' });
       });
       const patchCall = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/discovery/profiles/profile-1' && init?.method === 'PATCH');
-      expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ siteId: 'site-1', moveDiscoveredAssets: false });
+      const body = JSON.parse(String(patchCall?.[1]?.body));
+      expect(body).toMatchObject({ name: 'HQ sweep v2' });
+      expect(body).not.toHaveProperty('siteId');
+      expect(body).not.toHaveProperty('moveDiscoveredAssets');
     });
 
     it('#7969: a new profile POST carries the chosen scan agent', async () => {
@@ -310,7 +320,7 @@ describe('DiscoveryPage', () => {
     });
 
     it('#7969: Automatic (empty pin) is sent as null so the API clears the pin', async () => {
-      await openEditor();
+      await openEditor({ pinnedDeviceId: 'dev-1' });
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload.data[0]));
       fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse(profilesPayload));
       mockFormValues.current = { ...editFormValues, pinnedDeviceId: '', moveDiscoveredAssets: false };

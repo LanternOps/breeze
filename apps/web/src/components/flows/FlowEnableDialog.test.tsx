@@ -148,6 +148,27 @@ describe('FlowEnableDialog', () => {
     expect(await screen.findByTestId('flow-enable-error-version_conflict')).toBeTruthy();
   });
 
+  it('says a validation issue in the words of the editor, never the raw server text or a pointer', async () => {
+    const user = userEvent.setup();
+    api.enableFlow.mockRejectedValueOnce(
+      new ActionError('x', 422, undefined, {
+        error: 'invalid',
+        validation: {
+          valid: false,
+          issues: [
+            { code: 'input_invalid', severity: 'error', message: '/steps/0/input/scriptId: Invalid uuid', pointer: '/steps/0/input/scriptId' },
+            { code: 'reference_not_owned', severity: 'error', message: 'script not owned', pointer: '/steps/0/input/scriptId' },
+          ],
+        },
+      }),
+    );
+    setup();
+    await user.click(screen.getByTestId('flow-enable-confirm'));
+    const box = await screen.findByTestId('flow-enable-validation');
+    expect(box).toHaveTextContent('Choose a script');
+    expect(box.textContent).not.toMatch(/\/steps|uuid|not owned/);
+  });
+
   it('shows the event scope notice only for event flows', () => {
     setup(flow('event'));
     expect(screen.getByTestId('flow-enable-event-scope')).toBeTruthy();
@@ -175,7 +196,7 @@ describe('FlowEnableDialog', () => {
   it.each([
     [409, 'version_conflict', /changed since you opened/i],
     [409, 'already_enabled', /already enabled/i],
-    [422, 'event_dispatch_not_durable', /not durable/i],
+    [422, 'event_dispatch_not_durable', /deliver every event reliably/i],
     [422, 'foreach_concurrency_not_available', /in parallel/i],
     [403, 'delegation_scope_restricted', /limited to some sites/i],
     [403, 'partner_wide_forbidden', /all organizations/i],

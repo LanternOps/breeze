@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { usePermissions } from '@/lib/permissions';
 import type { StartChatDevice } from './StartChatDialog';
@@ -47,29 +46,4 @@ export function useStartChat(): {
       </Suspense>
     ),
   };
-}
-
-export function StartChatMenuItem({ entry, onSelect, menuRole = false }: {
-  entry: { id: string; label: string; icon: LucideIcon };
-  onSelect: () => void;
-  menuRole?: boolean;
-}) {
-  const { icon: Icon } = entry;
-  return (
-    <button
-      type="button"
-      data-device-action={entry.id}
-      data-testid="device-action-start-chat"
-      role={menuRole ? 'menuitem' : undefined}
-      tabIndex={menuRole ? -1 : undefined}
-      onClick={event => {
-        event.stopPropagation();
-        onSelect();
-      }}
-      className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-    >
-      <Icon className="h-4 w-4" />
-      {entry.label}
-    </button>
-  );
 }

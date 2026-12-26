@@ -1,15 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Eye, Clock, Square, Loader2 } from 'lucide-react';
+import { Search, ChevronUp, ChevronDown, Eye, Clock, Square, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
-import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } from '@breeze/shared';
+import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState, type ListPageSize } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
 import { FilterSelect } from '../shared/FilterSelect';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, ListPager } from '../shared/list';
+import { StateRegion } from '../shared/states';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
@@ -89,8 +90,27 @@ export type ScriptExecution = {
   deviceStatus?: string | null;
 };
 
+export const EXECUTION_STATUS_FILTERS = [
+  'all', 'pending', 'queued', 'running', 'cancelling', 'completed', 'failed', 'timeout', 'cancelled',
+] as const satisfies ReadonlyArray<ExecutionStatus | 'all'>;
+export type ExecutionStatusFilter = (typeof EXECUTION_STATUS_FILTERS)[number];
+
+/** `ListPager` offers no size that the route would cut. */
+const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100];
+
 type ExecutionHistoryProps = {
+  /** The runs of one page. Search, period and sorting look only at these. */
   executions: ScriptExecution[];
+  page: number;
+  pageSize: ListPageSize;
+  /** The count of the server for `status`; null until it has answered. */
+  total: number | null;
+  status: ExecutionStatusFilter;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: ListPageSize) => void;
+  onStatusChange: (status: ExecutionStatusFilter) => void;
+  /** Loading or failed: drawn where the rows would be. */
+  insteadOfRows?: ReactNode;
   onViewDetails?: (execution: ScriptExecution) => void;
   // #4767 — wired by ScriptExecutionsPage via runAction. Omitted entirely (no
   // Stop affordance rendered) where the host page has no cancel endpoint to
@@ -99,7 +119,6 @@ type ExecutionHistoryProps = {
   // UX-only gate (the API re-checks scripts:execute server-side) — Stop is
   // HIDDEN, never merely disabled, without it.
   permissions?: Permission[];
-  pageSize?: number;
   showScriptName?: boolean;
   timezone?: string;
 };
@@ -174,15 +193,20 @@ export default function ExecutionHistory({
   onViewDetails,
   onCancel,
   permissions,
-  pageSize = 10,
+  page,
+  pageSize,
+  total,
+  status: statusFilter,
+  onPageChange,
+  onPageSizeChange,
+  onStatusChange,
+  insteadOfRows,
   showScriptName = true,
   timezone
 }: ExecutionHistoryProps) {
   const { t } = useTranslation('scripts');
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<string>('all');
-  const [currentPage, setCurrentPage] = useState(1);
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   // #4767 — the execution currently in the Stop confirm dialog, and (a
@@ -220,7 +244,6 @@ export default function ExecutionHistory({
       setSortColumn(column);
       setSortDirection('asc');
     }
-    setCurrentPage(1);
   };
 
   const filteredExecutions = useMemo(() => {
@@ -294,9 +317,9 @@ export default function ExecutionHistory({
     });
   }, [filteredExecutions, sortColumn, sortDirection]);
 
-  const totalPages = Math.ceil(sortedExecutions.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedExecutions = sortedExecutions.slice(startIndex, startIndex + pageSize);
+  // The server filters by every status but `cancelling`.
+  const pageOnly = !insteadOfRows && (query.trim() !== '' || dateFilter !== 'all' || sortColumn !== null || statusFilter === 'cancelling')
+    && total !== null && total > executions.length;
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -308,20 +331,14 @@ export default function ExecutionHistory({
               type="search"
               placeholder={t('executionHistory.searchPlaceholder')}
               value={query}
-              onChange={event => {
-                setQuery(event.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={event => setQuery(event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-48"
             />
           </div>
           <FilterSelect
             label={t('executionHistory.filters.statusLabel')}
             value={statusFilter}
-            onChange={event => {
-              setStatusFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={event => onStatusChange(event.target.value as ExecutionStatusFilter)}
             className="w-full sm:w-36"
           >
             <option value="all">{t('executionHistory.filters.allStatus')}</option>
@@ -337,10 +354,7 @@ export default function ExecutionHistory({
           <FilterSelect
             label={t('executionHistory.filters.dateLabel')}
             value={dateFilter}
-            onChange={event => {
-              setDateFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            onChange={event => setDateFilter(event.target.value)}
             className="w-full sm:w-36"
           >
             <option value="all">{t('executionHistory.filters.allTime')}</option>
@@ -350,10 +364,15 @@ export default function ExecutionHistory({
             <option value="month">{t('executionHistory.filters.lastMonth')}</option>
           </FilterSelect>
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-          {t('executionHistory.summary', { shown: filteredExecutions.length, total: executions.length })}
-        </span>
       </div>
+      {pageOnly && (
+        <p role="status" data-testid="script-runs-page-only" className="mt-3 text-sm text-muted-foreground">
+          {t('executionHistory.pageOnly.note', { shown: filteredExecutions.length, count: executions.length })}
+        </p>
+      )}
+
+      <StateRegion label={t('scriptExecutionsPage.title')}>
+      {insteadOfRows ? <div className="mt-4">{insteadOfRows}</div> : (
 
       <div className="mt-4 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
@@ -401,14 +420,14 @@ export default function ExecutionHistory({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {paginatedExecutions.length === 0 ? (
+            {sortedExecutions.length === 0 ? (
               <tr>
-                <td colSpan={showScriptName ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  {t('executionHistory.empty')}
+                <td data-testid="script-runs-empty" colSpan={showScriptName ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  {pageOnly ? t('executionHistory.pageOnly.empty') : t('executionHistory.empty')}
                 </td>
               </tr>
             ) : (
-              paginatedExecutions.map(execution => {
+              sortedExecutions.map(execution => {
                 const StatusIcon = statusConfig[execution.status].icon;
                 return (
                   <tr
@@ -510,38 +529,21 @@ export default function ExecutionHistory({
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t('executionHistory.pagination.showing', {
-              start: startIndex + 1,
-              end: Math.min(startIndex + pageSize, filteredExecutions.length),
-              total: filteredExecutions.length
-            })}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm">
-              {t('executionHistory.pagination.page', { page: currentPage, total: totalPages })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
       )}
+      </StateRegion>
+
+      <div className="mt-4">
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          pageSizes={PAGE_SIZES}
+          total={total}
+          pageRowCount={executions.length}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+          testId="script-runs"
+        />
+      </div>
 
       {confirming && (
         <ConfirmDialog

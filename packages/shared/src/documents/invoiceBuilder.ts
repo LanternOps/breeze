@@ -122,9 +122,10 @@ export function buildInvoiceDocumentModel(dto: CustomerInvoiceDocument, labels: 
     ? { ...base, columns: { description, qty, unitPrice, tax, amount, notTaxable: labels.notTaxable }, groups: buildGroups(rowTax) }
     : { ...base, columns: { description, qty, unitPrice, tax: null, amount }, groups: buildGroups(() => null) };
 
-  // Settled = nothing owed and nothing payable: paid, or refunded in full (terminal).
-  // Both read "Balance" (never "Balance due") and carry no deposit strip.
-  const isPaid = invoice.status === 'paid' || invoice.status === 'refunded';
+  // Settled = nothing owed and nothing payable: paid, refunded in full (terminal), or void.
+  // All read "Balance" (never "Balance due") and carry no deposit strip.
+  const isVoid = invoice.status === 'void';
+  const isPaid = invoice.status === 'paid' || invoice.status === 'refunded' || isVoid;
   const pct = safeRate > 0 ? String(Number((safeRate * 100).toFixed(3))) : null;
   const rows: DocumentTotalsRow[] = [
     { key: 'subtotal', label: labels.totals.subtotal, value: money(invoice.subtotal), weight: 'regular', ruleAbove: 'none' },
@@ -134,7 +135,8 @@ export function buildInvoiceDocumentModel(dto: CustomerInvoiceDocument, labels: 
   if (Number(invoice.amountPaid) > 0) {
     rows.push({ key: 'paid', label: labels.totals.paid, value: money(invoice.amountPaid), weight: 'regular', ruleAbove: 'none', sign: 'minus' });
   }
-  rows.push({ key: 'balance', label: isPaid ? labels.totals.balance : labels.totals.balanceDue, value: money(invoice.balance), weight: 'hero', ruleAbove: 'accent' });
+  // A void invoice keeps its balance in the data; nobody owes it.
+  rows.push({ key: 'balance', label: isPaid ? labels.totals.balance : labels.totals.balanceDue, value: money(isVoid ? '0.00' : invoice.balance), weight: 'hero', ruleAbove: 'accent' });
 
   let depositStrip: DocumentTotalsModel['depositStrip'] = null;
   if (invoice.depositDue != null && !isPaid) {

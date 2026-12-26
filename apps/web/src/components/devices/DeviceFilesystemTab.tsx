@@ -5,6 +5,7 @@ import { osRootScanPath } from '@breeze/shared';
 import { showToast } from '@/components/shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { usePermissions } from '../../lib/permissions';
 import '../../lib/i18n';
 import type { OSType } from './deviceTypes';
@@ -196,7 +197,7 @@ export default function DeviceFilesystemTab({
     void volumes.reload();
   }, [snapshotState, volumes]);
 
-  const bannerError = actionError ?? snapshotState.error ?? volumes.error;
+  const bannerError = actionError;
 
   return (
     <div className="space-y-6" data-testid="device-filesystem-tab">
@@ -259,6 +260,7 @@ export default function DeviceFilesystemTab({
             onSelect={setSelectedScanPath}
             loading={volumes.loading && volumes.volumes.length === 0}
             error={volumes.error}
+            onRetry={() => { void volumes.reload(); }}
           />
         </div>
 
@@ -302,6 +304,16 @@ export default function DeviceFilesystemTab({
             <SnapshotPanels
               snapshot={snapshotState.snapshot}
               thresholdEvents={snapshotState.thresholdEvents}
+            />
+          </div>
+        ) : snapshotState.error ? (
+          <div className="mt-4">
+            <LoadErrorState
+              error={snapshotState.error}
+              onRetry={() => { void snapshotState.reload(); }}
+              title={t('deviceFilesystemTab.failedToFetchFilesystemStatus')}
+              size="sm"
+              testId="filesystem-snapshot-error"
             />
           </div>
         ) : (

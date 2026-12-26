@@ -9,12 +9,15 @@ import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/Res
 import {
   eventTypeConfig,
   formatDateTime,
-  mapNetworkChangeEvent,
   type NetworkChangeEvent,
   type NetworkEventType
 } from './networkTypes';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { formatNumber } from '@/lib/i18n/format';
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { CHANGES_PAGE_SIZE, readChanges, readMoreChanges, type LoadedChanges } from './networkChangePages';
+
+const NO_CHANGES: NetworkChangeEvent[] = [];
 
 type SiteOption = {
   id: string;
@@ -85,11 +88,17 @@ export default function NetworkChangesPanel({
   readsHeld = false
 }: NetworkChangesPanelProps) {
   const { t } = useTranslation('discovery');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [changes, setChanges] = useState<NetworkChangeEvent[]>([]);
+  // Null until a read of this organization and site answered.
+  const [loaded, setLoaded] = useState<LoadedChanges | null>(null);
+  const loadedRef = useRef<LoadedChanges | null>(null);
+  const changes = loaded?.rows ?? NO_CHANGES;
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<LoadError | null>(null);
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [profilesError, setProfilesError] = useState(false);
+  const [profilesLoadError, setProfilesLoadError] = useState<LoadError | null>(null);
   const [filters, setFilters] = useState<FilterState>(() => createDefaultFilters());
   const changesRequest = useRef(0);
   // The hash owns the site when the page hands it over; otherwise the dropdown's own state does.
@@ -116,6 +125,7 @@ export default function NetworkChangesPanel({
   const fetchProfiles = useCallback(async () => {
     setProfilesLoaded(false);
     setProfilesError(false);
+    setProfilesLoadError(null);
     if (readsHeld) return;
     const params = new URLSearchParams();
     if (currentOrgId) params.set('orgId', currentOrgId);
@@ -124,7 +134,7 @@ export default function NetworkChangesPanel({
     try {
       const response = await fetchWithAuth(`/discovery/profiles${query ? `?${query}` : ''}`);
       if (!response.ok) {
-        throw new Error(await extractError(response, stableT('networkChangesPanel.errors.loadProfileFilters')));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
 
       const payload = await response.json();
@@ -161,11 +171,35 @@ export default function NetworkChangesPanel({
     } catch (profilesFetchError) {
       // Mark the profiles fetch as settled-with-error so the empty state
       // resolves to the generic message (not a perpetual spinner, not the
-      // setup CTA). Re-throw so the Promise.all catch still surfaces the banner.
+      // setup CTA).
       setProfilesError(true);
-      throw profilesFetchError;
+      setProfilesLoadError(loadErrorFromThrown(profilesFetchError));
     }
-  }, [currentOrgId, readsHeld, stableT]);
+  }, [currentOrgId, readsHeld]);
+
+  const changesKey = useMemo(() => {
+    const params = new URLSearchParams();
+    if (currentOrgId) params.set('orgId', currentOrgId);
+    if (siteFilter !== 'all') params.set('siteId', siteFilter);
+    if (filters.profileId !== 'all') params.set('profileId', filters.profileId);
+    if (filters.eventType !== 'all') params.set('eventType', filters.eventType);
+    if (filters.acknowledged !== 'all') params.set('acknowledged', filters.acknowledged);
+    if (filters.since.trim()) {
+      const parsed = new Date(filters.since);
+      if (!Number.isNaN(parsed.getTime())) params.set('since', parsed.toISOString());
+    }
+    return params.toString();
+  }, [currentOrgId, filters, siteFilter]);
+
+  const showChanges = useCallback((next: LoadedChanges | null) => {
+    loadedRef.current = next;
+    setLoaded(next);
+    if (!next) return;
+    const valid = new Set(next.rows.map((row) => row.id));
+    setSelectedEventIds((previous) => new Set([...previous].filter((id) => valid.has(id))));
+  }, []);
+
+  const rowsScope = useRef(`${currentOrgId}|${siteFilter}`);
 
   const fetchChanges = useCallback(async () => {
     // Only the latest request may set rows: an answer for an earlier filter
@@ -173,63 +207,56 @@ export default function NetworkChangesPanel({
     const request = ++changesRequest.current;
     setLoading(true);
     setError(null);
+    setLoadError(null);
+    setMoreError(null);
     // Held: the page's site has not resolved. Show no rows (they belong to the
     // previous filter) and stay loading; the callback changes when the hold
     // lifts, which re-runs the effect below.
     if (readsHeld) {
-      setChanges([]);
+      showChanges(null);
       return;
     }
 
+    // Rows of another organization or site do not stay while this one's load.
+    const scope = `${currentOrgId}|${siteFilter}`;
+    if (rowsScope.current !== scope) {
+      rowsScope.current = scope;
+      showChanges(null);
+    }
+
+    // The same list again (a refresh, or after an action) comes back as long as it was.
+    const shown = loadedRef.current?.key === changesKey ? loadedRef.current : null;
     try {
-      const params = new URLSearchParams();
-      if (currentOrgId) params.set('orgId', currentOrgId);
-      if (siteFilter !== 'all') params.set('siteId', siteFilter);
-      if (filters.profileId !== 'all') params.set('profileId', filters.profileId);
-      if (filters.eventType !== 'all') params.set('eventType', filters.eventType);
-      if (filters.acknowledged !== 'all') params.set('acknowledged', filters.acknowledged);
-      if (filters.since.trim()) {
-        const parsed = new Date(filters.since);
-        if (!Number.isNaN(parsed.getTime())) {
-          params.set('since', parsed.toISOString());
-        }
-      }
-      params.set('limit', '200');
-
-      const response = await fetchWithAuth(`/network/changes?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error(await extractError(response, stableT('networkChangesPanel.errors.loadChanges')));
-      }
-
-      const payload = await response.json();
-      const rows = Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : [];
-
-      const mapped: NetworkChangeEvent[] = rows
-        .map((row: unknown) => mapNetworkChangeEvent(row))
-        .filter((row: NetworkChangeEvent | null): row is NetworkChangeEvent => row !== null);
-
+      const next = await readChanges(changesKey, shown?.read);
       if (request !== changesRequest.current) return;
-      setChanges(mapped);
-      setSelectedEventIds((previous) => {
-        const valid = new Set(mapped.map((row) => row.id));
-        return new Set([...previous].filter((id) => valid.has(id)));
-      });
+      showChanges(next);
     } catch (fetchError) {
       if (request !== changesRequest.current) return;
-      setError(fetchError instanceof Error ? fetchError.message : stableT('networkChangesPanel.errors.loadChanges'));
+      // Rows read with other filters never stand in for the ones that failed.
+      if (!shown) showChanges(null);
+      setLoadError(loadErrorFromThrown(fetchError));
     } finally {
       if (request === changesRequest.current) setLoading(false);
     }
-  }, [currentOrgId, filters, siteFilter, readsHeld, stableT]);
+  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
+
+  const loadMore = async () => {
+    if (!loaded || loading || loadingMore) return;
+    const request = ++changesRequest.current;
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const next = await readMoreChanges(loaded);
+      if (request === changesRequest.current) showChanges(next);
+    } catch (moreFailure) {
+      if (request === changesRequest.current) setMoreError(loadErrorFromThrown(moreFailure));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
-    fetchProfiles().catch((fetchError) => {
-      setError(fetchError instanceof Error ? fetchError.message : t('networkChangesPanel.errors.loadMetadata'));
-    });
+    void fetchProfiles();
   }, [fetchProfiles]);
 
   useEffect(() => {
@@ -372,30 +399,36 @@ export default function NetworkChangesPanel({
 
     try {
       const trimmedNotes = bulkNotes.trim();
-      const response = await fetchWithAuth('/network/changes/bulk-acknowledge', {
-        method: 'POST',
-        body: JSON.stringify({
-          eventIds: selectedUnacknowledgedIds,
-          ...(trimmedNotes ? { notes: trimmedNotes } : {})
-        })
-      });
-
-      if (!response.ok) {
-        if (response.status === 403) {
-          setCanAcknowledge(false);
+      let acknowledgedCount = 0;
+      let failure: unknown = null;
+      // The route takes one page of events at a time.
+      for (let start = 0; start < selectedUnacknowledgedIds.length && !failure; start += CHANGES_PAGE_SIZE) {
+        const eventIds = selectedUnacknowledgedIds.slice(start, start + CHANGES_PAGE_SIZE);
+        try {
+          const response = await fetchWithAuth('/network/changes/bulk-acknowledge', {
+            method: 'POST',
+            body: JSON.stringify({ eventIds, ...(trimmedNotes ? { notes: trimmedNotes } : {}) })
+          });
+          if (!response.ok) {
+            if (response.status === 403) setCanAcknowledge(false);
+            throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeSelected')));
+          }
+          const payload = await response.json().catch(() => null);
+          acknowledgedCount += typeof payload?.acknowledgedCount === 'number' ? payload.acknowledgedCount : eventIds.length;
+        } catch (partFailure) {
+          failure = partFailure;
+          if (start === 0) throw partFailure;
         }
-        throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeSelected')));
       }
 
-      const payload = await response.json().catch(() => null);
-      const acknowledgedCount = payload && typeof payload === 'object' && typeof (payload as { acknowledgedCount?: unknown }).acknowledgedCount === 'number'
-        ? (payload as { acknowledgedCount: number }).acknowledgedCount
-        : selectedUnacknowledgedIds.length;
-
       setInfo(t('networkChangesPanel.messages.acknowledgedCount', { count: acknowledgedCount }));
-      setSelectedEventIds(new Set());
-      setBulkNotes('');
+      if (!failure) {
+        setSelectedEventIds(new Set());
+        setBulkNotes('');
+      }
       await fetchChanges();
+      // After the read, which clears the message of the action before it.
+      if (failure) throw failure;
     } catch (bulkError) {
       setError(bulkError instanceof Error ? bulkError.message : t('networkChangesPanel.errors.acknowledgeSelected'));
     } finally {
@@ -497,7 +530,16 @@ export default function NetworkChangesPanel({
   // setup CTA appears once profiles resolve. While profiles are still in
   // flight (neither loaded nor errored) we keep showing the loading row.
   const profilesSettled = profilesLoaded || profilesError;
-  const emptyStateResolving = changes.length === 0 && (loading || !profilesSettled);
+  const emptyStateResolving = changes.length === 0 && (!loaded || loading || !profilesSettled);
+  // Nothing to show but the failure: no count, no bulk bar, no empty text.
+  const failed = !!loadError && !loaded;
+  const countText = !loaded
+    ? null
+    : !loaded.more
+      ? t('networkChangesPanel.eventsLoaded', { count: changes.length })
+      : loaded.total === null
+        ? t('networkChangesPanel.eventsLoadedMore', { shown: formatNumber(changes.length) })
+        : t('networkChangesPanel.eventsLoadedOf', { shown: formatNumber(changes.length), total: formatNumber(loaded.total) });
 
   // Reached only once profiles have settled (the gate above intercepts the
   // still-loading case). When `profilesLoaded` is false here, it means the
@@ -645,7 +687,7 @@ export default function NetworkChangesPanel({
           >
             {t('networkChangesPanel.actions.resetFilters')}
           </button>
-          <span>{t('networkChangesPanel.eventsLoaded', { count: changes.length })}</span>
+          {countText && <span>{countText}</span>}
         </div>
 
         {!canAcknowledge && (
@@ -670,6 +712,32 @@ export default function NetworkChangesPanel({
           </div>
         )}
 
+        {profilesLoadError && (
+          <div className="mt-4">
+            <LoadErrorState
+              error={profilesLoadError}
+              onRetry={() => void fetchProfiles()}
+              title={t('networkChangesPanel.errors.loadProfileFilters')}
+              size="sm"
+              testId="changes-profiles-error"
+            />
+          </div>
+        )}
+
+        <StateRegion label={t('networkChangesPanel.title')}>
+        {loadError && (
+          <div className="mt-4">
+            <LoadErrorState
+              error={loadError}
+              onRetry={() => void fetchChanges()}
+              title={t('networkChangesPanel.errors.loadChanges')}
+              testId="changes-load-error"
+            />
+          </div>
+        )}
+
+        {!failed && (
+        <>
         <div className="mt-4 flex flex-col gap-2 rounded-md border bg-muted/20 p-3 lg:flex-row lg:items-center">
           <div className="text-sm">
             {t('networkChangesPanel.selectedUnacknowledged', { count: selectedUnacknowledgedIds.length })}
@@ -779,6 +847,34 @@ export default function NetworkChangesPanel({
             )
           }
         />
+
+        {loaded?.more && (
+          <div className="mt-4 flex flex-col items-center gap-2 text-sm text-muted-foreground">
+            {moreError && (
+              <LoadErrorState
+                error={moreError}
+                onRetry={() => void loadMore()}
+                title={t('networkChangesPanel.errors.loadMore')}
+                size="sm"
+                testId="changes-load-more-error"
+              />
+            )}
+            {!moreError && (
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loading || loadingMore}
+                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                data-testid="changes-load-more"
+              >
+                {loadingMore ? t('networkChangesPanel.actions.loadingMore') : t('networkChangesPanel.actions.loadMore')}
+              </button>
+            )}
+          </div>
+        )}
+        </>
+        )}
+        </StateRegion>
       </div>
 
       <NetworkChangeDetailModal

@@ -17,7 +17,7 @@ vi.mock("./DeviceDrawer", () => ({ default: () => null }));
 
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
 import SoftwareInventory from "./SoftwareInventory";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -43,6 +43,7 @@ const WINNER = {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  useAuthStore.setState({ user: { permissions: [{ resource: "devices", action: "write" }] } as never });
   // The default lists belong to one organization: the row writes need one chosen.
   useOrgStore.setState({
     currentOrgId: "11111111-2222-4333-8444-555566667777",
@@ -239,7 +240,7 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
     );
     const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });
-    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" added to allowlist') }));
+    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" approved and allowed') }));
     const warnings = toasts.filter((t) => t.type === "warning");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]!.message).toContain('"Default Allowlist"');

@@ -317,6 +317,24 @@ describe('GET /policies/compliance/stats site isolation (#4880)', () => {
   });
 });
 
+describe('compliance totals leave out the results of removed rules', () => {
+  const CURRENT_RULE = '"config_policy_compliance_rules"."name" = "automation_policy_compliance"."config_item_name"';
+
+  it('in /compliance/summary: totals, devices and the overview', async () => {
+    prepare();
+    expect((await request(undefined, `?orgId=${ORG}`)).status).toBe(200);
+    for (const name of ['configTotals', 'configDevices', 'deviceStatuses']) {
+      expect(conditions.get(name)!.sql, name).toContain(CURRENT_RULE);
+    }
+  });
+
+  it('in /compliance/stats', async () => {
+    prepareStats();
+    expect((await request(undefined, `?orgId=${ORG}`, 'partner', '/policies/compliance/stats')).status).toBe(200);
+    expect(conditions.get('configTotals')!.sql).toContain(CURRENT_RULE);
+  });
+});
+
 describe('GET /policies/:id/compliance counts every result, not the page', () => {
   const totals = [
     { status: 'compliant', count: 70 },

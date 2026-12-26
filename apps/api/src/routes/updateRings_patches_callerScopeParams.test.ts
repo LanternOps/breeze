@@ -21,7 +21,10 @@ vi.mock('./updateRingsHelpers', () => ({
   resolveRingDeviceIds: vi.fn().mockResolvedValue([]),
   resolveRingDeviceCountsWithWarnings: vi.fn().mockResolvedValue(new Map()),
   resolveRingDeviceIdsWithWarnings: vi.fn().mockResolvedValue({ deviceIds: [], warnings: [] }),
+  resolveRingDevicesByPolicy: vi.fn().mockResolvedValue(new Map()),
 }));
+// What a ring approves by itself is judged on real Postgres (ringApprovedPatches.integration.test.ts).
+vi.mock('../services/ringApprovedPatches', () => ({ loadRingApprovedPatchIds: vi.fn(async () => new Set()) }));
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),

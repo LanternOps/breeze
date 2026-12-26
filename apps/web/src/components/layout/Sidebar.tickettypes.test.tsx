@@ -30,7 +30,9 @@ vi.mock('./BrandHeader', () => ({ default: () => null }));
 import Sidebar, { navSections } from './Sidebar';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useHashState } from '../../lib/useHashState';
-import { ticketTypeFromHash } from '../tickets/ticketType';
+import { ticketTypeFromHash } from '../tickets/ticketFilterQuery';
+import { canonicalQueueHash } from '../tickets/ticketsPageHash';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import {
   installAstroClientRouterStandIn,
   type ClientRouterStandIn,
@@ -116,6 +118,30 @@ describe('Service Desk nav active state', () => {
     window.history.replaceState({ index: 0, scrollX: 0, scrollY: 0 }, '', '/tickets#T-2026-0001&sort=newest&type=change');
     render(<Sidebar currentPath="/tickets" />);
     expect(activeIds()).toEqual(['nav-tickets-change']);
+  });
+
+  it('lights Incidents for #type=incident and for the filter it becomes', () => {
+    render(<Sidebar currentPath="/tickets" />);
+    act(() => replaceUrl('/tickets#type=incident'));
+    expect(activeIds()).toEqual(['nav-tickets-incident']);
+    // The page turns the short form into the filter bar's own.
+    const canonical = canonicalQueueHash('#type=incident');
+    expect(canonical).toMatch(/^#filters=/);
+    act(() => replaceUrl(`/tickets${canonical}`));
+    expect(activeIds()).toEqual(['nav-tickets-incident']);
+  });
+
+  it('lights Tickets when the filter names no single type', () => {
+    render(<Sidebar currentPath="/tickets" />);
+    for (const condition of [
+      { field: 'type', operator: 'in' as const, value: ['incident', 'change'] },
+      { field: 'priority', operator: 'equals' as const, value: 'high' },
+    ]) {
+      act(() => replaceUrl(`/tickets#filters=${encodeListFilter({ operator: 'AND', conditions: [condition] })}`));
+      expect(activeIds()).toEqual(['nav-tickets-all']);
+    }
+    act(() => replaceUrl('/tickets#filters=garbage'));
+    expect(activeIds()).toEqual(['nav-tickets-all']);
   });
 
   it('treats a selection-only hash and an invalid type as plain Tickets', () => {

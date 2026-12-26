@@ -2,7 +2,9 @@ import type { MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import type { PrinterFleetRow } from '@breeze/shared';
-import { ResponsiveTable, DataCard, CardField } from '../../shared/ResponsiveTable';
+import { ResponsiveTable, DataCard, CardActions, CardField } from '../../shared/ResponsiveTable';
+import { MissingValue } from '../../shared/states';
+import { NetworkAssetRowActions } from '../../devices/networkDevice/NetworkAssetRowActions';
 import { buildDetailHash } from '../../devices/networkDevice/settings/settingsHash';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
@@ -41,11 +43,16 @@ const stopRowClick = (e: MouseEvent) => e.stopPropagation();
 /**
  * `loading` renders the same table with a single progress row, so the table
  * stays mounted from the first frame to the loaded rows instead of swapping in.
+ * `estimatesMissing`: the supply history was not read, so a row without an
+ * estimate says nothing about its readings.
  */
-export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
+export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged }: {
   rows: readonly PrinterFleetRow[];
   showOrg: boolean;
   loading?: boolean;
+  estimatesMissing?: boolean;
+  /** After a change from a row's menu. */
+  onChanged?: () => unknown;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -147,6 +154,9 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
         </span>
       );
     }
+    if (estimatesMissing && row.state !== 'not_monitored' && row.supplies.some((s) => s.percent !== null)) {
+      return <MissingValue reason="unknown" hint={t('printers.runsOut.historyTooLong')} />;
+    }
     if (row.supplies.length > 0 && row.state !== 'not_monitored') {
       return <span className="text-muted-foreground" title={t('printers.runsOut.learning')}>{DASH}</span>;
     }
@@ -175,6 +185,16 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
     </span>
   );
 
+  // "Not monitored" also stands for a paused printer that never reported, so
+  // the row cannot tell which it is: its menu leaves polling to the settings.
+  const renderActions = (row: PrinterFleetRow) => (
+    <NetworkAssetRowActions
+      asset={{ id: row.assetId, name: row.name, ipAddress: row.ipAddress }}
+      snmp={{ configured: row.state !== 'not_monitored', isActive: row.stateReason !== 'paused' }}
+      onChanged={onChanged}
+    />
+  );
+
   const open = (row: PrinterFleetRow) => () => void navigateTo(printerHref(row.assetId));
   const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
   const td = 'px-4 py-3 align-top';
@@ -193,12 +213,13 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
               <th className={th}>{t('printers.columns.runsOut')}</th>
               <th className={`${th} text-right`}>{t('printers.columns.pages30d')}</th>
               <th className={th}>{t('printers.columns.lastReading')}</th>
+              <th className={`${th} text-right`}>{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {loading && (
               <tr>
-                <td colSpan={showOrg ? 8 : 7} className="px-4 py-8">
+                <td colSpan={showOrg ? 9 : 8} className="px-4 py-8">
                   <LoadingLine />
                 </td>
               </tr>
@@ -218,6 +239,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
                 <td className={td}>{renderRunsOut(row)}</td>
                 <td className={`${td} text-right`}>{renderPages(row)}</td>
                 <td className={td}>{renderLastReading(row)}</td>
+                <td className={`${td} text-right`}>{renderActions(row)}</td>
               </tr>
             ))}
           </tbody>
@@ -234,6 +256,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
             <CardField label={t('printers.columns.runsOut')}>{renderRunsOut(row)}</CardField>
             <CardField label={t('printers.columns.pages30d')}>{renderPages(row)}</CardField>
             <CardField label={t('printers.columns.lastReading')}>{renderLastReading(row)}</CardField>
+            <CardActions>{renderActions(row)}</CardActions>
           </div>
         </DataCard>
       ))}

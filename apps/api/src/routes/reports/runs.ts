@@ -21,7 +21,7 @@ import {
 } from '../../services/reportGenerationService';
 import { reportScopeFromAuthority } from '../../services/reportScope';
 import { reportGroupIds, resolveReportDeviceGroups } from '../../services/reportDeviceGroups';
-import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError } from '../../services/reportErrors';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../../services/reportErrors';
 import {
   missingReportTypePermission,
   reportAudienceCondition,
@@ -32,7 +32,11 @@ import {
 import type { UserPermissions } from '../../services/permissions';
 import {
   isTicketSlaPerformanceSummary,
+  REPORT_NOTE_HEADER,
+  REPORT_NOTE_PDF_TOO_LARGE,
+  reportDeviceGroupNotes,
   reportRunRowsToCsv,
+  reportTooLargeForPdf,
   rowsToXlsx,
   sheetsToXlsx,
   ticketSlaPerformanceSheets,
@@ -331,6 +335,10 @@ runsRoutes.post(
       if (err instanceof ReportDeviceGroupUnavailableError) {
         return c.json({ error: err.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE, runId: run.id }, 409);
       }
+      // #14914: refused by its row count; the run row carries the same message.
+      if (err instanceof ReportTooManyRowsError) {
+        return c.json({ error: err.message, code: err.code, runId: run.id }, 409);
+      }
       // #3198 — a definition whose type cannot run under its owner axis (an
       // org-only type stored under the partner axis). The run row records the
       // stable code; the caller gets 400.
@@ -564,7 +572,13 @@ runsRoutes.get(
 
     const result = asStoredReportResult(row?.result);
     const rows = Array.isArray(result?.rows) ? result.rows : [];
-    const format = requestedFormat ?? row?.reportFormat ?? 'csv';
+    let format = requestedFormat ?? row?.reportFormat ?? 'csv';
+    // #14914: the browser would build this PDF, so the row limit is applied
+    // before the rows leave as a snapshot. The page shows a note for the header.
+    if (format === 'pdf' && reportTooLargeForPdf(row.reportType, rows.length)) {
+      format = 'csv';
+      c.header(REPORT_NOTE_HEADER, REPORT_NOTE_PDF_TOO_LARGE);
+    }
     const dateStr = new Date().toISOString().split('T')[0];
     const baseName = `${row?.reportType ?? 'report'}-report-${dateStr}`;
 
@@ -605,6 +619,9 @@ runsRoutes.get(
       return c.json({ error: 'Report run has no tabular data to download' }, 409);
     }
 
+    // As the browser's exports do: the file names the device groups it is limited to.
+    const notes = reportDeviceGroupNotes(result?.deviceGroups);
+
     if (format === 'excel') {
       // #9956: a real .xlsx workbook (was TSV text saved as .xls, which Excel
       // opened only after a format-mismatch warning).
@@ -627,7 +644,7 @@ runsRoutes.get(
       }
       let body: Uint8Array<ArrayBuffer>;
       try {
-        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows);
+        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows, { headLines: notes });
       } catch (err) {
         // Only the worksheet row/column limits are expected; anything else is a bug.
         if (!(err instanceof XlsxLimitError)) throw err;
@@ -648,7 +665,7 @@ runsRoutes.get(
       return c.body(body);
     }
 
-    const body = reportRunRowsToCsv(row.reportType, rows);
+    const body = reportRunRowsToCsv(row.reportType, rows, notes);
     c.header('Content-Type', 'text/csv;charset=utf-8;');
     c.header('Content-Disposition', `attachment; filename="${baseName}.csv"`);
     auditSensitiveRead(c, {

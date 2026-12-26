@@ -27,7 +27,7 @@ vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string) => r === 'automations' }),
 }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => {
     const st = { user: { canManagePartnerWide: false } };
     return sel ? sel(st) : st;

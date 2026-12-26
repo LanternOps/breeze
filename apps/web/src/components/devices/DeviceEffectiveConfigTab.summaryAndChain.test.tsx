@@ -109,8 +109,8 @@ describe('DeviceEffectiveConfigTab per-feature summary (#9565)', () => {
     const lines = summaryLines('Maintenance');
     expect(lines).toHaveLength(4);
     expect(lines[0]).toMatch(/window start: 18:00/);
-    expect(lines[1]).toMatch(/duration hours: 3/);
-    expect(lines[2]).toMatch(/recurrence: weekly on sat$/);
+    expect(lines[1]).toMatch(/duration \(hours\): 3/);
+    expect(lines[2]).toMatch(/recurrence: weekly on saturday$/);
     expect(lines[3]).toMatch(/timezone: america\/denver/);
     expect(lines.join('|')).not.toMatch(/notify on end/);
     expect(lines.join('|')).not.toMatch(/day of (week|month)/);

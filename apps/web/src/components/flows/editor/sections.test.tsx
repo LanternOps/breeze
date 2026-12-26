@@ -153,6 +153,11 @@ describe('OnFailureSection', () => {
     expect(screen.getByTestId(`flow-form-onfailure-channel-${CHANNEL}`)).toBeDisabled();
   });
 
+  it('offers nothing to change in a flow that is only read: it stands outside the disabled fieldset of the form', () => {
+    render(<OnFailureSection onFailure={{ mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'summary' }} onChange={vi.fn()} channels={channels} readOnly />);
+    for (const box of [...screen.getAllByRole('radio'), ...screen.getAllByRole('checkbox')]) expect(box).toBeDisabled();
+  });
+
   it("names each channel's type in the reader's language, not the raw type", () => {
     const one: FlowFormOnFailure = { mode: 'notify', channelIds: [CHANNEL], notice: 'summary' };
     render(<OnFailureSection onFailure={one} onChange={vi.fn()} channels={channels} />);

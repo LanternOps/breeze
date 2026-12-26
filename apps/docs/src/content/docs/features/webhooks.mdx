@@ -152,7 +152,7 @@ Each event has a stable ID for the series and event type. The payload identifies
 
 | Event | Description |
 |-------|-------------|
-| `backup.seed_stalled` | Seeding stopped after 72 hours of open backup windows without a promoted snapshot (`reason` is `no_promotion_72h`) or three consecutive reconciliation slices without a smaller remainder (`not_converging`). |
+| `backup.seed_stalled` | Seeding stopped after 72 hours of open backup windows without a promoted snapshot (`reason` is `no_promotion_72h`) or three consecutive reconciliation slices without a smaller remainder (`not_converging`). When Breeze is keeping a previous complete backup, the optional `message` tells you when protection began and how to resume seeding. |
 | `backup.seed_overdue` | The series is still open after the device's SLA grace period. The shortest applicable grace applies, or 30 days if no active SLA targets the device. |
 
 ### Ticket Events

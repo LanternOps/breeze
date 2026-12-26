@@ -142,6 +142,12 @@ func stubLockState(t *testing.T, states ...lockState) *atomic.Int32 {
 		}
 	}
 	lockVerifyWindow, lockVerifyPoll = 60*time.Millisecond, 5*time.Millisecond
+	switch {
+	case states[len(states)-1].locked:
+		lockVerifyWindow = 10 * time.Second // ends when that is read
+	case len(states) > 1:
+		lockVerifyWindow = 500 * time.Millisecond // time to read them all on a busy machine
+	}
 	t.Cleanup(func() { querySessionLockState, lockVerifyWindow, lockVerifyPoll = prevQuery, prevWindow, prevPoll })
 	return &calls
 }

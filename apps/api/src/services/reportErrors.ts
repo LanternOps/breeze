@@ -65,3 +65,18 @@ export class ReportDeviceGroupUnavailableError extends Error {
     this.name = 'ReportDeviceGroupUnavailableError';
   }
 }
+
+/** The start of the refusal; the limit follows. Shown in the run list and in the failure email. */
+const REPORT_TOO_MANY_ROWS_MESSAGE = 'This report has too many rows: narrow it with a device group.';
+
+/** #14914: the report would hold more rows than its type may. Counted before
+ *  any row is read. Its message is written for the reader and names nothing but
+ *  the limit, so it may go into a run row, a response and a recipient's inbox. */
+export class ReportTooManyRowsError extends Error {
+  readonly code = 'report_too_many_rows';
+
+  constructor(readonly maxRows: number) {
+    super(`${REPORT_TOO_MANY_ROWS_MESSAGE} The limit is ${maxRows.toLocaleString('en-US')} rows.`);
+    this.name = 'ReportTooManyRowsError';
+  }
+}

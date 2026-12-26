@@ -48,7 +48,7 @@ Tabs: **All monitors** and **Needs conversion**. Both are Partial in rules 13 an
 - Rule: 15. Mark: Partial.
 - Evidence: `components/monitoring/LegacyRulesTable.tsx:97`, `components/monitoring/BuiltInAlertRules.tsx:126`, `components/monitoring/conversion/PendingPoliciesList.tsx:22`, `components/monitoring/conversion/ConversionLedger.tsx:45`. Verified in code.
 - Cost: B. Size: S.
-- Fix: The error state with a retry. Filed: . Fixed: .
+- Fix: The error state with a retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: built-in alerts, pending policies and the conversion history each say what failed, with Retry.
 
 ### F5. The monitors cannot be searched or filtered.
 - Rule: 6. Mark: Fail.
@@ -114,4 +114,4 @@ Tabs: **All monitors** and **Needs conversion**. Both are Partial in rules 13 an
 - Rule: 15. Mark: Partial.
 - Evidence: `components/monitoring/MonitorsListPage.tsx:244`. Verified in code.
 - Cost: C. Size: S.
-- Fix: `EmptyState` with "New monitor". Filed: . Fixed: .
+- Fix: `EmptyState` with "New monitor". Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the empty list says what a monitor is for and offers "New monitor".

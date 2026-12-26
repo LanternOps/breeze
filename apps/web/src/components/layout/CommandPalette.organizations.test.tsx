@@ -69,7 +69,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   useOrgStore.setState({ currentOrgId: null, organizations: [], serviceManagementMode: 'native' });
-  useAuthStore.setState({ user: null } as never);
+  useAuthStore.setState({ user: null, tokens: null } as never);
   window.history.replaceState(null, '', '/');
 });
 
@@ -101,6 +101,22 @@ describe('CommandPalette — organizations as results (#14527)', () => {
     await screen.findByTestId('palette-section-organizations');
     const ids = screen.getAllByTestId(/^palette-section-(organizations|sites)$/).map((el) => el.dataset.testid);
     expect(ids).toEqual(['palette-section-organizations', 'palette-section-sites']);
+  });
+
+  // #12683: the Users tab also needs access to every organization of the partner.
+  it.each([
+    ['a full-partner member', 'partner', true, true],
+    ['a member with selected organizations', 'partner', false, false],
+    ['a system session', 'system', true, false],
+  ])('Users sub-result for %s: %s/%s -> %s', async (_who, scope, canManagePartnerWide, offered) => {
+    useAuthStore.setState({
+      tokens: { accessToken: `h.${btoa(JSON.stringify({ scope, partnerId: 'partner-1' }))}.s`, expiresAt: Date.now() + 60_000 },
+      user: { id: 'u1', email: 'a@b.c', name: 'A', isPlatformAdmin: false, permissions: ALL_GRANTS, canManagePartnerWide },
+    } as never);
+    respondWith(ORG_RESULTS.slice(0, 1));
+    open();
+    search('acme');
+    expect((await subResultTitles()).includes('Acme · Users')).toBe(offered);
   });
 
   it('tabs follow visibleTabs: every tab but Overview for a user with every grant', async () => {

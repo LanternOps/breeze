@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { EmptyState } from '../../shared/EmptyState';
 import { ActionError } from '../../../lib/runAction';
 import type { ChannelChoice } from './useDeliveryResource';
 import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
@@ -44,9 +45,17 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
       {policies.length === 0 ? (
-        <div className="rounded-md border border-dashed py-8 text-center" data-testid="escalation-empty">
-          <p className="text-sm text-muted-foreground">{t('deliveryPage.escalation.empty')}</p>
-        </div>
+        <EmptyState
+          size="sm"
+          title={t('deliveryPage.escalation.emptyTitle')}
+          description={t('deliveryPage.escalation.emptyDescription')}
+          testId="escalation-empty"
+          action={(
+            <button type="button" onClick={() => setDrawer({ open: true, policy: null })} data-testid="escalation-empty-new" className="inline-flex items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
+              <Plus className="h-3.5 w-3.5" /> {t('deliveryPage.escalation.new')}
+            </button>
+          )}
+        />
       ) : (
         <ul className="space-y-2">
           {policies.map((p) => (

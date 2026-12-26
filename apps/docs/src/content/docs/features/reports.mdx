@@ -22,7 +22,7 @@ Every report has a `type` that determines which data is queried and how the outp
 | Type | Description | Key columns / metrics |
 |------|-------------|----------------------|
 | `device_inventory` | Full hardware and software asset listing per device | hostname, OS, agent version, CPU model, RAM, disk, serial number |
-| `software_inventory` | All installed software across targeted devices | software name, version, publisher, install date, device hostname |
+| `software_inventory` | The applications in each targeted device's last accepted inventory report, one row per title, version and device | software name, version, publisher, install date, device hostname |
 | `alert_summary` | Alert history with severity breakdown | title, severity, status, triggered/acknowledged/resolved timestamps, rule name |
 | `compliance` | Device health and compliance posture | hostname, OS, status, last seen, compliance flag, identified issues |
 | `performance` | Aggregated CPU, RAM, and disk metrics per device | avg/max CPU %, avg/max RAM %, avg/max disk % |
@@ -73,7 +73,7 @@ The `config.filters` object narrows the data:
 
 | Filter | Applies to | Accepts |
 |--------|-----------|---------|
-| `siteIds` | device_inventory, compliance | Array of site UUIDs |
+| `siteIds` | device_inventory, software_inventory, compliance | Array of site UUIDs |
 | `deviceIds` | software_inventory | Array of device UUIDs |
 | `osTypes` | device_inventory | `windows`, `macos`, `linux` |
 | `status` | alert_summary | Array of status strings |
@@ -86,11 +86,13 @@ Device inventory, Software inventory and Compliance reports can be limited to th
 
 A group scope covers the stored members of the group, the same members the Devices list shows for that group. A dynamic group is read as last evaluated; it is not re-evaluated when the report runs. With several groups, a device in any one of them is covered. A group scope combines with the other filters: a site filter plus a group covers the group's members at that site.
 
-The preview, the PDF and the delivery email name each chosen group and when its members were last evaluated ("Static group" for a group with no rule, "Evaluation pending" for one that has not been evaluated yet). A CSV export does not name the group.
+The preview, the PDF and the delivery email name each chosen group and when its members were last evaluated ("Static group" for a group with no rule, "Evaluation pending" for one that has not been evaluated yet). An Excel file names the groups in a line above the header, and a CSV file in a last line after the rows (`Device groups: ...`), so that the file still opens as a table.
 
 A report names a group of its own organization or a partner-wide group. In a [multi-org series](#multi-org-reports-one-per-organization) only partner-wide groups can be chosen, and each organization's copy covers that organization's members of the group.
 
-If a group is deleted, or the account that runs the report can no longer read it, the next run fails with the reason `scope_group_unavailable` and produces no report. Choose another group or remove the group from the report. Saving or running a report that names a group you cannot read is refused with `report_group_unavailable`. Deleting a group does not warn you about reports that use it.
+If a group is deleted, or the account that runs the report can no longer read it, the next run fails with the reason `scope_group_unavailable` and produces no report. Choose another group or remove the group from the report. Saving or running a report that names a group you cannot read is refused with `report_group_unavailable`.
+
+When you delete a group in the web app, the confirmation lists the reports that use it (from the release after v0.133.0). See [Deleting a group that reports use](/features/device-groups/#deleting-a-group-that-reports-use).
 
 ### Output Formats
 
@@ -99,6 +101,13 @@ If a group is deleted, or the account that runs the report can no longer read it
 | `csv` | Comma-separated values (default) |
 | `pdf` | Formatted PDF document |
 | `excel` | Excel spreadsheet (.xlsx) |
+
+#### Size limits of the software report
+
+A `software_inventory` report has one row per title, version and device, so it can be large:
+
+- **PDF: up to 4,000 rows.** Above that the run is stored as usual, and a PDF download gives you the CSV file instead, with a note on the page. The scheduled email holds a link and says that the report is too large for a PDF. Excel and CSV are not affected.
+- **300,000 rows in total.** Above that the run fails with "too many rows: narrow it with a device group" before any row is read. The reason is on the run and in the email, and the schedule goes on. Limit the report to [device groups](#scope-a-report-to-a-device-group) or sites.
 
 #### PDF page size, dates and letterhead
 
@@ -242,7 +251,7 @@ A newly saved recurring report first runs at its first scheduled occurrence **af
 
 Add addresses to the **Email distribution list** (or `config.emailRecipients`) to have each scheduled run emailed automatically, in addition to appearing in the reports list:
 
-- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment.
+- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment. A software report of more than 4,000 rows is never attached as a PDF (see [size limits](#size-limits-of-the-software-report)).
 - **CSV and Excel-format** reports attach the data as a CSV file.
 - The email leads with a one-line trend summary when a prior run exists to compare against, for example "Posture score 79 -- up from 74 last run."
 
@@ -300,6 +309,8 @@ The **Security & Compliance Posture** report (`security_compliance_posture`) pac
 It is scoped to a single organization (with an optional site filter) and is honest about gaps: a control that hasn't been assessed is reported as **N/A**, never as a misleading 0% or a falsely favorable score. The same principle applies to **stale readings**: a device whose firewall/encryption status hasn't been reported within the freshness window (default **30 days**, configurable 1–365 via the report's security-status age setting) is counted as **unknown** for those controls — its cells show "no data" instead of a months-old pass/fail being scored as current. The summary reports separate firewall-unknown and encryption-unknown device counts, mirroring how unmeasured patch data is handled. The PDF renders as a branded scorecard (overall score out of 100 with a STRONG / GOOD / FAIR / AT RISK band and a per-control grid) and carries point-in-time, not-a-certification disclaimers.
 
 The **Security products in use** inventory follows the same principle. A product is listed with the number of devices it is installed on, and -- where Breeze has per-device antivirus evidence -- how many of those devices actually have **real-time protection switched on**. A product installed on 200 devices with real-time protection active on only one reads as `200 devices, 1 with real-time protection on`, so the inventory can no longer imply full coverage that the report's own metric grid contradicts. The extra count is shown only when the protected subset is smaller than the install count; products whose evidence comes from an integration rather than per-device status (DNS filtering, backup, Microsoft 365) show the install count alone.
+
+**UAC interception** is read per Windows device from the [configuration policy](/features/pam/) that applies to it, and the report counts the devices that have it on, for example `5 of 7 Windows devices`.
 
 The PDF also includes a **Recommended actions** section generated from whichever controls are currently failing, and a plain-language **glossary** so a non-technical reader -- an insurance underwriter, a customer's compliance contact -- can follow it without help. When a prior run exists to compare against, the scorecard shows how the score has moved since then (for example "+5 since Jun 1"). The cover carries your logo and name if [partner branding](/features/branding/) is configured; otherwise it uses the standard Breeze mark.
 
@@ -730,7 +741,7 @@ The `/reports/data/*` endpoints provide raw, paginated data used to power report
 | Endpoint | Returns |
 |----------|---------|
 | `GET /reports/data/device-inventory` | Device list with hardware details (CPU, RAM, disk, serial number, manufacturer, model) |
-| `GET /reports/data/software-inventory` | Installed software list with per-title device counts in a `summary` array |
+| `GET /reports/data/software-inventory` | Installed software list, one row per title, version and device, with per-title device counts in a `summary` array. `isSystem` is always `null`: agents do not report it |
 | `GET /reports/data/alerts-summary` | Alert statistics: counts by severity, by status, daily trend (last 30 days), and top 10 alerting rules |
 | `GET /reports/data/compliance` | Compliance overview with device status breakdown, OS distribution, agent version spread, and identified issues (stale devices, outdated agents) |
 | `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric. From v0.133.0 the top consumers rank each device by its latest sample in the report's range (`startDate`/`endDate`; without `startDate`, the 30 days up to `endDate` or now), instead of by the newest 100 samples across the fleet |
@@ -777,7 +788,7 @@ All data endpoints accept these common query parameters:
 |--------|----------|-------------|
 | `GET` | `/reports/runs` | List runs. Filter by `orgId` (one organization), `reportId`, `status`. Paginated. |
 | `GET` | `/reports/runs/:id` | Get a single run with parent report metadata and download URL. |
-| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Requires `?format=csv\|pdf\|excel`. Returns `409` if the run is not `completed`. |
+| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Accepts `?format=csv\|pdf\|excel`; the report's own format is the default. A software report of more than 4,000 rows answers a PDF request with CSV and the header `X-Breeze-Report-Note: pdf_too_large`. Returns `409` if the run is not `completed`. |
 
 ### Report Data
 
@@ -829,7 +840,7 @@ This error occurs when an `organization`-scoped token is used but the token lack
 
 ### Data endpoint returns empty results despite existing devices
 
-The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `deviceSoftware`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
+The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `softwareInventory`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
 
 ### Compliance score unexpectedly low
 

@@ -6,7 +6,7 @@ import type { TicketRoutingRule } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '../../hooks/useDefaultOwnerScope';
-import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
+import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { useHashState } from '../../lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
@@ -38,8 +38,8 @@ export default function TicketRoutingTab() {
   // permission to author partner-wide state.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
-  const claims = getJwtClaims();
-  const forcedOrgId = claims.scope === 'organization' ? claims.orgId ?? null : null;
+  const jwt = useJwtClaims();
+  const forcedOrgId = jwt.status === 'resolved' && jwt.claims.scope === 'organization' ? jwt.claims.orgId : null;
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const storeOrgs = useOrgStore((s) => s.organizations);
   const defaultOrgId = forcedOrgId ?? currentOrgId ?? '';
@@ -99,6 +99,17 @@ export default function TicketRoutingTab() {
   );
 
   const groups = useMemo(() => groupRules(rules), [rules]);
+
+  /** What is wrong with the categories a rule uses, in its condition or its action; each said once. */
+  const categoryProblems = (r: TicketRoutingRule): string[] => {
+    const ids = [r.matchCategoryId, r.setCategoryId].filter((id): id is string => !!id);
+    const problems = ids.flatMap((id) => {
+      const category = lookups.categoryState(id);
+      if (category.kind === 'off') return [t('ticketRouting.categoryOff', { name: category.name })];
+      return category.kind === 'unavailable' ? [t('ticketRouting.drawer.unavailableCategory')] : [];
+    });
+    return [...new Set(problems)];
+  };
 
   const toggleEnabled = async (r: TicketRoutingRule) => {
     const enabled = !r.enabled;
@@ -296,6 +307,15 @@ export default function TicketRoutingTab() {
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {t('ticketRouting.noActions')}
+                          </span>
+                        )}
+                        {categoryProblems(r).length > 0 && (
+                          <span
+                            data-testid={`routing-rule-category-${r.id}`}
+                            className="inline-flex items-center gap-1 text-xs text-amber-600"
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            {categoryProblems(r).join(' · ')}
                           </span>
                         )}
                       </li>

@@ -56,6 +56,7 @@ import {
 import { candidateKeysCtes, LIST_KEYS, listKeyId } from './candidates';
 import { invalidListQuery, listQueryTimeout } from './errors';
 import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
+import { listFilterFields } from './listFields';
 import { assertReadableGroups, groupScopeCondition, requestedGroupIds } from './groups';
 import {
   compileDeviceListProjections,
@@ -71,6 +72,7 @@ import {
   toAgentSummary,
   toManualSummary,
   toNetworkSummary,
+  vmGuestTable,
   type DeviceListField,
 } from './rows';
 import { deviceListScopeConditions, type DeviceListAuth, type DeviceListPermissions } from './scope';
@@ -104,6 +106,12 @@ export interface CompiledDeviceListQuery {
   order: { kind: 'agent'; agent: DeviceListOrder } | { kind: 'union'; union: ClassUnionOrder };
   groupIds: string[];
   projections: CompiledDeviceListProjections;
+  /**
+   * The guest VMs (`vmGuestTable`) a VM host's `vmGuestTotal` counts: those the
+   * caller may read, whatever the request filters, searches or chooses.
+   * Absent, the total is not read ({@link withoutVmGuestTotal}).
+   */
+  vmGuestReadable?: SQL;
 }
 
 /** Everything checked and compiled before any statement: every 400 and 403 is raised here. */
@@ -127,7 +135,7 @@ export function compileDeviceListQuery(
   const agent = and(
     ...scope,
     groupScopeCondition(scopeGroupIds),
-    query.filter ? compileDeviceListFilter(query.filter, projections.filterFields, projections.filterReads) : undefined,
+    query.filter ? compileDeviceListFilter(query.filter, listFilterFields(projections.filterFields, permissions), projections.filterReads) : undefined,
     query.search ? deviceSearchCondition(query.search, 'list') : undefined,
   ) as SQL;
   return {
@@ -140,6 +148,9 @@ export function compileDeviceListQuery(
     order,
     groupIds: requestedGroupIds(query.scope.groupIds, query.filter),
     projections,
+    vmGuestReadable: and(...deviceListScopeConditions(
+      auth, permissions, { scope: {}, includeDecommissioned: query.includeDecommissioned }, vmGuestTable(),
+    )),
   };
 }
 
@@ -170,7 +181,7 @@ export async function prepareDeviceListQuery(
   if (argResolvers.length === 0) return compiled;
   const resolved = new Map<string, unknown>();
   for (const { name, resolve } of argResolvers) {
-    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions))));
+    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions, query.scope))));
   }
   return compileDeviceListQuery(auth, permissions, query, resolved);
 }
@@ -314,7 +325,7 @@ export async function readDeviceListRows(
 ): Promise<DeviceSummary[]> {
   const fields = new Set<DeviceListField>(query.fields ?? []);
   if (compiled.order.kind === 'agent') {
-    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, compiled.projections, window);
+    const statement = agentPageStatement(compiled.where.agent, compiled.order.agent, fields, compiled.projections, window, compiled.vmGuestReadable);
     const rows = await boundedRead(deadline, clock, (tx) => tx.execute<Record<string, unknown>>(statement), statementMs);
     return [...rows].map((row) => withProjections(toAgentSummary(row, fields), readProjections(row, compiled.projections.names)));
   }
@@ -325,6 +336,7 @@ export async function readDeviceListRows(
     order: compiled.order.union,
     fields,
     projections: compiled.projections,
+    vmGuestReadable: compiled.vmGuestReadable,
     ...window,
   });
   const rows = [...await boundedRead(deadline, clock, (tx) => tx.execute<{ cls: DeviceRowClass; row: Record<string, unknown> }>(statement), statementMs)];
@@ -357,6 +369,11 @@ export function withoutProjectionValues(compiled: CompiledDeviceListQuery): Comp
   return { ...compiled, projections: { ...compiled.projections, names: [], columns: [], joins: [] } };
 }
 
+/** The compiled query without the guest total of its VM hosts: the export has no such column, so it does not read it. */
+export function withoutVmGuestTotal(compiled: CompiledDeviceListQuery): CompiledDeviceListQuery {
+  return { ...compiled, vmGuestReadable: undefined };
+}
+
 /** Read 4: the count of every class (the class segment's counts) in one statement. */
 export async function readClassCounts(
   compiled: CompiledDeviceListQuery,
@@ -387,6 +404,7 @@ function agentPageStatement(
   fields: ReadonlySet<DeviceListField>,
   projections: Pick<CompiledDeviceListProjections, 'columns' | 'joins'>,
   window: { limit: number; offset: number },
+  vmGuestReadable: SQL | undefined,
 ): SQL {
   const orderBy = sql.join(order.orderBy, sql`, `);
   const page = order.candidateKeys
@@ -412,7 +430,7 @@ function agentPageStatement(
     )`;
   return sql`
     WITH ${page}
-    SELECT ${agentRowColumns(fields)}${projectionColumns(projections)}
+    SELECT ${agentRowColumns(fields, vmGuestReadable)}${projectionColumns(projections)}
       FROM list_page
       JOIN ${devices} ON ${devices.id} = list_page.id
       ${agentRowJoins(fields)}

@@ -5,7 +5,11 @@ import {
   automationSettingsActOnDevices,
   isEnabledDeviceActingAutomationItem,
 } from '../../services/automationDeviceActing';
-import { automationItemTriggerSignature } from '../../services/configPolicyAutomationTriggers';
+import {
+  automationItemName,
+  automationItemTriggerSignature,
+  matchLiveAutomationItems,
+} from '../../services/configPolicyAutomationTriggers';
 
 /**
  * Authorization for an `automation` feature-link settings write (Strix finding
@@ -138,7 +142,7 @@ export async function automationOverrideDeleteActsBeyond(policy: AutomationPolic
   const items = (links: LinkLike[]) => ({
     items: links.flatMap((link) => (isRecord(link.inlineSettings) && Array.isArray(link.inlineSettings.items) ? link.inlineSettings.items : [])),
   });
-  return automationWriteActsOnDevicesBeyond(items(own), items(inherited));
+  return actsOnDevicesBeyond(items(own), items(inherited));
 }
 
 /**
@@ -184,12 +188,44 @@ async function deviceActingSignatures(settings: unknown): Promise<Array<string |
 }
 
 /**
+ * `next` with the quiet period the save keeps for an item that does not send
+ * one: the value of the stored item it is (matchLiveAutomationItems). An item
+ * the save stores as a new one is left without, and gets the default.
+ */
+function withKeptQuietPeriods(previous: unknown, next: unknown): unknown {
+  if (!isRecord(previous) || !Array.isArray(previous.items) || !isRecord(next) || !Array.isArray(next.items)) return next;
+  const stored = previous.items.flatMap((item, index) => (
+    isRecord(item) && typeof item.itemKey === 'string'
+      ? [{ itemKey: item.itemKey, name: automationItemName(item, index), quietPeriodMinutes: item.quietPeriodMinutes }]
+      : []
+  ));
+  const matched = matchLiveAutomationItems(
+    next.items.map((item, index) => {
+      const row = isRecord(item) ? item : {};
+      return { itemKey: row.itemKey, name: automationItemName(row, index) };
+    }),
+    stored,
+  );
+  const items = next.items.map((item, index) => {
+    if (!isRecord(item) || item.quietPeriodMinutes !== undefined) return item;
+    const kept = stored.find((row) => row.itemKey === matched[index])?.quietPeriodMinutes;
+    return kept === undefined ? item : { ...item, quietPeriodMinutes: kept };
+  });
+  return { ...next, items };
+}
+
+/**
  * True when saving `next` over `previous` makes devices do something the
  * stored link did not already have them do (see the module comment). Each
  * stored automation can vouch for one saved automation only, so duplicating a
  * device-acting automation is gated too.
  */
 export async function automationWriteActsOnDevicesBeyond(previous: unknown, next: unknown): Promise<boolean> {
+  return actsOnDevicesBeyond(previous, withKeptQuietPeriods(previous, next));
+}
+
+/** The comparison itself, of two settings taken as they are. */
+async function actsOnDevicesBeyond(previous: unknown, next: unknown): Promise<boolean> {
   const stored = new Map<string, number>();
   for (const signature of await deviceActingSignatures(previous)) {
     if (signature === UNMATCHABLE) continue;

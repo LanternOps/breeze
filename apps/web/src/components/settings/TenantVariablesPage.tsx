@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { TenantVariable } from '@breeze/shared';
 import { applyOrgId, fetchWithAuth } from '../../stores/auth';
-import { ActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 interface Draft {
   key: string;
@@ -41,7 +46,11 @@ function draftFrom(variable: TenantVariable): Draft {
   };
 }
 
-type VariableListResult = { ok: true; data: TenantVariable[] } | { ok: false };
+/** `error` is null when the session ended: the sign-in page takes over. */
+type VariableListResult = { ok: true; data: TenantVariable[] } | { ok: false; error: LoadError | null };
+
+/** What `GET /tenant-variables/:id/usage` said, for the question before a delete. */
+type Usage = 'loading' | 'unknown' | { scripts: { id: string; name: string }[]; totalScripts: number };
 
 // Module-level (survives an Astro soft-navigation remount, since the JS module
 // graph stays loaded across it — see lib/orgSwitch.ts): coalesce an identical
@@ -76,10 +85,16 @@ function fetchVariableList(
     return inFlightListRequest;
   }
   const request = (async (): Promise<VariableListResult> => {
-    const response = await fetchWithAuth(url).catch(() => null);
-    if (!response || !response.ok) return { ok: false };
-    const body = (await response.json()) as { data?: TenantVariable[] };
-    return { ok: true, data: body.data ?? [] };
+    try {
+      const response = await fetchWithAuth(url);
+      const body = (await response.json().catch(() => null)) as { data?: TenantVariable[] } | null;
+      if (!response.ok || !body?.data) {
+        return { ok: false, error: loadErrorFromStatus(response.ok ? 500 : response.status, body) };
+      }
+      return { ok: true, data: body.data };
+    } catch (err) {
+      return { ok: false, error: loadErrorFromThrown(err) };
+    }
   })();
   inFlightListKey = key;
   inFlightListRequest = request;
@@ -104,17 +119,20 @@ export default function TenantVariablesPage() {
 
   const [variables, setVariables] = useState<TenantVariable[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<TenantVariable | null>(null);
+  const [usage, setUsage] = useState<Usage>('loading');
+  const [removing, setRemoving] = useState(false);
   const [search, setSearch] = useState('');
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
 
+  const loadSeq = useRef(0);
   const load = useCallback(async (options: { fresh?: boolean } = {}) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    setError(false);
     // A selected org includes its inherited partner rows. All Organizations
     // instead lists only partner-wide definitions (#5353).
     const result = await fetchVariableList(
@@ -122,12 +140,12 @@ export default function TenantVariablesPage() {
       orgScope.orgId,
       options
     );
-    if (!result.ok) {
-      setError(true);
-      setLoading(false);
-      return;
-    }
-    setVariables(result.data);
+    // An answer for the organization selected before must not land under this one.
+    if (seq !== loadSeq.current) return;
+    // The session ended and the sign-in page takes over: this is no empty list.
+    if (!result.ok && result.error === null) return;
+    setVariables(result.ok ? result.data : []);
+    setError(result.ok ? null : result.error);
     setLoading(false);
   }, [partnerOnly, orgScope.orgId]);
 
@@ -137,18 +155,18 @@ export default function TenantVariablesPage() {
   // one (#5354). Follows the SsoProvidersPage pattern (`orgScope.scope` +
   // `orgScope.orgId` deps).
   useEffect(() => {
+    setVariables([]);
+    setError(null);
     void load();
   }, [load, orgScope.scope, orgScope.orgId]);
 
   const openNew = () => {
     setIssues([]);
-    setConfirmDeleteId(null);
     setEditing({ draft: emptyDraft(isPartnerScope ? defaultOwnerScope : 'organization') });
   };
 
   const openEdit = (variable: TenantVariable) => {
     setIssues([]);
-    setConfirmDeleteId(null);
     setEditing({ id: variable.id, original: variable, draft: draftFrom(variable) });
   };
 
@@ -226,27 +244,43 @@ export default function TenantVariablesPage() {
     }
   }, [editing, saving, load, orgScope.orgId, t]);
 
-  const remove = useCallback(
-    async (id: string) => {
-      if (confirmDeleteId !== id) {
-        setConfirmDeleteId(id);
-        return;
-      }
-      setConfirmDeleteId(null);
+  // The question names the scripts that use the variable: without it they fail.
+  const usageSeq = useRef(0);
+  const askDelete = (variable: TenantVariable) => {
+    const seq = ++usageSeq.current;
+    setDeleting(variable);
+    setUsage('loading');
+    void (async () => {
+      let next: Usage = 'unknown';
       try {
-        await runAction({
-          request: () => fetchWithAuth(`/tenant-variables/${id}`, { method: 'DELETE' }),
-          successMessage: t('tenantVariablesPage.toasts.deleted'),
-          errorFallback: t('tenantVariablesPage.toasts.deleteFailed'),
-          onUnauthorized: UNAUTHORIZED
-        });
-        await load({ fresh: true });
-      } catch (err) {
-        if (!(err instanceof ActionError)) throw err;
-      }
-    },
-    [confirmDeleteId, load, t]
-  );
+        const res = await fetchWithAuth(`/tenant-variables/${variable.id}/usage`);
+        const body = res.ok ? ((await res.json().catch(() => null)) as { data?: Exclude<Usage, string> } | null) : null;
+        if (body?.data) next = body.data;
+      } catch { /* said in the dialog */ }
+      if (seq === usageSeq.current) setUsage(next);
+    })();
+  };
+
+  const remove = async () => {
+    if (!deleting || removing) return;
+    const { id } = deleting;
+    setRemoving(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/tenant-variables/${id}`, { method: 'DELETE' }),
+        successMessage: t('tenantVariablesPage.toasts.deleted'),
+        errorFallback: t('tenantVariablesPage.toasts.deleteFailed'),
+        onUnauthorized: UNAUTHORIZED
+      });
+      setDeleting(null);
+      await load({ fresh: true });
+    } catch (err) {
+      // ActionError already toasted via runAction; the dialog stays open.
+      handleActionError(err, t('tenantVariablesPage.toasts.deleteFailed'));
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   /**
    * An org session may READ the partner-wide variables it inherits but cannot
@@ -297,12 +331,6 @@ export default function TenantVariablesPage() {
         <p className="text-sm text-muted-foreground" data-testid="tenant-variables-org-note">
           {t('tenantVariablesPage.orgOwnedNote')}
         </p>
-      )}
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {t('tenantVariablesPage.errors.load')}
-        </div>
       )}
 
       {editing && (
@@ -467,8 +495,17 @@ export default function TenantVariablesPage() {
         </div>
       )}
 
-      {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">{t('tenantVariablesPage.loading')}</div>
+      <StateRegion label={t('tenantVariablesPage.title')}>
+      {error ? (
+        <ErrorState
+          title={t('tenantVariablesPage.errors.load')}
+          message={error.message}
+          onRetry={error.retryable ? () => void load({ fresh: true }) : undefined}
+          busy={loading}
+          testId="tenant-variables-error"
+        />
+      ) : loading ? (
+        <LoadingState layout="rows" columns={5} label={t('tenantVariablesPage.loading')} testId="tenant-variables-loading" />
       ) : variables.length === 0 ? (
         <div className="rounded-lg border border-dashed py-12 text-center" data-testid="tenant-variables-empty">
           <KeyRound className="mx-auto mb-2 h-6 w-6 text-muted-foreground" />
@@ -536,19 +573,12 @@ export default function TenantVariablesPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void remove(variable.id)}
+                          onClick={() => askDelete(variable)}
                           className="inline-flex items-center gap-1 rounded-md p-1.5 text-destructive hover:bg-destructive/10"
-                          aria-label={
-                            confirmDeleteId === variable.id
-                              ? t('tenantVariablesPage.actions.confirmDelete')
-                              : t('tenantVariablesPage.actions.delete')
-                          }
+                          aria-label={t('tenantVariablesPage.actions.delete')}
                           data-testid={`tenant-variable-delete-${variable.key}`}
                         >
                           <Trash2 className="h-4 w-4" />
-                          {confirmDeleteId === variable.id && (
-                            <span className="text-xs font-medium">{t('tenantVariablesPage.actions.confirmDelete')}</span>
-                          )}
                         </button>
                       </div>
                     )}
@@ -559,6 +589,43 @@ export default function TenantVariablesPage() {
           </table>
         </div>
       )}
+      </StateRegion>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void remove()}
+        title={t('tenantVariablesPage.delete.title', { name: deleting?.key ?? '' })}
+        message={t('tenantVariablesPage.delete.message')}
+        confirmLabel={t('tenantVariablesPage.actions.delete')}
+        isLoading={removing}
+        confirmDisabled={usage === 'loading'}
+        confirmTestId="tenant-variable-delete-confirm"
+        dialogTestId="tenant-variable-delete-dialog"
+      >
+        <div className="mt-3 text-sm" data-testid="tenant-variable-usage" aria-live="polite">
+          {usage === 'loading' ? (
+            <p className="text-muted-foreground">{t('tenantVariablesPage.delete.usageLoading')}</p>
+          ) : usage === 'unknown' ? (
+            <p className="text-destructive">{t('tenantVariablesPage.delete.usageUnknown')}</p>
+          ) : usage.totalScripts === 0 ? (
+            <p>{t('tenantVariablesPage.delete.usageNone')}</p>
+          ) : (
+            <>
+              <p className="font-medium">{t('tenantVariablesPage.delete.usedBy', { count: usage.totalScripts })}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {usage.scripts.map((script) => <li key={script.id}>{script.name}</li>)}
+              </ul>
+              {usage.totalScripts > usage.scripts.length && (
+                <p className="mt-1 text-muted-foreground">
+                  {t('tenantVariablesPage.delete.moreScripts', { count: usage.totalScripts - usage.scripts.length })}
+                </p>
+              )}
+            </>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">{t('tenantVariablesPage.delete.packagesNote')}</p>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -71,6 +71,10 @@ type journalHeader struct {
 	// about to publish, under SnapshotID: each is recorded before its upload
 	// starts, with the digest of the bytes being uploaded.
 	PublishedObjects []PublishedObject `json:"publishedObjects,omitempty"`
+	// ManifestJobID binds the root digest in PublishedObjects to the job
+	// that prepared it. Older helpers could change JobID while retaining
+	// the previous job's digest until StartAttempt.
+	ManifestJobID string `json:"manifestJobId,omitempty"`
 	// VerifyStoredEntries is set once a later job continued this snapshot
 	// (a brokered write the control plane let it take over, see
 	// ContinueRun). From then on an entry is reused only when the stored
@@ -266,6 +270,7 @@ func openSnapshotJournalAt(path journalPath, identity string, maxAge time.Durati
 // journal releases only the replay runs, never sibling walk or base runs.
 func openSpoolingJournal(path journalPath, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
 	builder := newJournalReplay(workspace.Dir, budget)
+	builder.names = workspace.names
 	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
 	// Stale, mismatched and corrupt journals may have left partial runs.
 	if closeErr := builder.lines.Close(); closeErr != nil {
@@ -821,6 +826,9 @@ func (j *snapshotJournal) ContinueRun(jobID, dispatchedBaseSnapshotID string, ta
 	if takeover || j.header.JobID != jobID {
 		j.continuedFromOtherJob = true
 		j.header.VerifyStoredEntries = true
+		// Invalidate the publication in the same synced line as the
+		// ownership change, even when the server alone reports a takeover.
+		j.clearAttempt()
 	}
 	j.header.JobID = jobID
 	j.header.DispatchedBaseSnapshotID = dispatchedBaseSnapshotID
@@ -847,10 +855,15 @@ func (j *snapshotJournal) StartAttempt() error {
 	if j == nil {
 		return nil
 	}
+	j.clearAttempt()
+	return j.rewriteHeader()
+}
+
+func (j *snapshotJournal) clearAttempt() {
 	j.header.BaseDecided = false
 	j.header.ParentSnapshotID = ""
 	j.header.PublishedObjects = nil
-	return j.rewriteHeader()
+	j.header.ManifestJobID = ""
 }
 
 // RecordBaseDecision records the base this run actually uses ("" = a full
@@ -877,6 +890,9 @@ func (j *snapshotJournal) RecordPublishedObject(obj PublishedObject) error {
 		}
 	}
 	j.header.PublishedObjects = append(objects, obj)
+	if obj.Role == AttestationRoleManifest {
+		j.header.ManifestJobID = j.header.JobID
+	}
 	return j.rewriteHeader()
 }
 
@@ -932,6 +948,7 @@ func applyHeaderUpdate(header *journalHeader, update journalHeader) {
 	header.BaseDecided = update.BaseDecided
 	header.ParentSnapshotID = update.ParentSnapshotID
 	header.PublishedObjects = update.PublishedObjects
+	header.ManifestJobID = update.ManifestJobID
 	header.VerifyStoredEntries = update.VerifyStoredEntries
 }
 

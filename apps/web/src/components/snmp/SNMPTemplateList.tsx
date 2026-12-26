@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -7,8 +7,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
+import { LoadErrorState, LoadingState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type TemplateRow = {
   id: string;
@@ -16,7 +16,8 @@ type TemplateRow = {
   vendor: string;
   deviceType: string;
   oidCount: number;
-  usageCount: number;
+  /** Null when the usage could not be read. */
+  usageCount: number | null;
   source: 'builtin' | 'custom';
 };
 
@@ -31,7 +32,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
 
-function normalizeTemplate(raw: Record<string, unknown>, usageMap: Map<string, number>): TemplateRow {
+function normalizeTemplate(raw: Record<string, unknown>, usageMap: Map<string, number> | null): TemplateRow {
   const id = String(raw.id ?? '');
   const source = String(raw.source ?? '').toLowerCase() === 'builtin' ? 'builtin' : 'custom';
   return {
@@ -40,15 +41,15 @@ function normalizeTemplate(raw: Record<string, unknown>, usageMap: Map<string, n
     vendor: String(raw.vendor ?? ''),
     deviceType: String(raw.deviceClass ?? raw.deviceType ?? ''),
     oidCount: Number(raw.oidCount ?? (Array.isArray(raw.oids) ? raw.oids.length : 0)),
-    usageCount: usageMap.get(id) ?? 0,
+    usageCount: usageMap ? usageMap.get(id) ?? 0 : null,
     source
   };
 }
 
+/** The answer names only the templates that a device uses. Throws when it carries no usage at all. */
 function parseTemplateUsage(payload: unknown): Map<string, number> {
-  const root = asRecord(payload);
-  const data = asRecord(root?.data);
-  const usageRows = Array.isArray(data?.templateUsage) ? data.templateUsage : [];
+  const usageRows = asRecord(asRecord(payload)?.data)?.templateUsage;
+  if (!Array.isArray(usageRows)) throw new Error('No template usage in the answer of /snmp/dashboard');
   const map = new Map<string, number>();
   usageRows.forEach((item) => {
     const row = asRecord(item);
@@ -59,6 +60,27 @@ function parseTemplateUsage(payload: unknown): Map<string, number> {
     }
   });
   return map;
+}
+
+/** One read of the page: its parsed answer, or why there is none. A null failure is an ended session. */
+type Read<T> = { ok: true; value: T } | { ok: false; status?: number; error: LoadError | null };
+
+async function read<T>(url: string, parse: (payload: unknown) => T): Promise<Read<T>> {
+  try {
+    const response = await fetchWithAuth(url);
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) return { ok: false, status: response.status, error: loadErrorFromStatus(response.status, payload) };
+    return { ok: true, value: parse(payload) };
+  } catch (err) {
+    return { ok: false, error: loadErrorFromThrown(err) };
+  }
+}
+
+function parseTemplates(payload: unknown): Record<string, unknown>[] {
+  const root = asRecord(payload);
+  const rows = root?.data ?? root?.templates;
+  if (!Array.isArray(rows)) throw new Error('No list in the answer of /snmp/templates');
+  return rows.map(asRecord).filter((row): row is Record<string, unknown> => row !== null);
 }
 
 function scrollToEditor() {
@@ -73,61 +95,50 @@ export default function SNMPTemplateList({
   refreshToken = 0
 }: Props = {}) {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId } = useOrgStore();
-  const [templates, setTemplates] = useState<TemplateRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Null until a read of the templates answered.
+  const [templates, setTemplates] = useState<TemplateRow[] | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [usageError, setUsageError] = useState<LoadError | null>(null);
+  const deleteHeldId = useId();
+  const readSeq = useRef(0);
   const [error, setError] = useState<string>();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TemplateRow | null>(null);
 
+  const rowsOrg = useRef(currentOrgId);
+
   const fetchTemplates = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-
-      const dashboardUrl = !currentOrgId
-        ? '/snmp/dashboard'
-        : `/snmp/dashboard?orgId=${encodeURIComponent(currentOrgId)}`;
-
-      const [templatesResponse, dashboardResponse] = await Promise.all([
-        fetchWithAuth('/snmp/templates'),
-        fetchWithAuth(dashboardUrl)
-      ]);
-
-      if (templatesResponse.status === 401 || dashboardResponse.status === 401) {
-        void navigateTo('/login', { replace: true });
-        return;
-      }
-
-      if (!templatesResponse.ok) {
-        throw new Error(stableT('longTail.snmp.SNMPTemplateList.errors.fetchTemplates'));
-      }
-
-      const templatesPayload = await templatesResponse.json();
-      const dashboardPayload = dashboardResponse.ok
-        ? await dashboardResponse.json()
-        : {};
-
-      const usageMap = parseTemplateUsage(dashboardPayload);
-      const rawTemplates = templatesPayload.data ?? templatesPayload.templates ?? [];
-      const mappedTemplates = Array.isArray(rawTemplates)
-        ? rawTemplates
-            .map((item) => {
-              const row = asRecord(item);
-              return row ? normalizeTemplate(row, usageMap) : null;
-            })
-            .filter((item): item is TemplateRow => Boolean(item?.id))
-        : [];
-
-      setTemplates(mappedTemplates);
-    } catch (err) {
-      setTemplates([]);
-      setError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateList.errors.loadTemplates'));
-    } finally {
-      setLoading(false);
+    const seq = ++readSeq.current;
+    // The usage is counted per organization: another organization's numbers do not stand in.
+    if (rowsOrg.current !== currentOrgId) {
+      rowsOrg.current = currentOrgId;
+      setTemplates(null);
     }
-  }, [currentOrgId, stableT]);
+    setLoadError(null);
+    setUsageError(null);
+
+    const [rows, usage] = await Promise.all([
+      read('/snmp/templates', parseTemplates),
+      read(`/snmp/dashboard${currentOrgId ? `?orgId=${encodeURIComponent(currentOrgId)}` : ''}`, parseTemplateUsage)
+    ]);
+    if (seq !== readSeq.current) return;
+
+    if ((!rows.ok && rows.status === 401) || (!usage.ok && usage.status === 401)) {
+      void navigateTo('/login', { replace: true });
+      return;
+    }
+
+    const usageMap = usage.ok ? usage.value : null;
+    if (!rows.ok) {
+      setLoadError(rows.error);
+      // The rows stay, but not their old usage: it must not free a delete.
+      setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: usageMap ? usageMap.get(row.id) ?? 0 : null })));
+      return;
+    }
+    if (!usage.ok) setUsageError(usage.error);
+    setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
+  }, [currentOrgId]);
 
   useEffect(() => {
     void fetchTemplates();
@@ -162,6 +173,12 @@ export default function SNMPTemplateList({
       const response = await fetchWithAuth(`/snmp/templates/${deleteTarget.id}`, { method: 'DELETE' });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
+        if (asRecord(payload)?.code === 'TEMPLATE_IN_USE') {
+          // The usage in the list was old, or a device was added since.
+          await fetchTemplates();
+          setError(t('longTail.snmp.SNMPTemplateList.errors.templateInUse', { name: deleteTarget.name }));
+          return;
+        }
         const apiError = asRecord(payload)?.error;
         throw new Error(typeof apiError === 'string' ? apiError : t('longTail.snmp.SNMPTemplateList.errors.deleteTemplate'));
       }
@@ -178,7 +195,7 @@ export default function SNMPTemplateList({
   }, [deleteTarget, fetchTemplates, onCreateTemplate, selectedTemplateId, t]);
 
   const sortedTemplates = useMemo(
-    () => [...templates].sort((a, b) => a.name.localeCompare(b.name)),
+    () => [...(templates ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
     [templates]
   );
 
@@ -196,7 +213,7 @@ export default function SNMPTemplateList({
   const renderUsage = (template: TemplateRow) => (
     <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
       <Layers className="h-3 w-3" />
-      {template.usageCount}
+      {template.usageCount ?? <MissingValue reason="unknown" hint={t('longTail.snmp.SNMPTemplateList.usageUnknown')} />}
     </span>
   );
 
@@ -213,7 +230,10 @@ export default function SNMPTemplateList({
       {template.source === 'custom' && (
         <button
           type="button"
-          disabled={deletingId === template.id}
+          disabled={deletingId === template.id || template.usageCount === null}
+          // The usage tells whether the template can go, so without it the delete waits.
+          title={template.usageCount === null ? t('longTail.snmp.SNMPTemplateList.deleteHeld') : undefined}
+          aria-describedby={template.usageCount === null ? deleteHeldId : undefined}
           onClick={() => {
             void handleDeleteTemplate(template);
           }}
@@ -226,24 +246,15 @@ export default function SNMPTemplateList({
     </>
   );
 
-  if (loading) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          {t('longTail.snmp.SNMPTemplateList.loading')}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <>
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateList.title')}</h2>
-          <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateList.templatesAvailable', { count: sortedTemplates.length })}</p>
+          {templates && (
+            <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateList.templatesAvailable', { count: sortedTemplates.length })}</p>
+          )}
         </div>
         <button
           type="button"
@@ -261,8 +272,32 @@ export default function SNMPTemplateList({
         </div>
       )}
 
+      <StateRegion label={t('longTail.snmp.SNMPTemplateList.title')} className="mt-6 space-y-4">
+      {loadError && (
+        <LoadErrorState
+          error={loadError}
+          onRetry={() => void fetchTemplates()}
+          title={t('longTail.snmp.SNMPTemplateList.errors.loadTemplates')}
+          testId="snmp-templates-load-error"
+        />
+      )}
+      {templates && usageError && (
+        <LoadErrorState
+          error={usageError}
+          onRetry={() => void fetchTemplates()}
+          title={t('longTail.snmp.SNMPTemplateList.errors.loadUsage')}
+          size="sm"
+          testId="snmp-templates-usage-error"
+        />
+      )}
+      {templates?.some((template) => template.usageCount === null) && (
+        <p id={deleteHeldId} className="sr-only">{t('longTail.snmp.SNMPTemplateList.deleteHeld')}</p>
+      )}
+      {!templates && !loadError && (
+        <LoadingState layout="rows" columns={6} label={t('longTail.snmp.SNMPTemplateList.loading')} testId="snmp-templates-loading" />
+      )}
+      {templates && (
       <ResponsiveTable
-        className="mt-6"
         table={
           <table className="w-full text-sm">
             <thead className="bg-muted/40">
@@ -327,6 +362,8 @@ export default function SNMPTemplateList({
           )
         }
       />
+      )}
+      </StateRegion>
     </div>
     <ConfirmDialog
       open={deleteTarget !== null}

@@ -1,6 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { and, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
 import {
@@ -13,6 +12,7 @@ import {
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
+import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
@@ -63,18 +63,21 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   the record would speak for deliveries it does not know of. The one-shot
  *   delivery (services/wisp/unattendedDelivery.ts) leaves it out: its command
  *   must never be sent again, and without a record it never is.
+ *   `payload` is set only when the claim narrowed the command: the caller sends
+ *   it in place of the one it queued.
  * - `cancelled`: claim-time eligibility TERMINALISED the row (and its owning
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.
  * - `held`: left `pending` for the next heartbeat claim (an eligibility lookup
- *   failed, a per-type hold or the power-state barrier applies, or the claim
- *   lost a lock race to a concurrent writer — `claim_lock_conflict`).
+ *   failed, a per-type hold or the power-state barrier applies, an older
+ *   command of its group may still be on its way, or the claim lost a lock
+ *   race to a concurrent writer — `claim_lock_conflict`).
  * - `not_claimable`: nothing done here — the row is gone, no longer `pending`,
  *   past its deadline, invisible to this context, or locked by a concurrent
  *   claim (which then owns its delivery).
  */
 export type PushClaimOutcome =
-  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date }
+  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date; payload?: Record<string, unknown> }
   | { status: 'cancelled'; id: string; reason: ClaimCancelReason }
   | { status: 'held'; id: string; reason: ClaimHoldReason | 'claim_lock_conflict' }
   | { status: 'not_claimable'; id: string };
@@ -126,9 +129,10 @@ async function claimInSavepoint(
     // The WebSocket push applies EXACTLY the claim-time eligibility the
     // heartbeat claim applies (`partitionClaimable`): parked-org, org drift
     // (`submitted_org_id` vs the device's CURRENT org), erased submitter org,
-    // device lifecycle, partner trust, requester still active, the per-type
-    // delivery revalidation, per-type holds and the power-state barrier. A row
-    // it cancels is terminalised (and its owning record propagated) on this
+    // device lifecycle, partner trust, requester still active and still holding
+    // the permission the command was queued on (#5137), the per-type delivery
+    // revalidation, per-type holds and the power-state barrier. A row it
+    // cancels is terminalised (and its owning record propagated) on this
     // transaction with the same `result` the heartbeat writes; a held row stays
     // `pending` for the next heartbeat.
     //
@@ -161,6 +165,8 @@ async function claimInSavepoint(
         deviceOsType: devices.osType,
         deviceAgentVersion: devices.agentVersion,
         bitlockerSuspend: deviceCommands.bitlockerSuspend,
+        // #5137: the requester, re-checked like on the heartbeat claim.
+        authorizationSubject: deviceCommands.authorizationSubject,
         orgType: organizations.type,
       })
       .from(deviceCommands)
@@ -195,6 +201,7 @@ async function claimInSavepoint(
       inFlight = inFlightRow?.inFlight ?? 0;
     }
 
+    const behindOlder = holdBehindOlder(tx, [candidate], now);
     const { claimable, cancelled, held } = await partitionClaimable(
       tx,
       {
@@ -216,15 +223,17 @@ async function claimInSavepoint(
           deliverBy: candidate.deliverBy,
           payload: candidate.payload,
           bitlockerSuspend: candidate.bitlockerSuspend,
+          authorizationSubject: candidate.authorizationSubject,
         },
       ],
-      { inFlight, prepared },
+      { inFlight, prepared, ...(behindOlder ? { holdBehindOlder: behindOlder } : {}) },
     );
     const cancel = cancelled.find((c) => c.id === candidate.id);
     if (cancel) return { status: 'cancelled', id: commandId, reason: cancel.reason };
     const hold = held.find((h) => h.id === candidate.id);
     if (hold) return { status: 'held', id: commandId, reason: hold.reason };
-    if (!claimable.some((c) => c.id === candidate.id)) return { status: 'not_claimable', id: commandId };
+    const claimed = claimable.find((c) => c.id === candidate.id);
+    if (!claimed) return { status: 'not_claimable', id: commandId };
 
     const flipped = await tx
       .update(deviceCommands)
@@ -260,6 +269,7 @@ async function claimInSavepoint(
     return {
       status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId,
       ...(commandReconcileEnabledForOrg(candidate.deviceOrgId) ? { recordUnder: executedAt } : {}),
+      ...(claimed.payload !== candidate.payload ? { payload: claimed.payload as Record<string, unknown> } : {}),
     };
   });
 }
@@ -288,32 +298,6 @@ export async function countInFlightCommandsForDevice(
       .limit(1),
   );
   return rows[0]?.inFlight ?? 0;
-}
-
-/**
- * Whether the device still has an older command of the same type to be claimed: the rows, and the order,
- * of the heartbeat claim (`created_at`, inside the delivery deadline).
- */
-export async function hasOlderPendingCommandOfType(commandId: string): Promise<boolean> {
-  const own = alias(deviceCommands, 'own');
-  const rows = await withSystemDbAccessContext(() =>
-    db
-      .select({ id: deviceCommands.id })
-      .from(own)
-      .innerJoin(deviceCommands, and(
-        eq(deviceCommands.deviceId, own.deviceId),
-        eq(deviceCommands.type, own.type),
-        eq(deviceCommands.targetRole, own.targetRole),
-        lt(deviceCommands.createdAt, own.createdAt),
-      ))
-      .where(and(
-        eq(own.id, commandId),
-        eq(deviceCommands.status, 'pending'),
-        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
-      ))
-      .limit(1),
-  );
-  return rows.length > 0;
 }
 
 /**
@@ -597,7 +581,7 @@ export async function claimPendingCommandsForDevice(
             : []),
         ),
       )
-      .orderBy(deviceCommands.createdAt)
+      .orderBy(...claimOrder())
       .limit(limit)
       .for('update', { skipLocked: true }));
 
@@ -643,9 +627,11 @@ export async function claimPendingCommandsForDevice(
       // Every pending row goes through eligibility, so a row stamped for an
       // EARLIER incarnation is terminalised (superseded_by_reattach) by
       // whichever install's beat finds it — a device fact, not a caller fact.
+      const behindOlder = holdBehindOlder(tx, pendingCommands, now);
       const { claimable } = await partitionClaimable(tx, dev, pendingCommands, {
         inFlight: inFlightRow?.inFlight ?? 0,
         prepared,
+        ...(behindOlder ? { holdBehindOlder: behindOlder } : {}),
       });
       const claimableIds = new Set(claimable.map((c) => c.id));
       // #8318 §6.4: delivery is a CALLER fact. A row stamped for an

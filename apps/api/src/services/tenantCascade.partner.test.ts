@@ -55,7 +55,9 @@ describe('cascadeDeletePartner', () => {
       // released between inventory and deletion.
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      // #10521 W1: partner-group assignment, log and membership pre-clears.
+      // #10521 W1: partner-group assignment, log and membership pre-clears, and
+      // the feature links of the partner's own policies.
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -113,6 +115,12 @@ describe('cascadeDeletePartner', () => {
     expect(calls[unwireIdx]).toContain('service_management_psa_connection_id');
     // The forced un-wire must NOT touch the billing master switch (spec §3.12/§9.2).
     expect(calls[unwireIdx]).not.toContain('billing_enabled');
+
+    // Feature links have no partner_id, and triggers refuse to delete what a
+    // link still names: they go before the sweep.
+    const linksIdx = calls.findIndex((c) => c.includes('DELETE FROM config_policy_feature_links'));
+    expect(linksIdx).toBeGreaterThan(-1);
+    expect(linksIdx).toBeLessThan(firstSweepIdx);
 
     // exactly one partners delete, and it is the LAST execute() call
     expect(calls.filter((c) => c.includes('DELETE FROM partners')).length).toBe(1);

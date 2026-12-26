@@ -95,6 +95,25 @@ describe('TechnicianTriageSwitch', () => {
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
+  it('confirms the code with Enter once it is complete, and calls a wrong code a wrong code', async () => {
+    const user = userEvent.setup();
+    routeFetch({
+      'GET /pre-assignment/access': () => json(200, accessBody(false)),
+      'POST /pre-assignment/technician-access': () => json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }),
+    });
+    tierMock.mockResolvedValue('totp');
+    mintMock.mockRejectedValue(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    render(<TechnicianTriageSwitch partnerId={null} resolvedPartnerId={PARTNER} />);
+    await user.click(await screen.findByTestId('technician-triage-on'));
+    const code = await screen.findByTestId('technician-triage-switch-stepup-code');
+    await user.type(code, '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(code, '6{Enter}');
+    expect(mintMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/This code is wrong\./)).toBeInTheDocument();
+    expect(screen.queryByText('Invalid credentials')).toBeNull();
+  });
+
   it('turning it off takes effect at once, with no step-up', async () => {
     const user = userEvent.setup();
     let on = true;

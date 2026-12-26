@@ -1,3 +1,5 @@
+import { laterSeriesSql } from './backupSeedBlock';
+import { isPrivateCheckpoint, laterSeriesOwners, openSeriesRestorePoints, PRIVATE_CHECKPOINT, selectionRestorePointAt } from './backupSeedProtection';
 import { reportedBackupPhase } from './backupWriterPhase';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
@@ -24,17 +26,21 @@ export function seedSeriesView(s: Series & {
   activeJob?: ActiveSlice | null;
   filesCoveredOnly?: number | null;
   checkpointBytes?: number | null;
+  privateBase?: boolean;
+  laterSeries?: boolean;
+  restorePointAt?: Date | null;
 }) {
   const jobPhase = s.activeJob?.phase ?? undefined;
   const waiting = jobPhase ? jobPhase === 'waiting_for_previous_writer' : s.activeJob?.waiting || s.writerPhase === 'waiting_for_previous_writer';
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
+    laterSeries: s.laterSeries, restorePointAt: s.restorePointAt,
     jobPhase,
     phaseFiles: jobPhase === 'checking' || jobPhase === 'scanning' ? s.activeJob?.phaseFiles : undefined,
     writerPhase: waiting ? 'waiting_for_previous_writer' : undefined,
     writerWaitUntil: waiting ? s.activeJob?.writerWaitUntil : undefined,
     backupMode: s.backupMode, phase: s.phase, hold: s.hold, holdReason: s.holdReason,
-    epoch: s.epoch, nextOrdinal: s.nextOrdinal, baseSnapshotDbId: s.baseSnapshotDbId,
+    epoch: s.epoch, nextOrdinal: s.nextOrdinal, baseSnapshotDbId: s.privateBase ? null : s.baseSnapshotDbId,
     pendingSince: s.pendingSince, lastAdvanceAt: s.lastAdvanceAt, openedAt: s.openedAt,
     stalledSince: s.stalledSince, nextEligibleAt: s.nextEligibleAt, restartedFromBytes: s.restartedFromBytes,
     filesInventoried: s.filesInventoried, bytesInventoried: s.bytesInventoried, inventoryComplete: s.inventoryComplete,
@@ -61,6 +67,12 @@ const checkpointSize = sql`CASE WHEN ${backupSeedSeries.bytesCovered} IS NULL TH
 // Nest the expression so Drizzle keeps outer column qualifiers in UPDATE RETURNING.
 export const checkpointBytes = sql<number | null>`${checkpointSize}`.mapWith(Number);
 
+const baseIsPrivate = sql`exists (
+  select 1 from backup_snapshots where backup_snapshots.id = ${backupSeedSeries.baseSnapshotDbId}
+    and ${isPrivateCheckpoint()}
+)`;
+export const privateBase = sql<boolean>`${baseIsPrivate}`;
+
 // Only the promoted base job has the file count paired with this inventory.
 // The series keeps all manifest entries for continuation decisions.
 const baseFiles = sql`(
@@ -71,6 +83,12 @@ const baseFiles = sql`(
     AND b.org_id = ${backupSeedSeries.orgId} AND b.device_id = ${backupSeedSeries.deviceId}
 )`;
 export const filesCoveredOnly = sql<number | null>`${baseFiles}`.mapWith(Number);
+
+const laterSeries = laterSeriesSql();
+export const seriesDisplayColumns = {
+  filesCoveredOnly, checkpointBytes, privateBase, laterSeries,
+  restorePointAt: selectionRestorePointAt(laterSeries),
+};
 
 export async function listOpenSeedSeries(
   { orgId, allowedSiteIds, deviceCondition }: Scope, deviceId?: string, limit?: number,
@@ -94,11 +112,17 @@ export async function listOpenSeedSeries(
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     )`,
-    filesCoveredOnly, checkpointBytes,
+    ...(deviceId ? seriesDisplayColumns : {
+      filesCoveredOnly, checkpointBytes, privateBase,
+      laterSeries: sql<boolean>`points.id is not null`,
+      restorePointAt: sql<Date | null>`points.restore_at`.mapWith(value => new Date(value)),
+    }),
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),
       deviceId ? eq(backupSeedSeries.deviceId, deviceId) : undefined));
+  if (!deviceId) query.leftJoin(openSeriesRestorePoints(orgId, laterSeriesSql(laterSeriesOwners)),
+    sql`points.id = ${backupSeedSeries.id}`);
   const rows = await (limit ? query.orderBy(backupSeedSeries.id).limit(limit) : query);
   return rows.map(seedSeriesView);
 }
@@ -134,6 +158,7 @@ export async function prepareOutstanding(series: Series, userId: string, { inclu
   }
   if (!baseSnapshotDbId) return { error: 'No verified base available' };
   const [base] = await db.select({
+    privateCheckpoint: isPrivateCheckpoint(),
     keyLayout: backupSnapshots.keyLayout, keyPrefix: backupSnapshots.keyPrefix,
     snapshotId: backupSnapshots.snapshotId, manifestSha256: backupSnapshotAttestations.manifestSha256,
   }).from(backupSnapshots).innerJoin(backupSnapshotAttestations, and(
@@ -147,6 +172,7 @@ export async function prepareOutstanding(series: Series, userId: string, { inclu
     eq(backupSnapshots.storageIdentity, storageIdentity), eq(backupSnapshots.integrityStatus, 'attested'),
     isNotNull(backupSnapshots.seedPromotedAt), isNull(backupSnapshots.seedDroppedAt),
   )).limit(1);
+  if (base?.privateCheckpoint) return {error: PRIVATE_CHECKPOINT.error};
   const root = base && snapshotKeyRootOf(base);
   if (!base || !root) return { error: 'No verified base available' };
   const resolved = await resolveSnapshotProviderConfig(baseSnapshotDbId);

@@ -134,7 +134,7 @@ describe('useScriptListActions', () => {
     expect(JSON.parse(init.body)).toEqual({ action: 'delete', ids: ['s1', 's2', 's3'] });
     expect(runActionSpy.calls).toHaveLength(1);
     const toast = showToastMock.mock.calls.map((c) => c[0]).find((t) => t.type === 'warning');
-    expect(toast.message).toBe('2 of 3 changed');
+    expect(toast.message).toBe('2 of 3 deleted');
     expect(toast.detail).toContain('1 skipped: System scripts are read-only');
   });
 
@@ -157,7 +157,7 @@ describe('useScriptListActions', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({
       action: 'set_category', ids: ['s1', 's2'], category: 'security',
     });
-    expect(showToastMock.mock.calls.map((c) => c[0]).some((t) => t.type === 'success' && t.message === '2 changed')).toBe(true);
+    expect(showToastMock.mock.calls.map((c) => c[0]).some((t) => t.type === 'success' && t.message === '2 moved to the category')).toBe(true);
   });
 
   it('keeps Change category disabled until a category is typed', async () => {
@@ -190,4 +190,11 @@ describe('useScriptListActions', () => {
       action('bulkDelete').run({ mode: 'matching', query: undefined, excluded: [] }),
     ).rejects.toThrow(/ticked rows/);
   });
+});
+
+it('Run asks for the right to run scripts, and is not there when the page passes no way to run', () => {
+  const options: ScriptListActionOptions = { scripts: [script()], categories: [], onChanged: vi.fn(), onRun: vi.fn() };
+  const run = (opts: ScriptListActionOptions) => renderHook(() => useScriptListActions(opts)).result.current.actions.find((a) => a.id === 'run');
+  expect(run(options)?.permission).toBe('scripts:execute');
+  expect(run({ ...options, onRun: undefined })).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -134,6 +134,20 @@ describe('InvoiceDetail', () => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('invoice-detail-balance')).toHaveTextContent('$120.00'));
     expect(screen.queryByTestId('invoice-detail-void-state')).not.toBeInTheDocument();
+  });
+
+  it('links the ticket number of a line to the ticket, and leaves it as text without an id (F7)', async () => {
+    const withTicket = (ticketId: string | null): InvoiceDetailData => ({
+      ...issued, lines: [{ ...lines[0]!, ticketNumber: 'T-1042', ticketId }, lines[1]!],
+    });
+    const view = render(<InvoiceDetail detail={withTicket('tk-1')} onChanged={vi.fn()} />);
+    const link = within(await screen.findByTestId('invoice-detail-line-ticket-l1')).getByRole('link');
+    expect(link).toHaveAttribute('href', '/tickets/tk-1');
+    expect(link).toHaveTextContent('T-1042');
+    view.rerender(<InvoiceDetail detail={withTicket(null)} onChanged={vi.fn()} />);
+    const plain = screen.getByTestId('invoice-detail-line-ticket-l1');
+    expect(plain).toHaveTextContent('T-1042');
+    expect(within(plain).queryByRole('link')).toBeNull();
   });
 
   // sweep F9: the frozen `ticketLabel` (#6940) already reaches Preview, the

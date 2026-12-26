@@ -12,6 +12,11 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
+import AccessDenied from '../shared/AccessDenied';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
+import { usePermissions } from '@/lib/permissions';
+import { handleActionError, runAction } from '../../lib/runAction';
 import MaturityBadge from '../shared/MaturityBadge';
 import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
@@ -70,57 +75,63 @@ const eventTypes = {
   missed: 'missed',
 } as const;
 
+/** The parts of the tab, each read on its own. A part that failed is unknown, not empty. */
+type Part = 'figures' | 'configs' | 'events';
+const NONE_FAILED: Record<Part, LoadError | null> = { figures: null, configs: null, events: null };
+const FAILED: LoadError = { kind: 'error', retryable: true };
+
 // ── Component ─────────────────────────────────────────────────────
 
 export default function SLADashboard() {
   const { t } = useTranslation('backup');
   const eventTypeBadge = {
-    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive' },
-    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning' },
+    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive-ink' },
+    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning-ink' },
     missed: { label: t('sLADashboard.missedBackup'), className: 'bg-muted text-muted-foreground' },
   };
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
   const [events, setEvents] = useState<SLAEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState(NONE_FAILED);
+  // False when the server refuses this user's changes whatever the role allows
+  // (a user limited to sites). Absent on an older API: the role alone decides.
+  const [writable, setWritable] = useState(true);
+  const canWrite = usePermissions().can('organizations', 'write') && writable;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingConfig, setEditingConfig] = useState<SLAConfig | null>(null);
 
   const fetchData = useCallback(async () => {
-    try {
-      setError(undefined);
-      const [dashRes, cfgRes, evtRes] = await Promise.all([
-        fetchWithAuth('/backup/sla/dashboard'),
-        fetchWithAuth('/backup/sla/configs'),
-        fetchWithAuth('/backup/sla/events'),
-      ]);
-
-      if (dashRes.ok) {
-        const payload = await dashRes.json();
-        setDashboard(payload?.data ?? payload ?? {});
+    const read = async (url: string, apply: (payload: unknown) => void): Promise<LoadError | null> => {
+      try {
+        const response = await fetchWithAuth(url);
+        if (!response.ok) {
+          return loadErrorFromStatus(response.status, await response.json().catch(() => null)) ?? FAILED;
+        }
+        apply(await response.json());
+        return null;
+      } catch (err) {
+        console.error('[SLADashboard] read failed:', url, err);
+        return FAILED;
       }
-
-      if (cfgRes.ok) {
-        const payload = await cfgRes.json();
-        const data = asList(payload);
+    };
+    const [figures, configList, eventList] = await Promise.all([
+      read('/backup/sla/dashboard', (payload) => {
+        const body = payload as { data?: SLADashboardData } | null;
+        setDashboard(body?.data ?? (body as SLADashboardData | null) ?? {});
+      }),
+      read('/backup/sla/configs', (payload) => {
+        const data = asList<SLAConfig>(payload);
         setConfigs(Array.isArray(data) ? data : []);
-      }
-
-      if (evtRes.ok) {
-        const payload = await evtRes.json();
-        const data = asList(payload);
+        setWritable((payload as { canWrite?: boolean } | null)?.canWrite !== false);
+      }),
+      read('/backup/sla/events', (payload) => {
+        const data = asList<SLAEvent>(payload);
         setEvents(Array.isArray(data) ? data : []);
-      }
-
-      const firstFail = [dashRes, cfgRes, evtRes].find((r) => !r.ok);
-      if (firstFail) setError(`Some data failed to load (${firstFail.status})`);
-    } catch (err) {
-      console.error('[SLADashboard] fetchData:', err);
-      setError(err instanceof Error ? err.message : 'An error occurred');
-    } finally {
-      setLoading(false);
-    }
+      }),
+    ]);
+    setFailed({ figures, configs: configList, events: eventList });
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -129,16 +140,18 @@ export default function SLADashboard() {
 
   const handleToggleActive = useCallback(async (config: SLAConfig) => {
     try {
-      const response = await fetchWithAuth(`/backup/sla/configs/${config.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isActive: !config.isActive }),
+      await runAction({
+        request: () => fetchWithAuth(`/backup/sla/configs/${config.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isActive: !config.isActive }),
+        }),
+        errorFallback: t('sLADashboard.updateFailed'),
       });
-      if (!response.ok) throw new Error('Failed to toggle SLA config');
       await fetchData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update config');
+      handleActionError(err, t('sLADashboard.updateFailed'));
     }
-  }, [fetchData]);
+  }, [fetchData, t]);
 
   const handleAdd = useCallback(() => {
     setEditingConfig(null);
@@ -157,15 +170,16 @@ export default function SLADashboard() {
   }, [fetchData]);
 
   // null means "nothing measured": render that, never a 100% / 0 min figure (#12095).
-  const compliance = typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
+  const compliance = !failed.figures && typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
   const activeBreaches = dashboard.activeBreaches ?? 0;
-  const avgRpo = typeof dashboard.avgRpoMinutes === 'number' ? dashboard.avgRpoMinutes : null;
-  const avgRto = typeof dashboard.avgRtoMinutes === 'number' ? dashboard.avgRtoMinutes : null;
-  const unscopedConfigs = dashboard.unscopedConfigs ?? 0;
+  const noFigure = failed.figures ? '--' : t('sLADashboard.notMeasured');
+  const avgRpo = !failed.figures && typeof dashboard.avgRpoMinutes === 'number' ? dashboard.avgRpoMinutes : null;
+  const avgRto = !failed.figures && typeof dashboard.avgRtoMinutes === 'number' ? dashboard.avgRtoMinutes : null;
+  const unscopedConfigs = failed.figures ? 0 : dashboard.unscopedConfigs ?? 0;
   // Explain WHY nothing is measured, only when that is certain. A site-restricted
   // caller gets activeConfigs 0 from the API while configs exist, so the "no SLA
   // configured" prompt also requires an empty config list.
-  const notMeasuredPrompt = compliance !== null
+  const notMeasuredPrompt = failed.figures || failed.configs || compliance !== null
     ? null
     : (dashboard.activeConfigs ?? 0) === 0 && configs.length === 0
       ? t('sLADashboard.noSlaConfiguredPrompt')
@@ -184,13 +198,15 @@ export default function SLADashboard() {
     );
   }
 
+  if ([failed.figures, failed.configs, failed.events].every((error) => error?.kind === 'forbidden')) {
+    return <AccessDenied testId="sla-access-denied" />;
+  }
+
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={"Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."} />
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
+      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={t('sLADashboard.earlyAccess')} />
+      {failed.figures && (
+        <LoadErrorState error={failed.figures} testId="sla-figures-error" title={t('sLADashboard.figuresFailed')} onRetry={fetchData} />
       )}
 
       {/* Summary Cards */}
@@ -202,12 +218,12 @@ export default function SLADashboard() {
           </div>
           {compliance === null ? (
             <p data-testid="sla-compliance-value" className="mt-1 text-2xl font-bold text-muted-foreground">
-              {t('sLADashboard.notMeasured')}
+              {noFigure}
             </p>
           ) : (
             <p data-testid="sla-compliance-value" className={cn(
               'mt-1 text-2xl font-bold',
-              compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
+              compliance >= 95 ? 'text-success-ink' : compliance >= 80 ? 'text-warning-ink' : 'text-destructive'
             )}>
               {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             </p>
@@ -218,8 +234,11 @@ export default function SLADashboard() {
             <AlertTriangle className="h-4 w-4 text-destructive" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.activeBreaches')}</p>
           </div>
-          <p className={cn('mt-1 text-2xl font-bold', activeBreaches > 0 ? 'text-destructive' : 'text-foreground')}>
-            {activeBreaches}
+          <p
+            data-testid="sla-active-breaches-value"
+            className={cn('mt-1 text-2xl font-bold', failed.figures ? 'text-muted-foreground' : activeBreaches > 0 ? 'text-destructive' : 'text-foreground')}
+          >
+            {failed.figures ? '--' : activeBreaches}
           </p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
@@ -228,7 +247,7 @@ export default function SLADashboard() {
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRpo')}</p>
           </div>
           <p data-testid="sla-avg-rpo-value" className={cn('mt-1 text-2xl font-bold', avgRpo === null ? 'text-muted-foreground' : 'text-foreground')}>
-            {avgRpo === null ? t('sLADashboard.notMeasured') : `${avgRpo} ${t('sLADashboard.min')}`}
+            {avgRpo === null ? noFigure : `${avgRpo} ${t('sLADashboard.min')}`}
           </p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
@@ -237,7 +256,7 @@ export default function SLADashboard() {
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRto')}</p>
           </div>
           <p data-testid="sla-avg-rto-value" className={cn('mt-1 text-2xl font-bold', avgRto === null ? 'text-muted-foreground' : 'text-foreground')}>
-            {avgRto === null ? t('sLADashboard.notMeasured') : `${avgRto} ${t('sLADashboard.min')}`}
+            {avgRto === null ? noFigure : `${avgRto} ${t('sLADashboard.min')}`}
           </p>
         </div>
       </div>
@@ -249,7 +268,7 @@ export default function SLADashboard() {
         <div
           role="alert"
           data-testid="sla-unscoped-warning"
-          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{t('sLADashboard.unscopedConfigsWarning', { count: unscopedConfigs })}</span>
@@ -260,15 +279,19 @@ export default function SLADashboard() {
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
           <h3 className="font-semibold">{t('sLADashboard.slaConfigurations')}</h3>
-          <button
+          {canWrite && !failed.configs && <button
             type="button"
             onClick={handleAdd}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
           >
-            <Plus className="h-3.5 w-3.5" /> {t('sLADashboard.addSlaConfig')} </button>
+            <Plus className="h-3.5 w-3.5" /> {t('sLADashboard.addSlaConfig')} </button>}
         </div>
 
-        {configs.length === 0 ? (
+        {failed.configs ? (
+          <div className="mt-4">
+            <LoadErrorState error={failed.configs} testId="sla-configs-error" title={t('sLADashboard.configsFailed')} onRetry={fetchData} />
+          </div>
+        ) : configs.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">{t('sLADashboard.noSlaConfigurationsDefined')}</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
@@ -280,7 +303,7 @@ export default function SLADashboard() {
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.rtoTarget')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.devices')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.active')}</th>
-                  <th className="pb-2 font-medium">{t('sLADashboard.actions')}</th>
+                  {canWrite && <th className="pb-2 font-medium">{t('sLADashboard.actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -291,14 +314,19 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">
                       {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
-                        ? <span className="text-warning">{t('sLADashboard.noTargets')}</span>
+                        ? <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>
                         : (cfg.targetDevices?.length ?? 0) > 0
                           ? cfg.targetDevices!.length
                           : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}
                     </td>
-                    <td className="py-2.5 pr-4">
-                      <button
+                    <td className="py-2.5 pr-4" data-testid="sla-config-active">
+                      {!canWrite ? (
+                        <span>{cfg.isActive ? t('common:states.active') : t('common:states.inactive')}</span>
+                      ) : <button
                         type="button"
+                        role="switch"
+                        aria-checked={cfg.isActive}
+                        aria-label={`${t('sLADashboard.active')}: ${cfg.name}`}
                         onClick={() => handleToggleActive(cfg)}
                         className={cn(
                           'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -311,16 +339,16 @@ export default function SLADashboard() {
                             cfg.isActive ? 'translate-x-4' : 'translate-x-0'
                           )}
                         />
-                      </button>
+                      </button>}
                     </td>
-                    <td className="py-2.5">
+                    {canWrite && <td className="py-2.5">
                       <button
                         type="button"
                         onClick={() => handleEdit(cfg)}
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
                       >
                         {t('sLADashboard.edit')} </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>
@@ -332,7 +360,11 @@ export default function SLADashboard() {
       {/* Breach Events */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="font-semibold">{t('sLADashboard.breachEvents')}</h3>
-        {events.length === 0 ? (
+        {failed.events ? (
+          <div className="mt-4">
+            <LoadErrorState error={failed.events} testId="sla-events-error" title={t('sLADashboard.eventsFailed')} onRetry={fetchData} />
+          </div>
+        ) : events.length === 0 ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-success" />
             {t('sLADashboard.noBreachEventsRecorded')} </div>

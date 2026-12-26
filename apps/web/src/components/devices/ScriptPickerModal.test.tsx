@@ -293,21 +293,21 @@ describe('ScriptPickerModal sourced parameters (#3409 PR3)', () => {
     render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Mixed Params')).toBeDefined());
 
-    // "param(s)" stays the number the operator will be ASKED for; the injected
+    // The badge stays the number the operator will be ASKED for; the injected
     // ones get their own badge so neither fact is over- or under-reported.
     const mixedRow = screen.getByText('Mixed Params').closest('button') as HTMLElement;
-    expect(mixedRow).toHaveTextContent('1 param(s)');
+    expect(mixedRow).toHaveTextContent('1 parameter');
     expect(mixedRow).toHaveTextContent('1 auto-supplied');
 
     // A fully-bound script asks for nothing, so it carries no prompt badge —
     // but it must not look parameterless either.
     const allBoundRow = screen.getByText('All Bound').closest('button') as HTMLElement;
-    expect(allBoundRow).not.toHaveTextContent('param(s)');
+    expect(allBoundRow).not.toHaveTextContent('parameter');
     expect(allBoundRow).toHaveTextContent('1 auto-supplied');
 
     // A script with no parameters at all carries neither badge.
     const noneRow = screen.getByText('No Params').closest('button') as HTMLElement;
-    expect(noneRow).not.toHaveTextContent('param(s)');
+    expect(noneRow).not.toHaveTextContent('parameter');
     expect(noneRow).not.toHaveTextContent('auto-supplied');
   });
 
@@ -906,5 +906,27 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     rerender(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} />);
     await pick('User Quick');
     expect(onSelect.mock.calls[0][1]).toBe('user');
+  });
+});
+
+describe('ScriptPickerModal: a choice that is not taken', () => {
+  it('stays open, with what was typed, when onSelect returns false', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: SCRIPTS_DATA }));
+    const onClose = vi.fn();
+    const onSelect = vi.fn((): void | false => false);
+    render(<ScriptPickerModal isOpen onClose={onClose} onSelect={onSelect} deviceHostname="h" deviceOs="linux" />);
+    fireEvent.click(await screen.findByText('No Params'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('With Params'));
+    await screen.findByRole('button', { name: /^Run/ });
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'typed' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('typed');
+    onSelect.mockReturnValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

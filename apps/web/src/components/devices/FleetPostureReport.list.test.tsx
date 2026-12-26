@@ -92,6 +92,56 @@ beforeEach(() => {
   } as never);
 });
 
+describe('the devices behind "Never scanned" and "Stale scans" (F3)', () => {
+  const NEVER = { field: 'managementPosture.scannedAt', operator: 'isNull' };
+  const STALE = { field: 'managementPosture.scannedAt', operator: 'notWithinLast', value: { amount: 30, unit: 'days' } };
+  const counted = { ...totals, neverScanned: 4, stale: 3 };
+
+  function serveCounts(over: Partial<typeof totals> = {}) {
+    return serveDeviceList(fetchMock, () => ({ rows: ROWS(), total: 2 }), (url) => {
+      if (!url.startsWith('/devices/management-posture/summary')) return json({ data: [] });
+      const params = new URLSearchParams(url.split('?')[1]);
+      const data = SUMMARY(params.get('category') ?? 'rmm').data;
+      return json({ data: { ...data, stalenessDays: Number(params.get('stalenessDays')), totals: { ...counted, ...over } } });
+    });
+  }
+
+  it('each count opens the list of its devices, over every organization it counts, and closes it', async () => {
+    const server = serveCounts();
+    render(<FleetPostureReport />);
+    fireEvent.click(await screen.findByTestId('posture-total-never-scanned'));
+    await screen.findByTestId('posture-scan-list-table');
+    const never = lastQuery(server)!;
+    expect(never.filter).toMatchObject({ operator: 'AND', conditions: [NEVER] });
+    expect(never.scope?.orgIds).toBeUndefined();
+    expect(never.include).toEqual([{ name: 'managementPosture', args: { category: 'rmm' } }]);
+    expect(screen.getByTestId('posture-total-never-scanned')).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByTestId('posture-total-never-scanned'));
+    expect(screen.queryByTestId('posture-scan-list-neverScanned')).toBeNull();
+  });
+
+  it('stale uses the window the count was made with, and the organization in the header', async () => {
+    useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+    const server = serveCounts();
+    render(<FleetPostureReport />);
+    await screen.findByTestId('posture-total-stale');
+    fireEvent.change(screen.getByTestId('posture-window-select'), { target: { value: '30' } });
+    await waitFor(() => expect(server.calls.some((c) => c.url.includes('stalenessDays=30'))).toBe(true));
+    fireEvent.click(await screen.findByTestId('posture-total-stale'));
+    await screen.findByTestId('posture-scan-list-table');
+    expect(lastQuery(server)).toMatchObject({ scope: { orgIds: [ORG_A] }, filter: { operator: 'AND', conditions: [STALE] } });
+    expect(screen.getByTestId('posture-scan-list-preset')).toHaveTextContent('Last scan more than 30 days ago');
+  });
+
+  it('a count of 0 opens nothing', async () => {
+    serveCounts({ neverScanned: 0, stale: 0 });
+    render(<FleetPostureReport />);
+    expect((await screen.findByTestId('posture-total-stale')).tagName).toBe('DIV');
+    expect(screen.getByTestId('posture-total-never-scanned').tagName).toBe('DIV');
+  });
+});
+
 describe('FleetPostureReport drill-down on the shared device list', () => {
   it('reads the devices of the clicked product in that organization only', async () => {
     const server = serve();

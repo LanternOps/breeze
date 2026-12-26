@@ -481,7 +481,9 @@ const updateProfileSchema = z.object({
   // #7969: null clears the pin (automatic selection).
   pinnedDeviceId: z.string().guid().nullable().optional(),
   // Learned networks (#12369, spec 8.3): null clears the narrowing. A stored value is re-checked on every save.
-  networkId: z.string().guid().nullable().optional()
+  networkId: z.string().guid().nullable().optional(),
+  // The `updatedAt` the caller read. When it is given and the profile was changed since, nothing is written (409).
+  updatedAt: z.string().datetime({ offset: true }).optional()
 });
 
 const scanSchema = z.object({
@@ -836,7 +838,7 @@ discoveryRoutes.patch(
     const auth = c.get('auth');
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const profileId = c.req.param('id')!;
-    const updates = c.req.valid('json');
+    const { updatedAt: readAt, ...updates } = c.req.valid('json');
     const orgResult = resolveOrgId(auth, c.req.query('orgId'));
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
 
@@ -874,7 +876,8 @@ discoveryRoutes.patch(
       siteIds: [existing.siteId, ...(updates.siteId ? [updates.siteId] : [])],
     });
     if (!locked) return c.json({ error: 'Profile not found' }, 404);
-    if (locked.siteId !== existing.siteId) {
+    const changedSinceRead = readAt !== undefined && Date.parse(readAt) !== locked.updatedAt.getTime();
+    if (locked.siteId !== existing.siteId || changedSinceRead) {
       // The locks were taken for the site this request saw; a profile moved in between cannot be saved under them.
       return c.json({
         error: 'This profile changed while it was being saved. Reload it and try again.',

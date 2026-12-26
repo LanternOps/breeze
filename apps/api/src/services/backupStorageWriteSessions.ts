@@ -1663,7 +1663,10 @@ function dispatchedBase(job: ResumeJobView): string | null {
  * backup configuration and storage destination, and the same dispatched base
  * (the server's base pin) on both jobs; a job that is gone cannot be checked
  * and refuses.
- *   - sealing / published: read-only completion.
+ *   - sealing / published by this same job: read-only completion. Another
+ *     job's finished snapshot is refused: completing it would report that
+ *     backup as this job's and save none of the files changed since. The
+ *     helper then starts fresh under the id issued to this job.
  *   - reserved to this same job: continue writing.
  *   - reserved to, or abandoned after the end of, an EARLIER job: taken over
  *     when that job has ended, no snapshot row exists for the id, and the id
@@ -1696,8 +1699,8 @@ export function decideResumeTarget(
   ) {
     return { kind: 'refuse' };
   }
-  if (target.state === 'published' || target.state === 'sealing') return { kind: 'read_only' };
   const sameJob = target.currentJobId === session.jobId;
+  if (target.state === 'published' || target.state === 'sealing') return { kind: sameJob ? 'read_only' : 'refuse' };
   if (target.state === 'reserved' && sameJob) return { kind: 'write', takeover: false };
   if (target.state !== 'reserved' && target.state !== 'abandoned') return { kind: 'refuse' };
   if (sameJob || target.publishedSnapshotDbId !== null) return { kind: 'refuse' };

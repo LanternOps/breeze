@@ -204,8 +204,15 @@ describe('connectWebRTC — consent wait (#6818)', () => {
 
     const deps = makeDeps();
     deps.onAwaitingUserApproval = vi.fn();
-    await expect(connectWebRTC(auth, deps)).resolves.not.toBeNull();
+    deps.onVideoTrack = vi.fn();
+    const session = await connectWebRTC(auth, deps);
+    expect(session).not.toBeNull();
     expect(deps.onAwaitingUserApproval).toHaveBeenCalledOnce();
+
+    // The video hook goes the same way (#12358), also for a track that
+    // arrives after the transport wrapped pc.ontrack.
+    session!.pc.ontrack!({ track: { kind: 'video' }, streams: [{}], receiver: {} } as unknown as RTCTrackEvent);
+    expect(deps.onVideoTrack).toHaveBeenCalledExactlyOnceWith({ pc: session!.pc, controlChannel: session!.controlChannel });
   });
 });
 

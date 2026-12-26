@@ -473,10 +473,12 @@ describe('resuming a journaled snapshot id', () => {
     expect((await reservationRow(j2))?.write_generation).toBe(1);
   });
 
-  runDb('a published id resumes read-only', async () => {
+  runDb('a published id resumes read-only for the job that published it', async () => {
     const t = await seedWriteTenant();
     const j = await journaledId(t, { state: 'published' });
-    const { session } = await freshSession(t);
+    const { session, job } = await freshSession(t);
+    expect(await resume(t, session, j)).toMatchObject({ status: 409, code: 'not_resumable' });
+    await getTestDb().execute(sql`UPDATE backup_snapshot_id_reservations SET current_job_id = ${job} WHERE snapshot_id = ${j}`);
     expect(await resume(t, session, j)).toMatchObject({ status: 200, body: { mode: 'read_only_completion', snapshotId: j } });
     const row = await sessionRow(session.id);
     expect(row).toMatchObject({ read_only: true, reservation_snapshot_id: j });

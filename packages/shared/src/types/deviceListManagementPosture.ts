@@ -25,11 +25,12 @@ export type DeviceListManagementPostureStatus = 'active' | 'installed' | 'unknow
 
 /**
  * Args of the `managementPosture` projection. `product` is matched exactly (the
- * scan's product name); `status` absent matches any status.
+ * scan's product name), absent matches any product of the category; `status`
+ * absent matches any status.
  */
 export interface DeviceListManagementPostureProjectionArgs {
   category: DeviceListManagementPostureCategory;
-  product: string;
+  product?: string;
   status?: DeviceListManagementPostureStatus;
 }
 

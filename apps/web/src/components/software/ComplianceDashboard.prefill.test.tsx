@@ -12,6 +12,7 @@ vi.mock("@/lib/authScope", async () => {
   return {
     ...actual,
     getJwtClaims: vi.fn(() => ({ scope: "organization", partnerId: "p-1", orgId: "org-1" })),
+    useJwtClaims: () => ({ status: 'resolved', claims: { scope: "organization", partnerId: "p-1", orgId: "org-1" } }),
   };
 });
 vi.mock("../../stores/orgStore", () => {

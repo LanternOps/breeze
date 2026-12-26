@@ -238,6 +238,8 @@ export const patchVersionHolds = pgTable('patch_version_holds', {
   state: text('state').$type<'held' | 'released'>().notNull().default('held'),
   origin: text('origin').$type<'auto' | 'manual'>().notNull(),
   reasonCode: text('reason_code').$type<HoldReasonCode>().notNull(),
+  /** NULL = every org under the partner; set = only this org, whose devices alone evidenced the (automatic) hold. */
+  limitedToOrgId: uuid('limited_to_org_id').references(() => organizations.id, { onDelete: 'cascade' }),
   /** Distinct devices across the whole partner; shown only to callers with partner-wide access. */
   damagedDevices: integer('damaged_devices').notNull().default(0),
   failedDevices: integer('failed_devices').notNull().default(0),
@@ -260,7 +262,9 @@ export const patchVersionHolds = pgTable('patch_version_holds', {
   check('patch_version_holds_state_chk', sql`state IN ('held', 'released')`),
   check('patch_version_holds_origin_chk', sql`origin IN ('auto', 'manual')`),
   check('patch_version_holds_reason_code_chk', sql`reason_code IN ('removes_app', 'fails_to_install', 'manual')`),
-  check('patch_version_holds_source_chk', sql`source IN ('winget')`)
+  check('patch_version_holds_source_chk', sql`source IN ('winget')`),
+  check('patch_version_holds_limited_org_chk', sql`limited_to_org_id IS NULL OR (state = 'held' AND origin = 'auto')`),
+  index('patch_version_holds_limited_org_idx').on(table.limitedToOrgId).where(sql`limited_to_org_id IS NOT NULL`)
 ]);
 
 export const devicePatches = pgTable('device_patches', {

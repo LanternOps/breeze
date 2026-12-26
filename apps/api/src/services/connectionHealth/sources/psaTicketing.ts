@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../../../db';
 import { PERMISSIONS } from '../../permissions';
+import { WAITS_FOR_RESUME } from '../../psaAlertTicketing/constants';
 import { cleanDisplayName } from '../sanitize';
 import type { HealthObservation, HealthSource } from '../types';
 import { observeRows, validUuids } from './observeRows';
@@ -40,8 +41,9 @@ export function psaTicketingObservation(row: PsaTicketingHealthRow, now: Date): 
 const TERMINAL = sql`m.updated_at > now() - interval '7 days' AND
   (m.create_state IN ('failed','rejected','needs_attention','skipped_ambiguous_company')
     OR m.close_state IN ('failed','outcome_unknown') OR m.note_state IN ('failed','outcome_unknown'))`;
+// A row that waits for Resume is no fault: somebody chose the pause.
 const TRANSIENT = sql`(m.last_error IN ('redis_unavailable','redis_lease_lost')
-  OR m.last_error LIKE 'connection_inactive:%')`;
+  OR (m.last_error LIKE 'connection_inactive:%' AND m.last_error <> ${WAITS_FOR_RESUME}))`;
 // Only alert-ledger rows participate in ticketing health. The explicit alert_id
 // predicate also makes the W2-A partial mapping indexes usable in every subquery.
 function selectRows(where: SQL) {

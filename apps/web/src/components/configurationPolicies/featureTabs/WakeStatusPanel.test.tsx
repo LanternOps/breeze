@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => m.fetch(...a) }));
+vi.mock('@/stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => m.fetch(...a) }));
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => m.toast(...a) }));
 vi.mock('@/lib/runAction', async () => {
   const actual = await vi.importActual<typeof import('@/lib/runAction')>('@/lib/runAction');
@@ -51,14 +51,103 @@ describe('WakeStatusPanel', () => {
     m.toast.mockReset();
   });
 
-  it('logs the error (not a bare catch) when the status load fails', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    m.fetch.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({}) }));
-    render(<WakeStatusPanel policyId="p1" />);
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining('WakeStatusPanel'), expect.objectContaining({ message: 'status 500' }),
-    ));
-    consoleError.mockRestore();
+  describe('a status that could not be read', () => {
+    const fault = async () => ({ ok: false, status: 500, json: async () => ({}) });
+    const EMPTY = 'No devices governed by this policy match.';
+
+    it.each([
+      ['a server fault', fault],
+      ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+    ])('%s is said with a Retry that reads it again', async (_name, failure) => {
+      m.fetch.mockImplementation(failure);
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByTestId('wake-status-failed');
+      expect(screen.queryByText(EMPTY)).toBeNull();
+      // No "All (0)" either: the counts are not known.
+      expect(screen.queryByTestId('wake-chip-all')).toBeNull();
+      load(page([row()]));
+      fireEvent.click(screen.getByTestId('wake-status-failed-retry'));
+      expect(await screen.findByText('host-1')).toBeTruthy();
+      expect(screen.queryByTestId('wake-status-failed')).toBeNull();
+      expect(m.fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      m.fetch.mockImplementation(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByTestId('wake-status-failed');
+      expect(screen.queryByTestId('wake-status-failed-retry')).toBeNull();
+    });
+
+    it('drops the rows of another filter, and the way back stays', async () => {
+      load(page([row()], { counts: { ready: 1, blocked: 2 } }));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      m.fetch.mockImplementation(fault);
+      fireEvent.click(screen.getByTestId('wake-chip-blocked'));
+      await screen.findByTestId('wake-status-failed');
+      expect(screen.queryByText('host-1')).toBeNull();
+      load(page([row()]));
+      fireEvent.click(screen.getByTestId('wake-chip-all'));
+      expect(await screen.findByText('host-1')).toBeTruthy();
+    });
+
+    it('drops the rows of another page', async () => {
+      load(page([row()], { total: 50 }));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      m.fetch.mockImplementation(fault);
+      fireEvent.click(screen.getByTestId('wake-page-next'));
+      await screen.findByTestId('wake-status-failed');
+      expect(screen.queryByText('host-1')).toBeNull();
+      expect(screen.getByTestId('wake-page-prev')).toBeTruthy();
+    });
+
+    it('keeps the rows of the same question under a notice with Retry', async () => {
+      const flagged = row({ consecutiveTimeouts: 3 });
+      load(page([flagged]));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      m.fetch.mockImplementation(async (url: string) => (String(url).endsWith('/allow') ? ok({}) : fault()));
+      fireEvent.click(screen.getByTestId('wake-allow-dev-1'));
+      const notice = await screen.findByTestId('wake-status-stale');
+      expect(screen.getByText('host-1')).toBeTruthy();
+      load(page([row({ hostname: 'host-new' })]));
+      fireEvent.click(notice.querySelector('button')!);
+      expect(await screen.findByText('host-new')).toBeTruthy();
+      expect(screen.queryByTestId('wake-status-stale')).toBeNull();
+    });
+
+    it('an action that ends after the page was turned reads the page on screen', async () => {
+      let allowed!: (r: unknown) => void;
+      m.fetch.mockImplementation((url: string) => {
+        if (String(url).endsWith('/allow')) return new Promise((resolve) => { allowed = resolve; });
+        return Promise.resolve(ok(String(url).includes('page=2') ? page([row({ hostname: 'host-two' })], { total: 50, page: 2 }) : page([row({ consecutiveTimeouts: 3 })], { total: 50 })));
+      });
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      fireEvent.click(screen.getByTestId('wake-allow-dev-1'));
+      fireEvent.click(screen.getByTestId('wake-page-next'));
+      await screen.findByText('host-two');
+      await act(async () => { allowed(ok({})); });
+      expect(screen.getByText('host-two')).toBeTruthy();
+      expect(String(m.fetch.mock.calls.at(-1)![0])).toContain('page=2');
+    });
+
+    it('an older answer never replaces a newer one', async () => {
+      load(page([row()], { counts: { ready: 1, blocked: 1 } }));
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      let late!: (r: unknown) => void;
+      m.fetch.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+      fireEvent.click(screen.getByTestId('wake-chip-blocked'));
+      load(page([row({ hostname: 'host-all' })]));
+      fireEvent.click(screen.getByTestId('wake-chip-all'));
+      await screen.findByText('host-all');
+      await act(async () => { late(ok(page([row({ hostname: 'host-late' })]))); });
+      expect(screen.queryByText('host-late')).toBeNull();
+      expect(screen.getByText('host-all')).toBeTruthy();
+    });
   });
 
   // Observe-first amendment §2: "Observing (vendor)" with interface and code.

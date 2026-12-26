@@ -8,7 +8,7 @@ import {
   type CreateAiAgentInput,
   type UpdateAiAgentInput,
 } from '@breeze/shared';
-import { db } from '../../db';
+import { db, withDbTransactionIfHeld } from '../../db';
 import { aiAgents, type AiAgentRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { createAuditLog } from '../auditService';
@@ -769,12 +769,9 @@ export async function createAgent(
   const modelBinding = await bindPolicyOffering(owner, input.offeringId ?? null, auth);
 
   // Pre-check the partial unique indexes on (partner_id, kind) and (org_id,
-  // kind) WHERE disabled_at IS NULL. Letting the insert trip 23505 is not an
-  // option here: the whole request runs inside one withDbAccessContext
-  // transaction, so an in-statement error poisons it and the COMMIT 500s
-  // (same reason routes/discovery.ts pre-checks its provenance key). This is
-  // advisory, not the boundary — the indexes still settle a concurrent race,
-  // which then surfaces as a 500 rather than a wrong row.
+  // kind) WHERE disabled_at IS NULL. This is advisory, not the boundary: the
+  // indexes settle a concurrent race, and the insert below runs in a savepoint
+  // so the caller can answer that as the same conflict.
   const [conflict] = await db
     .select({ id: aiAgents.id })
     .from(aiAgents)
@@ -788,7 +785,7 @@ export async function createAgent(
     .limit(1);
   if (conflict) throw new AgentKindConflictError(input.kind);
 
-  const [row] = await db
+  const [row] = await withDbTransactionIfHeld(() => db
     .insert(aiAgents)
     .values({
       orgId: owner.orgId,
@@ -801,7 +798,7 @@ export async function createAgent(
       lastUpdatedBy: auth.user.id,
       updatedAt: new Date(),
     })
-    .returning();
+    .returning());
   if (!row) throw new AgentInvariantError('Agent not created');
 
   // Seed before the audit: this whole request is one withDbAccessContext

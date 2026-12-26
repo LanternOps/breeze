@@ -2089,6 +2089,17 @@ describe('assembly consumers — currency override + blocked-by-currency groups 
     expect(deleteMock).toHaveBeenCalledTimes(1);
   });
 
+  it('(h2) a rate-less entry answers its day and technician when they are known, and nothing else', () => {
+    expect(svc.summarizeMissingRate([
+      { ...gap('te-known'), day: '2026-06-03', technicianId: 'u-tech' },
+      gap('te-unknown')
+    ])).toEqual([
+      { timeEntryId: 'te-known', ticketId: 'tk1', description: 'Work', hours: '1.50', day: '2026-06-03', technicianId: 'u-tech' },
+      { timeEntryId: 'te-unknown', ticketId: 'tk1', description: 'Work', hours: '1.50' }
+    ]);
+    expect(svc.summarizeMissingRate([gap('te-unknown')])[0]).not.toHaveProperty('day');
+  });
+
   it('(i) org: rate-less time alongside an included row → response.missingRate lists it and it is never materialized', async () => {
     queueResult([{ timezone: 'UTC' }]);        // partner timezone (#8603)
     queueResult([{ currencyCode: 'USD' }]);

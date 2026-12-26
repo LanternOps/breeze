@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
 import { refreshTokenFamilies, ssoProviders, userSsoIdentities } from '../db/schema';
 import { moveOrgResourceDigest } from '../services/mfaStepUpGrant';
+import { openServerSealedGrant, sealServerSealedGrant } from '../services/serverSealedGrant';
 import { buildAuthorizationUrl, exchangeCodeForTokens, verifyIdTokenSignature } from '../services/sso';
 
 const mocks = vi.hoisted(() => ({
@@ -172,6 +173,12 @@ function callback(attempt: Awaited<ReturnType<typeof ceremony>>, extra = '', coo
   return app.request(`/sso/callback/${id.provider}?state=${encodeURIComponent(attempt.state)}&code=code${extra}`,
     { headers: { Cookie: cookie } });
 }
+/** The attempt inside a stored value, which must be one the API sealed for that key. */
+function read(raw: string, key: string): Record<string, any> {
+  const opened = openServerSealedGrant('sso-device-move-attempt', key, raw);
+  if (!opened.ok) throw new Error(`not a sealed attempt: ${opened.reason}`);
+  return opened.claims;
+}
 const poll = (requestId: string) => app.request(`/sso/step-up/device-move/result/${requestId}`);
 
 // Explicit opt-in only: normal unit runs never create a Redis connection.
@@ -220,7 +227,7 @@ describe.runIf(process.env.BREEZE_DEVICE_MOVE_REAL_REDIS === '1')('device-move r
     const ttl = await redis.ttl(key);
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(300);
-    expect(JSON.parse((await redis.get(key))!).result).toEqual({ status: 'complete', stepUpGrantId: 'grant' });
+    expect(read((await redis.get(key))!, key).result).toEqual({ status: 'complete', stepUpGrantId: 'grant' });
   });
 
   it('prevents a wrong session burning a result and hands a grant to exactly one concurrent rightful poll', async () => {
@@ -545,11 +552,31 @@ describe('device-move OIDC step-up', () => {
     expect(exchangeCodeForTokens).not.toHaveBeenCalled();
   });
 
+  it('reads a stored attempt it did not seal as expired, whatever it says', async () => {
+    const attempt = await ceremony();
+    const key = `sso:device-move:result:${attempt.requestId}`;
+    const own = read(mocks.store.get(key)!, key);
+    const complete = { ...own, result: { status: 'complete', stepUpGrantId: 'other-grant' } };
+    const other = `sso:device-move:result:${'f'.repeat(64)}`;
+    for (const value of [
+      JSON.stringify(complete),
+      // Sealed by the API, for another attempt.
+      sealServerSealedGrant('sso-device-move-attempt', other, complete, { ttlSeconds: 300 }),
+    ]) {
+      mocks.store.set(key, value);
+      const polled = await poll(attempt.requestId);
+      expect(polled.status).toBe(410);
+      expect(JSON.stringify(await polled.json())).not.toContain('other-grant');
+      expect((await callback(attempt)).status).toBe(410);
+    }
+    expect(exchangeCodeForTokens).not.toHaveBeenCalled();
+  });
+
   it('expires attempts absolutely, prevents replay, and fails closed on Redis/throttle failures', async () => {
     const attempt = await ceremony();
     const key = `sso:device-move:result:${attempt.requestId}`;
-    const value = JSON.parse(mocks.store.get(key)!);
-    mocks.store.set(key, JSON.stringify({ ...value, expiresAt: Date.now() - 1 }));
+    mocks.store.set(key, sealServerSealedGrant('sso-device-move-attempt', key,
+      { ...read(mocks.store.get(key)!, key), expiresAt: Date.now() - 1 }, { ttlSeconds: 300 }));
     expect((await callback(attempt)).status).toBe(410);
     expect((await poll(attempt.requestId)).status).toBe(410);
     mocks.redisAvailable = false;

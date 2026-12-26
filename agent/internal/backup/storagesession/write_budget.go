@@ -37,6 +37,7 @@ type headBody struct {
 type seedCharge struct{ calls, objects int64 }
 
 type seedBudget struct {
+	autoSlice                          bool
 	observed                           seedCharge
 	mu                                 sync.Mutex
 	enabled, publishing, separateHeads bool
@@ -49,6 +50,16 @@ type seedBudget struct {
 // storage. Never spend more than the API's write session ceilings, even if
 // the optional envelope limits are absent or higher.
 func (p *WriteProvider) EnableSeedBudget(lowWaterFraction float64) error {
+	return p.enableSeedBudget(lowWaterFraction, false)
+}
+
+// EnableAutoSliceBudget keeps ordinary lookahead. Some files in a plan
+// may already have paid for their URLs when the last grant was issued.
+func (p *WriteProvider) EnableAutoSliceBudget(lowWaterFraction float64) error {
+	return p.enableSeedBudget(lowWaterFraction, true)
+}
+
+func (p *WriteProvider) enableSeedBudget(lowWaterFraction float64, auto bool) error {
 	limits := struct {
 		Calls   int64 `json:"maxCalls"`
 		Objects int64 `json:"maxResolvedObjects"`
@@ -65,7 +76,7 @@ func (p *WriteProvider) EnableSeedBudget(lowWaterFraction float64) error {
 	b.maxObjects = min(maxWriteObjects, limits.Objects)
 	b.reserveCalls = int64(math.Ceil(float64(b.maxCalls) * lowWaterFraction))
 	b.reserveObjects = int64(math.Ceil(float64(b.maxObjects) * lowWaterFraction))
-	b.enabled, b.publishing = true, false
+	b.enabled, b.publishing, b.autoSlice = true, false, auto
 	return nil
 }
 
@@ -209,4 +220,16 @@ func (p *WriteProvider) SeparateHeadBudget() bool {
 	p.budget.mu.Lock()
 	defer p.budget.mu.Unlock()
 	return p.budget.separateHeads || (!p.budget.enabled && p.desc.Limits == nil)
+}
+
+// Leave the requested key in the batch even at zero. The request charge
+// checks the current allowance again under lock before sending anything.
+func (p *WriteProvider) resolveLimit() int {
+	b := &p.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.enabled || !b.autoSlice || b.publishing {
+		return p.desc.MaxBatch
+	}
+	return min(p.desc.MaxBatch, int(max(1, b.maxObjects-b.reserveObjects-b.objects)))
 }

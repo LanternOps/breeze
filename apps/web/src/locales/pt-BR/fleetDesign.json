@@ -61,7 +61,8 @@
         "actPrerequisitesNotMet": "O agente designer precisa de um destinatário antes de poder ser executado. Adicione um em Configurações → Agentes de IA.",
         "invalidRecipients": "Não foi possível definir sua conta como destinatário do designer. Adicione um em Configurações → Agentes de IA."
       }
-    }
+    },
+    "evidenceTruncated": "As evidências foram cortadas — este projeto não viu a frota inteira."
   },
   "sections": {
     "found": "O que foi encontrado",
@@ -78,7 +79,10 @@
     "applied": "Aplicado",
     "findingCount": "{{title}} — {{count}} dispositivos",
     "functionMeta": "{{count}} dispositivos · {{pct}}% de confiança",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Função incerta: {{role}}",
+    "unreachableCount_one": "Não foi possível alcançar {{count}} dispositivo",
+    "unreachableCount_other": "Não foi possível alcançar {{count}} dispositivos"
   },
   "automation": {
     "showContent": "Mostrar conteúdo do script"

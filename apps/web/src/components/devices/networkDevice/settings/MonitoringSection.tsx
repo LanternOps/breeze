@@ -10,6 +10,7 @@ import { asList } from '@/lib/asList';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
+import { assetNameWithAddress } from '../assetNameWithAddress';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { SnmpConfigForm, type SnmpDraft, type SnmpTemplateOption } from './SnmpConfigForm';
 import { useNetworkAssetMutations, type SnmpUpsertInput, type TemplateSuggestion } from './useNetworkAssetMutations';
@@ -58,7 +59,7 @@ function draftFrom(snmp?: SnmpDevice | null): SnmpDraft {
 const buttonClass = 'rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 const collectionStates = new Set(['ok', 'failing', 'no_template', 'no_agent', 'asset_moved', 'never_polled', 'paused', 'warning', 'offline', 'unknown']);
 
-export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
+export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   asset: DiscoveredAsset;
   assetId: string;
   onSaved: () => void | boolean | Promise<void | boolean>;
@@ -308,7 +309,7 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
       </div>
       <ConfirmDialog open={disableOpen} onClose={() => { if (!saving) setDisableOpen(false); }} isLoading={saving}
         title={t('networkDeviceDetailPage.settings.monitoring.disableTitle')}
-        message={t('networkDeviceDetailPage.settings.monitoring.disableMessage')}
+        message={t('networkDeviceDetailPage.settings.monitoring.disableMessage', { asset: assetNameWithAddress({ name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip }) })}
         confirmTestId="network-settings-monitoring-disable-confirm"
         onConfirm={() => void perform(async () => {
           await disableMonitoring(assetId);

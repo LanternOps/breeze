@@ -1,10 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Dialog } from '../shared/Dialog';
+import type { AccessOption } from './AccessPicker';
 import OrgAccessFields from './OrgAccessFields';
+import SiteAccessFields from './SiteAccessFields';
 
 const createInviteSchema = (t: (key: string) => string) => z
   .object({
@@ -12,7 +15,9 @@ const createInviteSchema = (t: (key: string) => string) => z
     name: z.string().min(1, t('userInviteForm.validation.nameRequired')).max(255),
     roleId: z.string().min(1, t('userInviteForm.validation.roleRequired')),
     orgAccess: z.enum(['all', 'selected', 'none']).optional(),
-    orgIds: z.string().optional()
+    orgIds: z.string().optional(),
+    siteAccess: z.enum(['all', 'selected']).optional(),
+    siteIds: z.array(z.string()).optional()
   })
   .superRefine((data, ctx) => {
     if (data.orgAccess === 'selected' && !data.orgIds?.trim()) {
@@ -22,9 +27,16 @@ const createInviteSchema = (t: (key: string) => string) => z
         message: t('userInviteForm.validation.orgRequired')
       });
     }
+    if (data.siteAccess === 'selected' && !data.siteIds?.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['siteIds'],
+        message: t('userInviteForm.validation.siteRequired')
+      });
+    }
   });
 
-type InviteFormValues = z.infer<ReturnType<typeof createInviteSchema>>;
+export type InviteFormValues = z.infer<ReturnType<typeof createInviteSchema>>;
 
 export type RoleOption = {
   id: string;
@@ -32,23 +44,27 @@ export type RoleOption = {
   scope: string;
 };
 
-type OrgOption = {
-  id: string;
-  name: string;
-};
-
 type UserInviteFormProps = {
   isOpen?: boolean;
   roles?: RoleOption[];
-  organizations?: OrgOption[];
+  organizations?: AccessOption[];
   onSubmit?: (values: InviteFormValues) => void | Promise<void>;
   onCancel?: () => void;
   errorMessage?: string;
+  /** What the viewer can do about `errorMessage`, shown with it. */
+  errorAction?: ReactNode;
   submitLabel?: string;
   loading?: boolean;
   title?: string;
   description?: string;
   showOrgAccess?: boolean;
+  /** Organization members only: they can be limited to some of the organization's sites. */
+  showSiteAccess?: boolean;
+  /** Null while the sites are not known. */
+  sites?: AccessOption[] | null;
+  /** The sites could not be loaded; `onRetrySites` reads them again. */
+  sitesFailed?: boolean;
+  onRetrySites?: () => void;
 };
 
 export default function UserInviteForm({
@@ -58,11 +74,16 @@ export default function UserInviteForm({
   onSubmit,
   onCancel,
   errorMessage,
+  errorAction,
   submitLabel,
   loading,
   title,
   description,
-  showOrgAccess = false
+  showOrgAccess = false,
+  showSiteAccess = false,
+  sites = null,
+  sitesFailed = false,
+  onRetrySites
 }: UserInviteFormProps) {
   const { t } = useTranslation('settings');
   const inviteSchema = useMemo(() => createInviteSchema(t), [t]);
@@ -82,7 +103,9 @@ export default function UserInviteForm({
       // deliberate step; the schema's roleRequired message blocks submit (#10074).
       roleId: '',
       orgAccess: 'all',
-      orgIds: ''
+      orgIds: '',
+      siteAccess: 'all',
+      siteIds: []
     }
   });
 
@@ -92,6 +115,8 @@ export default function UserInviteForm({
   const resolvedSubmitLabel = submitLabel ?? t('userInviteForm.actions.sendInvite');
   const orgAccessValue = watch('orgAccess');
   const orgIdsValue = watch('orgIds');
+  const siteAccessValue = watch('siteAccess');
+  const siteIdsValue = watch('siteIds');
   const showOrgSettings = showOrgAccess && orgAccessValue !== undefined;
 
   const selectedOrgIds = useMemo(
@@ -99,15 +124,19 @@ export default function UserInviteForm({
     [orgIdsValue]
   );
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
-    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-background/80 px-4 py-8">
-      <div className="m-auto w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
+    <Dialog
+      open={isOpen}
+      onClose={() => onCancel?.()}
+      title={resolvedTitle}
+      labelledBy="invite-title"
+      alignTop
+      dismissOnBackdrop={false}
+      className="my-auto p-6"
+    >
+      <div data-testid="invite-user-modal">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{resolvedTitle}</h2>
+          <h2 id="invite-title" className="text-lg font-semibold">{resolvedTitle}</h2>
           <p className="text-sm text-muted-foreground">{resolvedDescription}</p>
         </div>
 
@@ -124,6 +153,7 @@ export default function UserInviteForm({
               </label>
               <input
                 id="invite-name"
+                data-testid="invite-name-input"
                 type="text"
                 autoComplete="name"
                 placeholder={t('userInviteForm.placeholders.name')}
@@ -141,6 +171,7 @@ export default function UserInviteForm({
               </label>
               <input
                 id="invite-email"
+                data-testid="invite-email-input"
                 type="email"
                 autoComplete="email"
                 placeholder={t('userInviteForm.placeholders.email')}
@@ -193,15 +224,37 @@ export default function UserInviteForm({
             />
           )}
 
+          {showSiteAccess && (
+            <SiteAccessFields
+              idPrefix="invite"
+              siteAccess={siteAccessValue ?? 'all'}
+              siteIds={siteIdsValue ?? []}
+              sites={sites}
+              failed={sitesFailed}
+              onRetry={onRetrySites}
+              onChange={(access, ids) => {
+                if (access !== siteAccessValue) {
+                  setValue('siteAccess', access);
+                }
+                if (ids !== siteIdsValue) {
+                  setValue('siteIds', ids, { shouldValidate: true });
+                }
+              }}
+              siteIdsError={errors.siteIds?.message}
+            />
+          )}
+
           {errorMessage && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div role="alert" data-testid="invite-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {errorMessage}
+              {errorAction}
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
+              data-testid="invite-cancel"
               onClick={() => onCancel?.()}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
@@ -209,6 +262,7 @@ export default function UserInviteForm({
             </button>
             <button
               type="submit"
+              data-testid="invite-submit"
               disabled={isLoading}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -217,6 +271,6 @@ export default function UserInviteForm({
           </div>
         </form>
       </div>
-    </div>
+    </Dialog>
   );
 }

@@ -1,8 +1,9 @@
+import { isPrivateCheckpoint } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, not } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs,
@@ -508,7 +509,13 @@ export async function enforcePublicRateLimit(
   const key = unresolved ? `bmr:${action}:unresolved` : `bmr:${action}:${rateLimitIpKey(ip)}`;
   const multiplier = action === 'exchange' ? BMR_UNRESOLVED_EXCHANGE_MULTIPLIER : BMR_UNRESOLVED_IP_LIMIT_MULTIPLIER;
   const effectiveLimit = unresolved ? limit * multiplier : limit;
-  const rateCheck = await rateLimiter(getRedis(), key, effectiveLimit, 60);
+  // The recovery helper waits out a refused `complete` and sends it again, and
+  // after a disaster many machines recover behind one address. A refused report
+  // gives its slot back, so they are slowed to the limit, not locked out by
+  // their own retries.
+  const rateCheck = action === 'complete'
+    ? await rateLimiter(getRedis(), key, effectiveLimit, 60, 1, { refundOnReject: true })
+    : await rateLimiter(getRedis(), key, effectiveLimit, 60);
   if (rateCheck.allowed) return null;
 
   const retryAfter = Math.max(1, Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000));
@@ -628,6 +635,7 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
@@ -642,11 +650,22 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
     await expireTokenArtifacts(orgId);
 
+    // Reads backup_snapshots, so both queries below join it.
+    const listed = and(
+      eq(recoveryTokens.orgId, orgId),
+      not(isPrivateCheckpoint()),
+      query.status ? eq(recoveryTokens.status, query.status) : undefined,
+      query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
+      query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
+      allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
+      allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
+    );
     const rows = await db
       .select({
         id: recoveryTokens.id,
@@ -663,20 +682,17 @@ bmrRoutes.get(
         deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
       .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
-      .where(
-        and(
-          eq(recoveryTokens.orgId, orgId),
-          query.status ? eq(recoveryTokens.status, query.status) : undefined,
-          query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
-          query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
-          allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
-          allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
-        )
-      )
+      .where(listed)
       .orderBy(desc(recoveryTokens.createdAt), desc(recoveryTokens.id))
       .limit(query.limit)
       .offset(query.offset);
+    const [counted] = await db
+      .select({ total: count() })
+      .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
+      .where(listed);
 
     return c.json({
       data: rows.map(toTokenSummary),
@@ -684,6 +700,7 @@ bmrRoutes.get(
         limit: query.limit,
         offset: query.offset,
         count: rows.length,
+        total: Number(counted?.total ?? rows.length),
       },
     });
   }

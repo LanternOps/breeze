@@ -121,35 +121,15 @@
       "pt-BR": "Permissão necessária",
       "tr-TR": "İzin gerekli"
     },
-    "tcc.bodyFullDiskAccess": {
-      "en": "The Breeze agent needs Full Disk Access to work properly. Turn it on in System Settings › Privacy & Security › Full Disk Access. macOS asks separately for Screen Recording and Accessibility.",
-      "de-DE": "Der Breeze-Agent benötigt Festplattenvollzugriff, um richtig zu funktionieren. Aktivieren Sie ihn unter Systemeinstellungen › Datenschutz & Sicherheit › Festplattenvollzugriff. Nach Bildschirmaufnahme und Bedienungshilfen fragt macOS separat.",
-      "es-419": "El agente de Breeze necesita Acceso total al disco para funcionar correctamente. Actívelo en Configuración del Sistema › Privacidad y seguridad › Acceso total al disco. macOS solicita por separado Grabación de pantalla y Accesibilidad.",
-      "fr-FR": "L'agent Breeze a besoin de l'accès complet au disque pour fonctionner correctement. Activez-le dans Réglages Système › Confidentialité et sécurité › Accès complet au disque. macOS demande séparément l'enregistrement de l'écran et l'accessibilité.",
-      "fr-CA": "L'agent Breeze a besoin de l'accès complet au disque pour fonctionner correctement. Activez-le dans Réglages Système › Confidentialité et sécurité › Accès complet au disque. macOS demande séparément l'enregistrement de l'écran et l'accessibilité.",
-      "it-IT": "L'agente Breeze ha bisogno di Accesso completo al disco per funzionare correttamente. Attivalo in Impostazioni di Sistema › Privacy e sicurezza › Accesso completo al disco. macOS chiede separatamente Registrazione schermo e Accessibilità.",
-      "pt-BR": "O agente Breeze precisa de Acesso Total ao Disco para funcionar corretamente. Ative-o em Ajustes do Sistema › Privacidade e Segurança › Acesso Total ao Disco. O macOS solicita separadamente Gravação de Tela e Acessibilidade.",
-      "tr-TR": "Breeze ajanının düzgün çalışması için Tam Disk Erişimi gerekir. Bunu Sistem Ayarları › Gizlilik ve Güvenlik › Tam Disk Erişimi bölümünden açın. macOS, Ekran Kaydı ve Erişilebilirlik için ayrıca izin ister."
-    },
-    "tcc.bodyOthers": {
-      "en": "The Breeze agent needs Screen Recording and Accessibility. If you dismissed the macOS prompts, turn them on in System Settings › Privacy & Security.",
-      "de-DE": "Der Breeze-Agent benötigt Bildschirmaufnahme und Bedienungshilfen. Falls Sie die macOS-Abfragen geschlossen haben, aktivieren Sie sie unter Systemeinstellungen › Datenschutz & Sicherheit.",
-      "es-419": "El agente de Breeze necesita Grabación de pantalla y Accesibilidad. Si cerró las solicitudes de macOS, actívelos en Configuración del Sistema › Privacidad y seguridad.",
-      "fr-FR": "L'agent Breeze a besoin de l'enregistrement de l'écran et de l'accessibilité. Si vous avez fermé les demandes de macOS, activez-les dans Réglages Système › Confidentialité et sécurité.",
-      "fr-CA": "L'agent Breeze a besoin de l'enregistrement de l'écran et de l'accessibilité. Si vous avez fermé les demandes de macOS, activez-les dans Réglages Système › Confidentialité et sécurité.",
-      "it-IT": "L'agente Breeze ha bisogno di Registrazione schermo e Accessibilità. Se hai chiuso le richieste di macOS, attivale in Impostazioni di Sistema › Privacy e sicurezza.",
-      "pt-BR": "O agente Breeze precisa de Gravação de Tela e Acessibilidade. Se você fechou as solicitações do macOS, ative-as em Ajustes do Sistema › Privacidade e Segurança.",
-      "tr-TR": "Breeze ajanının Ekran Kaydı ve Erişilebilirlik izinlerine ihtiyacı var. macOS isteklerini kapattıysanız bunları Sistem Ayarları › Gizlilik ve Güvenlik bölümünden açın."
-    },
-    "tcc.missingLabel": {
-      "en": "Missing permissions",
-      "de-DE": "Fehlende Berechtigungen",
-      "es-419": "Permisos faltantes",
-      "fr-FR": "Autorisations manquantes",
-      "fr-CA": "Autorisations manquantes",
-      "it-IT": "Autorizzazioni mancanti",
-      "pt-BR": "Permissões ausentes",
-      "tr-TR": "Eksik izinler"
+    "tcc.body": {
+      "en": "Breeze is missing the permissions listed here. Turn on each one for the programs named next to it, in System Settings › Privacy & Security.",
+      "de-DE": "Breeze fehlen die hier aufgeführten Berechtigungen. Aktivieren Sie jede davon für die daneben genannten Programme unter Systemeinstellungen › Datenschutz & Sicherheit.",
+      "es-419": "A Breeze le faltan los permisos que se indican aquí. Active cada uno para los programas indicados al lado, en Configuración del Sistema › Privacidad y seguridad.",
+      "fr-FR": "Il manque à Breeze les autorisations indiquées ici. Activez chacune d'elles pour les programmes indiqués à côté, dans Réglages Système › Confidentialité et sécurité.",
+      "fr-CA": "Il manque à Breeze les autorisations indiquées ici. Activez chacune d'elles pour les programmes indiqués à côté, dans Réglages Système › Confidentialité et sécurité.",
+      "it-IT": "A Breeze mancano le autorizzazioni elencate qui. Attiva ciascuna per i programmi indicati accanto, in Impostazioni di Sistema › Privacy e sicurezza.",
+      "pt-BR": "Faltam ao Breeze as permissões listadas aqui. Ative cada uma para os programas indicados ao lado, em Ajustes do Sistema › Privacidade e Segurança.",
+      "tr-TR": "Breeze için burada listelenen izinler eksik. Her birini, yanında adı geçen programlar için Sistem Ayarları › Gizlilik ve Güvenlik bölümünden açın."
     },
     "tcc.permission.fullDiskAccess": {
       "en": "Full Disk Access",

@@ -69,6 +69,16 @@ export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string 
 }
 
 /**
+ * One order for everyone who closes installs of several patch jobs: each close
+ * locks its job's row until the transaction ends, so two devices with the same
+ * jobs queued in different order would wait for each other.
+ */
+function byPatchJob(a: DeviceCommandCancelSubject, b: DeviceCommandCancelSubject): number {
+  const job = ({ payload }: DeviceCommandCancelSubject) => (typeof payload?.patchJobId === 'string' ? payload.patchJobId : '');
+  return job(a) < job(b) ? -1 : job(a) > job(b) ? 1 : 0;
+}
+
+/**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
  * paths (org move, decommission), which cancel every pending row for a device
  * in one UPDATE. Takes the caller's transaction so the owning records are
@@ -79,7 +89,7 @@ export async function propagateCancelledDeviceCommands(
   completedAt: Date,
   executor: DbExecutor = db,
 ): Promise<void> {
-  for (const row of rows) {
+  for (const row of [...rows].sort(byPatchJob)) {
     await propagateCancelledDeviceCommand({
       commandId: row.id,
       type: row.type,
@@ -207,6 +217,24 @@ export async function cancelDeviceCommands(params: {
     }
   }
   return subjects;
+}
+
+/**
+ * A claim delivers a command without a part of it (`CommandRevalidationNarrowed`
+ * in commandClaimEligibility.ts): record that part on the rows that waited for
+ * it, in the claim's transaction. Only `install_patches` has such rows. Imported
+ * on use for the reason given at its cancel branch below, and not caught either.
+ */
+export async function propagateNarrowedDeviceCommand(params: {
+  type: string;
+  deviceId: string;
+  payload: Readonly<Record<string, unknown>>;
+  completedAt: Date;
+  executor: DbExecutor;
+}): Promise<void> {
+  if (params.type !== 'install_patches') return;
+  const { recordPatchesLeftOutByDecision } = await import('./patchJobFinalizer');
+  await recordPatchesLeftOutByDecision(params);
 }
 
 export async function propagateCancelledDeviceCommand(params: {

@@ -38,7 +38,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/monitorScriptWorker.ts': { guards: 2, reason: 'partner-wide script monitor org and device fan-out' },
   'jobs/automationWorker.ts': { guards: 2, reason: 'automation assignment devices and event triggers' },
   'jobs/backupSeedMonitor.ts': { guards: 1, reason: 'open series sweep for continuation and stall detection' },
-  'services/backupSeedContinuation.ts': { guards: 1, reason: 'selection eligibility rechecked under lock before a seed slice starts' },
+  'services/backupSeedContinuation.ts': { guards: 2, reason: 'selection eligibility rechecked under lock before a seed slice starts, and read without it for the "Run all" preview' },
   'jobs/backupWorker.ts': { guards: 3, reason: 'scheduled backup org enumeration and dispatch' },
   'jobs/backupCatchUp.ts': { guards: 1, reason: 'per-tick sweep of connected devices with a backup waiting for them (#11013)' },
   'jobs/cisJobs.ts': { guards: 1, reason: 'scheduled CIS scan targets' },
@@ -137,5 +137,6 @@ export const SEED_EXEMPT_MODULES = {
   'services/backupStartup.ts': 'agent startup checks the authenticated install for previously dispatched work on its own device',
   'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
   'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
+  'services/backupAutoSlice.ts': 'publication checks the one device already bound to the backup result and selects no work targets',
   'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',
 };

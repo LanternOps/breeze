@@ -48,32 +48,45 @@ describe('isOwnFleetTrigger (#14133)', () => {
   });
 });
 
+const counts = (damaged: number, failed: number, attempted: number, damagedOrgs = damaged ? ['org-1'] : [], failedOrgs = failed ? ['org-1'] : []) =>
+  ({ damaged, failed, attempted, damagedOrgs, failedOrgs });
+
 describe('decideOwnFleetHold (#14133)', () => {
   const failure = outcome({ outcome: 'unchanged', failureClass: 'installer_failed' });
 
   it('one damaged device holds for 7 days, two or more for 30', () => {
-    expect(decideOwnFleetHold(outcome(), { damaged: 1, failed: 0, attempted: 1 }, NOW)).toEqual({
-      reasonCode: 'removes_app', expiresAt: new Date(NOW.getTime() + OWN_FLEET_HOLD.oneDeviceDays * DAY), damagedDevices: 1, failedDevices: 0,
+    expect(decideOwnFleetHold(outcome(), 'org-1', counts(1, 0, 1), NOW)).toEqual({
+      reasonCode: 'removes_app', expiresAt: new Date(NOW.getTime() + OWN_FLEET_HOLD.oneDeviceDays * DAY), damagedDevices: 1, failedDevices: 0, limitedToOrgId: 'org-1', movedDevice: false,
     });
-    expect(decideOwnFleetHold(outcome(), { damaged: 2, failed: 0, attempted: 2 }, NOW)?.expiresAt)
+    expect(decideOwnFleetHold(outcome(), 'org-1', counts(2, 0, 2), NOW)?.expiresAt)
       .toEqual(new Date(NOW.getTime() + OWN_FLEET_HOLD.manyDevicesDays * DAY));
   });
 
   it('failures hold at 5 devices and half the attempts, not below either', () => {
-    expect(decideOwnFleetHold(failure, { damaged: 0, failed: 4, attempted: 4 }, NOW)).toBeNull();
-    expect(decideOwnFleetHold(failure, { damaged: 0, failed: 5, attempted: 12 }, NOW)).toBeNull();
-    expect(decideOwnFleetHold(failure, { damaged: 0, failed: 5, attempted: 10 }, NOW)).toMatchObject({
+    expect(decideOwnFleetHold(failure, 'org-1', counts(0, 4, 4), NOW)).toBeNull();
+    expect(decideOwnFleetHold(failure, 'org-1', counts(0, 5, 12), NOW)).toBeNull();
+    expect(decideOwnFleetHold(failure, 'org-1', counts(0, 5, 10), NOW)).toMatchObject({
       reasonCode: 'fails_to_install', expiresAt: new Date(NOW.getTime() + OWN_FLEET_HOLD.failureHoldDays * DAY), failedDevices: 5,
     });
   });
 
+  it('applies to one org while its devices are the only evidence, however many, and to all from the second org on', () => {
+    expect(decideOwnFleetHold(outcome(), 'org-1', counts(9, 0, 9), NOW)?.limitedToOrgId).toBe('org-1');
+    expect(decideOwnFleetHold(outcome(), 'org-1', counts(2, 0, 2, ['org-1', 'org-2']), NOW)?.limitedToOrgId).toBeNull();
+    // One device that moved is not two reports: it speaks for the org it is in.
+    expect(decideOwnFleetHold(outcome(), 'org-2', counts(1, 0, 1, ['org-1', 'org-2']), NOW)).toMatchObject({ limitedToOrgId: 'org-2', movedDevice: true });
+    // Each rule looks at its own evidence.
+    expect(decideOwnFleetHold(failure, 'org-1', counts(1, 6, 6, ['org-2'], ['org-1']), NOW)?.limitedToOrgId).toBe('org-1');
+    expect(decideOwnFleetHold(failure, 'org-1', counts(0, 6, 6, [], ['org-1', 'org-2']), NOW)?.limitedToOrgId).toBeNull();
+  });
+
   it('removes_app wins when both apply', () => {
     const both = outcome({ failureClass: 'installer_failed' });
-    expect(decideOwnFleetHold(both, { damaged: 1, failed: 6, attempted: 6 }, NOW)?.reasonCode).toBe('removes_app');
+    expect(decideOwnFleetHold(both, 'org-1', counts(1, 6, 6), NOW)?.reasonCode).toBe('removes_app');
   });
 
   it('the trigger names the rule: a failure never re-raises removes_app from old damage', () => {
-    expect(decideOwnFleetHold(failure, { damaged: 3, failed: 1, attempted: 4 }, NOW)).toBeNull();
+    expect(decideOwnFleetHold(failure, 'org-1', counts(3, 1, 4), NOW)).toBeNull();
   });
 });
 
@@ -85,28 +98,42 @@ describe('holdFromOwnFleetOutcomes (#14133)', () => {
 
   it('a failing evaluation is reported and never rejects', async () => {
     dbMock.execute.mockRejectedValue(new Error('db down'));
-    await expect(holdFromOwnFleetOutcomes({ orgId: 'org-1', outcomes: [outcome()] })).resolves.toEqual([]);
+    await expect(holdFromOwnFleetOutcomes({ orgId: 'org-1', deviceId: 'device-1', outcomes: [outcome()] })).resolves.toEqual([]);
     expect(captureException).toHaveBeenCalled();
   });
 
   it('nothing that does not trigger reaches the database', async () => {
-    await holdFromOwnFleetOutcomes({ orgId: 'org-1', outcomes: [outcome({ outcome: 'updated' }), outcome({ actedVersion: '../../etc' })] });
+    await holdFromOwnFleetOutcomes({ orgId: 'org-1', deviceId: 'device-1', outcomes: [outcome({ outcome: 'updated' }), outcome({ actedVersion: '../../etc' })] });
     expect(dbMock.execute).not.toHaveBeenCalled();
+  });
+
+  it('past the daily limit of a rule, the reports of that rule alone are not evaluated', async () => {
+    const over = OWN_FLEET_HOLD.maxVersionsPerDevicePerDay + 1;
+    const failure = outcome({ key: { provider: 'winget', packageId: 'Foo.Bar' }, outcome: 'unchanged', failureClass: 'download_failed' });
+    const evaluate = (missing: number, failed: number) => {
+      dbMock.execute.mockReset().mockResolvedValueOnce([{ missing: String(missing), failed: String(failed) }]).mockResolvedValue([]);
+      return holdFromOwnFleetOutcomes({ orgId: 'org-1', deviceId: 'device-1', outcomes: [outcome(), failure] });
+    };
+    expect(await evaluate(over, over)).toEqual([]);
+    expect(await evaluate(1, over)).toHaveLength(1);
+    expect(await evaluate(over, 1)).toHaveLength(1);
+    expect(await evaluate(over - 1, over - 1)).toHaveLength(2);
   });
 
   it('an org with no partner evaluates nothing', async () => {
     dbMock.partnerId = null;
-    expect(await holdFromOwnFleetOutcomes({ orgId: 'org-1', outcomes: [outcome()] })).toEqual([]);
-    expect(dbMock.execute).not.toHaveBeenCalled();
+    dbMock.execute.mockResolvedValueOnce([{ missing: '1', failed: '0' }]);
+    expect(await holdFromOwnFleetOutcomes({ orgId: 'org-1', deviceId: 'device-1', outcomes: [outcome()] })).toEqual([]);
+    expect(dbMock.execute).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('applyOwnFleetHold notifications (#14133)', () => {
   const inserted = {
     id: 'hold-1', source: 'winget', package_id: 'Zoom.Zoom', version: '6.4.1', reason_code: 'removes_app',
-    expires_at: '2027-03-08T00:00:00.000Z', damaged_devices: 1, failed_devices: 0,
+    expires_at: '2027-03-08T00:00:00.000Z', damaged_devices: 1, failed_devices: 0, limited_to_org_id: null as string | null,
   };
-  const input = { partnerId: 'partner-1', key: { provider: 'winget' as const, packageId: 'Zoom.Zoom' }, version: '6.4.1', trigger: outcome(), now: NOW };
+  const input = { partnerId: 'partner-1', orgId: 'org-1', key: { provider: 'winget' as const, packageId: 'Zoom.Zoom' }, version: '6.4.1', trigger: outcome(), now: NOW };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -114,7 +141,7 @@ describe('applyOwnFleetHold notifications (#14133)', () => {
     // advisory lock, evidence counts, existing row, insert
     dbMock.execute
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ damaged: 1, failed: 0, attempted: 1 }])
+      .mockResolvedValueOnce([{ damaged: 1, failed: 0, attempted: 1, damaged_orgs: ['org-1'], failed_orgs: null }])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([inserted]);
   });

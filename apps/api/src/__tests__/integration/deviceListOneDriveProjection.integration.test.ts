@@ -617,7 +617,7 @@ describe('POST /devices/query/targets and /export: the onedrive projection', () 
       query: listQuery({ include, filter: where(REPORTED), sort: { key: 'onedrive.driftCount', dir: 'desc' } }), columns: ['hostname'],
     }, '/query/export');
     expect(file.status).toBe(200);
-    const lines = (await file.text()).trim().split('\n').map((line) => line.replace(/^"|"$/g, ''));
+    const lines = (await file.text()).trim().split('\n').map((line) => line.split(',')[0]!.replace(/^"|"$/g, ''));
     expect(lines).toEqual(['Device', 'odt-two', 'odt-one', 'odt-clean']);
 
     const column = await partner.list({ query: listQuery({ include }), columns: ['hostname', 'onedrive.driftCount'] }, '/query/export');

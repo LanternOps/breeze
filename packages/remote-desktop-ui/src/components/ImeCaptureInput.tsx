@@ -9,9 +9,14 @@
 
 import { forwardRef, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { CompositionCapture } from '../compositionCapture';
+import { useViewerStrings } from '../strings/StringsContext';
 
 interface Props {
   capture: CompositionCapture;
+  /** True while nothing may be typed: a composition begun then is dropped whole. */
+  blocked?: () => boolean;
+  /** Text was typed while `blocked`, and is dropped. */
+  onDropped?: () => void;
   onKeyDown?: (e: ReactKeyboardEvent) => void;
   onKeyUp?: (e: ReactKeyboardEvent) => void;
   onFocus?: () => void;
@@ -19,22 +24,42 @@ interface Props {
 }
 
 export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function ImeCaptureInput(
-  { capture, onKeyDown, onKeyUp, onFocus, onBlur },
+  { capture, blocked, onDropped, onKeyDown, onKeyUp, onFocus, onBlur },
   ref,
 ) {
+  const strings = useViewerStrings();
   const localRef = useRef<HTMLTextAreaElement | null>(null);
+  const onDroppedRef = useRef(onDropped);
+  onDroppedRef.current = onDropped;
 
   useEffect(() => {
     const el = localRef.current;
     if (!el) return;
     const clear = () => { el.value = ''; };
-    const onCompositionStart = () => capture.compositionStart();
+    let dropping = false;
+    const onCompositionStart = () => {
+      dropping = blocked?.() ?? false;
+      if (!dropping) capture.compositionStart();
+    };
     const onCompositionEnd = (e: CompositionEvent) => {
+      if (dropping) {
+        dropping = false;
+        clear();
+        if (e.data) onDroppedRef.current?.();
+        return;
+      }
       capture.compositionEnd(e.data);
       clear();
     };
     const onBeforeInput = (e: Event) => {
       const ie = e as InputEvent;
+      if (dropping || blocked?.()) {
+        if (!ie.isComposing) {
+          e.preventDefault();
+          if (ie.data) onDroppedRef.current?.();
+        }
+        return;
+      }
       if (capture.beforeInput(ie.inputType ?? '', ie.data ?? null, ie.isComposing ?? false).preventDefault) {
         e.preventDefault();
       }
@@ -54,7 +79,7 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
       el.removeEventListener('beforeinput', onBeforeInput);
       el.removeEventListener('input', onInput);
     };
-  }, [capture]);
+  }, [capture, blocked]);
 
   return (
     <textarea
@@ -64,7 +89,7 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
         else if (ref) ref.current = el;
       }}
       data-testid="ime-capture"
-      aria-label="Keyboard input to the remote computer"
+      aria-label={strings.keyboardInputLabel}
       autoComplete="off"
       autoCorrect="off"
       autoCapitalize="off"

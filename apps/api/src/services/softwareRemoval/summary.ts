@@ -30,6 +30,8 @@
  *   one included);
  * - automatic uninstalls count only on devices that report the title (name and
  *   vendor: the command itself names no vendor), the devices the drawer lists.
+ *   Only when some are queued are the held ones read (#14841) and the count
+ *   repeated with them apart.
  */
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
@@ -38,19 +40,25 @@ import {
   type SoftwareRemovalDeviceState,
   type SoftwareRemovalSummary,
 } from '@breeze/shared';
-import { db } from '../../db';
-import { devices, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
+import { db, withDbTransaction } from '../../db';
+import { devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
 import {
   failedAutomaticName,
   failedAutomaticUninstalls,
   isFailedAutomaticUninstall,
+  heldUntil,
+  HELD_DISPLAY_MAX_DEVICES,
+  isHeldDevice,
   isOpenAutomaticUninstall,
   openAutomaticName,
   openAutomaticUninstalls,
+  readHeldDevices,
   SOFTWARE_REMOVAL_RECENT_FAILURE_HOURS,
+  type HeldDevices,
 } from './automatic';
+import type { TypeHoldRow } from '../commandClaimEligibility';
 import type { RemovalTitle } from './scope';
 import { removalTitleRefusal } from './titleRefusal';
 
@@ -109,11 +117,15 @@ export async function summarizeRemovals(params: {
   const runOrg = params.orgId ? eq(softwareRemovalRuns.orgId, params.orgId) : auth.orgCondition(softwareRemovalRuns.orgId);
   const policyOrg = params.orgId ? eq(softwarePolicies.orgId, params.orgId) : auth.orgCondition(softwarePolicies.orgId);
   const noDevices = allowedSiteIds !== null && allowedSiteIds.length === 0;
+  const siteIn = (siteId: SQL): SQL => {
+    if (!allowedSiteIds) return sql`true`;
+    if (allowedSiteIds.length === 0) return sql`false`;
+    return sql`(${siteId} IS NOT NULL AND ${siteId} IN (${sql.join(allowedSiteIds.map((id) => sql`${id}::uuid`), sql`, `)}))`;
+  };
+  const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
+  const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
 
   if (!noDevices) {
-    const siteIn = (siteId: SQL): SQL => allowedSiteIds
-      ? sql`(${siteId} IS NOT NULL AND ${siteId} IN (${sql.join(allowedSiteIds.map((id) => sql`${id}::uuid`), sql`, `)}))`
-      : sql`true`;
     const inSites = siteIn(sql`targets.site_id`);
     const grouped = rows<{
       idx: number;
@@ -187,13 +199,11 @@ export async function summarizeRemovals(params: {
     }
     for (const entry of Object.values(summary)) entry.activeRunIds.sort();
 
-    // One state per device and title: running over queued over failed.
-    const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
-    const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
-    const automatic = rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number }>(await db.execute(sql`
+    // One state per device and title: running over waiting over queued over failed.
+    const readAutomatic = async (held: HeldDevices) => rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number; until?: string | null }>(await db.execute(sql`
       WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
       uninstalls AS (
-        SELECT c.device_id, ${openAutomaticName} AS lname, CASE c.status WHEN 'sent' THEN 3 ELSE 2 END AS rank
+        SELECT c.device_id, ${openAutomaticName} AS lname, CASE WHEN c.status = 'sent' THEN 4 WHEN ${isHeldDevice(sql`c.device_id`, held)} THEN 3 ELSE 2 END AS rank
         FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
         WHERE ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
         UNION ALL
@@ -207,22 +217,51 @@ export async function summarizeRemovals(params: {
         WHERE ${reportsTitle(sql`u.device_id`, sql`titles.lname`, sql`titles.lvendor`)}
         GROUP BY titles.idx, u.device_id
       )
-      SELECT idx, CASE rank WHEN 3 THEN 'running' WHEN 2 THEN 'queued' ELSE 'failed' END AS state, count(*)::int AS n
-      FROM latest GROUP BY idx, rank`));
-    for (const row of automatic) summary[keyOf(row.idx)]!.automatic[row.state] = row.n;
+      SELECT idx, CASE rank WHEN 4 THEN 'running' WHEN 3 THEN 'waiting' WHEN 2 THEN 'queued' ELSE 'failed' END AS state,
+             count(*)::int AS n,
+             CASE WHEN rank = 3 AND count(until) = count(*) AND min(until) = max(until) THEN min(until) END AS until
+      FROM (SELECT latest.*, ${heldUntil(sql`latest.device_id`, held)} AS until FROM latest) devices_of_title
+      GROUP BY idx, rank`));
+    let automatic = await readAutomatic({});
+    if (automatic.some((row) => row.state === 'queued')) {
+      const readHeld = async () => readHeldDevices(rows<TypeHoldRow>(await db.execute(sql`
+        SELECT c.id, c.device_id AS "deviceId", c.type, c.payload, c.created_by AS "createdBy"
+        FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
+        WHERE c.status = 'pending' AND ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
+          AND ${openAutomaticName} IN (${sql.join(titles.map((t) => sql`${t.name.trim().toLowerCase()}`), sql`, `)})
+        ORDER BY c.device_id
+        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`)));
+      let held: HeldDevices = {};
+      try {
+        held = await withDbTransaction(readHeld);
+      } catch (err) {
+        console.error('[softwareRemoval summary] the held automatic uninstalls could not be read; they count as queued', err);
+      }
+      if (Object.keys(held).length > 0) automatic = await readAutomatic(held);
+    }
+    for (const row of automatic) {
+      const entry = summary[keyOf(row.idx)]!;
+      entry.automatic[row.state] = row.n;
+      if (row.state === 'waiting') entry.automaticWaitingUntil = row.until ?? null;
+    }
   }
 
   // Keep removing: the organization's Default Blocklist (the one the inventory
   // writes; never one generated from a config policy) has the title's literal
   // rule with `autoRemove: true`. With every organization in view, any of them.
-  const keep = rows<{ idx: number }>(await db.execute(sql`
-    WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)})
-    SELECT DISTINCT titles.idx
+  // A deactivated list still holds the title, and removes nothing until it is active again.
+  // A list that enforces also says on how many devices it gave up; the counter
+  // is one per device and list, so only devices that report the title count.
+  const keep = rows<{ idx: number; active: boolean; enforced: boolean; gave_up: number }>(await db.execute(sql`
+    WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
+    kept AS (
+    SELECT DISTINCT titles.idx, titles.lname, titles.lvendor,
+           ${softwarePolicies.id} AS policy_id, ${softwarePolicies.isActive} AS active,
+           (${softwarePolicies.isActive} AND ${softwarePolicies.enforceMode}) AS enforced
     FROM titles
     JOIN ${softwarePolicies} ON ${and(
       eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
       eq(softwarePolicies.mode, 'blocklist'),
-      eq(softwarePolicies.isActive, true),
       isNull(softwarePolicies.managedByLinkId),
       policyOrg,
     )}
@@ -234,8 +273,26 @@ export async function summarizeRemovals(params: {
       AND rule -> 'autoRemove' = 'true'::jsonb
       AND lower(rule ->> 'name') = titles.lname
       AND lower(coalesce(rule ->> 'vendor', '')) = coalesce(titles.lvendor, '')
-      AND (strpos(rule ->> 'name', '*') = 0 OR rule -> 'literalName' = 'true'::jsonb)`));
-  for (const row of keep) summary[keyOf(row.idx)]!.keepRemoving = true;
+      AND (strpos(rule ->> 'name', '*') = 0 OR rule -> 'literalName' = 'true'::jsonb)
+    )
+    SELECT kept.idx, bool_or(kept.active) AS active, bool_or(kept.enforced) AS enforced, coalesce(sum(given_up.n), 0)::int AS gave_up
+    FROM kept
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS n
+      FROM ${softwareComplianceStatus} JOIN ${devices} ON ${devices.id} = ${softwareComplianceStatus.deviceId}
+      WHERE ${softwareComplianceStatus.policyId} = kept.policy_id
+        AND ${softwareComplianceStatus.remediationStatus} = 'gave_up'
+        AND ${inScope}
+        AND ${reportsTitle(sql`${devices.id}`, sql`kept.lname`, sql`kept.lvendor`)}
+    ) AS given_up ON kept.enforced
+    GROUP BY kept.idx`));
+  for (const row of keep) {
+    const entry = summary[keyOf(row.idx)]!;
+    entry.keepRemoving = true;
+    entry.keepRemovingInactive = !row.active;
+    entry.keepRemovingEnforced = row.enforced;
+    entry.keepRemovingGaveUp = row.gave_up;
+  }
 
   return summary;
 }

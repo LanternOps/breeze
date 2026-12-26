@@ -12,6 +12,8 @@ import { ScopeBadge } from '../shared/ScopeBadge';
 import { ObjectList } from '../shared/list';
 import type { ListColumn } from '../shared/list/types';
 import { useScriptListActions } from './scriptListActions';
+import { CHIP_TONE } from '../shared/chipTones';
+
 export type { ScriptLanguage, OSType } from '@breeze/shared';
 export type ScriptStatus = 'active' | 'draft' | 'archived';
 type ScriptsT = TFunction<'scripts'>;
@@ -65,15 +67,15 @@ type ScriptListProps = {
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
-  powershell: { label: 'languages.powershell', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: 'PS' },
-  bash: { label: 'languages.bash', color: 'bg-green-500/20 text-green-700 border-green-500/40', icon: '$' },
-  python: { label: 'languages.python', color: 'bg-yellow-500/20 text-yellow-700 border-yellow-500/40', icon: 'Py' },
-  cmd: { label: 'languages.cmd', color: 'bg-gray-500/20 text-gray-700 border-gray-500/40', icon: '>' }
+  powershell: { label: 'languages.powershell', color: CHIP_TONE.neutral, icon: 'PS' },
+  bash: { label: 'languages.bash', color: CHIP_TONE.neutral, icon: '$' },
+  python: { label: 'languages.python', color: CHIP_TONE.neutral, icon: 'Py' },
+  cmd: { label: 'languages.cmd', color: CHIP_TONE.neutral, icon: '>' }
 };
 
 const statusConfig: Record<ScriptStatus, { label: string; color: string }> = {
-  active: { label: 'status.active', color: 'bg-success/15 text-success border-success/30' },
-  draft: { label: 'status.draft', color: 'bg-warning/15 text-warning border-warning/30' },
+  active: { label: 'status.active', color: 'bg-success/15 text-success-ink border-success/30' },
+  draft: { label: 'status.draft', color: 'bg-warning/15 text-warning-ink border-warning/30' },
   archived: { label: 'status.archived', color: 'bg-muted text-muted-foreground border-border' }
 };
 
@@ -291,7 +293,7 @@ export default function ScriptList({
               (s.reviewedAtHead ? (
                 <span
                   data-testid={`script-badge-reviewed-${s.id}`}
-                  className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success"
+                  className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success-ink"
                 >
                   {t('provenance.reviewed')}
                 </span>
@@ -301,7 +303,7 @@ export default function ScriptList({
                 // describes the code.
                 <span
                   data-testid={`script-badge-edited-since-review-${s.id}`}
-                  className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                  className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning-ink"
                 >
                   {t('provenance.editedSinceReview')}
                 </span>

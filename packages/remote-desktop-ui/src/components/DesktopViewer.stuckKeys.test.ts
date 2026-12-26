@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 // the viewer has no React harness. The decisions are unit-tested in
 // lib/inputSafety.test.ts and lib/inputCapabilities.test.ts.
 import source from './DesktopViewer.tsx?raw';
+import { ENGLISH, type ViewerStringKey } from '../strings/types';
 
 function body(name: string): string {
   const start = source.indexOf(`const ${name} = useCallback(`);
@@ -12,9 +13,10 @@ function body(name: string): string {
 }
 
 describe('stuck modifiers (#9595)', () => {
-  it('only forgets the modifiers the agent actually released', () => {
-    const forget = body('forgetModifiersReleasedByKeyPress');
-    expect(forget).toMatch(/modifiersReleasedByKeyPress\(modifiers, inputCapabilitiesRef\.current\.snapshot\(\)\.releasesHeldInput\)/);
+  it('marks only the modifiers the agent may have released, and still owes their key-up (#15001)', () => {
+    const note = body('noteModifiersReleasedByKeyPress');
+    expect(note).not.toContain('pressedKeysRef.current.delete');
+    expect(note).toMatch(/modifiersReleasedByKeyPress\(modifiers, inputCapabilitiesRef\.current\.snapshot\(\)\.releasesHeldInput\)/);
   });
 
   it('"Release stuck keys" asks the agent to release everything, and falls back to the viewer\'s own releases', () => {
@@ -44,7 +46,10 @@ describe('stuck modifiers (#9595)', () => {
     // Every branch tells the operator what was done, and none claims a release
     // the agent has not acknowledged: the request is fire-and-forget.
     expect(release.match(/setInputNotice\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    expect(release).not.toMatch(/setInputNotice\('Released all keys/);
+    expect(release).not.toMatch(/setInputNotice\(['"`]/);
+    for (const [key] of release.matchAll(/(?<=strings\.)\w+/g)) {
+      expect(ENGLISH[key as ViewerStringKey]).not.toMatch(/Released all keys/);
+    }
   });
 
   it('wires the toolbar item and the keyboard shortcut to it', () => {

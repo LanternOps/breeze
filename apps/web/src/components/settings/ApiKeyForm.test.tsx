@@ -267,3 +267,12 @@ describe('ApiKeyForm — MCP tool list mode (#12429)', () => {
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ mcpToolListMode: null });
   });
 });
+
+describe('ApiKeyForm scopes', () => {
+  it('offers only the scopes that open something', () => {
+    render(<ApiKeyForm isOpen isAdmin onSubmit={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByText('AI: Read')).toBeInTheDocument();
+    expect(screen.getByText('Change the custom field values of devices')).toBeInTheDocument();
+    for (const gone of [/^Scripts:/, /^Alerts:/, /^Reports:/, /^Users:/]) expect(screen.queryByText(gone)).toBeNull();
+  });
+});

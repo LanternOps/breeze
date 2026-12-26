@@ -1,7 +1,7 @@
 import { fetchWithAuth } from '../../../stores/auth';
 import { i18n } from '../../../lib/i18n';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '../../shared/list/types';
-import { policyStatusesFromFilter } from './StatusFilter';
+import { isPolicyStatusFilter, policyStatusesFromFilter } from './StatusFilter';
 import {
   SOFTWARE_TITLE_SORT_KEYS,
   type SoftwareTitleQuery,
@@ -29,6 +29,10 @@ function failedToLoad(): string {
 export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): SoftwareTitleSource {
   return {
     kind: 'server',
+    supports: (filter) =>
+      isPolicyStatusFilter(filter)
+        ? { ok: true }
+        : { ok: false, unsupported: [{ path: [], reason: i18n.t('common:filterBar.unreadable.title') }] },
     toServerQuery(state: ListQueryState): SoftwareTitleQuery {
       const sort =
         state.sort && isSortKey(state.sort.key)

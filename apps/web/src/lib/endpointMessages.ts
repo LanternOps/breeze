@@ -5,6 +5,7 @@ import {
   type EndpointMessageSeverity,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { throwIfNotOk } from './httpError';
 import { runAction, type RunActionOptions } from './runAction';
 
 export type MessagingCapability = 'assist_card' | 'native' | 'unsupported';
@@ -165,6 +166,17 @@ export interface EndpointMessageListItem {
   resendOfId: string | null;
   deviceCount: number;
   statusCounts: Partial<Record<EndpointMessageDeliveryStatus, number>>;
+  /** Of the retracted deliveries, those whose device has not confirmed it. */
+  retractOpen: number;
+}
+
+/** What the device answered to a retract; `retracted` alone only says that it was asked. */
+export type EndpointMessageRetractState = 'confirmed' | 'waiting' | 'failed' | 'unknown';
+
+/** Every device let go of the message: none is unconfirmed, and none may still get or show it. */
+export function isRetractComplete(message: Pick<EndpointMessageListItem, 'retractOpen' | 'statusCounts'>): boolean {
+  const { queued = 0, delivered = 0, displayed = 0 } = message.statusCounts;
+  return message.retractOpen + queued + delivered + displayed === 0;
 }
 
 export interface EndpointMessageReceipt {
@@ -187,6 +199,7 @@ export interface EndpointMessageDelivery {
   acknowledgedAt: string | null;
   dismissedAt: string | null;
   retractedAt: string | null;
+  retractState: EndpointMessageRetractState | null;
   receipts: EndpointMessageReceipt[];
 }
 
@@ -205,7 +218,7 @@ export interface EndpointMessageRetractResponse {
   retractedAt: string;
   alreadyRetracted: boolean;
   results: Array<
-    | { deviceId: string; status: 'retracted'; via: 'cancelled' | 'command' | 'expired' }
+    | { deviceId: string; status: 'retracted'; via: 'cancelled' | 'command' | 'expired' | 'not_sent' }
     | { deviceId: string; status: 'failed'; errorCode: string }
   >;
 }
@@ -224,7 +237,7 @@ export async function listEndpointMessages(
   if (params.cursor) qs.set('cursor', params.cursor);
   const query = qs.toString();
   const response = await fetchWithAuth(`/endpoint-messages${query ? `?${query}` : ''}`);
-  if (!response.ok) throw new Error(`list_failed_${response.status}`);
+  throwIfNotOk(response);
   return (await response.json()) as EndpointMessageListPage;
 }
 
@@ -232,7 +245,7 @@ export async function listEndpointMessages(
 export async function getEndpointMessage(id: string): Promise<EndpointMessageDetail | null> {
   const response = await fetchWithAuth(`/endpoint-messages/${encodeURIComponent(id)}`);
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`detail_failed_${response.status}`);
+  throwIfNotOk(response);
   return (await response.json()) as EndpointMessageDetail;
 }
 

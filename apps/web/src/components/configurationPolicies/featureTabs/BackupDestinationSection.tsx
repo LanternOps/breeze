@@ -1,3 +1,4 @@
+import { usePermissions } from "@/lib/permissions";
 import { useFeatureReadOnly } from "./featureEditing";
 import {
   CheckCircle2,
@@ -20,6 +21,13 @@ import {
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { i18n } from "@/lib/i18n";
 import { ToggleRow, FieldError } from "./backupTabPrimitives";
+
+/** The policy may be read-only, and so may be the destinations: they ask for their own permission. */
+function useDestinationsReadOnly(): boolean {
+  const policyReadOnly = useFeatureReadOnly();
+  const { can } = usePermissions();
+  return policyReadOnly || !can("backup", "write");
+}
 
 // ── Shared types ───────────────────────────────────────────────────────────────
 export type BackupProvider = "s3" | "local";
@@ -45,9 +53,34 @@ export type BackupConfig = {
       error: string | null;
     };
   } | null;
+  /** Absent on an older API; null when not tested since the outcome is kept. */
+  lastTest?: {
+    status: "success" | "failed" | "unsupported";
+    reason: string | null;
+    checkedAt: string;
+  } | null;
   createdAt: string;
   updatedAt: string;
 };
+
+const TEST_REASONS = [
+  "host_not_found",
+  "refused",
+  "unreachable",
+  "timeout",
+  "certificate",
+  "access_denied",
+  "bucket_not_found",
+];
+
+/** Why a connection test failed, in words; null when the server names no known reason. */
+export function testReasonText(reason: unknown): string | null {
+  return typeof reason === "string" && TEST_REASONS.includes(reason)
+    ? i18n.t(
+        /* i18n-dynamic */ `policies:configurationPolicies.featureTabs.backupTab.testReason.${reason}`,
+      )
+    : null;
+}
 
 // All state for the create/edit destination sub-form lives in one object so it
 // can never leak into policy-settings state (the s3Prefix bug class, 7db8b7c14).
@@ -168,6 +201,7 @@ export function capabilitySummary(config?: BackupConfig | null): string {
     );
   }
   return (
+    testReasonText(config.lastTest?.reason) ??
     capability.error ??
     i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.capabilityUnavailable",
@@ -220,7 +254,9 @@ function DestinationCard({
   testStatus: TestStatus;
 }) {
   // A read-only viewer (#12469) gets no Edit or Test: Test writes a result.
-  const readOnly = useFeatureReadOnly();
+  const readOnly = useDestinationsReadOnly();
+  // A disabled destination says so: a failed test changes nothing for it.
+  const testFailed = config.enabled && config.lastTest?.status === "failed";
   const detailLine =
     config.provider === "s3"
       ? [config.details.bucket, config.details.region]
@@ -276,13 +312,23 @@ function DestinationCard({
             </span>
           )}
           <span
+            data-testid="backup-destination-state"
+            title={
+              config.lastTest ? formatDateTime(config.lastTest.checkedAt) : undefined
+            }
             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-              config.enabled
+              testFailed
+                ? "bg-destructive/10 text-destructive"
+                : config.enabled
                 ? "bg-emerald-500/15 text-emerald-700"
                 : "bg-yellow-500/15 text-yellow-700"
             }`}
           >
-            {config.enabled
+            {testFailed
+              ? i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.lastTestFailed",
+                )
+              : config.enabled
               ? i18n.t("common:states.active")
               : i18n.t("common:states.disabled")}
           </span>
@@ -410,7 +456,7 @@ export default function BackupDestinationSection({
 }) {
   // A read-only viewer (#12469) gets no New destination: it opens a form whose
   // save creates a destination.
-  const readOnly = useFeatureReadOnly();
+  const readOnly = useDestinationsReadOnly();
   const selectedConfig = configs.find((c) => c.id === selectedConfigId);
   const showForm = mode === "create" || mode === "edit";
   const prefixError = showForm ? destinationPrefixError(form) : null;

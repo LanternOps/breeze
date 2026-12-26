@@ -10,6 +10,7 @@ import { configFeatureLabel, configTargetLevelLabel } from '@/components/configu
 import { OS_TYPE_LABELS } from '@/components/filters/filterValueLabels';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { ObjectList, type ListColumn, type ListLoadError } from '@/components/shared/list';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 const COLUMNS = ['policy', 'level', 'devices', 'features'];
 
@@ -109,7 +110,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
           return (
             <div>
               {href ? (
-                <a href={href} className="underline underline-offset-4 decoration-border hover:decoration-current">
+                <a href={href} onClick={(event) => claimSamePageHashClick(event)} className="underline underline-offset-4 decoration-border hover:decoration-current">
                   {devicesText(row)}
                 </a>
               ) : (

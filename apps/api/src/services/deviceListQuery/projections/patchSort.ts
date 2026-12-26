@@ -16,6 +16,7 @@ import { LIST_CANDIDATES } from '../candidates';
 import {
   approved,
   failedPatches,
+  fullScanAt,
   outstanding,
   rowBucket,
   rowScope,
@@ -26,7 +27,7 @@ import {
   type RowBucket,
 } from './patchRows';
 
-/** `patch.attention` packing: critical, then pending, then non-compliant first, all descending. */
+/** `patch.attention` packing: critical, then pending, then non-compliant first, all descending. A device that was not scanned ties with a compliant one. */
 const ATTENTION_CRITICAL_MAX = 999_999;
 const ATTENTION_PENDING_MAX = 999_999_999;
 
@@ -85,7 +86,8 @@ const countNotFailed = (args: DeviceListPatchProjectionArgs, rows: (device: Patc
 
 const every = sql`TRUE`;
 const lastInstalled = sql`max(dp.installed_at) FILTER (WHERE dp.status = 'installed')`;
-const lastScanned = sql`max(dp.last_checked_at)`;
+// The candidate's own value is the same on each of its rows.
+const lastScanned = sql`greatest(max(dp.last_checked_at), max(${fullScanAt(sql`c.last_patch_scan_at`)}))`;
 const latest = (args: DeviceListPatchProjectionArgs, value: SQL, rows: SQL = every): SQL =>
   sql`SELECT k.id, k.at AS sort_value FROM (${perCandidate(args, rows, sql`${value} AS at`)}) k`;
 

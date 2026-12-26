@@ -68,6 +68,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
     { name: 'Devices', description: 'Device management and monitoring' },
     { name: 'Scripts', description: 'Script library and execution' },
     { name: 'Alerts', description: 'Alert rules, alerts, and notifications' },
+    { name: 'Incidents', description: 'Security incidents: status, notes and close' },
     { name: 'Automations', description: 'Automation workflows and runs' },
     { name: 'Policies', description: 'Compliance policy definitions and evaluations' },
     { name: 'Reports', description: 'Reporting and data exports' },
@@ -636,6 +637,45 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           autoResolve: { type: 'boolean' },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' }
+        }
+      },
+      Incident: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          orgId: { type: 'string', format: 'uuid' },
+          title: { type: 'string' },
+          classification: { type: 'string' },
+          severity: { type: 'string', enum: ['p1', 'p2', 'p3', 'p4'] },
+          status: { type: 'string', enum: ['detected', 'analyzing', 'contained', 'recovering', 'closed'] },
+          summary: { type: 'string', nullable: true },
+          affectedDevices: { type: 'array', items: { type: 'string', format: 'uuid' } },
+          assignedTo: { type: 'string', format: 'uuid', nullable: true },
+          detectedAt: { type: 'string', format: 'date-time' },
+          containedAt: { type: 'string', format: 'date-time', nullable: true },
+          resolvedAt: { type: 'string', format: 'date-time', nullable: true },
+          closedAt: { type: 'string', format: 'date-time', nullable: true }
+        }
+      },
+      IncidentWithTimeline: {
+        allOf: [
+          { $ref: '#/components/schemas/Incident' },
+          {
+            type: 'object',
+            properties: {
+              timeline: { type: 'array', items: { $ref: '#/components/schemas/IncidentTimelineEntry' } }
+            }
+          }
+        ]
+      },
+      IncidentTimelineEntry: {
+        type: 'object',
+        properties: {
+          at: { type: 'string', format: 'date-time' },
+          type: { type: 'string', description: 'What the entry is about, such as status_changed, note or incident_closed.' },
+          actor: { type: 'string', enum: ['user', 'brain', 'system'] },
+          summary: { type: 'string', description: 'For a note, its text.' },
+          metadata: { type: 'object', nullable: true, description: 'userId and userName say who changed the status, wrote the note or closed the incident.' }
         }
       },
       Alert: {
@@ -2684,7 +2724,20 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                       properties: {
                         networkInterfaces: { type: 'array', items: { type: 'object' } },
                         recentMetrics: { type: 'array', items: { $ref: '#/components/schemas/DeviceMetrics' } },
-                        groups: { type: 'array', items: { $ref: '#/components/schemas/DeviceGroup' } }
+                        groups: {
+                          type: 'array',
+                          description: 'The device\'s stored group memberships only. For each group\'s effect on the device (whether its jobs run on it, and its admission state) use GET /devices/{id}/groups.',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              groupId: { type: 'string', format: 'uuid' },
+                              groupName: { type: 'string' },
+                              groupType: { type: 'string', enum: ['static', 'dynamic'] },
+                              addedAt: { type: 'string', format: 'date-time' },
+                              addedBy: { type: 'string', enum: ['manual', 'dynamic_rule', 'policy'], description: 'How the membership was added' }
+                            }
+                          }
+                        }
                       }
                     }
                   ]
@@ -2742,6 +2795,46 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/devices/{id}/groups': {
+      get: {
+        operationId: 'getDeviceGroupStandings',
+        tags: ['Devices'],
+        summary: 'List the device groups a device is in',
+        description: 'Each device group the caller may see that applies to the device, whether jobs aimed at the group run on the device and, for a reviewed group, the device\'s admission state in the group\'s review list. A device a person admitted is listed also when the group\'s rule no longer matches it; a dismissed device is listed while the group still holds it. A removed device has no groups. An organization user gets a partner-wide group by name, type and owner, with `jobs` and `admissionState` null. A caller limited to sites gets the groups of those sites. Requires devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The groups, by name',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', format: 'uuid' },
+                          name: { type: 'string' },
+                          type: { type: 'string', enum: ['static', 'dynamic'] },
+                          ownerScope: { type: 'string', enum: ['organization', 'partner'] },
+                          jobs: { type: 'string', enum: ['run', 'not_admitted', 'refused'], nullable: true, description: 'Whether jobs aimed at the group run on this device. refused: the group cannot be a job target. Null: not told to this caller' },
+                          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], nullable: true, description: 'Null: the group is not reviewed, its rule ran into the time limit, or not told to this caller' }
+                        }
+                      }
+                    },
+                    siteLimited: { type: 'boolean', description: 'The caller is limited to some sites, so only groups of those sites are listed' }
+                  }
+                }
+              }
+            }
+          },
+          '403': { description: 'Permission denied, or the device is outside the caller\'s sites' },
+          '404': { $ref: '#/components/responses/NotFound' }
         }
       }
     },
@@ -3044,7 +3137,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     lane: { type: 'string', enum: ['dell', 'surface', 'hp', 'lenovo'], nullable: true },
                     status: { type: 'object', nullable: true, additionalProperties: true, description: 'The last run; null when none has been recorded' },
                     gates: { type: 'object', additionalProperties: { type: 'string', enum: ['open', 'closed'] } },
-                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). Null otherwise' },
+                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short', 'vendor_not_available'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). `vendor_not_available`: Breeze runs no category of this vendor yet. Null otherwise' },
+                    policyName: { type: 'string', nullable: true, description: 'The name of the assigned policy that `notRunReason` is about. Null without a reason' },
                   },
                 },
               },
@@ -3706,13 +3800,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                               index: { type: 'integer' },
                               annotation: {
                                 type: 'string',
-                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied'],
+                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied', 'invalid-options'],
                                 description:
                                   'create = no field owns this key on the row\'s axis; already-exists = same axis, same type (skipped at commit); '
                                   + 'type-conflict = same axis different type, or the key appears twice in the file; '
                                   + 'key-shadowed = the key is taken on the OTHER ownership axis (W03 anti-shadowing trigger); '
                                   + 'org-not-found = the organization is absent or out of reach; '
-                                  + 'partner-wide-denied = the caller may not create all-organizations fields.',
+                                  + 'partner-wide-denied = the caller may not create all-organizations fields; '
+                                  + 'invalid-options = the options cannot be saved, for example a pattern that cannot be checked (see conflictReason).',
                               },
                               existingId: { type: 'string', format: 'uuid', nullable: true },
                               existingType: { type: 'string', nullable: true },
@@ -3791,7 +3886,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                             type: 'string',
                             enum: [
                               'org-not-found', 'type-conflict', 'key-shadowed', 'annotation-changed',
-                              'match-changed', 'partner-wide-denied', 'write-failed',
+                              'match-changed', 'partner-wide-denied', 'invalid-options', 'write-failed',
                             ],
                           },
                         },
@@ -3869,7 +3964,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                                     + 'not-applicable-to-device = the definition is scoped to other deviceTypes; '
                                     + 'device-unresolved = the row itself did not resolve, so no value on it can be judged.',
                                 },
-                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'invalid_date'] },
+                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'too_short', 'pattern_mismatch', 'required', 'invalid_date'] },
                                 warning: { type: 'string', description: 'Advisory and orthogonal to outcome — e.g. a key that feeds the device\'s partner-integration stableIdentifiers.' },
                               },
                             },
@@ -4635,6 +4730,22 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         }
       }
     },
+    '/alerts/channels/{id}': {
+      get: {
+        operationId: 'getNotificationChannel',
+        tags: ['Alerts'],
+        summary: 'Get one notification channel',
+        description: 'Returns a channel that the channel list shows to the caller, in the same form: secret values are redacted.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The channel',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/NotificationChannel' } } }
+          },
+          '404': { description: 'Notification channel not found' }
+        }
+      }
+    },
     '/alerts/channels/{id}/test': {
       post: {
         operationId: 'testNotificationChannel',
@@ -4695,6 +4806,120 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+
+    // ============================================
+    // INCIDENT ENDPOINTS
+    // ============================================
+    '/incidents/{id}/status': {
+      post: {
+        operationId: 'changeIncidentStatus',
+        tags: ['Incidents'],
+        summary: 'Change the status of an incident',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. The present status again answers 200 and changes nothing. An incident is closed with POST /incidents/{id}/close.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: {
+                  status: { type: 'string', enum: ['analyzing', 'contained', 'recovering'] }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'The incident, without its timeline',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Incident' }
+              }
+            }
+          },
+          '400': { description: 'The present status does not allow this step' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
+          '404': { description: 'Incident not found' }
+        }
+      }
+    },
+    '/incidents/{id}/notes': {
+      post: {
+        operationId: 'addIncidentNote',
+        tags: ['Incidents'],
+        summary: 'Add a note to an incident',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. The note is an entry of the timeline, with its author. Any status takes one. An incident takes up to 500 notes.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['text'],
+                properties: {
+                  text: { type: 'string', minLength: 1, maxLength: 4000 }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'The incident, without its timeline: read it with GET /incidents/{id}',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Incident' }
+              }
+            }
+          },
+          '400': { description: 'The text is missing or too long, or the incident has 500 notes already (INCIDENT_NOTE_LIMIT)' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
+          '404': { description: 'Incident not found' }
+        }
+      }
+    },
+    '/incidents/{id}/close': {
+      post: {
+        operationId: 'closeIncident',
+        tags: ['Incidents'],
+        summary: 'Close an incident',
+        description: 'Requires alerts:write, and MFA when the MFA policy requires it. Only a contained or recovering incident can be closed.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['summary'],
+                properties: {
+                  summary: { type: 'string', minLength: 3, maxLength: 15000 },
+                  lessonsLearned: { type: 'string', maxLength: 15000 },
+                  resolvedAt: { type: 'string', format: 'date-time' }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'The closed incident',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/IncidentWithTimeline' }
+              }
+            }
+          },
+          '400': { description: 'The incident is already closed or is not contained or recovering, the summary is missing, or resolvedAt is in the future' },
+          '403': { description: 'The caller may not change alerts, or has to sign in with a second factor first' },
+          '404': { description: 'Incident not found' }
         }
       }
     },
@@ -5158,7 +5383,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['compliant', 'non_compliant', 'pending', 'error'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['compliant', 'non_compliant', 'pending', 'error'] } },
+          { name: 'orgId', in: 'query', description: 'Only the devices of this organization; read for a partner-wide configuration policy', schema: { type: 'string', format: 'uuid' } }
         ],
         responses: {
           '200': {
@@ -5170,7 +5396,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   properties: {
                     data: { type: 'array', items: { $ref: '#/components/schemas/PolicyCompliance' } },
                     pagination: { $ref: '#/components/schemas/Pagination' },
-                    overall: { type: 'object' },
+                    overall: { type: 'object', description: 'Numbers of the results that match status; they change with the status parameter' },
+                    totals: { type: 'object', description: 'Numbers of all results, whatever status asks for; configuration policies only' },
+                    hasRules: { type: 'boolean', description: 'Configuration policies only' },
+                    coverage: { type: 'object', description: 'Partner-wide configuration policies only. Describes the policy, not the organizations the caller sees' },
                     trend: { type: 'array', items: { type: 'object' } },
                     policies: { type: 'array', items: { type: 'object' } },
                     nonCompliantDevices: { type: 'array', items: { type: 'object' } }

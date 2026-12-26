@@ -39,6 +39,7 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     update: vi.fn(),
     insert: vi.fn(),
+    execute: vi.fn(),
   },
   withSystemDbAccessContext: undefined,
   withDbAccessContext: undefined,

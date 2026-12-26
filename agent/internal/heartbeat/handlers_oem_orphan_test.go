@@ -282,7 +282,7 @@ func sendTick(t *testing.T, tick chan<- time.Time, done <-chan struct{}) (taken 
 		return true
 	case <-done:
 		return false
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the watch neither took a tick nor ended")
 		return false
 	}

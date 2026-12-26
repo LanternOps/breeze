@@ -31,6 +31,7 @@ import {
   type PreApprovalEligibility,
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { tightenLockTimeout } from '../../db/lockTimeout';
 import { sqlTimestamptz } from '../../db/sqlValues';
 import { actionIntents, flowRuns, flows, flowVersions, users, type FlowRow, type FlowVersionRow } from '../../db/schema';
 import { isInteractiveUserSession, type AuthContext } from '../../middleware/auth';
@@ -619,13 +620,17 @@ const PAUSE_REASON_TEXT: Readonly<Record<FlowPausedReason, string>> = {
  * Joins an ambient system context; from any other context it commits in its
  * own transaction, so never call it while holding a lock on this flows row
  * outside system scope.
+ *
+ * `lockTimeoutMs` bounds each lock wait of the transaction (55P03 when it runs
+ * out): the flow row, and the partner-export locks its trigger takes.
  */
 export async function pauseFlow(
   flowId: string,
   reason: FlowPausedReason,
-  opts: { expectedPublicationSeq?: number } = {},
+  opts: { expectedPublicationSeq?: number; lockTimeoutMs?: number } = {},
 ): Promise<void> {
   await inSystemContext(async () => {
+    if (opts.lockTimeoutMs !== undefined) await tightenLockTimeout(db, opts.lockTimeoutMs);
     // `expectedPublicationSeq` fences the pause to the publication the caller
     // judged (round-2 review): a run of an OLD publication — whose delegator
     // was demoted, whose tool drifted — must never pause a flow someone has

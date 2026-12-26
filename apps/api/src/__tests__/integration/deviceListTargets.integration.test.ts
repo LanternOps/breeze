@@ -437,7 +437,7 @@ describe('POST /devices/query/targets: group references', () => {
     const exported = await siteUser.post({ query: byReference, columns: ['hostname'] }, '/query/export');
     expect(exported.status).toBe(200);
     const exportText = await exported.text();
-    expect(exportText.split('\n')).toEqual(['"Device"', '"in-site"']);
+    expect(exportText.split('\n')).toEqual(['"Device","Hostname"', '"in-site","in-site"']);
     for (const text of [pageText, exportText]) {
       for (const secret of [offSite, orgWide, 'software.installed', 'custom.secret_flag', 'off-site']) expect(text).not.toContain(secret);
     }

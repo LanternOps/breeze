@@ -29,6 +29,8 @@ import { useEventStream } from '../../hooks/useEventStream';
 import { useTranslation } from 'react-i18next';
 
 const POLL_INTERVAL_MS = 30000;
+// What GET /notifications gives when no limit is asked for.
+const PAGE_ROWS = 50;
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 const NOTIFICATION_EVENTS = ['notification.created'];
 // = the bell-ring animation in globals.css (0.8s × 2).
@@ -289,6 +291,9 @@ export default function NotificationCenter() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Unread and stored rows that the loaded page does not hold; null when the
+  // server did not count them.
+  const [beyond, setBeyond] = useState<{ unread: number; rows: number } | null>(null);
   // Two-step guard on the destructive Clear all: first click arms, second
   // confirms. Reset whenever the panel closes.
   const [confirmClear, setConfirmClear] = useState(false);
@@ -375,6 +380,7 @@ export default function NotificationCenter() {
         // Handle auth errors and server errors silently
         if (response.status === 401 || response.status === 403 || response.status >= 500) {
           setNotifications([]);
+          setBeyond(null);
           return;
         }
         throw new Error('Unable to load notifications');
@@ -392,6 +398,13 @@ export default function NotificationCenter() {
         (a: NotificationItem, b: NotificationItem) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       setNotifications(normalized);
+      const loadedUnread = normalized.filter((item: NotificationItem) => !item.read).length;
+      setBeyond(typeof data?.unreadCount === 'number'
+        ? {
+            unread: Math.max(0, data.unreadCount - loadedUnread),
+            rows: Math.max(0, (typeof data.total === 'number' ? data.total : normalized.length) - normalized.length),
+          }
+        : null);
       ringForArrivals(normalized);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load notifications');
@@ -468,11 +481,15 @@ export default function NotificationCenter() {
     notificationsRef.current = notifications;
   }, [notifications]);
 
-  const unreadCount = useMemo(
+  const loadedUnread = useMemo(
     () => notifications.filter((notification) => !notification.read).length,
     [notifications]
   );
-  const unreadDisplay = unreadCount > 99 ? '99+' : unreadCount.toString();
+  const unreadCount = loadedUnread + (beyond?.unread ?? 0);
+  // A full page that nobody counted may not be all of them.
+  const uncounted = beyond === null && loadedUnread >= PAGE_ROWS;
+  const unreadDisplay = unreadCount > 99 ? '99+' : uncounted ? `${loadedUnread}+` : unreadCount.toString();
+  const totalRows = notifications.length + (beyond?.rows ?? 0);
   // Two literal calls, not one with a ternary key: the key-usage check reads literals.
   const soundLabel = soundEnabled ? t('layout.notifications.muteSound') : t('layout.notifications.unmuteSound');
 
@@ -512,30 +529,34 @@ export default function NotificationCenter() {
 
   const markAllRead = async () => {
     const previous = notificationsRef.current;
-    if (previous.length === 0 || previous.every((notification) => notification.read)) return;
+    if (previous.length === 0 || unreadCount === 0) return;
 
     setError(null);
+    setBeyond((prev) => prev && { ...prev, unread: 0 });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: true })));
 
     try {
       await persistNotificationRead({ all: true, read: true });
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to update notification status');
     }
   };
 
   const markAllUnread = async () => {
     const previous = notificationsRef.current;
-    if (previous.length === 0 || previous.every((notification) => !notification.read)) return;
+    if (previous.length === 0 || unreadCount === totalRows) return;
 
     setError(null);
+    setBeyond((prev) => prev && { ...prev, unread: prev.rows });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: false })));
 
     try {
       await persistNotificationRead({ all: true, read: false });
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to update notification status');
     }
   };
@@ -546,6 +567,7 @@ export default function NotificationCenter() {
 
     setError(null);
     setNotifications([]);
+    setBeyond((prev) => prev && { unread: 0, rows: 0 });
 
     try {
       const response = await fetchWithAuth('/notifications', { method: 'DELETE' });
@@ -554,6 +576,7 @@ export default function NotificationCenter() {
       }
     } catch (err) {
       setNotifications(previous);
+      setBeyond(beyond);
       setError(err instanceof Error ? err.message : 'Unable to clear notifications');
     }
   };
@@ -634,10 +657,10 @@ export default function NotificationCenter() {
                 onClick={() => {
                   void markAllUnread();
                 }}
-                disabled={notifications.length === 0 || unreadCount === notifications.length}
+                disabled={notifications.length === 0 || unreadCount === totalRows}
                 className={cn(
                   'rounded-md border px-2 py-1 transition hover:bg-muted',
-                  (notifications.length === 0 || unreadCount === notifications.length) &&
+                  (notifications.length === 0 || unreadCount === totalRows) &&
                     'cursor-not-allowed opacity-50'
                 )}
               >

@@ -259,6 +259,32 @@ describe('POST /software-inventory/bulk', () => {
     expect(body.defaultConfigPolicyLink).toEqual({ linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' });
   });
 
+  // #14797: Approve says how many titles were allowed and how many only left the blocklist.
+  it('approve counts the titles allowed and the titles taken off the blocklist', async () => {
+    inventoryHolds([{ name: 'A', vendor: null }, { name: 'B', vendor: null }]);
+    vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
+      action: 'approve', target: null, takenOff: { id: 'block-1', name: 'Default Blocklist' }, created: false, overrides: [],
+      results: [
+        { title: { name: 'A', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST' },
+        { title: { name: 'B', vendor: null }, outcome: 'skipped', code: 'ALLOWLIST_WOULD_NOT_APPLY' },
+      ],
+      link: null, uninstallsCancelled: 0,
+    });
+    const body = await (await post('/bulk', { action: 'approve', titles: [{ name: 'A' }, { name: 'B' }] })).json();
+    expect(body).toMatchObject({
+      succeeded: 1, skipped: 1, failed: 0, skippedReasons: { ALLOWLIST_WOULD_NOT_APPLY: 1 },
+      approval: { allowed: 0, takenOffBlocklist: 1 }, policyId: 'block-1',
+    });
+
+    wrote([
+      { title: { name: 'A', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' },
+      { title: { name: 'B', vendor: null }, outcome: 'unchanged' },
+    ]);
+    const allowed = await (await post('/bulk', { action: 'approve', titles: [{ name: 'A' }, { name: 'B' }] })).json();
+    expect(allowed.approval).toEqual({ allowed: 1, takenOffBlocklist: 0 });
+    expect(allowed.policyId).toBe('allow-1');
+  });
+
   // #14794: the bulk Clear toast says how many automatic uninstalls it cancelled.
   it('the count of cancelled automatic uninstalls rides on the body when there are any', async () => {
     inventoryHolds([{ name: 'Zoom', vendor: null }]);

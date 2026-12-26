@@ -8,6 +8,7 @@ import { readAgentPresence } from '../services/agentPresence';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
 import { localAgentSockets } from '../services/localAgentSockets';
+import { NOT_RECORDED } from '../services/commandDeliveryOrder';
 import { earlierFollowUps } from '../services/commandResultFollowUp';
 import {
   agentCommandRelayQueueName,
@@ -266,7 +267,7 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
       // As a local send answers it (`dispatchUnguarded`, #14948). The socket is
       // there, so not `offline`, which a caller may try again under the same claim.
       await releaseRelaySendClaim(d.agentId, d.commandId);
-      return ack({ status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' });
+      return ack(NOT_RECORDED);
     case 'withdrawn':
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'expired' });

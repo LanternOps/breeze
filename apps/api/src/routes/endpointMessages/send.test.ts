@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   persist: vi.fn(),
   attach: vi.fn(async (): Promise<string | void> => {}),
   markFailed: vi.fn(async () => {}),
+  recordWithdrawal: vi.fn(async () => {}),
   withdraw: vi.fn(),
   order: [] as string[],
   auth: {} as Record<string, unknown>,
@@ -94,6 +95,7 @@ vi.mock('../../services/endpointMessaging/persistence', () => ({
   persistSend: h.persist,
   attachDeliveryCommand: h.attach,
   markDeliveryQueueFailed: h.markFailed,
+  recordMidSendWithdrawal: h.recordWithdrawal,
 }));
 vi.mock('../../services/endpointMessaging/retract', () => ({
   withdrawCommand: h.withdraw,
@@ -838,6 +840,19 @@ describe('POST /endpoint-messages (#8741)', () => {
         deviceId: dev(1), orgId: ORG_A, commandId: `cmd-${dev(1)}`, clientMessageId: MSG, agentVersion: '999.0.0', userId: USER,
       }));
       expect(json.results[0]).toMatchObject({ deviceId: dev(1), status: 'failed', errorCode: 'retracted' });
+    });
+
+    it.each([
+      [{ kind: 'command', commandId: 'retract-1' }, { retractCommandId: 'retract-1' }],
+      [{ kind: 'failed', errorCode: 'agent_unsupported' }, { errorCode: 'retract_failed' }],
+      [{ kind: 'cancelled' }, null],
+      [{ kind: 'expired' }, null],
+    ])('a mid-send withdrawal that ends as %j is recorded on the delivery as %j', async (outcome, recorded) => {
+      h.recordWithdrawal.mockClear();
+      h.attach.mockResolvedValueOnce('retracted');
+      h.withdraw.mockResolvedValue(outcome);
+      await post(baseBody());
+      expect(h.recordWithdrawal.mock.calls).toEqual(recorded ? [[`del-${dev(1)}`, recorded]] : []);
     });
 
     it('records a queue refusal on the delivery row', async () => {

@@ -1,7 +1,8 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupConfigs, backupSnapshots, organizations } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
@@ -13,6 +14,7 @@ import {
 } from '../../services/backupSnapshotStorage';
 import { resolveSnapshotPlatform } from '../../services/bareMetalRebuildSchemas';
 import { PERMISSIONS } from '../../services/permissions';
+import { backedUpSystems, systemStateOnlyJobIds } from '../../services/vmRestoreEligibility';
 import { resolveScopedOrgId } from './helpers';
 import {
   snapshotImmutabilityApplySchema,
@@ -151,12 +153,15 @@ type SnapshotProtectionState = {
  *                      backup policy or a configuration policy (releasing the
  *                      snapshot's own hold does not lift it)
  *   immutable_until    its immutability window has not ended
- *   last_restorable    retention keeps it past its expiry as its device and
- *                      configuration's last restore point (a live restore
- *                      point retention keeps past maxVersions is not reported:
+ *   last_restorable    retention keeps it past its expiry so that its device
+ *                      and configuration always have a restore point (a live one
+ *                      kept past maxVersions is not reported:
  *                      see snapshotsKeptPastExpiry)
+ *   last_complete      retention keeps it past its expiry because no newer
+ *                      complete backup of its selection exists (a policy's
+ *                      files, disks, database or virtual machine)
  */
-type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
+type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | 'last_complete' | null;
 
 function computeImmutableUntilFromNow(immutableDays: number): Date {
   const immutableUntil = new Date();
@@ -220,6 +225,9 @@ function computeRetentionBlockedReason(
   if (blockers?.keptRestorePointIds.has(row.id)) {
     return 'last_restorable';
   }
+  if (blockers?.keptCompleteIds.has(row.id)) {
+    return 'last_complete';
+  }
   return null;
 }
 
@@ -227,13 +235,13 @@ function computeRetentionBlockedReason(
  * The snapshot response, with what keeps retention from removing it resolved
  * for its device. Reads only what can still decide the reason (first match
  * wins, see computeRetentionBlockedReason): nothing for a snapshot with its
- * own legal hold, and the kept restore point (which loads the device's whole
+ * own legal hold, and what is kept past its expiry (which reads the device's
  * snapshot history) only for a snapshot past its expiry whose immutability
- * window has ended, the only kind retention keeps as a last restore point.
+ * window has ended.
  */
 async function snapshotResponseWithBlockers(orgId: string, row: typeof backupSnapshots.$inferSelect) {
   if (row.legalHold === true) {
-    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set() });
+    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set(), keptCompleteIds: new Set() });
   }
   const now = new Date();
   const immutableInWindow = row.isImmutable === true && row.immutableUntil != null && row.immutableUntil > now;
@@ -287,7 +295,7 @@ snapshotsRoutes.get(
     }
 
     const query = c.req.valid('query');
-    const conditions = [eq(backupSnapshots.orgId, orgId)];
+    const conditions = [eq(backupSnapshots.orgId, orgId), sql`not ${isPrivateCheckpoint()}`];
     const allowedDeviceIds = await resolveRouteAuthorizedDeviceIds(c, orgId);
 
     if (query.deviceId) {
@@ -316,7 +324,15 @@ snapshotsRoutes.get(
       .orderBy(desc(backupSnapshots.timestamp));
 
     const blockers = await resolveRetentionBlockers(orgId, [...new Set(rows.map((row) => row.deviceId))], { listedSnapshots: rows });
-    return c.json({ data: await attachDeviceNames(orgId, rows.map((row) => toSnapshotResponse(row, blockers))) });
+    // Only these can hold the system state alone; Restore as VM leaves them out.
+    const systemStateOnly = await systemStateOnlyJobIds(rows.filter((row) => row.backupType === 'system_image').map((row) => row.jobId));
+    const systems = await backedUpSystems(rows);
+    const data = rows.map((row, index) => ({
+      ...toSnapshotResponse(row, blockers),
+      systemStateOnly: systemStateOnly.has(row.jobId),
+      deviceOs: systems[index] ?? null,
+    }));
+    return c.json({ data: await attachDeviceNames(orgId, data) });
   }
 );
 
@@ -348,6 +364,7 @@ snapshotsRoutes.get('/snapshots/:id', requirePermission(PERMISSIONS.BACKUP_READ.
     return c.json({ error: 'Snapshot not found' }, 404);
   }
 
+  if (isPrivateCheckpoint(row)) return c.json(PRIVATE_CHECKPOINT, 409);
   return c.json(await snapshotResponseWithBlockers(orgId, row));
 });
 
@@ -366,6 +383,7 @@ snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKU
   if (!authorization.ok) return authorization.response;
 
   const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
   if (!index) {
     return c.json({ error: 'Snapshot not found' }, 404);
   }
@@ -430,6 +448,7 @@ snapshotsRoutes.get('/snapshots/:id/search', requirePermission(PERMISSIONS.BACKU
   if (!authorization.ok) return authorization.response;
 
   const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
   if (!index) {
     return c.json({ error: 'Snapshot not found' }, 404);
   }
@@ -475,6 +494,7 @@ snapshotsRoutes.post(
     if (!authorization.ok) return authorization.response;
 
     const index = await readSnapshotIndexView(snapshotId, orgId);
+    if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
     if (!index) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
@@ -998,6 +1018,7 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect, blockers?:
     requestedImmutabilityEnforcement: row.requestedImmutabilityEnforcement ?? null,
     immutabilityFallbackReason: row.immutabilityFallbackReason ?? null,
     ...(blockers === null ? {} : { retentionBlockedReason: computeRetentionBlockedReason(row, blockers) }),
+    seedProtectedSince: blockers?.seedProtectedSince?.get(row.id),
     // Display projection of the snapshot attestation (restores decide on the
     // attestation itself): 'attested' | 'producer_only' | 'pending' |
     // 'unattested' | 'unattested_legacy' | 'attestation_failed'. A row read

@@ -16,12 +16,14 @@ export type DeviceListSecurityState = 'protected' | 'at_risk' | 'unprotected' | 
 /** The antivirus-only status: real-time protection and active threats; `unknown` is no real-time reading. */
 export type DeviceListAntivirusState = 'protected' | 'unprotected' | 'unknown';
 export type DeviceListSecurityRiskLevel = 'low' | 'medium' | 'high' | 'critical';
-export type DeviceListEncryptionState = 'encrypted' | 'partial' | 'unencrypted';
+/** `unknown`: the device sent a report whose encryption state it could not read. */
+export type DeviceListEncryptionState = 'encrypted' | 'partial' | 'unencrypted' | 'unknown';
 
 /** One volume as `/security/encryption` returns it: what the agent reported, or one row for the system volume when it reported none. */
 export interface DeviceListEncryptionVolume {
   drive: string;
-  encrypted: boolean;
+  /** `null`: the report does not say whether the volume is protected. */
+  encrypted: boolean | null;
   method: string;
   status: string | null;
   percentEncrypted: number | null;
@@ -31,7 +33,9 @@ export interface DeviceListEncryptionVolume {
 export interface DeviceListPasswordPolicyCheck {
   rule: string;
   key: string;
+  /** The check passed. `false` for a failure and for a setting nobody read: `result` tells them apart. */
   pass: boolean;
+  result: 'pass' | 'fail' | 'unknown';
   current?: string;
   required?: string;
 }
@@ -66,6 +70,7 @@ export interface DeviceListSecurityStatusProjection {
   encryptionVolumes: DeviceListEncryptionVolume[] | null;
   /** At least one active recovery key is escrowed. Only this yes/no: never the key or its id. */
   recoveryKeyEscrowed: boolean;
+  /** `false` only for a measured failure; `null` with `reported`: none failed, but some setting was not read. */
   passwordPolicyCompliant: boolean | null;
   /** From the first 100 checks reported; `passwordPolicyCompliant` reads the same ones. */
   passwordPolicyChecks: DeviceListPasswordPolicyCheck[] | null;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../db', () => ({ db: {} }));
+vi.mock('../../db', () => ({ db: {}, runAfterDbContextCommit: vi.fn() }));
 vi.mock('../commandQueue', () => ({
   CommandTypes: { SOFTWARE_UNINSTALL: 'software_uninstall' },
   queueCommandForExecution: vi.fn(),
@@ -20,10 +20,10 @@ describe('queueRemovalCommands', () => {
     const out = await queueRemovalCommands([plan(1, ['1.0', '2.0']), plan(2, [])], { name: 'Example App', userId: 'user-1' }, queue as never);
 
     expect(queue.mock.calls).toEqual([
-      ['device-1', 'software_uninstall', { name: 'Example App', version: '1.0', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false }],
-      ['device-1', 'software_uninstall', { name: 'Example App', version: '2.0', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false }],
+      ['device-1', 'software_uninstall', { name: 'Example App', version: '1.0', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false, deferDelivery: true }],
+      ['device-1', 'software_uninstall', { name: 'Example App', version: '2.0', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false, deferDelivery: true }],
       // No reported version: one command without a version.
-      ['device-2', 'software_uninstall', { name: 'Example App', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false }],
+      ['device-2', 'software_uninstall', { name: 'Example App', source: 'software_inventory', removalRunId: RUN }, { userId: 'user-1', preferHeartbeat: false, deferDelivery: true }],
     ]);
     expect(out.map((r) => [r.deviceId, r.commandIds.length, r.error ?? null])).toEqual([['device-1', 2, null], ['device-2', 1, null]]);
   });
@@ -63,6 +63,21 @@ describe('queueRemovalCommands', () => {
     expect(queue).toHaveBeenCalledTimes(120);
     expect(maxInFlight).toBe(1);
     expect(batches).toEqual([50, 50, 20]);
+  });
+
+  it('defers every push and hands it back, a held automatic uninstall or not (#14841)', async () => {
+    const deliver = vi.fn(async () => undefined);
+    const queue = vi.fn(async () => ({ command: { id: 'cmd', status: 'pending' }, deliver }));
+    const out = await queueRemovalCommands(
+      [plan(1), plan(2)], { name: 'Example App', userId: 'user-1' }, queue as never,
+    );
+    expect(queue.mock.calls.map((call) => (call as unknown[])[3])).toEqual([
+      { userId: 'user-1', preferHeartbeat: false, deferDelivery: true },
+      { userId: 'user-1', preferHeartbeat: false, deferDelivery: true },
+    ]);
+    // Not pushed here: the caller runs them once its transaction has committed.
+    expect(deliver).not.toHaveBeenCalled();
+    expect(out.map((o) => o.deliveries)).toEqual([[deliver], [deliver]]);
   });
 
   it('a device whose command could not be queued is reported with the refusal and the rest still queue', async () => {

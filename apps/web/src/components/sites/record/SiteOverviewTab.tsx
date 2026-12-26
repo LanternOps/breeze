@@ -1,7 +1,8 @@
 import { siteDeviceTickets } from '@/lib/siteLinks';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RecordFacts } from '@/components/shared/record';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
@@ -26,17 +27,6 @@ import type { SiteSummary } from '@breeze/shared';
 
 /** `loading` and `idle` draw no count; `failed` draws Could not load with Retry on every count. */
 type SummaryState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; summary: SiteSummary };
-
-function Fact({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd data-testid={testId} className="mt-1 text-sm">
-        {children}
-      </dd>
-    </div>
-  );
-}
 
 /**
  * The site record's landing tab: the site's facts, read-only (Details owns the
@@ -217,25 +207,30 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       <RecordJumpOffs entries={entries} couldNotLoadLabel={t('siteRecord.overview.couldNotLoad')} />
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('siteRecord.overview.factsTitle')}</h2>
-        <dl data-testid="site-overview-facts" className="mt-4 grid gap-4 md:grid-cols-3">
-          <Fact label={t('siteDetailPage.address.title')} testId="site-overview-address">
-            {address || notSet}
-          </Fact>
-          <Fact label={t('siteForm.fields.timezone')} testId="site-overview-timezone">
-            {site.timezone || notSet}
-          </Fact>
-          <Fact label={t('siteForm.primaryContact')} testId="site-overview-contact">
-            {contact.length > 0 ? (
-              <span className="flex flex-col">
-                {contact.map((line) => (
-                  <span key={line}>{line}</span>
-                ))}
-              </span>
-            ) : (
-              notSet
-            )}
-          </Fact>
-        </dl>
+        <div className="mt-4">
+          <RecordFacts
+            testId="site-overview-facts"
+            facts={[
+              { id: 'address', label: t('siteDetailPage.address.title'), value: address || notSet, testId: 'site-overview-address' },
+              { id: 'timezone', label: t('siteForm.fields.timezone'), value: site.timezone || notSet, testId: 'site-overview-timezone' },
+              {
+                id: 'contact',
+                label: t('siteForm.primaryContact'),
+                testId: 'site-overview-contact',
+                value:
+                  contact.length > 0 ? (
+                    <span className="flex flex-col">
+                      {contact.map((line) => (
+                        <span key={line}>{line}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    notSet
+                  ),
+              },
+            ]}
+          />
+        </div>
       </section>
     </div>
   );

@@ -20,8 +20,9 @@ describe('buildActionPayload', () => {
     expect(roundTrip(restart)).toEqual(restart);
   });
 
-  it('drops the parameters of a script when another script is chosen', () => {
-    const form = { ...normalizeActionForForm(stored[0]), scriptId: 's2' };
+  it('sends the parameters the form holds, and none once another script took their place', () => {
+    expect(buildActionPayload({ ...normalizeActionForForm(stored[0]), parameters: { days: 3 } })).toMatchObject({ parameters: { days: 3 } });
+    const form = { ...normalizeActionForForm(stored[0]), scriptId: 's2', parameters: undefined };
     expect(buildActionPayload(form)).toEqual({ type: 'run_script', scriptId: 's2' });
   });
 

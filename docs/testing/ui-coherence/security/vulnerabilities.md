@@ -51,7 +51,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/vulnerabilities/VulnerabilityFleetPage.tsx:82-95`, verified in code.
 - Cost: B. Size: S.
-- Fix: the error state with Retry. Filed: . Fixed: .
+- Fix: the error state with Retry. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F4. Filters are read from the address and never written to it, so a reload or a link loses them.

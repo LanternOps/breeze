@@ -183,6 +183,7 @@ import {
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { resolveMonitorsForDevice as resolveMonitorsForDeviceMock } from '../services/monitors/monitorResolver';
+import { convertRuleToMonitor as convertRuleToMonitorMock } from '../services/monitors/ruleConversionService';
 import { evaluateConditions as evaluateConditionsMock } from '../services/alertConditions';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
@@ -191,6 +192,7 @@ const ORG_ID = '33333333-3333-4333-8333-333333333333';
 const USER_ID = '77777777-7777-4777-8777-777777777777';
 const MONITOR_ID = '11111111-1111-4111-8111-111111111111';
 const POLICY_ID = '22222222-2222-4222-8222-222222222222';
+const RULE_ID = '66666666-6666-4666-8666-666666666666';
 const PARTNER_ID = '44444444-4444-4444-8444-444444444444';
 const OTHER_ORG_ID = '55555555-5555-4555-8555-555555555555';
 
@@ -296,6 +298,51 @@ describe('GET /monitor-definitions', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [] });
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('passes the organization to the list', async () => {
+    listMonitorDefinitionsMock.mockResolvedValue([]);
+    const res = await jsonRequest(buildApp({ scope: 'partner', orgId: null }), 'GET', `?orgId=${ORG_ID}`);
+    expect(res.status).toBe(200);
+    expect(listMonitorDefinitionsMock.mock.calls[0]![1]).toMatchObject({ orgId: ORG_ID });
+  });
+
+  it('refuses an organization the caller may not use, without a read', async () => {
+    const app = buildApp({ canAccessOrg: (id: string) => id === ORG_ID });
+    const res = await jsonRequest(app, 'GET', `?orgId=${OTHER_ORG_ID}`);
+    expect(res.status).toBe(403);
+    expect(listMonitorDefinitionsMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an organization that is not a uuid', async () => {
+    expect((await jsonRequest(buildApp(), 'GET', '?orgId=acme')).status).toBe(400);
+    expect(listMonitorDefinitionsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ids in the path that are not uuids', () => {
+  it.each([
+    ['GET', '/nope', undefined],
+    ['PATCH', '/nope', { name: 'x' }],
+    ['DELETE', '/nope', undefined],
+    ['POST', '/nope/attachments', { configPolicyId: POLICY_ID }],
+    ['DELETE', `/nope/attachments/${POLICY_ID}`, undefined],
+    ['DELETE', `/${MONITOR_ID}/attachments/nope`, undefined],
+    ['GET', '/nope/devices', undefined],
+    ['GET', '/nope/episodes', undefined],
+    ['GET', `/${MONITOR_ID}/episodes?deviceId=nope`, undefined],
+    ['POST', `/nope/devices/${POLICY_ID}/reset`, undefined],
+    ['POST', `/${MONITOR_ID}/devices/nope/reset`, undefined],
+    ['POST', '/nope/test', { deviceId: POLICY_ID }],
+    ['POST', '/convert-from-rule/nope', undefined],
+  ])('%s %s answers 400 and reads nothing', async (method, path, body) => {
+    const res = await jsonRequest(buildApp(), method, path, body);
+    expect(res.status).toBe(400);
+    expect(getMonitorDefinitionMock).not.toHaveBeenCalled();
+    expect(updateMonitorDefinitionMock).not.toHaveBeenCalled();
+    expect(deleteMonitorDefinitionMock).not.toHaveBeenCalled();
+    expect(convertRuleToMonitorMock).not.toHaveBeenCalled();
     expect(selectMock).not.toHaveBeenCalled();
   });
 });
@@ -1126,7 +1173,7 @@ describe('POST /monitor-definitions/convert-from-rule/:ruleId', () => {
     const { convertRuleToMonitor } = await import('../services/monitors/ruleConversionService');
     vi.mocked(convertRuleToMonitor).mockResolvedValueOnce({ ok: false, failure: { kind: 'system_managed' } });
 
-    const res = await jsonRequest(buildApp(), 'POST', '/convert-from-rule/rule-1');
+    const res = await jsonRequest(buildApp(), 'POST', `/convert-from-rule/${RULE_ID}`);
 
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({
@@ -1140,7 +1187,7 @@ describe('POST /monitor-definitions/convert-from-rule/:ruleId', () => {
     const { convertRuleToMonitor } = await import('../services/monitors/ruleConversionService');
     vi.mocked(convertRuleToMonitor).mockResolvedValueOnce({ ok: false, failure: { kind: 'governance_denied' } });
 
-    const res = await jsonRequest(buildApp(), 'POST', '/convert-from-rule/rule-1');
+    const res = await jsonRequest(buildApp(), 'POST', `/convert-from-rule/${RULE_ID}`);
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: expect.stringMatching(/Site-restricted/) });
@@ -1151,7 +1198,7 @@ describe('POST /monitor-definitions/convert-from-rule/:ruleId', () => {
     const { ConversionError } = await import('../services/monitors/conversion/errors');
     vi.mocked(convertRuleToMonitor).mockRejectedValueOnce(new ConversionError('preview_stale', 'Template group changed'));
 
-    const res = await jsonRequest(buildApp(), 'POST', '/convert-from-rule/rule-1');
+    const res = await jsonRequest(buildApp(), 'POST', `/convert-from-rule/${RULE_ID}`);
 
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: 'preview_stale' });
@@ -1162,7 +1209,7 @@ describe('POST /monitor-definitions/convert-from-rule/:ruleId', () => {
     const { convertRuleToMonitor } = await import('../services/monitors/ruleConversionService');
     vi.mocked(convertRuleToMonitor).mockResolvedValueOnce({ ok: false, failure: { kind: 'template_not_found' } });
 
-    const res = await jsonRequest(buildApp(), 'POST', '/convert-from-rule/rule-1');
+    const res = await jsonRequest(buildApp(), 'POST', `/convert-from-rule/${RULE_ID}`);
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Alert template not found' });

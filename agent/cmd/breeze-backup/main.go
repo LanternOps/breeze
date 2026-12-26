@@ -1224,9 +1224,7 @@ func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(
 		// Today's run, an in-memory fallback, or an early error.
 		return c.builder.finishBackupRun(job, err, syncVault)
 	}
-	if c.built.result.Success && job != nil && job.Snapshot != nil && job.Snapshot.ID != "" && syncVault != nil {
-		go syncVault(job.Snapshot.ID)
-	}
+	c.built.startVaultSync(job, syncVault)
 	return *c.built
 }
 

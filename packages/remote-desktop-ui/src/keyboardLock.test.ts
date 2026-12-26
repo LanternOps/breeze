@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { getKeyboardLockApi, shouldLockKeyboard, createKeyboardLockController, type KeyboardLockApi } from './keyboardLock';
 
 function fakeApi(lockImpl: () => Promise<void> = async () => {}) {
@@ -43,6 +43,17 @@ describe('keyboard lock controller', () => {
     expect(c.locked()).toBe(false);
   });
 
+  it('locks again each time the condition comes back', async () => {
+    const api = fakeApi();
+    const c = createKeyboardLockController(api);
+    for (const want of [true, false, true]) {
+      c.sync(want);
+      await flush();
+    }
+    expect(api.lock).toHaveBeenCalledTimes(2);
+    expect(c.locked()).toBe(true);
+  });
+
   it('without the API it is a silent no-op (the Send Keys menu remains the way in)', () => {
     const c = createKeyboardLockController(null);
     expect(() => { c.sync(true); c.sync(false); c.release(); }).not.toThrow();
@@ -79,5 +90,119 @@ describe('keyboard lock controller', () => {
     c.release();
     expect(api.unlock).toHaveBeenCalledTimes(1);
     expect(c.locked()).toBe(false);
+  });
+
+  describe('with Ctrl, Alt or the Windows key down', () => {
+    const none = { ctrlKey: false, altKey: false, metaKey: false };
+
+    it('takes the lock only once all of them are up', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, ctrlKey: true, altKey: true });
+      c.sync(true);
+      c.noteModifiers({ ...none, altKey: true });
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+      expect(c.locked()).toBe(true);
+    });
+
+    it.each(['ctrlKey', 'altKey', 'metaKey'] as const)('waits for %s when it is the last one', async (last) => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, [last]: true });
+      c.sync(true);
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+      c.noteModifiers(none);
+      expect(api.lock).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a lock it already has', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.sync(true);
+      await flush();
+      c.noteModifiers({ ...none, altKey: true });
+      c.sync(true);
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+      expect(api.unlock).not.toHaveBeenCalled();
+    });
+
+    it('takes no lock when full screen ended before the keys were up', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, metaKey: true });
+      c.sync(true);
+      c.sync(false);
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+    });
+
+    describe('after the focus was away', () => {
+      beforeEach(() => { vi.useFakeTimers(); });
+      afterEach(() => { vi.useRealTimers(); });
+      const returned = () => {
+        const api = fakeApi();
+        const c = createKeyboardLockController(api);
+        c.noteModifiers({ ...none, altKey: true });
+        c.noteModifiers(null);
+        c.sync(true);
+        return { api, c };
+      };
+
+      it('waits for an event that says the keys are up', () => {
+        const { api, c } = returned();
+        expect(api.lock).not.toHaveBeenCalled();
+        c.noteModifiers({ ...none, metaKey: true });
+        vi.advanceTimersByTime(5000);
+        expect(api.lock).not.toHaveBeenCalled();
+        c.noteModifiers(none);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('locks after a short time when no event comes', () => {
+        const { api } = returned();
+        vi.advanceTimersByTime(499);
+        expect(api.lock).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('starts the wait again when the focus went once more', () => {
+        const { api, c } = returned();
+        vi.advanceTimersByTime(400);
+        c.sync(false);
+        c.noteModifiers(null);
+        c.sync(true);
+        vi.advanceTimersByTime(400);
+        expect(api.lock).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(100);
+        expect(api.lock).toHaveBeenCalledTimes(1);
+      });
+
+      it('takes no lock after the session ended in that time', () => {
+        const { api, c } = returned();
+        c.release();
+        vi.advanceTimersByTime(5000);
+        expect(api.lock).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not ask again on every key after a refused lock', async () => {
+      const api = fakeApi(async () => { throw new Error('not fullscreen'); });
+      const c = createKeyboardLockController(api, vi.fn());
+      c.sync(true);
+      await flush();
+      c.noteModifiers({ ...none, ctrlKey: true });
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -37,6 +37,8 @@ export interface SoftwareTitleTargets {
   overCap: boolean;
   blockReason: null;
   skipped: Partial<Record<SoftwareTitleSkipReason, number>>;
+  /** Clear only: the eligible titles that keep removing, which Clear ends. */
+  keepRemovingCount?: number;
   /** Device lists name the device-reported fields that chose the set; titles have none. */
   deviceReportedFields: string[];
 }
@@ -68,7 +70,8 @@ function defaultRuleCte(orgId: string): SQL {
         ${softwarePolicies.isActive} AS active_default,
         LOWER(rule->>'name') AS name_key,
         LOWER(COALESCE(rule->>'vendor', '')) AS vendor_key,
-        COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted
+        COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted,
+        COALESCE(rule->'autoRemove' = 'true'::jsonb, false) AS keeps_removing
       FROM ${softwarePolicies}
       CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(${software}) = 'array' THEN ${software} ELSE '[]'::jsonb END
@@ -82,9 +85,12 @@ function defaultRuleCte(orgId: string): SQL {
     )`;
 }
 
+/** The title has a default list rule of its own for which `cond` holds. */
+const has = (cond: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM default_rule d WHERE d.name_key = t.name_key AND d.vendor_key = t.vendor_key AND ${cond})`;
+
 /** True for a title the action would not change (the write would answer `unchanged`). */
 function alreadyApplied(action: SoftwareTitleBulkAction): SQL {
-  const has = (cond: SQL) => sql`EXISTS (SELECT 1 FROM default_rule d WHERE d.name_key = t.name_key AND d.vendor_key = t.vendor_key AND ${cond})`;
   if (action === 'approve') {
     // On the Default Allowlist, every such rule permitted, and not on the Default Blocklist.
     return sql`(${has(sql`d.list = 'allow'`)} AND NOT ${has(sql`d.list = 'allow' AND NOT d.permitted`)} AND NOT ${has(sql`d.list = 'block'`)})`;
@@ -146,26 +152,32 @@ export async function resolveSoftwareTitleTargets(params: {
           ) THEN 'excluded'
           WHEN ${alreadyApplied(action)} THEN 'alreadyApplied'
           ELSE NULL
-        END AS skip
+        END AS skip,
+        ${action === 'clear' ? has(sql`d.list = 'block' AND d.active_default AND d.keeps_removing`) : sql`false`} AS keeps_removing
       FROM titles t
       ${titleStatusJoin}
       WHERE ${filter.statusPredicate}
     )
-    SELECT 'count'::text AS kind, c.skip AS skip, count(*)::int AS n, NULL::text AS name, NULL::text AS vendor
+    SELECT 'count'::text AS kind, c.skip AS skip, count(*)::int AS n,
+           (count(*) FILTER (WHERE c.keeps_removing))::int AS kept, NULL::text AS name, NULL::text AS vendor
       FROM classified c GROUP BY c.skip
     UNION ALL
-    (SELECT 'key'::text, NULL::text, NULL::int, c.name, c.vendor
+    (SELECT 'key'::text, NULL::text, NULL::int, NULL::int, c.name, c.vendor
        FROM classified c WHERE c.skip IS NULL
       ORDER BY c.name_key ASC, c.vendor_key ASC
       LIMIT ${SOFTWARE_TITLE_BULK_MAX + 1})
   `);
 
   const result = emptyTargets();
+  if (action === 'clear') result.keepRemovingCount = 0;
   const keys: SoftwareTitleKey[] = [];
-  for (const row of rows as unknown as Array<{ kind: string; skip: string | null; n: number | null; name: string | null; vendor: string | null }>) {
+  for (const row of rows as unknown as Array<{ kind: string; skip: string | null; n: number | null; kept?: number | null; name: string | null; vendor: string | null }>) {
     if (row.kind === 'count') {
       const n = Number(row.n ?? 0);
-      if (row.skip === null) result.eligibleCount = n;
+      if (row.skip === null) {
+        result.eligibleCount = n;
+        if (action === 'clear') result.keepRemovingCount = Number(row.kept ?? 0);
+      }
       else if (row.skip === 'excluded' || row.skip === 'alreadyApplied') result.skipped[row.skip] = n;
     } else if (row.name !== null) {
       keys.push({ name: row.name, vendor: row.vendor && row.vendor.trim() !== '' ? row.vendor : null });

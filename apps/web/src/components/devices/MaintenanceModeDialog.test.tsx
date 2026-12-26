@@ -118,6 +118,20 @@ describe('MaintenanceModeDialog (RMM-QA-176 D10)', () => {
     );
   });
 
+  it('Enter in the code field submits, and a wrong code is said in words', async () => {
+    enterMock.mockRejectedValueOnce(stepUpDenial);
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog();
+    await userEvent.type(screen.getByTestId('maintenance-reason'), 'scheduled patching');
+    await userEvent.click(screen.getByTestId('maintenance-submit'));
+    // An incomplete code is not sent.
+    await userEvent.type(await screen.findByTestId('maintenance-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByTestId('maintenance-stepup-code'), '6{Enter}');
+    expect(await screen.findByTestId('maintenance-error')).toHaveTextContent(/^This code is wrong\./);
+    expect(mintMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not dispatch captured maintenance targets after cancellation during step-up', async () => {
     enterMock.mockRejectedValueOnce(stepUpDenial);
     let finish!: (grant: string) => void;

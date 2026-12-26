@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { verifiedNetworkSchema } from '@breeze/shared';
-import { seedResultShape } from '../services/backupSeedResultSchema';
+import { seedResultShape, seedSnapshotShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -40,6 +40,7 @@ export const backupSnapshotFileSchema = z
   });
 
 export const backupSnapshotSummarySchema = z.object({
+  ...seedSnapshotShape,
   id: z.string().min(1),
   timestamp: z.string().min(1).optional(),
   size: z.number().nonnegative().optional(),

@@ -335,7 +335,11 @@
       "ruleNameRequired": "Every custom DLP rule needs a name",
       "invalidPattern": "DLP rule \"{{ruleName}}\" has an invalid pattern — fix it before saving",
       "save": "Failed to save policy",
-      "load": "Failed to load the org policy."
+      "load": "Failed to load the org policy.",
+      "loadUsers": "The users of this organization could not be loaded.",
+      "limitRange": "Enter a whole number from {{min}} to {{max}}.",
+      "wholeOrBlank": "Enter a whole number from {{min}} to {{max}}, or leave it blank.",
+      "amountOrBlank": "Enter an amount from {{min}} to {{max}} with at most two decimals, or leave it blank for no limit."
     },
     "messages": {
       "saved": "Policy saved"
@@ -408,7 +412,12 @@
     "matchCount_other": "{{count}} matches in the sample",
     "patternCompiles": "Pattern compiles — add a test sample above to see matches",
     "patternError": "Pattern error: {{error}}",
-    "savePolicy": "Save policy"
+    "savePolicy": "Save policy",
+    "titleFor": "Policy for {{organization}}",
+    "unsavedConfirm": "This policy has unsaved changes. Leave and discard them?",
+    "discardTitle": "Discard changes to this policy?",
+    "discardMessage": "Your changes have not been saved. Leaving the policy discards them.",
+    "discardConfirm": "Discard changes"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -537,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Couldn't auto-draft from this conversation — you can fill in the ticket manually.",
-      "createTicket": "Could not create the ticket."
+      "createTicket": "Could not create the ticket.",
+      "restore": "This conversation could not be loaded.",
+      "restoreHint": "Its messages are still saved. Try again to read them."
     },
     "createTicket": "Create Ticket",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "conversation": "Conversation"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

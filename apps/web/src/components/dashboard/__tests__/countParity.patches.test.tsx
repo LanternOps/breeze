@@ -11,7 +11,8 @@
 //                              no status) == the tile's devicePercent; the list is unfiltered.
 //   patch.devicesCompliant   : POST /devices/query filter patch.compliant = true; the
 //                              rendered rows == compliantDevices.
-//   patch.devicesNonCompliant: filter patch.compliant = false; rows == total − compliant.
+//   patch.devicesNonCompliant: filter patch.compliant = false; rows == scanned − compliant.
+//   patch.devicesNotScanned  : filter patch.compliant is null; rows == notScannedDevices.
 //
 // The fake POST /devices/query applies the request's filter to the fixture
 // (parityFixtures.patches.ts), so the body alone decides which rows appear. The
@@ -34,6 +35,7 @@ import { ORG_A, ORG_B, SITE_A, hashOf, type Session } from './parityFixtures';
 import {
   PATCHES_AFFECTED,
   PATCHES_PARITY,
+  compliantOf,
   patchComplianceFor,
   patchDevicesFor,
   type FixturePatchDevice,
@@ -75,14 +77,15 @@ const isComplianceSummary = (url: string) =>
 const FILTER: Record<string, FilterCondition> = {
   compliant: { field: 'patch.compliant', operator: 'equals', value: true },
   'needs-patches': { field: 'patch.compliant', operator: 'equals', value: false },
+  'not-scanned': { field: 'patch.compliant', operator: 'isNull', value: '' },
   failed: { field: 'patch.failed', operator: 'greaterThan', value: 0 },
   critical: { field: 'patch.critical', operator: 'greaterThan', value: 0 },
 };
 
 /** The fixture predicate of one filter condition, per the API's patch projection fields. */
 function matches(d: FixturePatchDevice, c: FilterCondition): boolean {
-  const value: Record<string, number | boolean> = {
-    'patch.compliant': d.pendingPatches === 0,
+  const value: Record<string, number | boolean | null> = {
+    'patch.compliant': compliantOf(d),
     'patch.failed': d.failedMissing,
     'patch.critical': d.criticalMissing,
     'patch.thirdParty': d.thirdPartyMissing,
@@ -91,6 +94,7 @@ function matches(d: FixturePatchDevice, c: FilterCondition): boolean {
   const v = value[c.field];
   if (v === undefined) throw new Error(`fake server: unknown filter field ${c.field}`);
   if (c.operator === 'equals') return v === c.value;
+  if (c.operator === 'isNull') return v === null;
   if (c.operator === 'greaterThan') return (v as number) > (c.value as number);
   throw new Error(`fake server: unknown operator ${c.operator}`);
 }
@@ -110,7 +114,7 @@ function answerQuery(q: DeviceListQuery): Response {
           patch: {
             pending: d.pendingPatches, approved: 0, awaitingApproval: d.pendingPatches, failed: d.failedMissing,
             critical: d.criticalMissing, important: 0, os: d.pendingPatches - d.thirdPartyMissing,
-            thirdParty: d.thirdPartyMissing, staleImages: 0, compliant: d.pendingPatches === 0,
+            thirdParty: d.thirdPartyMissing, staleImages: 0, compliant: compliantOf(d),
             lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
           },
         },
@@ -243,6 +247,7 @@ describe('patches destination: link ⇒ filter ⇒ rows / headline equal the til
 
           // (c) what the destination renders equals the tile's number.
           const n = expectation.tileCount(tile.payload);
+          if (n === null) throw new Error('the tile has no number to compare');
           if (expectation.grain === 'headline') {
             await waitFor(() =>
               expect(screen.getByTestId('patch-compliance-device-percent')).toHaveTextContent(`${n}%`),
@@ -254,7 +259,7 @@ describe('patches destination: link ⇒ filter ⇒ rows / headline equal the til
             expect(n).toBeGreaterThan(0); // the case is not vacuous in any scope
             // and they are the right devices, not just the right number
             const ids = patchDevicesFor(session())
-              .filter((d) => (expectation.status === 'compliant' ? d.pendingPatches === 0 : d.pendingPatches > 0))
+              .filter((d) => compliantOf(d) === { compliant: true, 'needs-patches': false, 'not-scanned': null }[expectation.status!])
               .map((d) => uuid(Number(d.id.slice(1))))
               .sort();
             expect(renderedIds()).toEqual(ids);

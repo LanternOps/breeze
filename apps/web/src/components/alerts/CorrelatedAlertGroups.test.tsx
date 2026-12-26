@@ -367,6 +367,8 @@ describe('CorrelatedAlertGroups', () => {
     const groupTitle = (await screen.findAllByText('High CPU on SRV-01'))[0];
     const section = groupTitle.closest('section')!;
     fireEvent.click(within(section).getByRole('button', { name: /Resolve group/i }));
+    // Three alerts: the group asks first.
+    fireEvent.click(await screen.findByTestId('group-resolve-confirm'));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -390,7 +392,7 @@ describe('CorrelatedAlertGroups', () => {
 
     render(<CorrelatedAlertGroups />);
 
-    expect(await screen.findByText('Failed to load alert groups')).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load the alert groups")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
     expect(screen.queryByText('No correlated alert groups found.')).toBeNull();
   });

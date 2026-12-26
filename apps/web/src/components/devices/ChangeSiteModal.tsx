@@ -143,7 +143,7 @@ function SingleChangeSiteDialog(props: SingleChangeSiteProps) {
 
     // Fetch only sites in the subject's org — the API rejects cross-org moves,
     // so listing other orgs' sites would just create a dead-end choice.
-    fetchAllSites<Site>(`/orgs/sites?organizationId=${subject.orgId}`)
+    fetchAllSites<Site>(`/orgs/sites?organizationId=${subject.orgId}`, { orgIdOverride: subject.orgId })
       .then((list) => {
         setSites(list);
       })
@@ -312,7 +312,7 @@ function SingleChangeSiteDialog(props: SingleChangeSiteProps) {
               {t("changeSiteModal.moving")}{" "}
             </>
           ) : (
-            "Move device"
+            t("changeSiteModal.moveDevice")
           )}
         </button>
       </div>
@@ -347,7 +347,7 @@ function BulkChangeSiteDialog(props: BulkChangeSiteProps) {
     setLoading(true);
     // Only the selection's org: the API refuses a cross-org target (site_org_mismatch), and
     // GET /orgs/sites already narrows to the sites this viewer may reach (allowedSiteIds).
-    fetchAllSites<Site>(`/orgs/sites?organizationId=${orgId}`)
+    fetchAllSites<Site>(`/orgs/sites?organizationId=${orgId}`, { orgIdOverride: orgId })
       .then((list) => setSites(list))
       .catch((err) => {
         setSites([]);

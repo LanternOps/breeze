@@ -10,6 +10,7 @@ import {
   prettySecurityProvider,
 } from './securityComplianceReportProducts';
 import { edrReportEvidenceAllowed } from './portal/edrVisibility';
+import { countUacInterception, type UacInterceptionCount } from './uacInterceptionCount';
 import { loadPostureEvidence, postureEvidencePolicyFromReportConfig } from './postureEvidence';
 import { and, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -41,6 +42,15 @@ function protectionLabel(opts: {
   if (parts.length === 0) return 'None detected';
   const rtp = opts.rtp === true ? ' (RTP on)' : opts.rtp === false ? ' (RTP off)' : '';
   return parts.join(' + ') + rtp;
+}
+
+/** The answer for the whole population is "on" only when it is on for every Windows device. */
+function uacInterceptionFields({ windowsDevices, enabledDevices }: UacInterceptionCount) {
+  return {
+    ...(windowsDevices > 0 ? { uacInterceptionEnabled: enabledDevices === windowsDevices } : {}),
+    uacInterceptionDevices: enabledDevices,
+    uacInterceptionWindowsDevices: windowsDevices,
+  };
 }
 
 function emptySummary(
@@ -85,7 +95,7 @@ function emptySummary(
       } : {}),
     },
     ...(includeOrgWideEvidence ? { privilegedAccess: {
-      uacInterceptionEnabled: false,
+      ...uacInterceptionFields({ windowsDevices: 0, enabledDevices: 0 }),
       activePamRules: 0,
       elevationsInWindow: 0,
       elevationsApproved: 0,
@@ -293,7 +303,7 @@ export async function generateSecurityCompliancePostureReport(
         } : {}),
       },
       ...(w ? { privilegedAccess: {
-        uacInterceptionEnabled: Boolean(w.pamCfg?.uacInterceptionEnabled),
+        ...uacInterceptionFields(await countUacInterception(orgId, evidence.devices)),
         activePamRules: w.pamRuleRows.length,
         windowDays: cfg.windowDays,
         elevationsInWindow: w.elevationRows.length,

@@ -12,6 +12,8 @@ import OrgPaymentsSettingsSection from './OrgPaymentsSettingsSection';
 import OrgAutopayCard from './OrgAutopayCard';
 import { usePermissions } from '../../lib/permissions';
 import InheritedField from '../shared/InheritedField';
+import { useReportDirty } from '../settings/useReportDirty';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -90,9 +92,11 @@ interface OrgBilling {
 
 interface Props {
   orgId: string;
+  /** Told when the form starts and stops holding unsaved values. */
+  onDirty?: (dirty?: boolean) => void;
 }
 
-export default function OrgBillingSettings({ orgId }: Props) {
+export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const paymentSettings = usePaymentSettings(orgId);
   const { can } = usePermissions();
   const canManageAutopay = can('billing', 'manage');
@@ -129,6 +133,15 @@ export default function OrgBillingSettings({ orgId }: Props) {
   const [region, setRegion] = useState('');
   const [postal, setPostal] = useState('');
   const [country, setCountry] = useState('');
+  // The fields as loaded, in the order of `formState` below.
+  const [loadedForm, setLoadedForm] = useState('');
+
+  const closeCurrencyPanel = useCallback(() => {
+    setCurrencyPanelOpen(false);
+    setImpact(null);
+    setImpactError(false);
+    setCurrencyStale(false);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -140,12 +153,15 @@ export default function OrgBillingSettings({ orgId }: Props) {
       const o = (await res.json()) as OrgBilling;
       setCurrencyCode(o.currencyCode ?? '');
       setSelectedCurrency(o.currencyCode ?? '');
+      // The preview was for the code this read has just replaced.
+      closeCurrencyPanel();
+      // `?? ''` not `|| ''`: an override of 0 (due on receipt) must load as "0".
+      const terms = String(o.invoiceTermsDays ?? '');
       setTaxId(o.taxId ?? '');
       setTaxExempt(Boolean(o.taxExempt));
       setTaxPercent(pctFromFraction(o.taxRate));
       setPartnerDefaultTaxRate(o.partnerDefaultTaxRate ?? null);
-      // `?? ''` not `|| ''`: an override of 0 (due on receipt) must load as "0".
-      setTermsDays(o.invoiceTermsDays === null || o.invoiceTermsDays === undefined ? '' : String(o.invoiceTermsDays));
+      setTermsDays(terms);
       setPartnerDefaultTermsDays(o.partnerDefaultInvoiceTermsDays ?? null);
       setPartnerDefaultCurrency(o.partnerDefaultCurrencyCode ?? null);
       setBillingContact(o.billingContact ?? null);
@@ -155,21 +171,24 @@ export default function OrgBillingSettings({ orgId }: Props) {
       setRegion(o.billingAddressRegion ?? '');
       setPostal(o.billingAddressPostalCode ?? '');
       setCountry(o.billingAddressCountry ?? '');
+      setLoadedForm(JSON.stringify([
+        o.taxId ?? '', Boolean(o.taxExempt), pctFromFraction(o.taxRate), terms,
+        o.billingAddressLine1 ?? '', o.billingAddressLine2 ?? '', o.billingAddressCity ?? '',
+        o.billingAddressRegion ?? '', o.billingAddressPostalCode ?? '', o.billingAddressCountry ?? '',
+      ]));
     } catch {
       setLoadError(true);
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, closeCurrencyPanel]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const closeCurrencyPanel = useCallback(() => {
-    setCurrencyPanelOpen(false);
-    setImpact(null);
-    setImpactError(false);
-    setCurrencyStale(false);
-  }, []);
+  const formState = JSON.stringify([taxId, taxExempt, taxPercent, termsDays, line1, line2, city, region, postal, country]);
+  useReportDirty(!loading && !loadError && (formState !== loadedForm
+    || billingProfile.billingProfileId !== undefined
+    || (canManageAutopay && paymentSettings.changed)), onDirty);
 
   /** Advisory, read-only preview. Never a blocker and never a promise — rows can
    *  be created between this preview and the change (the server-side org SHARE
@@ -252,6 +271,12 @@ export default function OrgBillingSettings({ orgId }: Props) {
       setChangingCurrency(false);
     }
   }, [changingCurrency, selectedCurrency, currencyCode, orgId, t, closeCurrencyPanel, load]);
+
+  // The change reads the settings again, which replaces what was typed and not saved.
+  const { requestClose: requestCurrencyChange, discardDialog } = useDiscardGuard({
+    dirty: formState !== loadedForm,
+    onClose: () => void confirmCurrencyChange(),
+  });
 
   // Same 0–365 whole-day bounds as the shared validator and the DB CHECK.
   const termsTrimmed = termsDays.trim();
@@ -471,7 +496,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={() => void confirmCurrencyChange()} disabled={changingCurrency}
+                type="button" onClick={requestCurrencyChange} disabled={changingCurrency}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
@@ -623,6 +648,7 @@ export default function OrgBillingSettings({ orgId }: Props) {
           {saving ? t('common:states.saving') : t('orgBillingSettings.saveButton')}
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

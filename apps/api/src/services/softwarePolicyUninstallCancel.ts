@@ -17,6 +17,7 @@ import { db } from '../db';
 import { deviceCommands, devices, organizations, type SoftwarePolicyRuleDefinition } from '../db/schema';
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { CommandTypes } from './commandQueue';
+import { complianceRowIdsOfCommands, lockComplianceRows } from './softwareComplianceRowLock';
 import { matchesSoftwareRule } from './softwarePolicyService';
 import { disarmsRemoval, rulesArmedForRemoval, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
 
@@ -51,11 +52,17 @@ export async function cancelAutomaticPolicyUninstalls(params: UninstallScope & {
 }): Promise<number> {
   const names = Array.from(new Set(params.names.map((name) => name.trim().toLowerCase()).filter(Boolean)));
   if (names.length === 0) return 0;
+  const where = and(
+    queuedAutomaticUninstalls(params.policyId, params),
+    sql`lower(${deviceCommands.payload} ->> 'name') IN (${sql.join(names.map((name) => sql`${name}`), sql`, `)})`,
+  )!;
+  // The commands in id order, then their compliance rows in id order, as a
+  // person's removal locks the same rows (`softwareRemoval/run.ts`), so the two
+  // wait for each other and never deadlock.
+  await db.select({ id: deviceCommands.id }).from(deviceCommands).where(where).orderBy(deviceCommands.id).for('update');
+  await lockComplianceRows(await complianceRowIdsOfCommands(where));
   const cancelled = await cancelDeviceCommands({
-    where: and(
-      queuedAutomaticUninstalls(params.policyId, params),
-      sql`lower(${deviceCommands.payload} ->> 'name') IN (${sql.join(names.map((name) => sql`${name}`), sql`, `)})`,
-    )!,
+    where,
     result: { status: 'cancelled', error: params.reason },
   });
   return cancelled.length;

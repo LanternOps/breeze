@@ -14,13 +14,15 @@
  * `devices:execute` as the grant. An automation's install carries the
  * automation's creator as requester, so it is re-checked the same way. A row
  * with no requester (the maintenance reboot sweep, a policy-owned or
- * configuration-policy automation install, an automatic software policy
- * uninstall) is left alone.
+ * configuration-policy automation install) is left alone, except an automatic
+ * software policy uninstall: its authority is the policy, which is asked again
+ * (softwareUninstallRevalidation.ts).
  */
 import {
   auditClaimCancels,
   registerCommandRevalidation,
   type CommandRevalidationReader,
+  type CommandRevalidationResult,
   type CommandRevalidationRow,
   type ClaimCancelReason,
 } from './commandClaimEligibility';
@@ -60,8 +62,19 @@ export async function revalidateDeviceActionAuthority(
   return revalidateRequesterPermission(reader, row, PERMISSIONS.DEVICES_EXECUTE);
 }
 
+export async function revalidateSoftwareUninstall(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<CommandRevalidationResult> {
+  if (row.createdBy != null) return revalidateDeviceActionAuthority(reader, row);
+  // DYNAMIC, as in installPatchesRevalidation: this module is on the claim
+  // module's load path and the policy resolver must not be.
+  const { automaticUninstallRefusal } = await import('./softwareUninstallRevalidation');
+  return automaticUninstallRefusal(reader, row);
+}
+
 for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
-  registerCommandRevalidation(type, revalidateDeviceActionAuthority);
+  registerCommandRevalidation(type, type === 'software_uninstall' ? revalidateSoftwareUninstall : revalidateDeviceActionAuthority);
 }
 // Every claim-time cancel of these types is audited and names its reason on
 // the deployment result or automation action it owned.

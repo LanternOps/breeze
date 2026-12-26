@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createVncTunnel, closeTunnel, retryVncTunnel } from './tunnel';
+import { createVncTunnel, closeTunnel, retryVncTunnel, TunnelRequestError } from './tunnel';
 
 type FetchResponse = { status: number; body: unknown };
 
@@ -81,6 +81,14 @@ describe('createVncTunnel', () => {
     vi.stubGlobal('fetch', makeFetch([{ status: 500, body: null }]));
     await expect(createVncTunnel('dev-1', { apiUrl: 'https://x', accessToken: 't' }))
       .rejects.toThrow(/500/);
+  });
+
+  it('says which status refused the tunnel (#15022)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid or expired token' }) })));
+    const err = await createVncTunnel('dev-1', { apiUrl: 'https://api', accessToken: 't' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TunnelRequestError);
+    expect((err as TunnelRequestError).status).toBe(401);
+    expect((err as Error).message).toBe('Invalid or expired token');
   });
 
   it('closes the tunnel (best effort) when the ws-ticket call fails', async () => {

@@ -210,7 +210,7 @@ describe('softwareInventoryPolicy writes', () => {
       auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit,
     });
 
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(forSpy).toHaveBeenCalledWith('update');
     expect(set).toHaveBeenCalledTimes(1);
@@ -429,7 +429,7 @@ describe('softwareInventoryPolicy writes', () => {
       auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn(), refuseForeignConfigLink: true,
     });
 
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(db.update).not.toHaveBeenCalled(); // already permitted, rules unchanged
   });
 
@@ -451,6 +451,31 @@ describe('softwareInventoryPolicy writes', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  // #14797
+  it('approve of a denied title where the allowlist would not apply: off the blocklist, no link, audited, and the answer says so', async () => {
+    vi.mocked(checkDefaultListPlacement).mockResolvedValueOnce({ ok: false, body: { error: 'would not apply', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY' } });
+    mockLockedSelect([{ id: 'b1', name: 'Default Blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } }], vi.fn());
+    vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(3);
+    const audit = vi.fn();
+
+    // The assistant's call too: nothing is linked, so a default config policy with other settings does not matter.
+    const result = await approveInventorySoftware({
+      auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, actor: 'ai', refuseForeignConfigLink: true, audit,
+    });
+
+    expect(result).toEqual({
+      status: 200, body: { success: true, policyId: 'b1', approval: 'taken_off_blocklist', uninstallsCancelled: 3 },
+    });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ policyId: 'b1', names: ['Acme'] }));
+    expect(recordSoftwarePolicyAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'inventory_approve', policyId: 'b1', actor: 'ai',
+      details: expect.objectContaining({ softwareName: 'Acme', mode: 'blocklist', takenOffBlocklist: true }),
+    }));
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'software_policy.inventory_approve', resourceId: 'b1' }));
+  });
+
   it('#9635: overrides from the placement check ride on the success body', async () => {
     const overrides = [{ policyId: 'pw', name: 'MSP Blocklist', mode: 'blocklist', partnerWide: true, configPolicyId: 'c', configPolicyName: 'MSP', deviceCount: 3 }];
     vi.mocked(checkDefaultListPlacement).mockResolvedValueOnce({ ok: true, overrides });
@@ -463,7 +488,7 @@ describe('softwareInventoryPolicy writes', () => {
 
     const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Zoom', actorUserId: USER, audit: vi.fn() });
 
-    expect(result).toEqual({ status: 201, body: { success: true, policyId: 'p-new', overrides } });
+    expect(result).toEqual({ status: 201, body: { success: true, policyId: 'p-new', approval: 'allowed', overrides } });
     expect(checkDefaultListPlacement).toHaveBeenCalledWith({
       orgId: ORG, mode: 'allowlist', policyName: 'Default Allowlist', configPolicyName: 'Default Allowlist Config',
     });
@@ -733,19 +758,19 @@ describe('the re-link judges what it wrote', () => {
     pamLink.authority.value = WITH_PAM;
     arrange({ link: true, assignment: true }, true);
     const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(savepoint.rolledBack).toBe(0);
   });
 
   it('nothing new written, or rules not in force: no permission asked', async () => {
     arrange({}, true);
     let result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(execRules.inForce).not.toHaveBeenCalled();
 
     arrange({ link: true, assignment: true }, false);
     result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
-    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(savepoint.rolledBack).toBe(0);
   });
 });
@@ -855,7 +880,7 @@ describe('the re-link runs the assignment checks', () => {
     it.each([['own', false], ['inherited', true]])('a person with devices.execute and MFA assigns it (%s link)', async (_label, inherited) => {
       caller.permissions = EXECUTE;
       arrange(link, { assignment: true }, inherited);
-      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
       expect(savepoint.rolledBack).toBe(0);
     });
 
@@ -874,7 +899,7 @@ describe('the re-link runs the assignment checks', () => {
       ['nothing was written', {}],
     ])('not judged when %s: it was already in effect there', async (_label, written) => {
       arrange(link, written);
-      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+      expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
       expect(savepoint.rolledBack).toBe(0);
     });
   });
@@ -893,7 +918,7 @@ describe('the re-link runs the assignment checks', () => {
 
   it('a policy that carries none of them is assigned without devices.execute', async () => {
     arrange({ featureType: 'patch', inlineSettings: { rebootPolicy: 'never' } }, { assignment: true });
-    expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
+    expect(await approve()).toEqual({ status: 200, body: { success: true, policyId: 'p1', approval: 'allowed' } });
     expect(savepoint.rolledBack).toBe(0);
   });
 });

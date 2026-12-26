@@ -73,6 +73,8 @@ type TriggerSeed =
 
 interface Seeded {
   orgId: string;
+  /** Each device's organization. */
+  orgOf: Record<string, string>;
   siteId: string;
   policyId: string;
   automationId: string;
@@ -91,18 +93,29 @@ async function seed(opts: {
   triggers: TriggerSeed[];
   quietPeriodMinutes?: number;
   devices?: number;
+  /** A partner-wide policy over the partner; half of the devices are in a second organization. */
+  partnerWide?: boolean;
 }): Promise<Seeded> {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const site = await createSite({ orgId: org.id });
+  const places = [{ orgId: org.id, siteId: site!.id }];
+  if (opts.partnerWide) {
+    const second = await createOrganization({ partnerId: partner.id });
+    places.push({ orgId: second.id, siteId: (await createSite({ orgId: second.id }))!.id });
+  }
   const deviceIds: string[] = [];
+  const orgOf: Record<string, string> = {};
   for (let i = 0; i < (opts.devices ?? 1); i++) {
-    deviceIds.push((await createDevice({ orgId: org.id, siteId: site!.id, hostname: `multi-${i}-${randomUUID().slice(0, 6)}` })).id);
+    const place = places[i % places.length]!;
+    const device = await createDevice({ ...place, hostname: `multi-${i}-${randomUUID().slice(0, 6)}` });
+    deviceIds.push(device.id);
+    orgOf[device.id] = place.orgId;
   }
   return sys(async () => {
     const db = getTestDb();
     const [policy] = await db.insert(configurationPolicies)
-      .values({ orgId: org.id, name: `Multi ${randomUUID()}` })
+      .values({ ...(opts.partnerWide ? { partnerId: partner.id } : { orgId: org.id }), name: `Multi ${randomUUID()}` })
       .returning({ id: configurationPolicies.id });
     const [link] = await db.insert(configPolicyFeatureLinks)
       .values({ configPolicyId: policy!.id, featureType: 'automation' })
@@ -136,9 +149,14 @@ async function seed(opts: {
       });
     }
     await db.insert(configPolicyAssignments)
-      .values({ configPolicyId: policy!.id, level: 'organization', targetId: org.id, priority: 0 });
+      .values({
+        configPolicyId: policy!.id,
+        ...(opts.partnerWide ? { level: 'partner' as const, targetId: partner.id } : { level: 'organization' as const, targetId: org.id }),
+        priority: 0,
+      });
     return {
       orgId: org.id,
+      orgOf,
       siteId: site!.id,
       policyId: policy!.id,
       automationId: automation!.id,
@@ -481,14 +499,30 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
   });
 
   it('the 61st event-started device run in a minute is dropped and counted', async () => {
-    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 0 });
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15, devices: 61 });
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
-    for (let i = 0; i < 61; i++) await deliver(s.orgId, s.deviceIds[0]!);
+    for (const deviceId of s.deviceIds) await deliver(s.orgId, deviceId);
     vi.useRealTimers();
     expect(await runsOf(s.policyId)).toHaveLength(60);
     expect(await readTriggerCounters([s.triggerKeys[0]!], SCAN_DATE)).toEqual([
       expect.objectContaining({ triggerKey: s.triggerKeys[0], covered: 0, dropped: 1 }),
     ]);
+  });
+
+  it.each([
+    ['an organization\'s policy', false],
+    ['a partner-wide policy with devices of two organizations', true],
+  ])('without a quiet period every event-started run of a minute is recorded and queued: %s', async (_name, partnerWide) => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 0, devices: 62, partnerWide });
+    expect(new Set(Object.values(s.orgOf)).size).toBe(partnerWide ? 2 : 1);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
+    for (const deviceId of s.deviceIds) await deliver(s.orgOf[deviceId]!, deviceId);
+    vi.useRealTimers();
+    const runs = await runsOf(s.policyId);
+    expect(runs.map((run) => run.targetDeviceIds)).toHaveLength(62);
+    expect(runs.flatMap((run) => run.targetDeviceIds ?? []).sort()).toEqual([...s.deviceIds].sort());
+    expect(executeJobs().map((job) => job.data.runId).sort()).toEqual(runs.map((run) => run.id).sort());
+    expect(await readTriggerCounters([s.triggerKeys[0]!], SCAN_DATE)).toEqual([]);
   });
 
   it('covered and dropped counters appear in the item run list for 7 days', async () => {
@@ -608,10 +642,10 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
 
   it('an event already recorded is not dropped by a full rate bucket when it is redelivered', async () => {
     // A retry after the run row was written (for example, the execute enqueue failed) must queue that run.
-    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 0 });
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15, devices: 61 });
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
     const firstEvent = await deliver(s.orgId, s.deviceIds[0]!);
-    for (let i = 0; i < 60; i++) await deliver(s.orgId, s.deviceIds[0]!);
+    for (const deviceId of s.deviceIds.slice(1)) await deliver(s.orgId, deviceId);
     queueAdds.length = 0;
     await deliver(s.orgId, s.deviceIds[0]!, 'device.online', firstEvent);
     vi.useRealTimers();
@@ -643,6 +677,69 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
     expect(executeJobs().map((job) => job.jobId)).toEqual([
       `cp-automation-event-${s.automationId}-${s.policyId}-${s.deviceIds[0]}-${eventId}`,
     ]);
+  });
+});
+
+describe('the quiet period counts from the trigger (#13824)', () => {
+  const HOUR = 60 * 60_000;
+  const MINUTE = 60_000;
+  // Full hours, one apart; the clock is set per call.
+  const second = Math.floor(Date.now() / HOUR) * HOUR;
+  const first = second - HOUR;
+
+  async function at<T>(clock: number, fn: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
+    try {
+      return await fn();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const slot = (s: Seeded, slotAt: number, processedAt: number) => at(processedAt, () => sys(() => processTriggerConfigPolicySchedule({
+    ...legacySlotJob(s),
+    scanAt: new Date(slotAt).toISOString(),
+    slotKey: new Date(slotAt).toISOString().slice(0, 16).replace(/[-T:]/g, ''),
+  } as never)));
+  const statuses = async (s: Seeded) => (await runsOf(s.policyId)).map((run) => run.status).sort();
+
+  it.each([
+    ['the first slot is processed later than the second', 7 * MINUTE, 0],
+    ['the second slot is processed later than the first', 0, 7 * MINUTE],
+    ['both at once', 0, 0],
+  ])('an hourly schedule with 60 minutes runs every hour: %s', async (_name, firstDelay, secondDelay) => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '0 * * * *' }], quietPeriodMinutes: 60 });
+    await slot(s, first, first + firstDelay);
+    await slot(s, second, second + secondDelay);
+    expect(await statuses(s)).toEqual(['running', 'running']);
+  });
+
+  it('an hourly slot processed after the next one still runs, and its replay is the same run', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '0 * * * *' }], quietPeriodMinutes: 60 });
+    await slot(s, second, second);
+    await slot(s, first, second + MINUTE);
+    const late = (await runsOf(s.policyId)).find((run) => run.occurrenceKey?.endsWith(`:${new Date(first).toISOString().slice(0, 16).replace(/[-T:]/g, '')}`));
+    expect(await slot(s, first, second + 2 * MINUTE)).toEqual({ runId: late!.id });
+    expect(await statuses(s)).toEqual(['running', 'running']);
+  });
+
+  it('an event at ten past covers the slot of the next hour, and with 15 minutes it does not', async () => {
+    for (const [quietPeriodMinutes, expected] of [[60, ['running', 'skipped']], [15, ['running', 'running']]] as const) {
+      const s = await seed({
+        triggers: [{ kind: 'schedule', cron: '0 * * * *' }, { kind: 'event', eventType: 'device.online' }],
+        quietPeriodMinutes,
+      });
+      await at(first + 10 * MINUTE, () => deliver(s.orgId, s.deviceIds[0]!));
+      await slot(s, second, second + 30_000);
+      expect(await statuses(s)).toEqual(expected);
+    }
+  });
+
+  it('every 15 minutes: with 0 each slot runs, with 60 one in the hour', async () => {
+    for (const [quietPeriodMinutes, running] of [[0, 5], [60, 2]] as const) {
+      const s = await seed({ triggers: [{ kind: 'schedule', cron: '*/15 * * * *' }], quietPeriodMinutes });
+      for (let n = 0; n <= 4; n++) await slot(s, first + n * 15 * MINUTE, first + n * 15 * MINUTE + (4 - n) * 10_000);
+      expect((await statuses(s)).filter((status) => status === 'running')).toHaveLength(running);
+    }
   });
 });
 

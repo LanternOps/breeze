@@ -1952,12 +1952,15 @@ analyticsRoutes.get(
       let online = 0;
       let offline = 0;
       let pending = 0;
+      // Per status: `offline` here also counts devices in maintenance.
+      const byStatus: Record<string, number> = {};
       for (const row of statusCounts) {
         const n = Number(row.count);
         total += n;
         if (row.status === 'online') online = n;
         if (row.status === 'offline' || row.status === 'maintenance') offline += n;
         if (row.status === 'pending') pending = n;
+        byStatus[row.status] = n;
       }
 
       // Weekly enrollment trend (last 12 weeks). Deliberately keeps
@@ -1987,7 +1990,7 @@ analyticsRoutes.get(
       return c.json({
         data: {
           periodType: query.periodType ?? 'monthly',
-          devices: { total, online, offline, pending },
+          devices: { total, online, offline, pending, byStatus },
           totalDevices: total,
           onlineDevices: online,
           offlineDevices: offline,

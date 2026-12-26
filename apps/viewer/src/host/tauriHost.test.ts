@@ -13,7 +13,7 @@ import source from './tauriHost.ts?raw';
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const AUTH = { apiUrl: 'https://api.example.test', accessToken: 'tok', sessionId: 's1' };
 
-function setup() {
+function setup(userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)') {
   const invoke = vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => undefined);
   const listeners: Array<{ event: string; cb: () => void }> = [];
   const unlisten = vi.fn();
@@ -21,8 +21,9 @@ function setup() {
     listeners.push({ event, cb });
     return unlisten;
   });
-  const host = createTauriHost({ invoke, window: () => ({ listen }) });
-  return { host, invoke, listen, listeners, unlisten };
+  const setFullscreen = vi.fn(async (_on: boolean) => {});
+  const host = createTauriHost({ invoke, window: () => ({ listen, setFullscreen }), userAgent });
+  return { host, invoke, listen, listeners, unlisten, setFullscreen };
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -101,6 +102,59 @@ describe('createTauriHost (#12355)', () => {
     const { host, invoke } = setup();
     invoke.mockRejectedValue('permission denied');
     await expect(host.saveScreenshot(new Uint8Array(), 'x.png')).rejects.toBe('permission denied');
+  });
+
+  describe('full screen (#15168)', () => {
+    const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+
+    it.each([
+      ['Windows', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0'],
+      ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'],
+    ])('stays with the page on %s', (_os, userAgent) => {
+      expect(setup(userAgent).host.windowFullscreen).toBeUndefined();
+    });
+
+    it('sets the window, and reads the real state from our command', async () => {
+      const { host, invoke, setFullscreen } = setup(LINUX);
+      await host.windowFullscreen!.setFullscreen(true);
+      await host.windowFullscreen!.setFullscreen(false);
+      expect(setFullscreen.mock.calls).toEqual([[true], [false]]);
+      invoke.mockResolvedValue(true);
+      await expect(host.windowFullscreen!.isFullscreen()).resolves.toBe(true);
+      expect(invoke.mock.calls).toEqual([['is_window_fullscreen']]);
+    });
+
+    it('reports a change, and once when listening starts, until unsubscribed', async () => {
+      const { host, listeners, unlisten } = setup(LINUX);
+      const handler = vi.fn();
+      const stop = host.windowFullscreen!.onChange(handler);
+      expect(listeners.map((l) => l.event)).toEqual(['window-fullscreen-changed']);
+      expect(handler).not.toHaveBeenCalled();
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(1);
+      listeners[0].cb();
+      expect(handler).toHaveBeenCalledTimes(2);
+      stop();
+      expect(unlisten).toHaveBeenCalledTimes(1);
+    });
+
+    it('unsubscribed before listening started: stops then, and reports nothing', async () => {
+      const { host, unlisten } = setup(LINUX);
+      const handler = vi.fn();
+      host.windowFullscreen!.onChange(handler)();
+      await flush();
+      expect(unlisten).toHaveBeenCalledTimes(1);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('logs when it cannot listen', async () => {
+      const { host, listen } = setup(LINUX);
+      const err = new Error('no ipc');
+      listen.mockRejectedValue(err);
+      host.windowFullscreen!.onChange(() => {});
+      await flush();
+      expect(warn.mock.calls).toEqual([['Could not listen for a change of full screen:', err]]);
+    });
   });
 
   it('readPasteText reads through the plugin', async () => {

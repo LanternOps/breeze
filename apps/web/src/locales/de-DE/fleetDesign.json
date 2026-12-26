@@ -61,7 +61,8 @@
         "actPrerequisitesNotMet": "Der Designer-Agent braucht einen Empfänger, bevor er laufen kann. Fügen Sie einen unter Einstellungen → KI-Agenten hinzu.",
         "invalidRecipients": "Ihr Konto konnte nicht als Empfänger des Designers gesetzt werden. Fügen Sie einen unter Einstellungen → KI-Agenten hinzu."
       }
-    }
+    },
+    "evidenceTruncated": "Die Nachweise wurden gekürzt — dieses Design hat nicht die gesamte Flotte gesehen."
   },
   "sections": {
     "found": "Was gefunden wurde",
@@ -78,7 +79,10 @@
     "applied": "Angewendet",
     "findingCount": "{{title}} — {{count}} Geräte",
     "functionMeta": "{{count}} Geräte · {{pct}}% Konfidenz",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Bei dieser Rolle unsicher: {{role}}",
+    "unreachableCount_one": "{{count}} Gerät war nicht erreichbar",
+    "unreachableCount_other": "{{count}} Geräte waren nicht erreichbar"
   },
   "automation": {
     "showContent": "Skriptinhalt anzeigen"

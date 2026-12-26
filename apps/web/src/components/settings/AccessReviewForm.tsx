@@ -9,13 +9,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 const createAccessReviewSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('accessReviewForm.reviewNameIsRequired')).max(255),
   description: z.string().optional(),
-  scope: z.enum(['current', 'organization', 'partner']),
-  reviewerIds: z.array(z.string()).optional(),
+  /** Empty = the person who creates the review. */
+  reviewerId: z.string(),
   dueDate: z.string().optional(),
-  notifyReviewers: z.boolean().optional()
+  notifyReviewer: z.boolean().optional()
 });
 
-type AccessReviewFormValues = z.infer<ReturnType<typeof createAccessReviewSchema>>;
+export type AccessReviewFormValues = z.infer<ReturnType<typeof createAccessReviewSchema>>;
 
 type ReviewerOption = {
   id: string;
@@ -25,7 +25,11 @@ type ReviewerOption = {
 
 type AccessReviewFormProps = {
   isOpen: boolean;
+  /** Who a review covers: the partner's own staff, or the people of one organization. */
+  covers: 'partner' | 'organization';
+  /** The people who can review, without the person who creates the review. */
   reviewers?: ReviewerOption[];
+  reviewersError?: string;
   onSubmit?: (values: AccessReviewFormValues) => void | Promise<void>;
   onCancel?: () => void;
   loading?: boolean;
@@ -33,7 +37,9 @@ type AccessReviewFormProps = {
 
 export default function AccessReviewForm({
   isOpen,
+  covers,
   reviewers = [],
+  reviewersError,
   onSubmit,
   onCancel,
   loading
@@ -46,7 +52,6 @@ export default function AccessReviewForm({
     handleSubmit,
     formState: { errors, isSubmitting },
     reset,
-    setValue,
     watch,
     trigger
   } = useForm<AccessReviewFormValues>({
@@ -54,17 +59,15 @@ export default function AccessReviewForm({
     defaultValues: {
       name: '',
       description: '',
-      scope: 'current',
-      reviewerIds: [],
+      reviewerId: '',
       dueDate: '',
-      notifyReviewers: true
+      notifyReviewer: true
     }
   });
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
-  const reviewerIds = watch('reviewerIds') ?? [];
-  const notifyReviewers = watch('notifyReviewers') ?? false;
-  const steps = [t('accessReviewForm.basics'), t('accessReviewForm.scopeReviewers'), t('accessReviewForm.deadline')];
+  const reviewerId = watch('reviewerId');
+  const steps = [t('accessReviewForm.basics'), t('accessReviewForm.reviewer'), t('accessReviewForm.deadline')];
 
   useEffect(() => {
     if (isOpen) {
@@ -73,32 +76,24 @@ export default function AccessReviewForm({
     }
   }, [isOpen]);
 
+  // The chosen reviewer stays in the list, so a search never hides the choice.
   const filteredReviewers = useMemo(() => {
     const normalized = reviewerQuery.trim().toLowerCase();
     if (!normalized) return reviewers;
     return reviewers.filter((reviewer) => {
       return (
+        reviewer.id === reviewerId ||
         reviewer.name.toLowerCase().includes(normalized) ||
         reviewer.email.toLowerCase().includes(normalized)
       );
     });
-  }, [reviewerQuery, reviewers]);
+  }, [reviewerId, reviewerQuery, reviewers]);
 
   const handleClose = () => {
     reset();
     setStep(0);
     setReviewerQuery('');
     onCancel?.();
-  };
-
-  const toggleReviewer = (id: string) => {
-    const next = new Set(reviewerIds);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    setValue('reviewerIds', Array.from(next), { shouldDirty: true });
   };
 
   const handleNext = async () => {
@@ -122,6 +117,8 @@ export default function AccessReviewForm({
           <h2 className="text-lg font-semibold">{t('accessReviewForm.createAccessReview')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('accessReviewForm.startANewAccessReviewToAuditUserPermissionsThisWillGener')}</p>
+          <p className="text-sm" data-testid="access-review-covers">
+            {covers === 'partner' ? t('accessReviewForm.coversPartnerStaff') : t('accessReviewForm.coversOrganization')}</p>
         </div>
 
         <form
@@ -183,43 +180,33 @@ export default function AccessReviewForm({
           {step === 1 && (
             <>
               <div className="space-y-2">
-                <label htmlFor="review-scope" className="text-sm font-medium">
-                  {t('accessReviewForm.scope')}</label>
-                <select
-                  id="review-scope"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  {...register('scope')}
-                >
-                  <option value="current">{t('accessReviewForm.currentWorkspace')}</option>
-                  <option value="organization">{t('accessReviewForm.organization')}</option>
-                  <option value="partner">{t('accessReviewForm.partner')}</option>
-                </select>
-                <p className="text-xs text-muted-foreground">
-                  {t('accessReviewForm.scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte')}</p>
-              </div>
-
-              <div className="space-y-2">
-                <label htmlFor="reviewer-search" className="text-sm font-medium">
-                  {t('accessReviewForm.reviewers')}</label>
+                <p id="reviewer-label" className="text-sm font-medium">{t('accessReviewForm.reviewer')}</p>
+                <p className="text-xs text-muted-foreground">{t('accessReviewForm.oneReviewer')}</p>
                 <input
                   id="reviewer-search"
                   type="search"
                   placeholder={t('accessReviewForm.searchReviewers')}
+                  aria-label={t('accessReviewForm.searchReviewers')}
                   value={reviewerQuery}
                   onChange={(event) => setReviewerQuery(event.target.value)}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 />
-                <div className="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/20 p-3">
-                  {filteredReviewers.length === 0 && (
-                    <p className="text-sm text-muted-foreground">{t('accessReviewForm.noReviewersFound')}</p>
-                  )}
+                <div
+                  role="radiogroup"
+                  aria-labelledby="reviewer-label"
+                  className="max-h-48 space-y-2 overflow-y-auto rounded-md border bg-muted/20 p-3"
+                >
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="radio" value="" className="mt-1 h-4 w-4 border-muted-foreground" {...register('reviewerId')} />
+                    <span className="font-medium text-foreground">{t('accessReviewForm.youDefault')}</span>
+                  </label>
                   {filteredReviewers.map((reviewer) => (
                     <label key={reviewer.id} className="flex items-start gap-2 text-sm">
                       <input
-                        type="checkbox"
-                        checked={reviewerIds.includes(reviewer.id)}
-                        onChange={() => toggleReviewer(reviewer.id)}
-                        className="mt-1 h-4 w-4 rounded border-muted-foreground"
+                        type="radio"
+                        value={reviewer.id}
+                        className="mt-1 h-4 w-4 border-muted-foreground"
+                        {...register('reviewerId')}
                       />
                       <span>
                         <span className="font-medium text-foreground">{reviewer.name}</span>
@@ -227,11 +214,12 @@ export default function AccessReviewForm({
                       </span>
                     </label>
                   ))}
+                  {reviewersError ? (
+                    <p role="alert" className="text-sm text-destructive">{reviewersError}</p>
+                  ) : filteredReviewers.length === 0 && reviewerQuery.trim() !== '' && (
+                    <p className="text-sm text-muted-foreground">{t('accessReviewForm.noReviewersFound')}</p>
+                  )}
                 </div>
-                {reviewerIds.length > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('accessReviewForm.reviewersSelectedCount', { count: reviewerIds.length })}</p>
-                )}
               </div>
             </>
           )}
@@ -251,15 +239,17 @@ export default function AccessReviewForm({
                   {t('accessReviewForm.setADeadlineToKeepReviewersOnSchedule')}</p>
               </div>
 
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={notifyReviewers}
-                  {...register('notifyReviewers')}
-                  className="h-4 w-4 rounded border-muted-foreground"
-                />
-                <span>{t('accessReviewForm.emailReviewersWhenTheCampaignStarts')}</span>
-              </label>
+              {/* The person who creates a review for themselves needs no e-mail about it. */}
+              {reviewerId !== '' && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    {...register('notifyReviewer')}
+                    className="h-4 w-4 rounded border-muted-foreground"
+                  />
+                  <span>{t('accessReviewForm.emailReviewerWhenTheReviewStarts')}</span>
+                </label>
+              )}
             </>
           )}
 

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from '../../automations/channelTypeLabel';
+import InlineEntityPicker from '../../configurationPolicies/featureTabs/InlineEntityPicker';
 import '@/lib/i18n';
 import { ALERT_SEVERITIES, deviceCountsSuffix, type FlowFormAction } from '@breeze/shared';
 
@@ -40,11 +41,14 @@ export function ActionsSection({
   onChange,
   scripts,
   channels,
+  scriptsLoaded = false,
   readOnly = false,
 }: {
   actions: FlowFormAction[];
   onChange: (actions: FlowFormAction[]) => void;
   scripts: ScriptOption[];
+  /** The list was read, so a script it lacks is not in it. */
+  scriptsLoaded?: boolean;
   channels: ChannelOption[];
   readOnly?: boolean;
 }) {
@@ -89,16 +93,19 @@ export function ActionsSection({
 
               {action.type === 'run_script' && (
                 <div className="grid gap-3 md:grid-cols-3">
-                  <label className="space-y-1 text-sm md:col-span-3">
-                    <span className="font-medium">{ts('automationForm.fields.script')}</span>
-                    <select className={field} value={action.scriptId} disabled={readOnly} data-testid={`flow-form-action-${i}-script`} onChange={(e) => replace(i, { ...action, scriptId: e.target.value })}>
-                      <option value="">{ts('automationForm.placeholders.selectScript')}</option>
-                      {action.scriptId && !scripts.some((s) => s.id === action.scriptId) && <option value={action.scriptId}>{action.scriptId}</option>}
-                      {scripts.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="text-sm md:col-span-3">
+                    <InlineEntityPicker
+                      testId={`flow-form-action-${i}-script`}
+                      label={ts('automationForm.fields.script')}
+                      labelClassName="font-medium"
+                      placeholder={ts('automationForm.placeholders.selectScript')}
+                      items={scripts}
+                      value={action.scriptId}
+                      unlistedLabel={scriptsLoaded ? ts('automationForm.notInList', { name: action.scriptId }) : action.scriptId}
+                      disabled={readOnly}
+                      onChange={(scriptId) => replace(i, { ...action, scriptId })}
+                    />
+                  </div>
                   <label className="space-y-1 text-sm">
                     <span className="font-medium">{ts('automationForm.fields.runAs')}</span>
                     <select

@@ -18,6 +18,7 @@ const orgState = vi.hoisted(() => ({
 // Mock authScope so we can drive the Distributors-tab scope gate.
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 // The QuickBooks sub-tab and panel are gated on `accounting:read`, and the

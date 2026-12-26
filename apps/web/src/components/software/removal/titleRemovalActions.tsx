@@ -17,9 +17,10 @@
  *   devices, `keepRemovingAllowed`); until it answers they show as before.
  * - A title the server refuses by its name (the summary's `refusal`, #14796)
  *   has the action disabled with the reason: Remove and Keep removing for the
- *   Breeze agent and Breeze Assist, Keep removing for a name with `*`. Stop
- *   removing is disabled for a protected title too, unless a list does have it
- *   on. Until the summary answers they show as before.
+ *   Breeze agent and Breeze Assist, Keep removing for a name with `*`. Until
+ *   the summary answers they show as before.
+ * - Stop removing is offered only for a title the summary says keeps removing,
+ *   and on the bulk bar only those of the ticked titles are counted and sent.
  * - Gating mirrors the routes (`routes/softwareInventoryRemoval.ts`): Remove
  *   needs devices.execute; Keep and Stop need devices.write and
  *   devices.execute. Every other refusal is the server's, shown by runAction.
@@ -37,6 +38,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
+import { showKeepRemovingOn } from './keepRemovingResult';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
 import { knownKeepRemovingAllowed, knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
 
@@ -58,22 +60,18 @@ async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], o
       }),
     errorFallback: write === 'keep' ? t('software.titleRemoval.keepFailed') : t('software.titleRemoval.stopFailed'),
   });
-  const one = titles.length === 1 ? titles[0]!.name : null;
+  if (write === 'keep') {
+    showKeepRemovingOn(titles.map((title) => title.name), result);
+    return;
+  }
   const message =
-    write === 'keep'
-      ? one !== null
-        ? t('software.titleRemoval.keepOnOne', { name: one })
-        : t('software.titleRemoval.keepOnMany', { formatted: formatNumber(titles.length) })
-      : one !== null
-        ? t('software.titleRemoval.keepOffOne', { name: one })
-        : t('software.titleRemoval.keepOffMany', { formatted: formatNumber(titles.length) });
+    titles.length === 1
+      ? t('software.titleRemoval.keepOffOne', { name: titles[0]!.name })
+      : t('software.titleRemoval.keepOffMany', { formatted: formatNumber(titles.length) });
   const details: string[] = [];
-  if (result?.enforcementTurnedOn) details.push(t('software.titleRemoval.enforcementTurnedOn'));
-  if (write === 'keep' && result?.autoUninstallAlreadyOn) details.push(t('software.titleRemoval.autoUninstallAlreadyOn'));
   if ((result?.cancelled ?? 0) > 0) {
     details.push(t('software.titleRemoval.cancelled', { formatted: formatNumber(result!.cancelled!) }));
   }
-  // The server's own words: the change is saved and applies on the next scheduled pass.
   if (result?.warning) details.push(result.warning);
   showToast(
     details.length > 0
@@ -131,6 +129,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
     const refusals = {
       protected: { reason: t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE') },
       wildcard: { reason: t('errors:KEEP_REMOVING_WILDCARD') },
+      notKept: { reason: t('software.titleRemoval.notKept') },
     };
     const canRemove = (title: SoftwareTitleKey) =>
       summaryOf(title)?.refusal === 'protected' ? refusals.protected : true;
@@ -139,8 +138,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       return refusal ? refusals[refusal] : true;
     };
     const canStopRemoving = (title: SoftwareTitleKey) => {
-      const summary = summaryOf(title);
-      return summary?.refusal === 'protected' && !summary.keepRemoving ? refusals.protected : true;
+      return summaryOf(title)?.keepRemoving === true ? true : refusals.notKept;
     };
     /** The ticked titles the action applies to: what the bulk bar counted. */
     const titlesOf = (targets: ActionTargets<SoftwareTitleQuery>, applies: (title: SoftwareTitleKey) => true | { reason: string }) =>
@@ -174,7 +172,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         permission: 'devices:execute',
         appliesTo: canKeepRemoving,
         explainIneligible: true,
-        // The row's status line read whether the title already keeps removing; while unknown both show.
+        // The row's status line read whether the title already keeps removing; while unknown it shows.
         visibleFor: (row) => summaryOf(row)?.keepRemoving !== true,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
@@ -192,7 +190,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         permission: 'devices:execute',
         appliesTo: canStopRemoving,
         explainIneligible: true,
-        visibleFor: (row) => summaryOf(row)?.keepRemoving !== false,
+        visibleFor: (row) => summaryOf(row)?.keepRemoving === true,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,

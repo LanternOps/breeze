@@ -502,8 +502,14 @@ async function runRefresher(
     // Keep a cancellation outside the refresher savepoint. Throwing a
     // refusal from inside it would roll the job and series updates back.
     if (typeof payload.jobId !== 'string') throw new CommandDeliveryRefusedError('seed_job_unavailable');
-    const refusal = await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion);
-    if (refusal) throw new CommandDeliveryRefusedError(refusal);
+    const auto = (payload.seed as {autoSlice?: unknown}).autoSlice === true;
+    const refusal = auto && typeof payload.baseSnapshotId === 'string'
+      ? await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion, payload.baseSnapshotId)
+      : await checkSeedDelivery(payload.jobId, ctx.deviceId, ctx.reportedBackupSeedProtocolVersion);
+    if (refusal === 'ordinary') {
+      payload = {...payload};
+      delete payload.seed;
+    } else if (refusal) throw new CommandDeliveryRefusedError(refusal);
   }
   if (!hasDbAccessContext()) return refresher(payload, ctx);
   return withDbTransaction(() => refresher(payload, ctx));

@@ -13,7 +13,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { devices } from '../../db/schema';
 
-/** The matching agent devices: `id`, `org_id`. */
+/** The matching agent devices: `id`, `org_id`, `last_patch_scan_at` (a value of the patch scan sorts, so they need not read the devices again). */
 export const LIST_CANDIDATES = 'list_candidates';
 /** One row per candidate: `id`, `sort_value`. */
 export const LIST_KEYS = 'list_keys';
@@ -28,7 +28,7 @@ export const listKeyValue = (): SQL => sql.raw(`${LIST_KEYS}.sort_value`);
  */
 export function candidateKeysCtes(where: SQL, keys: SQL): SQL {
   return sql`${sql.raw(LIST_CANDIDATES)} AS MATERIALIZED (
-      SELECT ${devices.id} AS id, ${devices.orgId} AS org_id FROM ${devices} WHERE ${where}
+      SELECT ${devices.id} AS id, ${devices.orgId} AS org_id, ${devices.lastPatchScanAt} AS last_patch_scan_at FROM ${devices} WHERE ${where}
     ),
     ${sql.raw(LIST_KEYS)} AS (${keys})`;
 }

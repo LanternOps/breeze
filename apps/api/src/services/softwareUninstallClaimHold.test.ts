@@ -12,10 +12,20 @@ vi.mock('./commandClaimEligibility', () => ({
 
 vi.mock('./featureConfigResolver', () => ({
   checkDeviceMaintenanceWindow: vi.fn(),
+  anyAutomationSuppressingWindowOpen: vi.fn(),
 }));
 
-import { checkDeviceMaintenanceWindow, type MaintenanceWindowStatus } from './featureConfigResolver';
-import { softwareUninstallClaimHold } from './softwareUninstallClaimHold';
+// The batch answers with the one-device mock, device by device.
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn(async (ids: string[], now: Date) => {
+    const { checkDeviceMaintenanceWindow: one } = await import('./featureConfigResolver');
+    return new Map(await Promise.all(ids.map(async (id) => [id, await one(id, now)] as const)));
+  }),
+}));
+
+import { anyAutomationSuppressingWindowOpen, checkDeviceMaintenanceWindow, type MaintenanceWindowStatus } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
+import { heldAutomaticUninstalls, softwareUninstallClaimHold } from './softwareUninstallClaimHold';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -52,6 +62,8 @@ const maintenance = (over: Partial<MaintenanceWindowStatus>): MaintenanceWindowS
 
 beforeEach(() => {
   vi.mocked(checkDeviceMaintenanceWindow).mockReset();
+  vi.mocked(checkDeviceMaintenanceWindows).mockClear();
+  vi.mocked(anyAutomationSuppressingWindowOpen).mockReset().mockResolvedValue(true);
 });
 
 describe('softwareUninstallClaimHold (#8959 W2, OD-4)', () => {
@@ -119,5 +131,40 @@ describe('softwareUninstallClaimHold (#8959 W2, OD-4)', () => {
     await expect(softwareUninstallClaimHold(row({ payload: null }))).resolves.toBe(false);
     await expect(softwareUninstallClaimHold(row({ payload: ['software_policy'] }))).resolves.toBe(false);
     expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe('heldAutomaticUninstalls (#14841)', () => {
+  const OTHER = '66666666-6666-4666-8666-666666666666';
+  const endsAt = new Date('2026-12-22T14:00:00Z');
+
+  it('answers with the claim-time hold for each command, and when its window ends', async () => {
+    vi.mocked(checkDeviceMaintenanceWindow).mockImplementation(async (deviceId) => (deviceId === DEVICE
+      ? maintenance({ suppressAutomations: true, windowEndsAt: endsAt })
+      : maintenance({ suppressPatching: true, windowEndsAt: endsAt })));
+    const rows = [row(), row({ id: 'cmd-2' }), row({ id: 'cmd-3', deviceId: OTHER }), row({ id: 'cmd-4', createdBy: USER })];
+    const held = await heldAutomaticUninstalls(rows);
+    expect([...held]).toEqual([['cmd-1', { endsAt }], ['cmd-2', { endsAt }]]);
+    // The same answer as the claim path, row by row.
+    for (const r of rows) expect(await softwareUninstallClaimHold(r)).toBe(held.has(r.id));
+  });
+
+  it('reads all devices in one batch, each once, at one point in time', async () => {
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
+    await heldAutomaticUninstalls([row(), row({ id: 'cmd-2' }), row({ id: 'cmd-3', deviceId: OTHER })]);
+    expect(vi.mocked(checkDeviceMaintenanceWindows).mock.calls).toEqual([[[DEVICE, OTHER], expect.any(Date)]]);
+  });
+
+  it('with no such window open anywhere, asks of no device', async () => {
+    vi.mocked(anyAutomationSuppressingWindowOpen).mockResolvedValue(false);
+    expect((await heldAutomaticUninstalls([row()])).size).toBe(0);
+    expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
+  });
+
+  it('a display leaves out the devices past its limit: they are not called held', async () => {
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
+    const rows = [row(), row({ id: 'cmd-2', deviceId: OTHER })];
+    expect([...(await heldAutomaticUninstalls(rows, { maxDevices: 1 })).keys()]).toEqual(['cmd-1']);
+    expect([...(await heldAutomaticUninstalls(rows)).keys()]).toEqual(['cmd-1', 'cmd-2']);
   });
 });

@@ -39,6 +39,20 @@ beforeEach(() => {
 });
 
 describe('usePolicyDraft', () => {
+  it('is dirty from the first typed word until the policy exists', async () => {
+    fetchMock.mockResolvedValue(created());
+    const { result } = renderHook(() => usePolicyDraft({ enabled: true, onCreated: vi.fn() }));
+    expect(result.current.dirty).toBe(false);
+    act(() => result.current.setName('  '));
+    expect(result.current.dirty).toBe(false);
+    act(() => result.current.setName('Workstations'));
+    expect(result.current.dirty).toBe(true);
+    await act(async () => { await result.current.ensurePolicy(); });
+    expect(result.current.dirty).toBe(false);
+    act(() => result.current.setName('Again'));
+    expect(result.current.dirty).toBe(false);
+  });
+
   it('creates once: a second call, made while the first is in flight, reuses it', async () => {
     let resolve!: (r: Response) => void;
     fetchMock.mockImplementation(() => new Promise<Response>((r) => { resolve = r; }));

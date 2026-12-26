@@ -23,6 +23,25 @@ function buildApp(): Hono {
 }
 
 describe('GET /orgs/organizations/:id/summary', () => {
+  runDb('counts a device whose maintenance runs as in maintenance, as the Devices list shows it', async () => {
+    const app = buildApp();
+    const client = await createIntegrationTestClient(app, { scope: 'partner' });
+    const { organization } = client.env;
+    const site = await createSite({ orgId: organization.id });
+    const suffix = randomUUID().slice(0, 8);
+    const until = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    await withSystemDbAccessContext(() => db.insert(devices).values(
+      ([['online', until(60)], ['offline', until(60)], ['online', until(-60)], ['online', null]] as const).map(([status, maintenanceUntil], i) => ({
+        orgId: organization.id, siteId: site.id, agentId: `agent-lease-${i}-${suffix}`, hostname: `lease-${i}`, status, maintenanceUntil,
+        ...(maintenanceUntil ? { maintenanceStartedAt: until(-120), maintenanceReason: 'test' } : {}),
+        osType: 'linux' as const, osVersion: '22.04', architecture: 'x86_64', agentVersion: '0.99.0',
+      })),
+    ));
+    const res = await client.get(`/orgs/organizations/${organization.id}/summary`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { devices: unknown }).devices).toMatchObject({ total: 4, online: 2, offline: 0, maintenance: 2 });
+  });
+
   runDb('aggregates devices, alerts, tickets, and sites for the org', async () => {
     const app = buildApp();
     const client = await createIntegrationTestClient(app, { scope: 'partner' });
@@ -59,6 +78,18 @@ describe('GET /orgs/organizations/:id/summary', () => {
           architecture: 'x86_64',
           agentVersion: '0.99.0',
         },
+        // One of every other state; the removed one is in no count.
+        ...(['maintenance', 'quarantined', 'updating', 'pending', 'decommissioned'] as const).map((status) => ({
+          orgId: organization.id,
+          siteId: site.id,
+          agentId: `agent-${status}-${suffix}`,
+          hostname: `${status}-01`,
+          status,
+          osType: 'linux' as const,
+          osVersion: '22.04',
+          architecture: 'x86_64',
+          agentVersion: '0.99.0',
+        })),
       ]);
       // Pull back the online device row (by agentId, unique) to attach the
       // alert to it — org-scoped so this can't collide with another test's rows.
@@ -197,7 +228,7 @@ describe('GET /orgs/organizations/:id/summary', () => {
     const body = await res.json();
 
     expect(body.orgId).toBe(organization.id);
-    expect(body.devices).toEqual({ total: 2, online: 1, offline: 1 });
+    expect(body.devices).toEqual({ total: 6, online: 1, offline: 1, maintenance: 1, quarantined: 1, updating: 1, pending: 1 });
     expect(body.alerts).toEqual({ open: 1, critical: 1, high: 0 });
     expect(body.tickets).toEqual({ open: 1, awaitingCustomer: 0 });
     expect(body.sites.count).toBeGreaterThanOrEqual(1);

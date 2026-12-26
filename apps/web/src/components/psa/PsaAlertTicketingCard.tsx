@@ -298,6 +298,8 @@ export default function PsaAlertTicketingCard({ connectionId, connectionName }: 
         return t('longTail.psa.PsaAlertTicketingCard.status.notExternal');
       case 'disabled':
         return t('longTail.psa.PsaAlertTicketingCard.status.disabled');
+      case 'connection_paused':
+        return t('longTail.psa.PsaAlertTicketingCard.status.connectionPaused');
       case 'paused':
         return t('longTail.psa.PsaAlertTicketingCard.status.paused');
       case 'company_links_unverified':

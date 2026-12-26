@@ -301,6 +301,7 @@ const NOT_AGE_DELETION: Record<string, string> = {
   'patchSchedulerWorker.ts': 'Map.delete on in-memory stall trackers',
   'unifiTelemetryWorker.ts': 'Map.delete on an in-memory log throttle',
   'wingetIndexSyncWorker.ts': 'prunes index rows of an older sync generation after a complete walk, not by age; the time check spaces queued runs',
+  'backupRetiredDrain.ts': 'removes the stored files of restore points that retention has already retired; what may go is decided by record, and it takes no window or batch size from a job',
 };
 
 const DELETES = /DELETE\s+FROM|\.delete\(\s*\w|pruneInCtidBatches|runRetentionTargets|\bprune\w*\(/;

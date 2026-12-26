@@ -944,18 +944,21 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     expect(await startFails()).toEqual(['AGENT_SEND_FAILED']);
   });
 
-  it.each([['input', input], ['config', { data: JSON.stringify({ type: 'config', quality: 50 }) }]])('%s while the agent may come back is dropped without a word: an error frame ends the session in the viewer; with no slots the answer of main', async (_kind, message) => {
+  it.each([['input', input], ['config', { data: JSON.stringify({ type: 'config', quality: 50 }) }]])('%s while the agent may come back gets no error frame, which would end the session in the viewer (input waits, config is dropped); with no slots the answer of main', async (kind, message) => {
     const waiting = await open();
     acceptPublishedStart();
     live(false);
-    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    // Waiting input is not even tried (#15000).
+    if (kind === 'config') vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     await waiting.handlers.onMessage(message, waiting.ws);
     expect(errors(waiting.ws)).toEqual([]);
     expect(waiting.ws.close).not.toHaveBeenCalled();
     live(true);
     vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     await waiting.handlers.onMessage(message, waiting.ws);
-    expect(errors(waiting.ws), 'refused by a socket that is here').toEqual(['AGENT_DISCONNECTED']);
+    await vi.waitFor(() => {
+      expect(errors(waiting.ws), 'refused by a socket that is here').toEqual(['AGENT_DISCONNECTED']);
+    });
 
     __resetDesktopWsForTest();
     vi.stubEnv('BREEZE_API_SLOTS', '');

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
@@ -41,6 +42,7 @@ function openView(view: MonitoringView): void {
 }
 
 export default function MonitoringPage() {
+  usePageHistory();
   const { t } = useTranslation('common');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);

@@ -6,8 +6,8 @@ import Breadcrumbs from '../../components/layout/Breadcrumbs';
 
 <DashboardLayout titleKey="titles.devicesGroups">
   <Breadcrumbs client:load items={[
-    { label: 'Devices', href: '/devices' },
-    { label: 'Groups' }
+    { labelKey: 'devices:deviceDetailPage.devices', href: '/devices' },
+    { labelKey: 'pages:titles.devicesGroups' }
   ]} />
   <DeviceGroupsPage client:load />
 </DashboardLayout>

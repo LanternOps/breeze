@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorEditor from './MonitorEditor';
@@ -7,7 +7,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 
-const authUser: { canManagePartnerWide?: boolean } = {};
+const authUser: { canManagePartnerWide?: boolean; permissions: Array<{ resource: string; action: string }> } = {
+  permissions: [{ resource: 'alerts', action: 'write' }],
+};
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),
@@ -798,17 +800,16 @@ describe('MonitorEditor (#5289)', () => {
       fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Disk full' } });
       fireEvent.click(screen.getByTestId('monitor-editor-delivery-channels'));
     }
-    await screen.findByRole('option', { name: 'Partner NOC (slack)' });
+    await screen.findByRole('checkbox', { name: 'Partner NOC (slack)' });
     await screen.findByRole('option', { name: 'Partner escalation' });
-    const channelPicker = screen.getByTestId('monitor-editor-channels') as HTMLSelectElement;
+    const channelBoxes = within(screen.getByTestId('monitor-editor-channels')).getAllByRole('checkbox');
     const policyPicker = screen.getByTestId('monitor-editor-escalation-policy');
-    expect(Array.from(channelPicker.options, option => option.value)).toEqual(['org-channel', 'partner-channel']);
+    expect(channelBoxes.map(channel => channel.getAttribute('data-testid'))).toEqual(['monitor-editor-channel-org-channel', 'monitor-editor-channel-partner-channel']);
     if (mode === 'create') {
-      for (const option of channelPicker.options) option.selected = option.value === inheritedChannel.id;
-      fireEvent.change(channelPicker);
+      fireEvent.click(channelBoxes[1]);
       fireEvent.change(policyPicker, { target: { value: inheritedPolicy.id } });
     }
-    expect(channelPicker).toHaveValue([inheritedChannel.id]);
+    expect(channelBoxes.map(channel => (channel as HTMLInputElement).checked)).toEqual([false, true]);
     expect(policyPicker).toHaveValue(inheritedPolicy.id);
     fireEvent.click(screen.getByTestId('monitor-editor-save'));
     const method = mode === 'edit' ? 'PATCH' : 'POST';
@@ -836,8 +837,7 @@ describe('MonitorEditor (#5289)', () => {
     await screen.findByDisplayValue('Disk full');
     fireEvent.change(screen.getByTestId('monitor-editor-name'), { target: { value: 'Draft name' } });
     await act(async () => finishChannels(json({ data: [], inherited: [{ id: 'partner-channel', name: 'Partner NOC', type: 'slack', enabled: true, inherited: true }] })));
-    expect(await screen.findByRole('option', { name: 'Partner NOC (slack)' })).toBeInTheDocument();
-    expect(screen.getByTestId('monitor-editor-channels')).toHaveValue(['partner-channel']);
+    expect(await screen.findByRole('checkbox', { name: 'Partner NOC (slack)' })).toBeChecked();
     expect(screen.getByTestId('monitor-editor-escalation-policy')).toHaveValue('partner-policy');
     expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Draft name');
     expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions/m1')).toHaveLength(1);

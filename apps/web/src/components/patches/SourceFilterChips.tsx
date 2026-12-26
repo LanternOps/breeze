@@ -20,24 +20,26 @@ const sourceFeature: Partial<Record<Source, FeatureKey>> = {
 const order: Source[] = ['all', 'microsoft', 'apple', 'linux', 'third_party'];
 
 interface Props {
-  counts: Record<string, number>;
+  /** Null while the counts are not known: a chip then shows its name alone. */
+  counts: Record<string, number> | null;
   value: Source;
   onChange: (next: Source) => void;
 }
 
 export default function SourceFilterChips({ counts, value, onChange }: Props) {
   const { t } = useTranslation('patches');
-  const total =
-    (counts.microsoft ?? 0) +
-    (counts.apple ?? 0) +
-    (counts.linux ?? 0) +
-    (counts.third_party ?? 0) +
-    (counts.custom ?? 0);
+  const total = counts === null
+    ? 0
+    : (counts.microsoft ?? 0) +
+      (counts.apple ?? 0) +
+      (counts.linux ?? 0) +
+      (counts.third_party ?? 0) +
+      (counts.custom ?? 0);
 
   return (
     <div className="flex flex-wrap gap-2 mb-3" data-testid="patches-source-chips">
       {order.map((source) => {
-        const count = source === 'all' ? total : counts[source] ?? 0;
+        const count = source === 'all' ? total : counts?.[source] ?? 0;
         const active = value === source;
         const feature = sourceFeature[source];
         return (
@@ -52,9 +54,11 @@ export default function SourceFilterChips({ counts, value, onChange }: Props) {
             }`}
           >
             {t(/* i18n-dynamic */ labelKeys[source])}{' '}
-            <span data-testid={`patches-count-${source}`} className="ml-1 opacity-80">
-              {count}
-            </span>
+            {counts !== null && (
+              <span data-testid={`patches-count-${source}`} className="ml-1 opacity-80">
+                {count}
+              </span>
+            )}
             {feature && <MaturityBadge feature={feature} className="ml-1.5 border-amber-300 bg-amber-100 text-amber-900" />}
           </button>
         );

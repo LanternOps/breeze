@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SLAConfigDialog from './SLAConfigDialog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -20,6 +20,34 @@ describe('SLAConfigDialog device options', () => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
     expect(await screen.findByText('zzz-sla-device')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
+  });
+});
+
+describe('SLAConfigDialog device groups (F48)', () => {
+  const groupConfig = { id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetGroups: ['g-1'] };
+
+  it('says that the groups could not be loaded, not that there are none, and Retry reads them again', async () => {
+    let fail = true;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/device-groups'
+      ? fail
+        ? ({ ok: false, status: 500, json: vi.fn().mockResolvedValue({}) } as unknown as Response)
+        : ok({ data: [{ id: 'g-1', name: 'Servers' }] })
+      : ok({ data: [] })));
+    render(<SLAConfigDialog config={groupConfig} onClose={vi.fn()} />);
+    const error = await screen.findByTestId('sla-groups-error');
+    expect(screen.queryByText('No device groups available.')).toBeNull();
+    fail = false;
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Servers')).toBeChecked();
+  });
+
+  it('does not say that there are no groups while they are still loading', () => {
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    render(<SLAConfigDialog config={groupConfig} onClose={vi.fn()} />);
+    expect(screen.queryByText('No device groups available.')).toBeNull();
+    expect(screen.getByText('Loading device groups...')).toBeTruthy();
   });
 });
 

@@ -91,4 +91,4 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `components/time/TimesheetPage.tsx:231-239`, `:472`. Verified in code.
 - Cost: C. Size: S.
-- Fix: a short message with Retry when the failure is not a refusal. Filed: . Fixed: .
+- Fix: a short message with Retry when the failure is not a refusal. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a fault is said with Retry where the choice would be; a refusal still hides the choice.

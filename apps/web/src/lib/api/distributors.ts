@@ -1,4 +1,5 @@
 // apps/web/src/lib/api/distributors.ts
+import { startPrice } from '../../components/settings/marginMath';
 import { fetchWithAuth } from '../../stores/auth';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -67,11 +68,9 @@ export function ecExpressImport(body: { product: EcProduct; item: EcImportItem; 
   });
 }
 
-/** Default sell price: MSRP, else reseller cost, else blank. Mirrors the
- *  existing TdSynnexEcExpressPanel.sellPriceDefault. */
-export function sellPriceDefault(product: EcProduct): string {
-  const value = product.msrp ?? product.cost;
-  return value === null || value === undefined ? '' : value.toFixed(2);
+/** Start price of an import (`startPrice`), with the MSRP as the list price. */
+export function sellPriceDefault(product: Pick<EcProduct, 'cost' | 'msrp'>, defaultMarkupPct: number | null, currency: string): string {
+  return startPrice(product.cost, product.msrp, defaultMarkupPct, currency);
 }
 
 // ─── TD SYNNEX nightly SFTP price & availability file ────────────────────────

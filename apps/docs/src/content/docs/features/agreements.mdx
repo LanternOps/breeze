@@ -38,6 +38,8 @@ Each template can have multiple versions. A new version starts as a **draft** yo
 
 **Archive** a template to stop it from being used on new quotes. Archiving doesn't touch versions already attached to existing quotes or the signed agreements generated from them.
 
+An archived template can come back: turn on **Show archived** in the list and choose **Restore** on its row, or open the template and choose **Restore** at the top. Afterwards it can be added to quotes, sent for signature and given new versions again, with everything it held before.
+
 <Aside type="note" title="Templates attach to drafts, not to accepted quotes">
   You add an agreement template to a quote while the quote is still being built. Acceptance is what freezes it: the customer sees the exact version that was attached, and accepting the quote turns that version into a signed agreement.
 </Aside>
@@ -113,7 +115,7 @@ The certified copy of a recorded agreement words its evidence page as *recorded 
 | Action | Permission |
 |---|---|
 | View agreement templates and signed agreements | `agreements:read` |
-| Create, edit, publish and archive templates; link a signed agreement to a contract | `agreements:write` |
+| Create, edit, publish, archive and restore templates; link a signed agreement to a contract | `agreements:write` |
 | Send an agreement for signature, remind, copy its link, void it, record one signed elsewhere | `agreements:send` |
 
 Managing partner-wide templates additionally requires full partner organization access.

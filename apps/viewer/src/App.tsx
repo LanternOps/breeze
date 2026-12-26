@@ -158,7 +158,7 @@ export default function App() {
         <UpdateIndicator />
         <QuitConfirm />
         <DesktopViewer
-          params={params}
+          connection={{ kind: 'deepLink', params }}
           host={host}
           onDisconnect={handleDisconnect}
           onError={handleError}

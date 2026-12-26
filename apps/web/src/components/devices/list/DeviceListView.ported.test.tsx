@@ -893,7 +893,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(emitted).toContain('run-script');
   });
 
-  it('keeps wake on the ungated side: it is enabled for an offline device', async () => {
+  it('gates wake on removed only: it is enabled for an offline device', async () => {
     const wake = vi.fn();
     serve([summary(1, { status: 'offline' }), summary(2, { status: 'offline' })]);
     renderView({ handlers: { wake } });
@@ -903,8 +903,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(isDisabled(control)).toBe(false);
     fireEvent.click(control);
     await waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
-    expect(INTENTIONALLY_UNGATED_BULK_ACTIONS.has('wake')).toBe(true);
-    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(false);
+    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(true);
   });
 
   it('never classifies an action as both gated and exempt, and the three policy sets are pairwise disjoint', () => {
@@ -1129,5 +1128,33 @@ describe('ported: the hidden-decommissioned switch reaches the server', () => {
     await ready();
     expect(shown[0]!.includeDecommissioned).toBe(true);
     expect(await (await tbl()).findByText('host-2')).toBeInTheDocument();
+  });
+});
+
+describe('removed devices beside active ones', () => {
+  it('Restore and Delete permanently hand the page only the ticked removed rows', async () => {
+    const restore = vi.fn();
+    const purge = vi.fn();
+    serve([summary(1), summary(2, { status: 'decommissioned' }), summary(3, { status: 'decommissioned' })]);
+    renderView({ handlers: { restore, 'permanent-delete': purge }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-3');
+    tickPage();
+    fireEvent.click(bulkControl('restore')!);
+    await waitFor(() => expect(restore).toHaveBeenCalledTimes(1));
+    expect(restore.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+    fireEvent.click(bulkControl('permanent-delete')!);
+    await waitFor(() => expect(purge).toHaveBeenCalledTimes(1));
+    expect(purge.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+  });
+
+  it('hiding them again reads the list again and unticks the rows', async () => {
+    const queries = serve([summary(1), summary(2, { status: 'decommissioned' })]);
+    const view = renderView({ handlers: { restore: vi.fn() }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-2');
+    tickPage();
+    expect(bulkControl('restore')).not.toBeNull();
+    view.rerender(<DeviceListView context={{ scope: 'all' }} handlers={{ restore: vi.fn() }} messagingEnabled={false} includeDecommissioned={false} />);
+    await waitFor(() => expect(queries.at(-1)!.includeDecommissioned).toBeUndefined());
+    expect(bulkControl('restore')).toBeNull();
   });
 });

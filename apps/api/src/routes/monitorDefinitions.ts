@@ -113,7 +113,13 @@ function errorResponse(error: unknown): { body: Record<string, unknown>; status:
 const listQuerySchema = z.object({
   kind: monitorKindSchema.optional(),
   enabled: z.enum(['true', 'false']).optional(),
+  // One organization: its own monitors plus the partner's monitors for all of them.
+  orgId: z.string().guid().optional(),
 });
+
+// Ids in the path (and a deviceId query) reach uuid columns, so a value of another shape is a 400 here.
+const pathId = z.string().guid();
+const idParam = z.object({ id: pathId });
 
 // GET /monitors
 monitorDefinitionRoutes.get(
@@ -123,9 +129,13 @@ monitorDefinitionRoutes.get(
   zValidator('query', listQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { kind, enabled } = c.req.valid('query');
+    const { kind, enabled, orgId } = c.req.valid('query');
+    if (orgId && !auth.canAccessOrg(orgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
     const rows = await listMonitorDefinitions(auth, {
       kind,
+      orgId,
       enabled: enabled === undefined ? undefined : enabled === 'true',
     });
     if (rows.length === 0) return c.json({ data: [] });
@@ -225,7 +235,7 @@ monitorDefinitionRoutes.route('/conversion', monitorConversionRoutes);
 registerMonitorDefinitionBulkRoutes(monitorDefinitionRoutes);
 
 // GET /monitors/:id
-monitorDefinitionRoutes.get('/:id', requireScope('organization', 'partner', 'system'), requireAlertRead, async (c) => {
+monitorDefinitionRoutes.get('/:id', requireScope('organization', 'partner', 'system'), requireAlertRead, zValidator('param', idParam), async (c) => {
   const auth = c.get('auth');
   const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
   if (!monitor) return c.json({ error: 'Monitor not found' }, 404);
@@ -283,6 +293,7 @@ monitorDefinitionRoutes.patch(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   zValidator('json', updateMonitorDefinitionSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -313,6 +324,7 @@ monitorDefinitionRoutes.delete(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
     if (!canMutateOrgWideGovernance(auth)) {
@@ -361,6 +373,7 @@ monitorDefinitionRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam),
   zValidator('json', attachSchema),
   async (c) => {
     const auth = c.get('auth');
@@ -511,6 +524,7 @@ monitorDefinitionRoutes.delete(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam.extend({ attachmentId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     if (!canMutateOrgWideGovernance(auth)) {
@@ -577,6 +591,7 @@ monitorDefinitionRoutes.get(
   '/:id/devices',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
     const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
@@ -704,14 +719,16 @@ monitorDefinitionRoutes.get(
   '/:id/episodes',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   async (c) => {
     const auth = c.get('auth');
+    const deviceId = c.req.query('deviceId');
+    if (deviceId && !pathId.safeParse(deviceId).success) return c.json({ error: 'deviceId must be a UUID' }, 400);
     const monitor = await getMonitorDefinition(c.req.param('id')!, auth);
     if (!monitor) return c.json({ error: 'Monitor not found' }, 404);
 
     const rawLimit = Number.parseInt(c.req.query('limit') ?? '', 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 50;
-    const deviceId = c.req.query('deviceId');
     const cursor = c.req.query('cursor');
 
     const { episodes, nextCursor } = await listMonitorEpisodes(monitor.id, auth, {
@@ -731,6 +748,7 @@ monitorDefinitionRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', idParam.extend({ deviceId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     const id = c.req.param('id')!;
@@ -765,6 +783,7 @@ monitorDefinitionRoutes.post(
   '/:id/test',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('param', idParam),
   zValidator('json', z.object({ deviceId: z.string().uuid() })),
   async (c) => {
     const auth = c.get('auth');
@@ -807,6 +826,7 @@ monitorDefinitionRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireAlertWrite,
   requireMfa(),
+  zValidator('param', z.object({ ruleId: pathId })),
   async (c) => {
     const auth = c.get('auth');
     const ruleId = c.req.param('ruleId')!;

@@ -1,9 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowUpDown,
   ChevronDown,
-  ChevronUp,
   Eye,
   Filter,
   Globe,
@@ -13,24 +11,48 @@ import {
   User,
   X
 } from 'lucide-react';
+import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
-import { appendFilterParams, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import { AuditResultChip } from './AuditResultChip';
+import {
+  appendFilterParams,
+  countActiveFilters,
+  encodeAuditHash,
+  hasActiveFilters,
+  hasDateFilter,
+  hasFiltersBesidesDates,
+  lastSevenDaysIsShorter,
+  parseAuditHash,
+  type ActiveFilters,
+  type AuditView
+} from './auditFilterParams';
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '../shared/Toast';
+import { EmptyState } from '../shared/EmptyState';
+import { ErrorState } from '../shared/states/ErrorState';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { actionBadgeClass } from './auditPresentation';
+import { auditResourceLink } from './auditResourceLink';
+import { EntityLink } from '../shared/EntityLink';
+import { UserLink } from '../remote/UserLink';
+import { usePermissions } from '@/lib/permissions';
 
 /**
  * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
@@ -47,6 +69,7 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
     ...e,
     resource: resourceIsObject ? String(res.name || res.type || res.id || '') : (res ?? ''),
     resourceType: e.resourceType ?? (resourceIsObject ? String(res.type ?? '') : ''),
+    resourceId: resourceIsObject && res.id ? String(res.id) : undefined,
     details: detailsObj ? JSON.stringify(detailsObj) : (e.details ?? '{}'),
     ipAddress: e.ipAddress ?? '',
     userAgent: e.userAgent ?? '',
@@ -55,31 +78,7 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
   } as AuditLogEntry;
 }
 
-type SortKey = 'timestamp' | 'user' | 'action' | 'resource' | 'details' | 'ipAddress';
-
-type SortConfig = {
-  key: SortKey;
-  direction: 'asc' | 'desc';
-};
-
-const getSortValue = (entry: AuditLogEntry, key: SortKey) => {
-  switch (key) {
-    case 'timestamp':
-      return new Date(entry.timestamp).getTime();
-    case 'user':
-      return entry.user.name.toLowerCase();
-    case 'action':
-      return entry.action.toLowerCase();
-    case 'resource':
-      return entry.resource.toLowerCase();
-    case 'details':
-      return entry.details.toLowerCase();
-    case 'ipAddress':
-      return entry.ipAddress;
-    default:
-      return '';
-  }
-};
+const COLUMN_COUNT = 7;
 
 interface AuditLogViewerProps {
   timezone?: string;
@@ -87,7 +86,8 @@ interface AuditLogViewerProps {
    * The organization record's Activity tab (#5075 W02): when set, every
    * request pins THIS org via `orgIdOverride` rather than the OrgSwitcher's
    * ambient scope, so the tab always shows the record's own activity even
-   * while the switcher points elsewhere.
+   * while the switcher points elsewhere. The hash of that page belongs to the
+   * record, so the tab keeps its filters and page to itself.
    */
   orgId?: string;
 }
@@ -95,34 +95,63 @@ interface AuditLogViewerProps {
 export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
   const { t } = useTranslation('admin');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const { can } = usePermissions();
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
-  const columnLabels: Record<SortKey, string> = {
-    timestamp: t('audit.auditLogViewer.columns.timestamp'),
-    user: t('audit.auditLogViewer.columns.user'),
-    action: t('audit.auditLogViewer.columns.action'),
-    resource: t('audit.auditLogViewer.columns.resource'),
-    details: t('audit.auditLogViewer.columns.details'),
-    ipAddress: t('audit.auditLogViewer.columns.ipAddress')
-  };
-  const [sortConfig, setSortConfig] = useState<SortConfig>({
-    key: 'timestamp',
-    direction: 'desc'
-  });
-  const [currentPage, setCurrentPage] = useState(1);
+  // Newest first is the order of the whole trail. The page holds one part of it,
+  // so an order by another column would sort that part only and is not offered.
+  const columnLabels = [
+    t('audit.auditLogViewer.columns.timestamp'),
+    t('audit.auditLogViewer.columns.user'),
+    t('audit.auditLogViewer.columns.action'),
+    t('audit.auditLogViewer.columns.result'),
+    t('audit.auditLogViewer.columns.resource'),
+    t('audit.auditLogViewer.columns.details'),
+    t('audit.auditLogViewer.columns.ipAddress')
+  ];
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [activeFilters, setActiveFilters] = useState<ActiveFilters | null>(null);
+  // Null until the hash is read: nothing is asked for before that.
+  const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
+  const [tabHash, setTabHash] = useState('');
+  const viewKey = orgId ? tabHash : pageHash;
+  const { filters: hashFilters, page: currentPage } = useMemo(() => parseAuditHash(viewKey ?? ''), [viewKey]);
+  // The hash has the user's id only; the email is kept here to name the user while the list of users is not there.
+  const [pickedUser, setPickedUser] = useState<{ id: string; email: string } | null>(null);
+  const activeFilters = useMemo<ActiveFilters | null>(
+    () => (hashFilters?.userId && hashFilters.userId === pickedUser?.id
+      ? { ...hashFilters, userEmail: pickedUser.email }
+      : hashFilters),
+    [hashFilters, pickedUser],
+  );
+  const [reload, setReload] = useState(0);
+  const latestFetch = useRef(0);
 
   const pageSize = 25;
 
-  const fetchAuditLogs = useCallback(async (page: number, filters: ActiveFilters | null) => {
+  const showView = useCallback((next: AuditView, how: 'push' | 'replace' = 'push') => {
+    // The same view asked for again is read again.
+    setReload((n) => n + 1);
+    if (orgId) {
+      setTabHash(encodeAuditHash('', next));
+      return;
+    }
+    const hash = encodeAuditHash(window.location.hash, next);
+    if (how === 'replace') replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    else window.location.hash = hash;
+    setPageHash(window.location.hash.replace(/^#/, ''));
+  }, [orgId, setPageHash]);
+  const goToPage = (page: number) => showView({ filters: hashFilters, page });
+
+  const fetchAuditLogs = useCallback(async ({ filters, page }: AuditView) => {
+    const fetchId = ++latestFetch.current;
+    const outdated = () => fetchId !== latestFetch.current;
     setIsLoading(true);
     setError(null);
 
@@ -133,10 +162,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
       appendFilterParams(params, filters);
 
-      // Fast-path: on page 1 with no active filters, skip the slow count(*)
-      // and let the API use its LATERAL fast-path. From page 2 onward we
+      // Fast-path: on page 1 with no filter but dates, skip the slow count(*).
+      // Without dates too, the API uses its LATERAL fast-path. From page 2 onward we
       // pay the count once so pagination shows accurate totals.
-      const useSkipCount = page === 1 && !hasActiveFilters(filters);
+      const useSkipCount = page === 1 && !hasFiltersBesidesDates(filters);
       if (useSkipCount) {
         params.set('skipCount', 'true');
       }
@@ -150,10 +179,11 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       }
 
       if (!response.ok) {
-        throw new Error(stableT('audit.auditLogViewer.errors.fetch'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
 
       const data = await response.json();
+      if (outdated()) return;
       const rawEntries: unknown[] = data.entries || data.data || data.logs || [];
       setEntries(rawEntries.map(normalizeAuditEntry));
       if (data.pagination) {
@@ -161,48 +191,36 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         // the UI can show "1 of ?" instead of a misleading "1 of 0".
         setTotalPages(data.pagination.totalPages ?? 1);
         setTotalCount(data.pagination.total ?? 0);
+        // Page 1 is not counted, so a full one may turn out to be the last.
+        const lastPage = data.pagination.totalPages ?? 1;
+        if (rawEntries.length === 0 && lastPage >= 1 && page > lastPage) showView({ filters, page: lastPage }, 'replace');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('audit.auditLogViewer.errors.load'));
+      if (outdated()) return;
+      // Never no error at all: the page would then call the trail empty.
+      setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
     } finally {
-      setIsLoading(false);
+      if (!outdated()) setIsLoading(false);
     }
-  }, [stableT, orgId]);
+  }, [orgId, showView]);
 
   useEffect(() => {
-    fetchAuditLogs(currentPage, activeFilters);
-  }, [fetchAuditLogs, currentPage, activeFilters]);
-
-  const sortedEntries = useMemo(() => {
-    const sorted = [...entries];
-    sorted.sort((a, b) => {
-      const first = getSortValue(a, sortConfig.key);
-      const second = getSortValue(b, sortConfig.key);
-      if (first < second) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (first > second) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
-    });
-    return sorted;
-  }, [entries, sortConfig]);
-
-  const handleSort = (key: SortKey) => {
-    setSortConfig(prev => {
-      if (prev.key === key) {
-        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      return { key, direction: 'asc' };
-    });
-  };
+    if (viewKey !== null) void fetchAuditLogs({ filters: hashFilters, page: currentPage });
+  }, [fetchAuditLogs, viewKey, hashFilters, currentPage, reload]);
 
   const handleApplyFilters = (filters: ActiveFilters) => {
-    setActiveFilters(filters);
-    setCurrentPage(1);
+    setPickedUser(filters.userId && filters.userEmail ? { id: filters.userId, email: filters.userEmail } : null);
+    showView({ filters, page: 1 });
     setShowFilters(false);
   };
 
   const handleClearFilters = () => {
-    setActiveFilters(null);
-    setCurrentPage(1);
+    showView({ filters: null, page: 1 });
+  };
+
+  const handleLastSevenDays = () => {
+    const rest = activeFilters ?? { actions: [], resources: [], search: '' };
+    handleApplyFilters({ ...rest, datePreset: '7d', startDate: undefined, endDate: undefined });
   };
 
   const toggleExpanded = (id: string) => {
@@ -215,17 +233,6 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       }
       return next;
     });
-  };
-
-  const renderSortIcon = (key: SortKey) => {
-    if (sortConfig.key !== key) {
-      return <ArrowUpDown className="h-4 w-4 text-muted-foreground" />;
-    }
-    return sortConfig.direction === 'asc' ? (
-      <ChevronUp className="h-4 w-4 text-foreground" />
-    ) : (
-      <ChevronDown className="h-4 w-4 text-foreground" />
-    );
   };
 
   const handleExportLogs = async () => {
@@ -262,6 +269,58 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     }
   };
 
+  // -1 = the list skipped the count, so whether the export is cut is not known yet.
+  const exportNote = totalCount > AUDIT_EXPORT_MAX_ROWS
+    ? t('audit.auditLogViewer.exportCut', {
+        limit: formatNumber(AUDIT_EXPORT_MAX_ROWS),
+        total: formatNumber(totalCount),
+      })
+    : totalCount === -1 && entries.length >= pageSize
+      ? t('audit.auditLogViewer.exportLimit', { limit: formatNumber(AUDIT_EXPORT_MAX_ROWS) })
+      : null;
+
+  // Also beside an error: other filters are the way out of a search that takes too long.
+  const filterButtons = (
+    <>
+      <button
+        type="button"
+        onClick={() => setShowFilters(prev => !prev)}
+        className={cn(
+          'inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium',
+          showFilters || hasActiveFilters(activeFilters)
+            ? 'border-primary bg-primary/10 text-primary'
+            : 'bg-background text-muted-foreground hover:text-foreground'
+        )}
+      >
+        <Filter className="h-4 w-4" />
+        {t('audit.auditLogViewer.filters')}
+        {hasActiveFilters(activeFilters) && (
+          <span data-testid="audit-filter-count" className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+            {countActiveFilters(activeFilters)}
+          </span>
+        )}
+      </button>
+      {hasActiveFilters(activeFilters) && (
+        <button
+          type="button"
+          onClick={handleClearFilters}
+          data-testid="audit-clear-filters"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
+        >
+          <X className="h-3.5 w-3.5" />
+          {t('audit.auditLogViewer.clear')}
+        </button>
+      )}
+    </>
+  );
+  const filterPanel = showFilters && (
+    <AuditFilters
+      initialFilters={activeFilters}
+      onApply={handleApplyFilters}
+      onClear={handleClearFilters}
+    />
+  );
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -283,6 +342,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   }
 
   if (error) {
+    const timedOut = error.kind === 'timeout';
+    const offerSevenDays = timedOut && lastSevenDaysIsShorter(activeFilters);
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -292,19 +353,32 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
               {t('audit.auditLogViewer.description')}
             </p>
           </div>
+          <div className="flex items-center gap-2">{filterButtons}</div>
         </div>
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
-            <p>{error}</p>
-            <button
-              type="button"
-              onClick={() => fetchAuditLogs(currentPage, activeFilters)}
-              className="text-sm text-primary hover:underline"
-            >
-              {t('audit.auditLogViewer.retry')}
-            </button>
-          </div>
-        </div>
+        {filterPanel}
+        <ErrorState
+          kind={timedOut ? 'timeout' : 'error'}
+          title={timedOut ? undefined : t('audit.auditLogViewer.errors.fetch')}
+          // The timeout's own sentences say what the server's message says.
+          message={timedOut ? undefined : error.message}
+          hint={!timedOut
+            ? undefined
+            : activeFilters && hasDateFilter(activeFilters)
+              ? t('audit.auditLogViewer.timeout.shortenDates')
+              : t('audit.auditLogViewer.timeout.addDates')}
+          onRetry={error.retryable ? () => void fetchAuditLogs({ filters: hashFilters, page: currentPage }) : undefined}
+          testId="audit-error"
+        />
+        {offerSevenDays && (
+          <button
+            type="button"
+            onClick={handleLastSevenDays}
+            data-testid="audit-error-last-7-days"
+            className="inline-flex h-10 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+          >
+            {t('audit.auditLogViewer.timeout.lastSevenDays')}
+          </button>
+        )}
       </div>
     );
   }
@@ -319,37 +393,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowFilters(prev => !prev)}
-            className={cn(
-              'inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium',
-              showFilters || hasActiveFilters(activeFilters)
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'bg-background text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <Filter className="h-4 w-4" />
-            {t('audit.auditLogViewer.filters')}
-            {hasActiveFilters(activeFilters) && (
-              <span className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
-                {(activeFilters!.actions.length > 0 ? 1 : 0) +
-                  (activeFilters!.resources.length > 0 ? 1 : 0) +
-                  (activeFilters!.userId || activeFilters!.userEmail ? 1 : 0) +
-                  (activeFilters!.search ? 1 : 0)}
-              </span>
-            )}
-          </button>
-          {hasActiveFilters(activeFilters) && (
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
-            >
-              <X className="h-3.5 w-3.5" />
-              {t('audit.auditLogViewer.clear')}
-            </button>
-          )}
+          {filterButtons}
           <button
             type="button"
             onClick={handleExportLogs}
@@ -361,43 +405,48 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         </div>
       </div>
 
-      {showFilters && (
-        <AuditFilters
-          initialFilters={activeFilters}
-          onApply={handleApplyFilters}
-          onClear={handleClearFilters}
-        />
+      {exportNote && (
+        <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
       )}
+
+      {filterPanel}
 
       <div className="overflow-x-auto rounded-lg border bg-card">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr>
-              {Object.entries(columnLabels).map(([key, label]) => (
-                <th key={key} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <button
-                    type="button"
-                    onClick={() => handleSort(key as SortKey)}
-                    className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground"
-                  >
-                    {label}
-                    {renderSortIcon(key as SortKey)}
-                  </button>
+              {columnLabels.map((label, index) => (
+                <th
+                  key={label}
+                  aria-sort={index === 0 ? 'descending' : undefined}
+                  className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                >
+                  {label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y">
-            {sortedEntries.length === 0 ? (
+            {entries.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {t('audit.auditLogViewer.empty')}
+                <td colSpan={COLUMN_COUNT}>
+                  {hasActiveFilters(activeFilters) ? (
+                    <NoMatchState
+                      object={t('audit.auditLogViewer.object')}
+                      onClearFilters={handleClearFilters}
+                      variant="plain"
+                      testId="audit-no-match"
+                    />
+                  ) : (
+                    <EmptyState title={t('audit.auditLogViewer.empty')} variant="plain" testId="audit-empty" />
+                  )}
                 </td>
               </tr>
             ) : (
-              sortedEntries.map(entry => {
+              entries.map(entry => {
                 const isExpanded = expandedRows.has(entry.id);
                 const badgeClass = actionBadgeClass(entry.action);
+                const resourceLink = auditResourceLink(entry, can);
                 return (
                   <Fragment key={entry.id}>
                     <tr className="hover:bg-muted/30">
@@ -430,7 +479,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                             <User className="h-4 w-4 text-muted-foreground" />
                           </span>
                           <div>
-                            <p className="font-medium text-foreground">{entry.user.name}</p>
+                            <p className="font-medium text-foreground">
+                              {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
+                              <UserLink id={entry.user.role === 'user' ? entry.user.id : null} name={entry.user.name} />
+                            </p>
                             <p className="text-xs text-muted-foreground">{entry.user.email}</p>
                           </div>
                         </div>
@@ -448,9 +500,16 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                         </span>
                       </td>
                       <td className="px-4 py-4 text-sm">
+                        <AuditResultChip result={entry.result} />
+                      </td>
+                      <td className="px-4 py-4 text-sm">
                         <div className="flex items-center gap-2">
                           <Server className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium text-foreground">{entry.resource}</span>
+                          {resourceLink ? (
+                            <EntityLink {...resourceLink} name={entry.resource} className="font-medium" />
+                          ) : (
+                            <span className="font-medium text-foreground">{entry.resource}</span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-4 text-sm">
@@ -483,7 +542,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                     </tr>
                     {isExpanded && (
                       <tr className="bg-muted/20">
-                        <td colSpan={6} className="px-4 pb-4 pt-2 text-sm text-muted-foreground">
+                        <td colSpan={COLUMN_COUNT} className="px-4 pb-4 pt-2 text-sm text-muted-foreground">
                           <div className="grid gap-4 lg:grid-cols-3">
                             <div className="rounded-md border bg-background p-3">
                               <p className="text-xs font-semibold uppercase text-muted-foreground">
@@ -532,7 +591,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         </table>
       </div>
 
-      {(totalCount > 0 || totalCount === -1) && (
+      {(totalCount > 0 || (totalCount === -1 && (entries.length > 0 || currentPage > 1))) && (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="text-sm text-muted-foreground">
             {totalCount === -1 ? (
@@ -555,7 +614,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+              onClick={() => goToPage(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
               className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -577,7 +636,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                   <button
                     key={page}
                     type="button"
-                    onClick={() => setCurrentPage(page)}
+                    onClick={() => goToPage(page)}
                     className={cn(
                       'h-9 w-9 rounded-md border text-sm font-medium',
                       currentPage === page
@@ -596,11 +655,11 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             )}
             <button
               type="button"
-              onClick={() => setCurrentPage(prev => prev + 1)}
+              onClick={() => goToPage(currentPage + 1)}
               disabled={
                 totalCount === -1
                   ? entries.length < pageSize
-                  : currentPage === totalPages
+                  : currentPage >= totalPages
               }
               className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >

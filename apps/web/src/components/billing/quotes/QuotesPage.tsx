@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
@@ -25,10 +25,17 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
-  sumByCurrency,
+  amountsByCode,
+  formatByCurrency,
 } from './quoteTypes';
+import { QuoteSourcePicker } from './QuoteSourcePicker';
 import { StatusPill } from '../shared/StatusPill';
 import { StatCard } from '../shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../shared/useBillingTotals';
+import { TotalsUnavailableCard } from '../shared/TotalsUnavailableCard';
+import { StateRegion } from '../../shared/states/StateRegion';
+import { ListShownFooter } from '../shared/ListShownFooter';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
 import AccessDenied from '../../shared/AccessDenied';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
@@ -77,9 +84,13 @@ function writeFilters(f: Filters): void {
 }
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+interface QuoteTotals extends BillingTotalsBase {
+  awaitingCount: number;
+  draftCount: number;
+  outForSignature: CurrencyAmount[];
+}
 const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
 const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
-const ts = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).getTime() : null);
 
 // Deposit chip for a quote row. `null` = no chip (no deposit configured). A
 // converted quote whose invoice carries a deposit shows the money state
@@ -115,13 +126,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
   const bulk = useBulkSelection();
-  const [quotes, setQuotes] = useState<Quote[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  // A 403 from the quotes route is a permission denial, not a load failure, so it
-  // renders the access-denied state rather than the retryable error.
-  const [forbidden, setForbidden] = useState(false);
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches.
@@ -137,8 +142,21 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort | null>(null);
-  // Monotonic id of the newest in-flight list request (see loadQuotes).
-  const fetchSeq = useRef(0);
+  const searchQuery = useDebouncedSearch(search);
+  // Filters, search and sort all run on the server, over every quote.
+  const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => listQuotes({
+    status: filters.status || undefined, orgId: lockedOrgId,
+    search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page,
+  }), [filters.status, lockedOrgId, searchQuery, sort]);
+  const list = usePagedBillingList<Quote>({
+    request, loadError: t('quotes.page.errors.loadQuotes'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
+  });
+  // A 403 is a permission denial, not a load failure: it renders the
+  // access-denied state rather than the retryable error.
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<QuoteTotals>('quotes', lockedOrgId);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
@@ -152,7 +170,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // Create-from-existing: cloning is the de-facto template system for MSPs who
   // send the same few proposals repeatedly — surface it at creation instead of
   // making techs discover the header kebab's Clone after the fact.
-  const [newSourceId, setNewSourceId] = useState('');
+  const [newSource, setNewSource] = useState<Quote | null>(null);
   const [newSites, setNewSites] = useState<Site[]>([]);
   const [creating, setCreating] = useState(false);
 
@@ -185,37 +203,10 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setOrgs(list);
   }, [stableT, lockedOrgId]);
 
-  const loadQuotes = useCallback(async (f: Filters) => {
-    // Latest-request-wins. A deep-linked load (`/quotes#status=sent`) fires this
-    // twice — once with the SSR-safe default filters, then again once
-    // useHashState adopts the hash (#2421) — and the unfiltered query can
-    // resolve last, painting the wrong list. Drop every response but the newest.
-    const seq = ++fetchSeq.current;
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-      const res = await listQuotes({ status: f.status || undefined, orgId: lockedOrgId });
-      if (seq !== fetchSeq.current) return;
-      if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 403) { setForbidden(true); return; }
-      if (!res.ok) throw new Error(stableT('quotes.page.errors.loadQuotes'));
-      const body = (await res.json()) as { data: Quote[] };
-      if (seq !== fetchSeq.current) return;
-      setQuotes(body.data ?? []);
-    } catch (err) {
-      if (seq !== fetchSeq.current) return;
-      setError(err instanceof Error ? err.message : stableT('quotes.page.errors.loadQuotes'));
-    } finally {
-      if (seq === fetchSeq.current) setLoading(false);
-    }
-  }, [stableT, lockedOrgId]);
-
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
-  useEffect(() => { void loadQuotes(filters); }, [loadQuotes, filters]);
 
-  // Clear bulk selection whenever the server-side filters or client-side search
-  // change so stale invisible rows are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
   }, [filters.status, search, bulk.clear]);
@@ -260,7 +251,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setNewOrgId(contextOrgId);
     setNewSiteId('');
     setNewSites([]);
-    setNewSourceId('');
+    setNewSource(null);
     setCreateOpen(true);
     if (contextOrgId) void loadNewSites(contextOrgId);
   }, [loadNewSites, lockedOrgId]);
@@ -278,8 +269,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         // lines, images, deposit config, cover page) copied, retargeted to the
         // selected org. Site is intentionally not passed — the clone service
         // nulls the site on retarget, matching updateQuote's reassignment.
-        request: () => newSourceId
-          ? cloneQuote(newSourceId, { orgId: newOrgId, title: newTitle.trim() || undefined })
+        request: () => newSource
+          ? cloneQuote(newSource.id, { orgId: newOrgId, title: newTitle.trim() || undefined })
           : createQuote({ orgId: newOrgId, siteId: newSiteId || undefined, title: newTitle.trim() || undefined }),
         errorFallback: t('quotes.page.create.error'),
         successMessage: t('quotes.page.create.success'),
@@ -289,13 +280,13 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       setNewTitle('');
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
-      else void loadQuotes(filters);
+      else refresh();
     } catch (err) {
       handleActionError(err, t('quotes.page.create.genericError'));
     } finally {
       setCreating(false);
     }
-  }, [creating, newOrgId, newSiteId, newTitle, newSourceId, filters, loadQuotes, t]);
+  }, [creating, newOrgId, newSiteId, newTitle, newSource, refresh, t]);
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -311,70 +302,27 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       // Land in the new draft — the point of duplicating is to edit it now.
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
-      else void loadQuotes(filters);
+      else refresh();
     } catch (err) {
       handleActionError(err, t('quotes.page.duplicateError'));
     } finally {
       setDuplicatingId(null);
     }
-  }, [duplicatingId, filters, loadQuotes, t]);
+  }, [duplicatingId, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
 
-  // Aggregate value awaiting the customer's signature (sent + viewed), mirroring
-  // the invoice list's Outstanding strip. Single-currency partners are the norm;
-  // label with the first quote's currency.
-  const summary = useMemo(() => {
-    const awaiting = quotes.filter((qt) => qt.status === 'sent' || qt.status === 'viewed');
-    const outForSignature = awaiting.reduce((sum, qt) => sum + num(qt.total), 0);
-    const draftCount = quotes.filter((qt) => qt.status === 'draft').length;
-    // Per-currency so a mixed-currency pipeline isn't summed under one wrong code.
-    const byCurrency = sumByCurrency(awaiting.map((qt) => ({ amount: num(qt.total), currencyCode: qt.currencyCode })));
-    const ccy = quotes[0]?.currencyCode || 'USD';
-    return { outForSignature, awaitingCount: awaiting.length, draftCount, byCurrency, ccy };
-  }, [quotes]);
-
-  // '$12,300 + €4,100' across currencies. With one currency, label with the
-  // SUMMED SUBSET's code (byCurrency[0]) — not quotes[0]'s (`summary.ccy`),
-  // which may come from a draft/expired quote in a different currency. The
-  // quotes[0] fallback only applies when nothing is awaiting ($0.00; the card
-  // is hidden then anyway).
-  const outForSignatureDisplay = summary.byCurrency.length === 0
-    ? formatMoney(summary.outForSignature, summary.ccy)
-    : summary.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
-
-  // ---- derived rows: search filter (client) then optional sort ------------
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let out = quotes.filter((qt) => {
-      if (!q) return true;
-      return (qt.quoteNumber ?? '').toLowerCase().includes(q)
-        || (qt.title ?? '').toLowerCase().includes(q)
-        || orgName(qt.orgId).toLowerCase().includes(q);
-    });
-    if (sort) {
-      const dir = sort.dir === 'asc' ? 1 : -1;
-      out = [...out].sort((a, b) => {
-        if (sort.key === 'total') return (num(a.total) - num(b.total)) * dir;
-        const av = ts(a.createdAt);
-        const bv = ts(b.createdAt);
-        if (av == null && bv == null) return 0;
-        if (av == null) return 1;
-        if (bv == null) return -1;
-        return (av - bv) * dir;
-      });
-    }
-    return out;
-  }, [quotes, search, sort, orgName]);
+  // ---- summary strip: the server's totals of the whole book ---------------
+  const outForSignature = useMemo(() => amountsByCode(totals?.outForSignature), [totals]);
 
   // The quotes staged for a bulk send, resolved from the loaded list so the
   // confirm can show WHAT is about to go out (number, customer, amount) rather
   // than a blind count — bulk send is the page's highest-stakes action and the
   // single-send flow makes its recipient explicit; this is the bulk equivalent.
   const selectedQuotes = useMemo(
-    () => quotes.filter((q) => bulk.selectedIds.has(q.id)),
-    [quotes, bulk.selectedIds],
+    () => rows.filter((q) => bulk.selectedIds.has(q.id)),
+    [rows, bulk.selectedIds],
   );
 
   const runBulkQuotes = useCallback(
@@ -399,14 +347,14 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
             : { type: 'success', message: t('quotes.page.bulk.success', { succeeded, verb }) }
         );
         bulk.clear();
-        void loadQuotes(filters);
+        refresh();
       } catch (err) {
         handleActionError(err, t('quotes.page.bulk.failed', { verb }));
       } finally {
         setBulkBusy(false);
       }
     },
-    [bulk, loadQuotes, filters, t],
+    [bulk, refresh, t],
   );
 
   if (forbidden) {
@@ -443,21 +391,22 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       </div>
 
       {/* Out-for-signature + drafts summary */}
-      {!loading && !error && (summary.awaitingCount > 0 || summary.draftCount > 0) && (
+      <StateRegion label={t('quotes.page.stats.outForSignature')} className="empty:hidden">
+      {totals !== null && (totals.awaitingCount > 0 || totals.draftCount > 0) && (
         <div className="flex flex-wrap gap-3" data-testid="quotes-outstanding-strip">
-          {summary.awaitingCount > 0 && (
+          {totals.awaitingCount > 0 && (
             <StatCard
               label={t('quotes.page.stats.outForSignature')}
-              value={outForSignatureDisplay}
-              hint={t('quotes.page.stats.awaiting', { count: summary.awaitingCount })}
-              detail={<ApproximateMoneyLine byCurrency={summary.byCurrency} testId="quotes-signature-approx" />}
+              value={formatByCurrency(outForSignature, totals.fallbackCurrencyCode)}
+              hint={t('quotes.page.stats.awaiting', { count: totals.awaitingCount })}
+              detail={<ApproximateMoneyLine byCurrency={outForSignature} testId="quotes-signature-approx" />}
               testId="quotes-signature-card"
             />
           )}
-          {summary.draftCount > 0 && (
+          {totals.draftCount > 0 && (
             <StatCard
               label={t('quotes.page.stats.drafts')}
-              value={summary.draftCount}
+              value={totals.draftCount}
               hint={t('quotes.page.stats.notYetSent')}
               onClick={() => applyFilter({ status: 'draft' })}
               active={filters.status === 'draft'}
@@ -466,6 +415,10 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
           )}
         </div>
       )}
+      {totalsFailed && (
+        <TotalsUnavailableCard label={t('quotes.page.stats.outForSignature')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="quotes" />
+      )}
+      </StateRegion>
 
       {/* Toolbar: search + filters */}
       <div className="flex flex-wrap items-end gap-2" data-testid="quotes-filters">
@@ -475,6 +428,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
           placeholder={t('quotes.page.filters.searchPlaceholder')}
           aria-label={t('quotes.page.filters.searchAria')}
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="quotes-search"
         />
         <select
@@ -492,7 +446,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
       {/* Table */}
       <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
+        {loading && rows.length === 0 ? (
           <div className="divide-y" data-testid="quotes-loading">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="flex items-center gap-4 px-4 py-3.5">
@@ -509,7 +463,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
             <div>
               <button
                 type="button"
-                onClick={() => void loadQuotes(filters)}
+                onClick={reload}
                 className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
               >
                 {t('quotes.page.tryAgain')}
@@ -548,7 +502,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
             </div>
           )
         ) : (
-          <div className="relative">
+          // The rows stay while a new sort or filter is read: the header that was clicked keeps the focus.
+          <div className={`relative ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm" data-testid="quotes-table">
                 <thead>
@@ -662,6 +617,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                 </tbody>
               </table>
             </div>
+            <ListShownFooter list={list} testIdPrefix="quotes" />
             <BulkActionBar
               count={bulk.size}
               onClear={bulk.clear}
@@ -777,22 +733,10 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t('quotes.page.create.startFrom')}
-            <select
-              value={newSourceId}
-              onChange={(e) => setNewSourceId(e.target.value)}
-              data-testid="quotes-create-source"
-              className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="">{t('quotes.page.create.startBlank')}</option>
-              {quotes.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {(q.quoteNumber ?? t('quotes.page.bulkSend.unnumbered')) + (q.title ? ` — ${q.title}` : '')} · {orgName(q.orgId)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1 text-sm">
+            <span aria-hidden="true">{t('quotes.page.create.startFrom')}</span>
+            <QuoteSourcePicker value={newSource} onChange={setNewSource} orgId={lockedOrgId} orgName={orgName} />
+          </div>
           <label className="flex flex-col gap-1 text-sm">
             {t('quotes.page.create.titleOptional')}
             <input
@@ -811,8 +755,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               value={newSiteId}
               onChange={(e) => setNewSiteId(e.target.value)}
               data-testid="quotes-create-site"
-              disabled={!newOrgId || newSites.length === 0 || newSourceId !== ''}
-              title={newSourceId ? t('quotes.page.create.siteClearedOnClone') : undefined}
+              disabled={!newOrgId || newSites.length === 0 || newSource !== null}
+              title={newSource ? t('quotes.page.create.siteClearedOnClone') : undefined}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
             >
               <option value="">{t('quotes.page.create.noSpecificSite')}</option>

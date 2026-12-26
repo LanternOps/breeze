@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 
 // The registry is the page's only source of row actions and status lines
@@ -47,6 +48,7 @@ function openMenu(rowId: string) {
 
 describe('software title registry', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     fetchMock.mockImplementation(() => Promise.resolve(json({ data: rows, pagination: { total: 2 } })));
     extraRun.mockClear();
@@ -118,6 +120,7 @@ describe('software title registry', () => {
 
 describe('software titles after a change', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     window.localStorage.clear();
     useOrgStore.setState({
