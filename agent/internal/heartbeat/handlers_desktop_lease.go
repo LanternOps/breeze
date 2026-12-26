@@ -194,10 +194,10 @@ func (h *Heartbeat) releaseFailedDesktopLeases(sessionID string, own *desktopLea
 }
 
 // releaseTornDownDesktop releases the target and leases of a start that was answered
-// but must not stand. Another start of the remote session keeps its own, unless the
-// remote session itself has ended.
+// but must not stand. Another start of the remote session keeps its own; when the
+// remote session itself has ended, the stop has released everything already.
 func (h *Heartbeat) releaseTornDownDesktop(sessionID string, own *desktopLeaseHold) {
-	if own == nil || h.desktopStartFence.isTerminal(sessionID) {
+	if own == nil {
 		h.releaseDesktopLeases(sessionID)
 		h.takeDesktopTarget(sessionID)
 		return

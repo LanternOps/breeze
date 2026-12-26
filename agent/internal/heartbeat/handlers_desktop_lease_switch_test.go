@@ -363,9 +363,8 @@ func TestTornDownStartLeavesTheLeaseOfTheNextStart(t *testing.T) {
 	s.answered(next, "helper-5")
 	s.wantRenewing("after the next start")
 
-	s.h.desktopStartFence.noteStop(switchSessionID, desktopStopFenceInput{})
 	s.h.releaseTornDownDesktop(switchSessionID, next)
-	s.wantNothingLeft("after a stop")
+	s.wantNothingLeft("after the teardown of the last start")
 }
 
 // The viewer of the first start leaves between the answer and its record, while the
