@@ -133,14 +133,18 @@ export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
 
 export function phaseFileLabel(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
   if (job.phaseFiles == null) return null;
-  const files = formatNumber(job.phaseFiles);
+  // The check against the previous backup counts from 1, after the files an
+  // interrupted run uploaded were counted apart. Never show it going back.
+  const uploaded = job.phase === 'checking' && checkPassBytes(job) != null ? job.verifiedFiles ?? 0 : 0;
+  const files = formatNumber(Math.max(job.phaseFiles, uploaded));
   if (job.phase === 'scanning') return t('backup:deviceBackupTab.filesScanned', { files });
   if (job.phase === 'checking') return t('backup:deviceBackupTab.filesChecked', { files });
   return null;
 }
 
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
-  const phase = reportedPhase(job);
+  // Agents up to v0.133.0 check earlier uploads without reporting a phase.
+  const phase = reportedPhase(job) ?? (checkPassBytes(job) != null ? 'recovering' : null);
   const label = reportedPhaseLabel(phase, t);
   const count = phaseFileLabel(job, t);
   if (count) return count;

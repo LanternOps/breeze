@@ -534,6 +534,28 @@ describe('BackupJobList', () => {
     expect(screen.queryByText(/2,?000,?020/)).toBeNull();
   });
 
+  // Agents up to v0.133.0 count these files but report no phase.
+  it('names the check of an older agent that reports no phase', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({
+      transferredSize: 0, totalSize: 3000, fileCount: 0, totalFiles: 2000020, verifiedSize: 1200, verifiedFiles: 154300,
+    })] }));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText('Checking data already uploaded · Files checked: 154,300')).toBeVisible();
+    expect(screen.queryByText('0%')).toBeNull();
+  });
+
+  // With a previous backup the device then compares every file with that one,
+  // and that count starts at 1.
+  it('does not count the checked files backwards', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({
+      phase: 'checking', phaseFiles: 1, transferredSize: 0, totalSize: 3000, verifiedSize: 1200, verifiedFiles: 154300,
+    })] }));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText('Files checked: 154,300')).toBeVisible();
+  });
+
   it('shows the reported writer wait without an estimated time', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({writerPhase:'waiting_for_previous_writer', seedSeriesId: 's'})] }));
     render(<BackupJobList />);
