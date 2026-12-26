@@ -880,6 +880,11 @@
     "limits": "Jede Ausführung erreicht höchstens {{devices}} Geräte und sendet höchstens {{notices}} Benachrichtigungen. Ein Ablauf hat höchstens {{steps}} Schritte.",
     "save": "Speichern",
     "saveAndEnable": "Speichern und aktivieren",
+    "firstSave": {
+      "eventLimit": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, starten Ereignisse höchstens {{runs}} Ausführungen pro Minute für jede Organisation.",
+      "eventLimitAndRunNow": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, starten Ereignisse höchstens {{runs}} Ausführungen pro Minute für jede Organisation, und „Jetzt ausführen“ wird verfügbar.",
+      "runNow": "Beim Speichern wird dieser ältere Ablauf aktualisiert. Sobald er aktiviert ist, wird „Jetzt ausführen“ verfügbar."
+    },
     "shadow": {
       "title": "Vergleich zurücksetzen?",
       "message": "Dieser Ablauf wurde aus einem Auftrag verschoben und wird noch mit diesem verglichen. Beim Speichern einer Änderung werden die Vergleichsdaten zurückgesetzt, und der Vergleich beginnt von neuem."
