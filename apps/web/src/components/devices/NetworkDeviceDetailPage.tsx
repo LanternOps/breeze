@@ -64,6 +64,8 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
   const {
     collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
   } = useAssetMonitoring(assetId);
+  // The Monitoring tab reads for itself; a new key makes it read what was saved.
+  const [monitoringVersion, setMonitoringVersion] = useState(0);
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -276,6 +278,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         asset={asset}
         reachability={extras.reachability ?? null}
         collection={collection}
+        timezone={timezone}
         onViewPorts={handleViewPorts}
       />
 
@@ -405,6 +408,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
           ref={monitoringPanelRef}
         >
           <MonitoringTab
+            key={monitoringVersion}
             assetId={asset.id}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
@@ -433,7 +437,12 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={() => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          void reloadMonitoring();
+          setMonitoringVersion((version) => version + 1);
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
     </div>

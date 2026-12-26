@@ -3534,6 +3534,7 @@
       "lowestSupply": "En düşük sarf malzemesi seviyesi",
       "portsUp": "Etkin bağlantı noktaları",
       "portsUpValue": "{{total}} bağlantı noktasından {{up}} etkin",
+      "noReadingTime": "Bu okumanın zamanı bilinmiyor",
       "reachability": "Erişilebilirlik",
       "lastPoll": "Son sorgulama"
     },
@@ -3831,6 +3832,9 @@
       "noTemplate": "SNMP açık, ancak bir şablon atanmamış; bu nedenle hiçbir şey sorgulanmıyor.",
       "pickTemplate": "Şablon seç",
       "viewAllOids": "{{count}} OID’nin tümünü görüntüle",
+      "moreValues": "+{{count}} değer daha",
+      "moreValues_one": "+{{count}} değer daha",
+      "moreValues_other": "+{{count}} değer daha",
       "loadFailed": "İzleme verileri yüklenemedi"
     },
     "printer": {

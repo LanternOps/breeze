@@ -3534,6 +3534,7 @@
       "lowestSupply": "Niedrigster Füllstand",
       "portsUp": "Aktive Ports",
       "portsUpValue": "{{up}} von {{total}}",
+      "noReadingTime": "Zeitpunkt dieses Messwerts unbekannt",
       "reachability": "Erreichbarkeit",
       "lastPoll": "Letzte Abfrage"
     },
@@ -3831,6 +3832,9 @@
       "noTemplate": "SNMP ist aktiviert, aber es ist keine Vorlage zugewiesen — daher wird nichts abgefragt.",
       "pickTemplate": "Vorlage auswählen",
       "viewAllOids": "Alle {{count}} OIDs anzeigen",
+      "moreValues": "+{{count}} weitere Werte",
+      "moreValues_one": "+{{count}} weiterer Wert",
+      "moreValues_other": "+{{count}} weitere Werte",
       "loadFailed": "Die Überwachungsdaten konnten nicht geladen werden"
     },
     "printer": {

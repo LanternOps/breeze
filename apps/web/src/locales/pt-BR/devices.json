@@ -3534,6 +3534,7 @@
       "lowestSupply": "Suprimento mais baixo",
       "portsUp": "Portas ativas",
       "portsUpValue": "{{up}} de {{total}}",
+      "noReadingTime": "Horário desta leitura desconhecido",
       "reachability": "Acessibilidade",
       "lastPoll": "Última consulta"
     },
@@ -3831,6 +3832,9 @@
       "noTemplate": "O SNMP está ativado, mas nenhum modelo foi atribuído; por isso, nada está sendo consultado.",
       "pickTemplate": "Escolher um modelo",
       "viewAllOids": "Ver todos os {{count}} OIDs",
+      "moreValues": "+{{count}} outros valores",
+      "moreValues_one": "+{{count}} outro valor",
+      "moreValues_other": "+{{count}} outros valores",
       "loadFailed": "Não foi possível carregar os dados de monitoramento"
     },
     "printer": {

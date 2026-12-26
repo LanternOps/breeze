@@ -769,6 +769,42 @@ describe('NetworkDeviceDetailPage', () => {
     expect(await screen.findByTestId('network-settings-panel-monitoring')).toBeInTheDocument();
   });
 
+  // F2: what was saved in the dialog is what the page behind it shows.
+  it.each(['overview', 'monitoring'])('reads the monitoring again after a change in the settings dialog (%s)', async (tab) => {
+    window.location.hash = `#${tab}/settings/monitoring`;
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));
+    let active = true;
+    const snmpDevice = () => ({
+      id: 'snmp-1', templateId: 'template-1', pollingInterval: 300, port: 161, snmpVersion: 'v2c',
+      isActive: active, lastPolled: null, lastStatus: null,
+    });
+    const ports = () => ({
+      baseOid: '1.3.6.1.2.1.2.2.1.8', name: 'ifOperStatus', mode: 'walk', cadence: 'fast', error: null,
+      state: active ? 'collecting' : 'stale', observedAt: baseCollection.lastPolledAt,
+      instances: ['1', active ? '1' : '2'].map((value, i) => ({ oid: `1.${i}`, instance: String(i), value, valueType: 'integer', observedAt: baseCollection.lastPolledAt })),
+    });
+    monitoringFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') { active = false; return Promise.resolve(makeJsonResponse({ success: true })); }
+      if (url === `/monitoring/assets/${ASSET_ID}`) {
+        return Promise.resolve(makeJsonResponse({ collection: { ...baseCollection, oids: [ports()] }, snmpDevice: snmpDevice() }));
+      }
+      return monitoringResponse(url);
+    });
+    const row = tab === 'overview' ? 'network-detail-health-row-1.3.6.1.2.1.2.2.1.8' : 'network-detail-oid-row-1.3.6.1.2.1.2.2.1.8';
+    try {
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('2 / 2'));
+      expect(await screen.findByTestId(row)).toHaveTextContent('Collecting');
+
+      fireEvent.click(await screen.findByTestId('network-settings-snmp-pause'));
+
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('1 / 2'));
+      await waitFor(() => expect(screen.getByTestId(row)).toHaveTextContent('Stale'));
+    } finally {
+      monitoringFetchMock.mockImplementation(monitoringResponse);
+    }
+  });
+
   it('closing the modal rewrites the hash back to the bare tab', async () => {
     window.location.hash = '#monitoring/settings/link';
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));

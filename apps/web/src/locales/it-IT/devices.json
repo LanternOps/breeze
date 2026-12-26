@@ -3534,6 +3534,7 @@
       "lowestSupply": "Materiale di consumo più basso",
       "portsUp": "Porte attive",
       "portsUpValue": "{{up}} su {{total}}",
+      "noReadingTime": "Ora di questa lettura sconosciuta",
       "reachability": "Raggiungibilità",
       "lastPoll": "Ultima interrogazione"
     },
@@ -3831,6 +3832,9 @@
       "noTemplate": "SNMP è attivo, ma non è assegnato alcun modello, quindi non viene interrogato nulla.",
       "pickTemplate": "Scegli un modello",
       "viewAllOids": "Visualizza tutti i {{count}} OID",
+      "moreValues": "+{{count}} altri valori",
+      "moreValues_one": "+{{count}} altro valore",
+      "moreValues_other": "+{{count}} altri valori",
       "loadFailed": "Impossibile caricare i dati di monitoraggio"
     },
     "printer": {

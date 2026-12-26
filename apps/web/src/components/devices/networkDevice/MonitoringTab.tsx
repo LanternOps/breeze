@@ -67,7 +67,7 @@ export function MonitoringTab({
       />
       <OidTable collection={collection} timezone={timezone} />
       <MetricHistoryCharts assetId={assetId} collection={collection} timezone={timezone} />
-      <NetworkChecksSection checks={checks} timezone={timezone} onAddCheck={onOpenMonitoringSettings} checksError={checksError} onRetry={() => void reload()} />
+      <NetworkChecksSection assetId={assetId} checks={checks} timezone={timezone} checksError={checksError} onRetry={() => void reload()} />
       <ThresholdAlertsSection thresholds={thresholds} collection={collection} thresholdsError={thresholdsError} onRetry={() => void reload()} />
     </div>
   );
