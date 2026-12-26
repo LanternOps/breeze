@@ -3,6 +3,7 @@ import { isGatewayStatus } from '@/lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory, PackageX, PauseCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { patchOutcomesReleased } from '@breeze/shared';
 import PatchList, {
   type Patch,
   type PatchApprovalStatus,
@@ -356,10 +357,11 @@ export default function PatchesPage() {
       { id: 'held-versions' as TabKey, label: t('patchesPage.tabs.heldVersions'), icon: <PauseCircle className="h-4 w-4" /> },
       ...(vendorUpdatesEnabled ? [{ id: 'vendor-updates' as TabKey, label: t('patchesPage.tabs.vendorUpdates'), icon: <Factory className="h-4 w-4" /> }] : []),
       { id: 'jobs' as TabKey, label: t('patchesPage.tabs.jobs'), icon: <ClipboardList className="h-4 w-4" /> },
-      { id: 'missing-apps' as TabKey, label: t('patchesPage.tabs.missingApps'), icon: <PackageX className="h-4 w-4" /> },
+      // Always empty until a released agent reports missing apps; its address still opens it.
+      ...(patchOutcomesReleased() || activeTab === 'missing-apps' ? [{ id: 'missing-apps' as TabKey, label: t('patchesPage.tabs.missingApps'), icon: <PackageX className="h-4 w-4" /> }] : []),
       ...(mounted && canManageRings ? [{ id: 'rings' as TabKey, label: t('patchesPage.tabs.updateRings'), icon: <Layers className="h-4 w-4" /> }] : [])
     ],
-    [mounted, canManageRings, vendorUpdatesEnabled, t]
+    [mounted, canManageRings, vendorUpdatesEnabled, activeTab, t]
   );
 
   // Ring selector data (simplified for dropdown)

@@ -321,8 +321,6 @@ From v0.133.0, **Patches → Compliance** lists devices with the same list contr
 
 To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one, and it leaves that patch out if it is not approved.
 
-On **Patches → Missing apps**, **Reinstall**, **Re-check** and **Dismiss** work on one row or on up to 100 ticked rows. They are the same actions as on the device's own **Patches** tab. A second **Reinstall** or **Re-check** of the same app is refused until the device has finished the first.
-
 | Action | Devices at a time | What it does |
 |---|---|---|
 | **Scan for patches** | Up to 500 | Queues a patch scan on each device, as `POST /patches/scan` does. |

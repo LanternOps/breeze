@@ -146,7 +146,7 @@ Inputs the spec implies but does not spell out. Each has a test in the task name
 |---|---|---|---|
 | O1 | On a Windows lab VM, as SYSTEM, capture stdout, stderr and exit code of the read commands in W1 Task 1 for: a package with an upgrade offered, a current package, a package with an unknown installed version, a package that is not installed, an unreachable source, and a non-English display language. Commit them under `agent/internal/patching/testdata/winget_verify/`. | Orchestrator | G1 |
 | O2 | Lab gate: reproduce a real uninstall-then-fail, see `missing`, a restore and the alert end to end; run the detector over at least ten common packages and record the `missing` and `unverified` rates, including how many had no uninstall key (P10). | Orchestrator | G2 |
-| O3 | Set `PATCH_OUTCOME_MIN_AGENT_VERSION` to the first released agent version that contains W1 (one-line PR). | Orchestrator | G3 |
+| O3 | Set `PATCH_OUTCOME_MIN_AGENT_VERSION` to the first released agent version that contains W1 (one-line PR). This also lists the **Missing apps** tab of the Patches page again; add its paragraph back to `patch-management.mdx` (removed with the tab) in the same PR. | Orchestrator | G3 |
 | O4 | Review real `candidate` advisories against the §9 thresholds, adjust `PATCH_ADVISORY_THRESHOLDS` if needed, then enable automatic activation per instance. | Todd | G4 |
 | O5 | Generate the feed's Ed25519 key pair; add the private key and the export secrets to the signing environment; put the public key in `DEFAULT_PATCH_ADVISORY_FEED_PUBLIC_KEYS`. | Todd | G5 |
 | O6 | Release note for the release that carries W5a: a new hourly outbound GET, what it fetches, and how to switch it off. | Orchestrator | W5a release |
