@@ -65,6 +65,13 @@ describe('FilterBar: the row', () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the focus where the page puts it when its preset goes', () => {
+    const onRemove = () => get('search').focus();
+    show({ presetChip: { label: 'Missing: Edge 131', onRemove } }, { filter: and(PRINTER) });
+    fireEvent.click(within(get('preset')).getByRole('button'));
+    expect(get('search')).toHaveFocus();
+  });
+
   it('hands the group menu the filter as it is and tells it of an unreadable link', () => {
     const menu = vi.fn((_props: unknown) => null);
     show({ groups: { menu, ruleBlockedReason: 'Not here' } }, { unreadable: true });
