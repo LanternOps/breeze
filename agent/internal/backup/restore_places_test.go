@@ -716,7 +716,48 @@ func TestRestorePlaces_ByIdentity(t *testing.T) {
 	}
 	places.put(placeEntry, "long file name", there.ID, placeRecord{kind: securefs.ItemFile, path: "/long file name"})
 	err = places.check(placeEntry, "/LONGFI~1", "LONGFI~1")(there)
-	if want := "could not restore /LONGFI~1: /long file name is already in its place, and the target folder takes the two names for one."; !strings.HasPrefix(places.explain("/LONGFI~1", "LONGFI~1", err), want) {
-		t.Fatalf("err = %v, warning = %q", err, places.explain("/LONGFI~1", "LONGFI~1", err))
+	if want := "could not restore /LONGFI~1: /long file name is already in its place, and the target folder takes the two names for one."; !strings.HasPrefix(places.explain("/LONGFI~1", "LONGFI~1", securefs.ItemFile, err), want) {
+		t.Fatalf("err = %v, warning = %q", err, places.explain("/LONGFI~1", "LONGFI~1", securefs.ItemFile, err))
+	}
+}
+
+// The first file grew since it was restored. It still is that file.
+func TestRestorePlaces_FirstFileChangedSince(t *testing.T) {
+	target := t.TempDir()
+	places, err := newRestorePlaces(t.TempDir(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer places.close()
+	createTempFile(t, target, "file", "x")
+	now, err := securefs.Inspect(target, "file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	places.put(placeEntry, "file", now.ID, placeRecord{kind: securefs.ItemFile, path: "/file"})
+	createTempFile(t, target, "file", "and more")
+	if err := places.check(placeEntry, "/other", "other")(now); err == nil {
+		t.Fatal("not taken for the first file")
+	}
+}
+
+// A folder that shares its place and fails for a reason of its own says so.
+func TestRestorePlaces_FolderFailureIsNoClash(t *testing.T) {
+	target := t.TempDir()
+	places, err := newRestorePlaces(t.TempDir(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer places.close()
+	if err := os.Mkdir(filepath.Join(target, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	places.folders("C:/data", "data")
+	withWindowsVolumeName(t)
+	if w := places.explain("D:/data", "data", securefs.ItemDir, os.ErrPermission); w != "" {
+		t.Fatalf("warning = %q", w)
+	}
+	if w := places.explain("D:/data", "data", securefs.ItemLink, os.ErrPermission); w == "" {
+		t.Fatal("no warning for a link in the place of a folder")
 	}
 }

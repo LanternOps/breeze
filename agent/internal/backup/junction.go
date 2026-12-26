@@ -242,7 +242,7 @@ func restoreJunctions(targetBase string, junctions []SnapshotJunction, asCapture
 			continue
 		}
 		if err != nil {
-			warning := places.explain(display, relative, err)
+			warning := places.explain(display, relative, securefs.ItemLink, err)
 			if warning == "" {
 				warning = fmt.Sprintf("could not recreate junction %s: %v", display, err)
 			}

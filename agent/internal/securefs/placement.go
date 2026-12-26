@@ -1,9 +1,11 @@
 package securefs
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 )
 
 // FileID tells the items of a file system apart, whatever name led to them.
@@ -13,8 +15,13 @@ type FileID struct {
 	Index  [16]byte
 }
 
-// Known is false where the file system gives its items no identity.
-func (id FileID) Known() bool { return id.Index != [16]byte{} }
+// Known is false where the file system gives its items no identity. Some
+// answer zero then, some all ones, in 64 or in 128 bits.
+func (id FileID) Known() bool {
+	low, high := binary.LittleEndian.Uint64(id.Index[:]), binary.LittleEndian.Uint64(id.Index[8:])
+	const ones = math.MaxUint64
+	return (low != 0 || high != 0) && (low != ones || high != 0 && high != ones)
+}
 
 // ItemKind is what an item is. A link is never followed.
 type ItemKind byte
@@ -26,12 +33,22 @@ const (
 	ItemLink // a symbolic link, junction or mount point
 )
 
-// Item is what stands at a place. Two looks at one unchanged item are equal.
+// Item is what stands at a place. It is zero for an item that Windows does
+// not let this process look at.
 type Item struct {
 	ID      FileID
 	Kind    ItemKind
 	Size    int64
 	ModTime int64 // nanoseconds
+}
+
+// Same reports whether two looks, one right after the other, saw one item.
+// Without an identity, size and time have to do.
+func (i Item) Same(other Item) bool {
+	if i.ID.Known() || other.ID.Known() {
+		return i.ID == other.ID && i.Kind == other.Kind
+	}
+	return i == other
 }
 
 // Placement lets the caller of an install see what stands at the place, in

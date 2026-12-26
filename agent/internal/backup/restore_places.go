@@ -178,7 +178,7 @@ func (p *restorePlaces) other(use placeUse, recorded, relative string, now secur
 		if volume, own, _ := linkPlace(recorded); theirVolume == volume && theirs == own {
 			return nil, nil // the same source
 		}
-		if there, err := securefs.Inspect(p.base, theirs); err == nil && there == now {
+		if there, err := securefs.Inspect(p.base, theirs); err == nil && there.Same(now) {
 			return r, nil
 		}
 	}
@@ -256,10 +256,8 @@ func (p *restorePlaces) claimRestricted(recorded string) {
 	if p == nil || err != nil {
 		return
 	}
-	now, err := securefs.Inspect(p.base, relative)
-	if err != nil {
-		return
-	}
+	// Without a look at it, the name has to do.
+	now, _ := securefs.Inspect(p.base, relative)
 	if r, err := p.other(placeMetadata, recorded, relative, now); err == nil && r == nil {
 		p.claimed(recorded, relative, now.ID)
 	}
@@ -320,8 +318,8 @@ func (r placeRecord) sameContent(other placeRecord) bool {
 
 // explain returns the warning for an entry that could not be created because
 // another one holds its place, or that of a folder above it. "" when that is
-// not the reason.
-func (p *restorePlaces) explain(recorded, relative string, failure error) string {
+// not the reason. kind is what the entry is.
+func (p *restorePlaces) explain(recorded, relative string, kind securefs.ItemKind, failure error) string {
 	if p == nil {
 		return ""
 	}
@@ -333,8 +331,8 @@ func (p *restorePlaces) explain(recorded, relative string, failure error) string
 		if err != nil {
 			continue
 		}
-		if now.Kind == securefs.ItemDir && place != recorded {
-			return ""
+		if now.Kind == securefs.ItemDir && (place != recorded || kind == securefs.ItemDir) {
+			return "" // a folder in the place of a folder is in nobody's way
 		}
 		if r, err := p.other(placeEntry, place, relative, now); err == nil && r != nil {
 			return placeTakenWarning(recorded, place, r.path)

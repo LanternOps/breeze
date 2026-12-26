@@ -51,6 +51,21 @@ func TestInspectTellsItemsApart(t *testing.T) {
 	}
 }
 
+// Some file systems and servers answer zero or all ones when they have no
+// identity for an item.
+func TestFileIDKnown(t *testing.T) {
+	ones := FileID{Volume: 1}
+	for i := range ones.Index {
+		if ones.Known() != (i > 0 && i != 8) {
+			t.Errorf("%d bytes of ones: known = %v", i, ones.Known())
+		}
+		ones.Index[i] = 0xff
+	}
+	if ones.Known() {
+		t.Error("all ones is known")
+	}
+}
+
 // Check sees what stands there before it is changed and can refuse. The
 // Placement then says what is there.
 func TestPlacement(t *testing.T) {

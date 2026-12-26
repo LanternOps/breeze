@@ -898,7 +898,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				if entryErr != nil {
 					result.FilesFailed++
 					result.FailedFiles = append(result.FailedFiles, displayPath)
-					warning := places.explain(displayPath, relativeEntry, entryErr)
+					kind := securefs.ItemLink
+					if entry.Kind == KindDir {
+						kind = securefs.ItemDir
+					}
+					warning := places.explain(displayPath, relativeEntry, kind, entryErr)
 					if warning == "" {
 						warning = fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr)
 					}

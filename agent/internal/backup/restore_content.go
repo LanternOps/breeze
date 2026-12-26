@@ -445,7 +445,7 @@ func (c *contentRestorer) notInstalled(current int64, s *contentSlot, err error)
 		return
 	}
 	c.fail(s.displayPath)
-	warning := c.places.explain(s.displayPath, s.relativeTarget, err)
+	warning := c.places.explain(s.displayPath, s.relativeTarget, securefs.ItemFile, err)
 	if warning == "" {
 		warning = fmt.Sprintf("could not restore %s: %v", s.displayPath, err)
 	}

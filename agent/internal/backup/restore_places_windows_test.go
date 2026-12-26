@@ -69,3 +69,21 @@ func TestRestorePlaces_JunctionsOnWindows(t *testing.T) {
 		t.Fatal(res.FailedFiles)
 	}
 }
+
+// A file in the target that gives this process no access is replaced as any
+// other, because the folder allows it. It still is not a file of this run.
+func TestRestorePlaces_FileWithoutAccessOnWindows(t *testing.T) {
+	target := t.TempDir()
+	createTempFile(t, target, "file", "old")
+	if out, err := exec.Command("icacls.exe", filepath.Join(target, "file"), "/inheritance:r", "/grant:r", "*S-1-5-32-546:(F)").CombinedOutput(); err != nil {
+		t.Fatalf("take the access away: %v: %s", err, out)
+	}
+	if _, err := os.ReadFile(filepath.Join(target, "file")); err == nil {
+		t.Fatal("the file can still be read")
+	}
+	provider := writePlaceSnapshot(t, []placeSource{{path: `C:\file`, content: "new"}, {path: `C:\FILE`, content: "second"}})
+	res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
+	wantPlaceResult(t, res, "partial", 1, `C:\FILE`)
+	wantClash(t, res, `C:\file`, `C:\FILE`)
+	wantPlaceContent(t, target, `C:\file`, "new")
+}

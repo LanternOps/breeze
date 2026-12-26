@@ -4,6 +4,7 @@ package securefs
 
 import (
 	"encoding/binary"
+	"errors"
 	"path/filepath"
 	"unsafe"
 
@@ -25,14 +26,44 @@ func inspect(base, relative string) (Item, error) {
 
 func itemAt(parent windows.Handle, name string) func() (Item, error) {
 	return func() (Item, error) {
-		handle, err := openRelativeComponent(parent, name, windows.FILE_READ_ATTRIBUTES,
-			shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, nil)
+		handle, err := openForAttributes(parent, name)
+		if errors.Is(err, windows.STATUS_ACCESS_DENIED) {
+			return Item{}, nil
+		}
 		if err != nil {
 			return Item{}, err
 		}
 		defer func() { _ = windows.CloseHandle(handle) }()
 		return itemOf(handle)()
 	}
+}
+
+// openForAttributes opens an item with the one right that its folder gives to
+// whoever may list it, so the item's own access list cannot refuse.
+// openRelativeComponent also asks for SYNCHRONIZE, which only the item gives.
+func openForAttributes(parent windows.Handle, name string) (windows.Handle, error) {
+	if err := validWindowsComponent(name); err != nil {
+		return windows.InvalidHandle, err
+	}
+	objectName, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return windows.InvalidHandle, err
+	}
+	oa := &windows.OBJECT_ATTRIBUTES{RootDirectory: parent, ObjectName: objectName, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	oa.Length = uint32(unsafe.Sizeof(*oa))
+	var handle windows.Handle
+	var iosb windows.IO_STATUS_BLOCK
+	if err := windows.NtCreateFile(&handle, windows.FILE_READ_ATTRIBUTES, oa, &iosb, nil, 0,
+		shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_OPEN_FOR_BACKUP_INTENT, 0, 0); err != nil {
+		return windows.InvalidHandle, reportAbsence(err)
+	}
+	return handle, nil
+}
+
+// fileAttributeTagInfo mirrors FILE_ATTRIBUTE_TAG_INFO.
+type fileAttributeTagInfo struct {
+	FileAttributes uint32
+	ReparseTag     uint32
 }
 
 // fileIDInfo mirrors FILE_ID_INFO.
@@ -69,6 +100,9 @@ func itemOf(handle windows.Handle) func() (Item, error) {
 }
 
 func isLinkTag(handle windows.Handle) bool {
-	tag, _ := readReparsePoint(handle)
-	return tag == windows.IO_REPARSE_TAG_SYMLINK || tag == windows.IO_REPARSE_TAG_MOUNT_POINT
+	var info fileAttributeTagInfo
+	if err := windows.GetFileInformationByHandleEx(handle, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		return false
+	}
+	return info.ReparseTag == windows.IO_REPARSE_TAG_SYMLINK || info.ReparseTag == windows.IO_REPARSE_TAG_MOUNT_POINT
 }
