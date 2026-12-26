@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Varlık onaylanamadı",
       "bulkApprove": "Seçilen varlıklar onaylanamadı",
+      "bulkApproveUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların onaylanıp onaylanmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
       "bulkDismiss": "Seçilen öğeler kapatılamadı",
+      "bulkDismissUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların yok sayılıp sayılmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
       "dismiss": "Öğe kapatılamadı",
       "fetch": "Keşfedilen öğeler getirilemedi",
       "generic": "Bir hata oluştu"
@@ -92,6 +94,7 @@
     "loading": "Keşfedilen varlıklar yükleniyor...",
     "monitored": "İzlendi",
     "neverSeen": "Kayıtlı görülme yok",
+    "tooManySelected": "Tek seferde en fazla {{limit}} varlık değiştirilebilir. {{count}} varlık seçili.",
     "toasts": {
       "approved": "{{count}} varlık onaylandı",
       "approved_one": "{{count}} varlık onaylandı",
@@ -161,7 +164,8 @@
     },
     "title": "Keşif İşleri",
     "tryAgain": "Tekrar deneyin",
-    "unknownProfile": "Bilinmeyen profil"
+    "unknownProfile": "Bilinmeyen profil",
+    "profileNameUnavailable": "Profil adı kullanılamıyor"
   },
   "discoveryPage": {
     "actions": {

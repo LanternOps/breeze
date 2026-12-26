@@ -31,7 +31,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { asList } from '@/lib/asList';
-import { isValidIanaTimezone, type FeatureKey } from '@breeze/shared';
+import type { FeatureKey } from '@breeze/shared';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, readDiscoveryFilters, type DiscoveryTab } from './discoveryHash';
@@ -107,8 +107,9 @@ function scheduleToDisplay(schedule: ApiDiscoverySchedule | null | undefined, t:
     return { label: minutes ? t('discoveryPage.schedule.everyMinutes', { count: minutes }) : t('discoveryPage.schedule.interval'), status: 'active' };
   }
 
-  // The server runs a cron in the zone it was saved with, and in UTC without a usable one.
-  const zone = schedule.timezone && isValidIanaTimezone(schedule.timezone) ? schedule.timezone : 'UTC';
+  // The server runs a cron in the zone it was saved with, and in UTC without one. A zone
+  // that this browser does not know is still the zone of the scan: it is named as stored.
+  const zone = schedule.timezone || 'UTC';
   const inZone = (label: string) => ({ label: `${label} (${zone})`, status: 'active' as const });
 
   const parsed = parseSimpleCron(schedule.cron);
@@ -222,6 +223,7 @@ export default function DiscoveryPage() {
   const [profilesKnown, setProfilesKnown] = useState(false);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
+  const [profilesFailed, setProfilesFailed] = useState(false);
   const [profilesDenied, setProfilesDenied] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string>();
   const [savingProfile, setSavingProfile] = useState(false);
@@ -315,6 +317,7 @@ export default function DiscoveryPage() {
       setProfilesError(undefined);
       const response = await fetchWithAuth('/discovery/profiles');
       setProfilesDenied(response.status === 403);
+      setProfilesFailed(response.status === 403);
       if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
@@ -323,6 +326,7 @@ export default function DiscoveryPage() {
       setProfiles(asList(data, 'profiles'));
       setProfilesKnown(true);
     } catch (err) {
+      setProfilesFailed(true);
       setProfilesError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
     } finally {
       setProfilesLoading(false);
@@ -342,6 +346,7 @@ export default function DiscoveryPage() {
     [profiles, profilesSiteId, t]
   );
   const profileNames = useMemo(() => Object.fromEntries(profiles.map(p => [p.id, p.name])), [profiles]);
+  const profileNamesState = profilesLoading ? 'loading' : profilesFailed ? 'failed' : 'known';
 
   const profileSubnets = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -679,10 +684,13 @@ export default function DiscoveryPage() {
           profileSubnets={profilesKnown ? profileSubnets : undefined}
           profilesLoading={profilesLoading}
           profileNames={profileNames}
+          profileNamesState={profileNamesState}
         />
       )}
 
-      {activeTab === 'assets' && readsAllowed && <DiscoveredAssetList siteId={siteFromHash.siteId} profileNames={profileNames} />}
+      {activeTab === 'assets' && readsAllowed && (
+        <DiscoveredAssetList siteId={siteFromHash.siteId} profileNames={profileNames} profileNamesState={profileNamesState} />
+      )}
 
       {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
         <>

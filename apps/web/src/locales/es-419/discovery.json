@@ -78,7 +78,9 @@
     "errors": {
       "approve": "No se pudo aprobar el activo",
       "bulkApprove": "No se pudieron aprobar los activos seleccionados",
+      "bulkApproveUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se aprobaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
       "bulkDismiss": "No se pudieron descartar los activos seleccionados",
+      "bulkDismissUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se descartaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
       "dismiss": "No se pudo descartar el activo",
       "fetch": "No se pudieron recuperar los activos descubiertos",
       "generic": "Se produjo un error"
@@ -92,6 +94,7 @@
     "loading": "Cargando activos descubiertos...",
     "monitored": "Monitoreado",
     "neverSeen": "Sin avistamientos registrados",
+    "tooManySelected": "Se pueden cambiar como máximo {{limit}} activos a la vez. Hay {{count}} seleccionados.",
     "toasts": {
       "approved": "{{count}} activos aprobados",
       "approved_one": "{{count}} activo aprobado",
@@ -161,7 +164,8 @@
     },
     "title": "Trabajos de descubrimiento",
     "tryAgain": "Intentar otra vez",
-    "unknownProfile": "Perfil desconocido"
+    "unknownProfile": "Perfil desconocido",
+    "profileNameUnavailable": "Nombre del perfil no disponible"
   },
   "discoveryPage": {
     "actions": {

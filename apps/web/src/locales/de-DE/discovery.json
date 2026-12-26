@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Das Asset konnte nicht genehmigt werden",
       "bulkApprove": "Die ausgewählten Assets konnten nicht genehmigt werden",
+      "bulkApproveUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets genehmigt wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "bulkDismiss": "Ausgewählte Assets konnten nicht verworfen werden",
+      "bulkDismissUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets verworfen wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "dismiss": "Asset konnte nicht verworfen werden",
       "fetch": "Die erkannten Assets konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
@@ -92,6 +94,7 @@
     "loading": "Entdeckte Assets werden geladen...",
     "monitored": "Überwacht",
     "neverSeen": "Keine Sichtung aufgezeichnet",
+    "tooManySelected": "Es können höchstens {{limit}} Assets auf einmal geändert werden. {{count}} sind ausgewählt.",
     "toasts": {
       "approved": "{{count}} Assets genehmigt",
       "approved_one": "{{count}} Asset genehmigt",
@@ -161,7 +164,8 @@
     },
     "title": "Discovery-Jobs",
     "tryAgain": "Versuchen Sie es erneut",
-    "unknownProfile": "Unbekanntes Profil"
+    "unknownProfile": "Unbekanntes Profil",
+    "profileNameUnavailable": "Profilname nicht verfügbar"
   },
   "discoveryPage": {
     "actions": {

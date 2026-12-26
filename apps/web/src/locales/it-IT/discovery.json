@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Impossibile approvare l'asset",
       "bulkApprove": "Impossibile approvare gli asset selezionati",
+      "bulkApproveUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati approvati. L’elenco viene riletto: controllalo prima di riprovare.",
       "bulkDismiss": "Impossibile ignorare gli asset selezionati",
+      "bulkDismissUnknown": "Breeze non ha ricevuto una risposta chiara, quindi non si sa se gli asset selezionati sono stati ignorati. L’elenco viene riletto: controllalo prima di riprovare.",
       "dismiss": "Impossibile ignorare l'asset",
       "fetch": "Impossibile recuperare gli asset rilevati",
       "generic": "Si è verificato un errore"
@@ -92,6 +94,7 @@
     "loading": "Caricamento degli asset rilevati...",
     "monitored": "Monitorato",
     "neverSeen": "Nessun rilevamento registrato",
+    "tooManySelected": "Si possono modificare al massimo {{limit}} asset alla volta. {{count}} sono selezionati.",
     "toasts": {
       "approved": "{{count}} asset approvati",
       "approved_one": "{{count}} asset approvato",
@@ -161,7 +164,8 @@
     },
     "title": "Processi di rilevamento",
     "tryAgain": "Riprova",
-    "unknownProfile": "Profilo sconosciuto"
+    "unknownProfile": "Profilo sconosciuto",
+    "profileNameUnavailable": "Nome del profilo non disponibile"
   },
   "discoveryPage": {
     "actions": {

@@ -18,8 +18,10 @@ import {
 import { asList } from '@/lib/asList';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { missingProfileName, type ProfileNamesState } from './profileNames';
 
 // Re-exported so existing consumers importing it from './DiscoveredAssetList'
 // keep working; the canonical declaration now lives in ./networkTypes.
@@ -213,6 +215,9 @@ export function toDetail(asset: DiscoveredAsset): AssetDetail {
   };
 }
 
+/** The most assets one bulk approve or dismiss takes; the server refuses a longer list as a whole. */
+const BULK_LIMIT = 200;
+
 const OTHER_SUBNETS = 'other';
 const NO_ADDRESS = 'none';
 
@@ -273,9 +278,10 @@ interface DiscoveredAssetListProps {
   siteId?: string;
   /** Names of the organization's profiles, for a filter on a profile that none of the assets has. */
   profileNames?: Record<string, string>;
+  profileNamesState?: ProfileNamesState;
 }
 
-export default function DiscoveredAssetList({ timezone, siteId, profileNames }: DiscoveredAssetListProps) {
+export default function DiscoveredAssetList({ timezone, siteId, profileNames, profileNamesState = 'known' }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [assets, setAssets] = useState<DiscoveredAsset[]>([]);
@@ -284,8 +290,8 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
   const [denied, setDenied] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetDetail | null>(null);
   const [filters, setFilters] = useDiscoveryFilters('assets');
-  const approvalFilter = filters.status && filters.status in approvalStatusConfig ? filters.status : 'all';
-  const typeFilter = filters.type && filters.type in typeConfig ? filters.type : 'all';
+  const approvalFilter = filters.status && Object.hasOwn(approvalStatusConfig, filters.status) ? filters.status : 'all';
+  const typeFilter = filters.type && Object.hasOwn(typeConfig, filters.type) ? filters.type : 'all';
   const profileFilter = filters.profile ?? null;
   const subnetFilter = filters.subnet ?? null;
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
@@ -371,10 +377,10 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
     }
     // A filter in the address stays visible, so it can be taken off, also when no asset matches it.
     if (profileFilter && !map.has(profileFilter)) {
-      map.set(profileFilter, { name: profileNames?.[profileFilter] ?? t('discoveryJobList.unknownProfile'), count: 0 });
+      map.set(profileFilter, { name: profileNames?.[profileFilter] ?? missingProfileName(profileNamesState, t), count: 0 });
     }
     return map;
-  }, [assets, profileFilter, profileNames, t]);
+  }, [assets, profileFilter, profileNames, profileNamesState, t]);
 
   const subnetChips = useMemo(() => {
     const counts = new Map<string, number>();
@@ -424,7 +430,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
 
   const bulkDecide = async (decision: 'approve' | 'dismiss') => {
     const ids = filteredAssets.filter(a => selectedAssetIds.has(a.id)).map(a => a.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || ids.length > BULK_LIMIT) return;
     const approve = decision === 'approve';
     const errorFallback = approve ? t('discoveredAssetList.errors.bulkApprove') : t('discoveredAssetList.errors.bulkDismiss');
     setBulkActing(decision);
@@ -435,6 +441,8 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
           body: JSON.stringify({ assetIds: ids })
         }),
         errorFallback,
+        // Without a clear answer it may be done: that is said below, not "failed".
+        suppressErrorToast: (status) => status === 0 || status >= 500,
         // The number the server changed, which can be less than the number sent.
         successMessage: (data) => {
           const count = (approve ? data?.approvedCount : data?.dismissedCount) ?? null;
@@ -450,7 +458,12 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
       // The site may have changed while the server answered: read the list that is shown now.
       await refetchAssets.current();
     } catch (err) {
-      handleActionError(err, errorFallback);
+      if (mayHaveHappened(err)) {
+        showToast({ type: 'warning', message: approve ? t('discoveredAssetList.errors.bulkApproveUnknown') : t('discoveredAssetList.errors.bulkDismissUnknown') });
+        await refetchAssets.current();
+      } else {
+        handleActionError(err, errorFallback);
+      }
     } finally {
       setBulkActing(null);
     }
@@ -667,7 +680,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
         <button
           type="button"
           onClick={() => void bulkDecide('approve')}
-          disabled={selectedCount === 0 || bulkActing !== null}
+          disabled={selectedCount === 0 || selectedCount > BULK_LIMIT || bulkActing !== null}
           className="h-8 rounded-md border border-green-500/40 px-3 text-xs font-medium text-green-700 hover:bg-green-500/10 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {bulkActing === 'approve' ? t('discoveredAssetList.actions.approving') : t('discoveredAssetList.actions.approveSelected', { count: selectedCount })}
@@ -675,11 +688,16 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
         <button
           type="button"
           onClick={() => void bulkDecide('dismiss')}
-          disabled={selectedCount === 0 || bulkActing !== null}
+          disabled={selectedCount === 0 || selectedCount > BULK_LIMIT || bulkActing !== null}
           className="h-8 rounded-md border px-3 text-xs font-medium text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
           {bulkActing === 'dismiss' ? t('discoveredAssetList.actions.dismissing') : t('discoveredAssetList.actions.dismissSelected', { count: selectedCount })}
         </button>
+        {selectedCount > BULK_LIMIT && (
+          <p role="status" className="text-xs text-warning">
+            {t('discoveredAssetList.tooManySelected', { limit: BULK_LIMIT, count: selectedCount })}
+          </p>
+        )}
       </div>
 
       <ResponsiveTable

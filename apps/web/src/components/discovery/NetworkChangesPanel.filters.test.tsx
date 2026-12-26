@@ -63,6 +63,47 @@ describe('NetworkChangesPanel: filters live in the address', () => {
     expect(reads()[0]).toEqual({ orgId: 'org-1', acknowledged: 'false', limit: '200' });
   });
 
+  it.each(['+275760-09-13T00:00:00.000Z', '0002-01-05T10:00:00.000Z'])('takes no start time outside the years of the field: %s', async (since) => {
+    window.history.replaceState(null, '', `/discovery#changes&changes.since=${encodeURIComponent(since)}`);
+    const { container } = await show();
+    expect(reads()[0]).not.toHaveProperty('since');
+    expect(container.querySelector<HTMLInputElement>('input[type="datetime-local"]')).toHaveValue('');
+  });
+
+  it('a newer start time from the address takes the place of the one that was typed', async () => {
+    const { container } = await show();
+    const since = container.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    fireEvent.change(since, { target: { value: '2026-01-05T10:00' } });
+    window.location.hash = `#changes&changes.since=${encodeURIComponent(new Date('2026-03-04T11:00').toISOString())}`;
+    await waitFor(() => expect(since).toHaveValue('2026-03-04T11:00'));
+    window.history.back();
+    await waitFor(() => expect(since).toHaveValue('2026-01-05T10:00'));
+  });
+
+  it('after an action it reads with the filters that are set now', async () => {
+    rows = [{ id: 'ev-1', orgId: 'org-1', siteId: 's-1', baselineId: BASELINE, eventType: 'new_device', ipAddress: '10.0.0.9',
+      acknowledged: false, detectedAt: '2026-12-01T00:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' }];
+    const route = fetchMock.getMockImplementation()!;
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((url, init) => (init?.method === 'POST' ? new Promise((resolve) => { answer = resolve; }) : route(url, init)));
+    await show();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Ack' }))[0]!);
+    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'p-1' } });
+    await waitFor(() => expect(reads().at(-1)).toMatchObject({ profileId: 'p-1' }));
+    const before = reads().length;
+    answer(res({}));
+    await waitFor(() => expect(reads().length).toBeGreaterThan(before));
+    expect(reads().at(-1)).toMatchObject({ profileId: 'p-1' });
+  });
+
+  it('a profile whose list could not be read is not called unknown', async () => {
+    window.history.replaceState(null, '', '/discovery#changes&changes.profile=p-9');
+    fetchMock.mockImplementation(async (url) => (String(url).startsWith('/discovery/profiles')
+      ? ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response : res({ data: [], pagination: { total: 0 } })));
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} />);
+    await waitFor(() => expect(screen.getByLabelText('Profile')).toHaveDisplayValue('Profile name not available'));
+  });
+
   it('a profile that is gone is not shown as "All profiles"', async () => {
     window.history.replaceState(null, '', '/discovery#changes&changes.profile=p-9');
     await show();

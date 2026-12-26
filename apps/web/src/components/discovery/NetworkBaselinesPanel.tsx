@@ -128,6 +128,10 @@ export default function NetworkBaselinesPanel({
     }
   }, [currentOrgId, currentSiteId]);
 
+  // The list as it is when an action ends, not as it was when it started.
+  const refetchBaselines = useRef(fetchBaselines);
+  refetchBaselines.current = fetchBaselines;
+
   const loadMore = async () => {
     if (!loaded || loadingMore || refreshing) return;
     const request = ++baselinesRequest.current;
@@ -159,6 +163,8 @@ export default function NetworkBaselinesPanel({
     setEditingId(null);
     setForm(createDefaultForm(currentSiteId, siteOptions));
   }, [currentSiteId, siteOptions]);
+  const resetFormNow = useRef(resetForm);
+  resetFormNow.current = resetForm;
 
   const handleEdit = (baseline: NetworkBaseline) => {
     setEditingId(baseline.id);
@@ -247,8 +253,8 @@ export default function NetworkBaselinesPanel({
         setInfo(t('networkBaselinesPanel.messages.created'));
       }
 
-      await fetchBaselines();
-      resetForm();
+      await refetchBaselines.current();
+      resetFormNow.current();
     } catch (saveError) {
       onFailure(saveError, saveFallback);
     } finally {
@@ -276,7 +282,7 @@ export default function NetworkBaselinesPanel({
         : null;
 
       setInfo(queueJobId ? t('networkBaselinesPanel.messages.scanQueuedWithId', { id: queueJobId }) : t('networkBaselinesPanel.messages.scanQueued'));
-      await fetchBaselines();
+      await refetchBaselines.current();
     } catch (runError) {
       handleActionError(runError, fallback);
       if (runError instanceof ActionError && runError.status === 401) return;
@@ -310,9 +316,9 @@ export default function NetworkBaselinesPanel({
       });
 
       setInfo(t('networkBaselinesPanel.messages.deleted', { subnet: deleteTarget.subnet }));
-      await fetchBaselines();
+      await refetchBaselines.current();
       if (editingId === deleteTarget.id) {
-        resetForm();
+        resetFormNow.current();
       }
       setDeleteTarget(null);
     } catch (deleteError) {

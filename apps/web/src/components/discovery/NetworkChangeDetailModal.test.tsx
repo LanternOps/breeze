@@ -52,9 +52,9 @@ describe('NetworkChangeDetailModal', () => {
     expect(screen.queryByText(/[{}"]/)).not.toBeInTheDocument();
   });
 
-  it('says online, offline and the approval of a device that disappeared', () => {
+  it('says whether the scan saw it, and the approval of a device that disappeared', () => {
     show({ eventType: 'device_disappeared', previousState: { approvalStatus: 'approved', isOnline: true }, currentState: { isOnline: false } });
-    expect(row('Seen by the scan')).toEqual(['Online', 'Offline']);
+    expect(row('Seen by the scan')).toEqual(['Yes', 'No']);
     expect(row('Approval')[0]).toBe('Approved');
   });
 

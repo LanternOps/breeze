@@ -13,6 +13,7 @@ import {
   type NetworkChangeEvent
 } from './networkTypes';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { missingProfileName } from './profileNames';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { formatNumber } from '@/lib/i18n/format';
 import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
@@ -46,18 +47,18 @@ type NetworkChangesPanelProps = {
   readsHeld?: boolean;
 };
 
-/** The start time as the address holds it (an instant), for the `datetime-local` field. */
-function toLocalInput(iso: string | undefined): string {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+/** The instant a text names, within the years the field takes; a year still being typed (0002) is none yet. */
+function toInstant(value: string | undefined): Date | null {
+  const date = value ? new Date(value) : null;
+  const year = date?.getFullYear();
+  return date && year !== undefined && year >= 1970 && year <= 9999 ? date : null;
 }
 
-/** A year still being typed (0002) is no date to filter by yet. */
-function sinceFromInput(value: string): string | undefined {
-  const date = new Date(value);
-  const year = date.getFullYear();
-  return year >= 1970 && year <= 9999 ? date.toISOString() : undefined;
+/** The start time as the address holds it (an instant), for the `datetime-local` field. */
+function toLocalInput(iso: string | undefined): string {
+  const date = toInstant(iso);
+  if (!date) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 async function extractError(response: Response, fallback: string): Promise<string> {
@@ -99,9 +100,11 @@ export default function NetworkChangesPanel({
   const eventType = NETWORK_EVENT_TYPES.find((type) => type === filters.type) ?? 'all';
   // What still needs someone is shown first; the address names only another choice.
   const acknowledged = filters.ack === 'all' || filters.ack === 'true' ? filters.ack : 'false';
-  const since = toLocalInput(filters.since) ? new Date(filters.since!).toISOString() : '';
+  const since = toInstant(filters.since)?.toISOString() ?? '';
   // What is being typed, as typed: a half-typed year must not come back changed.
-  const [sinceDraft, setSinceDraft] = useState<string | null>(null);
+  // It goes as soon as the filter is another one than this field set (Back, a link).
+  const [sinceDraft, setSinceDraft] = useState<{ text: string; since: string | undefined } | null>(null);
+  if (sinceDraft && sinceDraft.since !== filters.since) setSinceDraft(null);
   const baselineFilter = filters.baseline ?? null;
   const [ownSite, setOwnSite] = useState('all');
   const changesRequest = useRef(0);
@@ -242,6 +245,10 @@ export default function NetworkChangesPanel({
     }
   }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
 
+  // The list as it is when an action ends, not as it was when it started.
+  const refetchChanges = useRef(fetchChanges);
+  refetchChanges.current = fetchChanges;
+
   const loadMore = async () => {
     if (!loaded || loading || loadingMore) return;
     const request = ++changesRequest.current;
@@ -373,8 +380,8 @@ export default function NetworkChangesPanel({
     }
 
     setInfo(t('networkChangesPanel.messages.eventAcknowledged'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
+    await refetchChanges.current();
+  }, [t]);
 
   const linkDevice = useCallback(async (eventId: string, deviceId: string) => {
     setError(null);
@@ -393,8 +400,8 @@ export default function NetworkChangesPanel({
     }
 
     setInfo(t('networkChangesPanel.messages.deviceLinked'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
+    await refetchChanges.current();
+  }, [t]);
 
   const handleBulkAcknowledge = async () => {
     if (selectedUnacknowledgedIds.length === 0) return;
@@ -432,7 +439,7 @@ export default function NetworkChangesPanel({
         setSelectedEventIds(new Set());
         setBulkNotes('');
       }
-      await fetchChanges();
+      await refetchChanges.current();
       // After the read, which clears the message of the action before it.
       if (failure) throw failure;
     } catch (bulkError) {
@@ -642,7 +649,7 @@ export default function NetworkChangesPanel({
               <option value="all">{t('networkChangesPanel.options.allProfiles')}</option>
               {profileFilter !== 'all' && !profileById.has(profileFilter) && (
                 <option value={profileFilter}>
-                  {profilesLoaded || profilesError ? t('discoveryJobList.unknownProfile') : t('common:states.loading')}
+                  {missingProfileName(profilesError ? 'failed' : profilesLoaded ? 'known' : 'loading', t)}
                 </option>
               )}
               {profiles.map((profile) => (
@@ -686,10 +693,11 @@ export default function NetworkChangesPanel({
             <input
               type="datetime-local"
               max="9999-12-31T23:59"
-              value={sinceDraft ?? toLocalInput(filters.since)}
+              value={sinceDraft?.text ?? toLocalInput(filters.since)}
               onChange={(event) => {
-                setSinceDraft(event.target.value);
-                setFilters({ since: sinceFromInput(event.target.value) });
+                const next = toInstant(event.target.value)?.toISOString();
+                setSinceDraft({ text: event.target.value, since: next });
+                setFilters({ since: next });
               }}
               onBlur={() => setSinceDraft(null)}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"

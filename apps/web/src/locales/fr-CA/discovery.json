@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Impossible d’approuver l’actif",
       "bulkApprove": "Impossible d’approuver certains actifs",
+      "bulkApproveUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été approuvés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
       "bulkDismiss": "Impossible de licencier certains actifs",
+      "bulkDismissUnknown": "Breeze n’a pas reçu de réponse claire : on ne sait pas si les actifs sélectionnés ont été ignorés. La liste est en cours de relecture : vérifiez-la avant de réessayer.",
       "dismiss": "Impossible de licencier l’actif",
       "fetch": "Impossible de récupérer les actifs découverts",
       "generic": "Une erreur s’est produite"
@@ -92,6 +94,7 @@
     "loading": "Chargement des ressources découvertes...",
     "monitored": "Surveillé",
     "neverSeen": "Aucune détection enregistrée",
+    "tooManySelected": "Vous pouvez modifier au maximum {{limit}} actifs à la fois. {{count}} sont sélectionnés.",
     "toasts": {
       "approved": "{{count}} actifs approuvés",
       "approved_one": "{{count}} actif approuvé",
@@ -161,7 +164,8 @@
     },
     "title": "Tâches de découverte",
     "tryAgain": "Réessayer",
-    "unknownProfile": "Profil inconnu"
+    "unknownProfile": "Profil inconnu",
+    "profileNameUnavailable": "Nom du profil indisponible"
   },
   "discoveryPage": {
     "actions": {

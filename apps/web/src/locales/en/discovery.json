@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Failed to approve asset",
       "bulkApprove": "Failed to approve selected assets",
+      "bulkApproveUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were approved. The list is being read again: check it before you try again.",
       "bulkDismiss": "Failed to dismiss selected assets",
+      "bulkDismissUnknown": "Breeze got no clear answer, so it is not known whether the selected assets were dismissed. The list is being read again: check it before you try again.",
       "dismiss": "Failed to dismiss asset",
       "fetch": "Failed to fetch discovered assets",
       "generic": "An error occurred"
@@ -92,6 +94,7 @@
     "loading": "Loading discovered assets...",
     "monitored": "Monitored",
     "neverSeen": "No sighting recorded",
+    "tooManySelected": "At most {{limit}} assets can be changed at once. {{count}} are selected.",
     "toasts": {
       "approved": "{{count}} assets approved",
       "approved_one": "{{count}} asset approved",
@@ -161,7 +164,8 @@
     },
     "title": "Discovery Jobs",
     "tryAgain": "Try again",
-    "unknownProfile": "Unknown profile"
+    "unknownProfile": "Unknown profile",
+    "profileNameUnavailable": "Profile name not available"
   },
   "discoveryPage": {
     "actions": {

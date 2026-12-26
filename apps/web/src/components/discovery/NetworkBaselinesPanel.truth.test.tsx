@@ -52,6 +52,16 @@ describe('NetworkBaselinesPanel: more than one page', () => {
     expect(screen.queryByTestId('baselines-load-more')).not.toBeInTheDocument();
   });
 
+  it('reads all again when the total moved before the next page, so no row is missed', async () => {
+    await show();
+    // One of the first page went: the old next page would start one row too late.
+    stored = stored.slice(1);
+    fireEvent.click(screen.getByTestId('baselines-load-more'));
+    expect(await screen.findByText('204 baselines configured')).toBeInTheDocument();
+    expect(table().getByText('10.0.200.0/24')).toBeInTheDocument();
+    expect(table().queryByText('10.0.0.0/24')).not.toBeInTheDocument();
+  });
+
   it('waits with the next page while the list is read again', async () => {
     await show();
     const route = fetchMock.getMockImplementation()!;
@@ -103,5 +113,70 @@ describe('NetworkBaselinesPanel: one baseline', () => {
     fireEvent.click(table().getByTitle('Run now'));
     expect(await screen.findByText(/Your role may not be allowed to change devices/)).toBeInTheDocument();
     await waitFor(() => expect(document.body.textContent).not.toMatch(/devices:write/));
+  });
+});
+
+describe('NetworkBaselinesPanel: answers that come late', () => {
+  const panel = (siteId: string | null) => (
+    <NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={siteId}
+      siteOptions={[{ id: 'site-1', name: 'HQ' }, { id: 'site-2', name: 'Branch' }]} />
+  );
+  const gets = () => fetchMock.mock.calls.filter(([, init]) => !init?.method).map(([url]) => String(url));
+  const hold = () => {
+    const held: { answer: (response: Response) => void } = { answer: () => {} };
+    return { held, promise: new Promise<Response>((resolve) => { held.answer = resolve; }) };
+  };
+
+  it('an answer from before a delete does not bring the baseline back', async () => {
+    stored = [baseline(1), baseline(2)];
+    await show();
+    const old = res({ data: stored, pagination: { total: 2 } });
+    const { held, promise } = hold();
+    const route = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementationOnce(() => promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method !== 'DELETE') return route(url, init);
+      stored = [baseline(2)];
+      return res({ success: true });
+    });
+    fireEvent.click(table().getAllByTitle('Delete')[0]!);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ }));
+    await waitFor(() => expect(table().queryByText('10.0.1.0/24')).not.toBeInTheDocument());
+    held.answer(old);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(table().queryByText('10.0.1.0/24')).not.toBeInTheDocument();
+    expect(table().getByText('10.0.2.0/24')).toBeInTheDocument();
+  });
+
+  it('an answer for the old site does not land on the new one', async () => {
+    const { held, promise } = hold();
+    fetchMock.mockImplementationOnce(() => promise);
+    const view = render(panel('site-1'));
+    stored = [baseline(2, { siteId: 'site-2' })];
+    view.rerender(panel('site-2'));
+    await screen.findAllByText('10.0.2.0/24');
+    held.answer(res({ data: [baseline(1)], pagination: { total: 1 } }));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(screen.queryAllByText('10.0.1.0/24')).toHaveLength(0);
+    expect(table().getByText('10.0.2.0/24')).toBeInTheDocument();
+  });
+
+  it('after an action it reads the site that is set now, and the form keeps it', async () => {
+    const { held, promise } = hold();
+    const route = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (init?.method === 'POST' ? promise : route(url, init)));
+    const view = render(panel('site-1'));
+    await screen.findByTestId('responsive-table-desktop');
+    fireEvent.change(screen.getByPlaceholderText('192.168.1.0/24'), { target: { value: '10.9.0.0/24' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Baseline' }));
+    view.rerender(panel('site-2'));
+    await waitFor(() => expect(gets().at(-1)).toContain('siteId=site-2'));
+    const before = gets().length;
+    held.answer(res({ id: 'bl-9' }));
+    await waitFor(() => expect(gets().length).toBeGreaterThan(before));
+    expect(gets().at(-1)).toContain('siteId=site-2');
+    await waitFor(() => expect(screen.getByPlaceholderText('192.168.1.0/24')).toHaveValue(''));
+    expect(screen.getByDisplayValue('Branch')).toBeInTheDocument();
   });
 });

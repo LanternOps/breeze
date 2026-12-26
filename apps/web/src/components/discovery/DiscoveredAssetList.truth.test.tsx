@@ -94,6 +94,22 @@ describe('DiscoveredAssetList: filters live in the address', () => {
     expect(table().getByText('sw-1')).toBeInTheDocument();
   });
 
+  it.each(['status', 'type'])('ignores a %s that is no choice, also a name every object has', async (key) => {
+    window.history.replaceState(null, '', `/discovery#assets&assets.${key}=toString`);
+    await show();
+    expect(table().getByText('sw-1')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['loading', 'Loading…'],
+    ['failed', 'Profile name not available'],
+    ['known', 'Unknown profile'],
+  ] as const)('a profile without a name, with the profiles %s, reads "%s"', async (profileNamesState, name) => {
+    window.history.replaceState(null, '', '/discovery#assets&assets.profile=p-9');
+    await show({ profileNames: {}, profileNamesState });
+    expect(screen.getByRole('button', { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+  });
+
   it('keeps the site in the address', async () => {
     window.history.replaceState(null, '', '/discovery#assets/site/s-1');
     await show({ siteId: 's-1' });
@@ -142,4 +158,40 @@ describe('DiscoveredAssetList: approving and dismissing several', () => {
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads));
     expect(String(fetchMock.mock.calls.at(-1)![0])).not.toContain('s-1');
   });
+
+  it.each([
+    ['a 504', () => res(null, 504)],
+    ['a lost connection', () => { throw new TypeError('Failed to fetch'); }],
+  ])('after %s it says that the outcome is not known, and shows what the server has', async (_name, answer) => {
+    bulk = () => { assets = assets.map((a) => ({ ...a, approvalStatus: 'approved' })); return answer(); };
+    await decide(/Approve selected/);
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(showToast).mock.calls[0]![0].message).toMatch(/it is not known whether the selected assets were approved/);
+    await waitFor(() => expect(table().getAllByText('Approved')).toHaveLength(2));
+    expect(table().queryByText('Pending')).not.toBeInTheDocument();
+  });
+
+  it('sends only the ticked rows that are shown', async () => {
+    assets = [asset('sw-1'), asset('sw-2', { approvalStatus: 'approved' })];
+    bulk = () => res({ dismissedCount: 1 });
+    await show();
+    fireEvent.click(screen.getByLabelText('Select all visible assets'));
+    fireEvent.click(screen.getByRole('button', { name: /^Pending/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss selected (1)' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]!.body))).toEqual({ assetIds: ['sw-1'] });
+  });
+
+  it('says the limit before the request when more than 200 are ticked', async () => {
+    assets = Array.from({ length: 201 }, (_, n) => asset(`sw-${n}`));
+    await show();
+    fireEvent.click(screen.getByLabelText('Select all visible assets'));
+    expect(screen.getByText('At most 200 assets can be changed at once. 201 are selected.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve selected (201)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Dismiss selected (201)' })).toBeDisabled();
+    fireEvent.click(table().getAllByRole('checkbox')[1]!);
+    expect(screen.queryByText(/At most 200/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve selected (200)' })).toBeEnabled();
+  }, 30_000);
 });

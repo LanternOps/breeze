@@ -66,6 +66,25 @@ describe('DiscoveryPage: what the profile list says', () => {
     expect(table().getByText(text)).toBeInTheDocument();
   });
 
+  it('names a zone this browser does not know as it is stored', async () => {
+    profiles = [profile('p-1', { schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'Mars/Olympus' } })];
+    await open('profiles', 'Sweep p-1');
+    expect(table().getByText('Daily at 06:30 (Mars/Olympus)')).toBeInTheDocument();
+  });
+
+  it.each(['assets', 'jobs'])('says on %s that the name of a profile is loading, then that it is not available', async (tab) => {
+    const route = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    let answer: (response: Response) => void = () => {};
+    vi.mocked(fetchWithAuth).mockImplementation((url, init) =>
+      (String(url) === '/discovery/profiles' ? new Promise((resolve) => { answer = resolve; }) : route(url, init)));
+    window.history.replaceState(null, '', `/discovery#${tab}&${tab}.profile=p-9`);
+    render(<DiscoveryPage />);
+    expect((await screen.findAllByText('Loading…')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Unknown profile')).not.toBeInTheDocument();
+    answer(new Response('{}', { status: 500 }));
+    expect(await screen.findByText('Profile name not available')).toBeInTheDocument();
+  });
+
   it('opens on one profile, says so, and shows all again', async () => {
     profiles = [profile('p-1'), profile('p-2')];
     await open('profiles&profiles.profile=p-2', 'Sweep p-2');

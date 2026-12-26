@@ -34,12 +34,11 @@ export default function NetworkChangeStates({ previous, current, timezone }: { p
     }
     const value = state[field];
     if (value === undefined || value === null || value === '') return <MissingValue reason="notReported" />;
-    if (field === 'isOnline' && typeof value === 'boolean') return value ? t('common:states.online') : t('common:states.offline');
     if (typeof value === 'boolean') return value ? t('common:labels.yes') : t('common:labels.no');
-    if (field === 'assetType' && typeof value === 'string' && value in typeConfig) {
+    if (field === 'assetType' && typeof value === 'string' && Object.hasOwn(typeConfig, value)) {
       return t(/* i18n-dynamic */ typeConfig[value as DiscoveredAssetType].labelKey);
     }
-    if (field === 'approvalStatus' && typeof value === 'string' && value in approvalStatusConfig) {
+    if (field === 'approvalStatus' && typeof value === 'string' && Object.hasOwn(approvalStatusConfig, value)) {
       return t(/* i18n-dynamic */ approvalStatusConfig[value as DiscoveredAssetApprovalStatus].labelKey);
     }
     if (field === 'lastSeen' && typeof value === 'string') return formatDateTime(value, timezone);

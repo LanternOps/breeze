@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Falha ao aprovar o ativo",
       "bulkApprove": "Falha ao aprovar os ativos selecionados",
+      "bulkApproveUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram aprovados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
       "bulkDismiss": "Falha ao dispensar os ativos selecionados",
+      "bulkDismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram descartados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
       "dismiss": "Falha ao dispensar o ativo",
       "fetch": "Falha ao buscar os ativos descobertos",
       "generic": "Ocorreu um erro"
@@ -92,6 +94,7 @@
     "loading": "Carregando ativos descobertos...",
     "monitored": "Monitorado",
     "neverSeen": "Nenhuma detecção registrada",
+    "tooManySelected": "É possível alterar no máximo {{limit}} ativos por vez. {{count}} estão selecionados.",
     "toasts": {
       "approved": "{{count}} ativos aprovados",
       "approved_one": "{{count}} ativo aprovado",
@@ -161,7 +164,8 @@
     },
     "title": "Trabalhos de descoberta",
     "tryAgain": "Tentar novamente",
-    "unknownProfile": "Perfil desconhecido"
+    "unknownProfile": "Perfil desconhecido",
+    "profileNameUnavailable": "Nome do perfil indisponível"
   },
   "discoveryPage": {
     "actions": {

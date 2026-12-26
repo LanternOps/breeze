@@ -105,14 +105,25 @@ describe('DiscoveryJobList: filters live in the address', () => {
     expect(table().getByText('HQ sweep')).toBeInTheDocument();
   });
 
-  it('Back to an address with a filter applies it', async () => {
+  it('Back brings the filter back', async () => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.profile=p-2');
     await show();
-    act(() => {
-      window.history.replaceState(null, '', '/discovery#jobs&jobs.profile=p-2');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    expect(table().queryByText('HQ sweep')).not.toBeInTheDocument();
+    act(() => { window.location.hash = '#jobs'; });
+    await waitFor(() => expect(table().getByText('HQ sweep')).toBeInTheDocument());
+    window.history.back();
+    await waitFor(() => expect(table().queryByText('HQ sweep')).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#jobs&jobs.profile=p-2');
     expect(table().getByText('Branch sweep')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['loading', 'Loading…'],
+    ['failed', 'Profile name not available'],
+    ['known', 'Unknown profile'],
+  ] as const)('a profile without a name, with the profiles %s, reads "%s"', async (profileNamesState, name) => {
+    window.history.replaceState(null, '', '/discovery#jobs&jobs.profile=p-9');
+    await show({ profileNames: {}, profileNamesState });
+    expect(screen.getByText(name)).toBeInTheDocument();
   });
 
   it('names the profile of the filter also when it has no job, and offers all jobs', async () => {
@@ -178,5 +189,27 @@ describe('DiscoveryJobList: cancelling a scan', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/discovery/jobs')).toHaveLength(2));
+  });
+
+  it('a poll that began before the cancel does not bring the running scan back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await show();
+      const route = fetchMock.getMockImplementation()!;
+      const old = res({ data: jobs });
+      let answerPoll: (response: Response) => void = () => {};
+      fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answerPoll = resolve; }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      fetchMock.mockImplementation(route);
+      jobs = [job('j-1', { status: 'cancelled' })];
+      ask();
+      fireEvent.click(await screen.findByTestId('discovery-job-cancel-confirm'));
+      await waitFor(() => expect(table().getByText('Cancelled')).toBeInTheDocument());
+      await act(async () => { answerPoll(old); });
+      expect(table().getByText('Cancelled')).toBeInTheDocument();
+      expect(table().queryByText('Running')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

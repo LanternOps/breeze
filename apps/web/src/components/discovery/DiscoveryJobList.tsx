@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Clock, AlertTriangle, PlayCircle, X, ArrowRight, CalendarClock, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -15,6 +15,7 @@ import HashLink from '../shared/HashLink';
 import { MissingValue } from '../shared/states';
 import { formatDiscoveryHash } from './discoveryHash';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { missingProfileName, type ProfileNamesState } from './profileNames';
 
 export type DiscoveryJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'pending';
 
@@ -155,11 +156,12 @@ interface DiscoveryJobListProps {
   profilesLoading?: boolean;
   /** Names of the organization's profiles, for a filter on a profile without a job. */
   profileNames?: Record<string, string>;
+  profileNamesState?: ProfileNamesState;
 }
 
 const STATUS_FILTERS: DiscoveryJobStatus[] = ['running', 'scheduled', 'completed', 'failed', 'cancelled', 'pending'];
 
-export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoading, profileNames }: DiscoveryJobListProps) {
+export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoading, profileNames, profileNamesState = 'known' }: DiscoveryJobListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [jobs, setJobs] = useState<DiscoveryJob[]>([]);
@@ -173,22 +175,35 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   const statusFilter = STATUS_FILTERS.find(status => status === filters.status) ?? null;
   const subnetFilter = filters.subnet ?? null;
 
+  // A poll can answer after the read that a cancel started: an older answer never replaces a newer one.
+  const started = useRef(0);
+  const answered = useRef(0);
   const fetchJobs = useCallback(async (showLoading = true) => {
+    const seq = ++started.current;
+    const isOld = () => seq < answered.current;
     try {
       if (showLoading) {
         setLoading(true);
       }
       setError(undefined);
       const response = await fetchWithAuth('/discovery/jobs');
+      if (isOld()) return;
       setDenied(response.status === 403);
-      if (response.status === 403) return;
+      if (response.status === 403) {
+        answered.current = seq;
+        return;
+      }
       if (!response.ok) {
         throw new Error(stableT('discoveryJobList.errors.fetch'));
       }
       const data = await response.json();
+      if (isOld()) return;
+      answered.current = seq;
       const items = asList(data, 'jobs');
       setJobs(items.map((job: ApiDiscoveryJob) => mapJob(job, stableT)));
     } catch (err) {
+      if (isOld()) return;
+      answered.current = seq;
       setError(err instanceof Error ? err.message : stableT('discoveryJobList.errors.generic'));
     } finally {
       if (showLoading) {
@@ -276,7 +291,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   }, [jobs, profileFilter, statusFilter, subnetFilter, profileSubnets]);
 
   const filterProfileName = profileFilter
-    ? jobs.find(j => j.profileId === profileFilter)?.profileName ?? profileNames?.[profileFilter] ?? t('discoveryJobList.unknownProfile')
+    ? jobs.find(j => j.profileId === profileFilter)?.profileName ?? profileNames?.[profileFilter] ?? missingProfileName(profileNamesState, t)
     : null;
 
   const hasActiveQuickFilters = statusFilter !== null || subnetFilter !== null;
