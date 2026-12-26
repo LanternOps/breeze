@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -30,13 +32,24 @@ const (
 // tests can shrink it; production never writes it after init.
 var desktopLeaseRenewEvery = time.Minute
 
+// desktopLeaseHold is what one start of a remote session holds. A switch to
+// another user session, a reconnect and a second delivery of one command are starts
+// with the same remote session id, so several holds can exist for a moment. Each has
+// its own lease owner (opID), so that releasing one never touches another, even on
+// one helper. Only its own start, or the end of the whole remote session, releases a
+// hold that is not live yet.
 type desktopLeaseHold struct {
 	winID  uint32
 	roles  []ipc.HelperRole
+	opID   string
+	live   bool               // the start was answered: a viewer streams under this hold
+	helper string             // helper session that streams; "" while not live and in direct mode
 	cancel context.CancelFunc // stops the renewal goroutine; nil until renewal starts
 }
 
-func desktopLeaseOpID(sessionID string) string { return "desk-" + sessionID }
+func desktopLeaseOpID(sessionID string, seq uint64) string {
+	return fmt.Sprintf("desk-%s-%d", sessionID, seq)
+}
 
 // lifecycleController returns the helper lifecycle manager, or nil when none
 // runs. Read under h.mu because it is installed after construction.
@@ -67,22 +80,23 @@ func helperWaitFailureMessage(res sessionbroker.HelperWaitResult) string {
 // acquireDesktopLeases takes the on-demand leases for a desktop connect:
 // always the system role (capture); additionally the user role when a
 // prompt/banner is configured, since consent UI renders through the target
-// session's user helper. Returns nil on success or a ready-to-return failure
-// CommandResult.
-func (h *Heartbeat) acquireDesktopLeases(sessionID string, winID uint32, wantConsentUI bool) *tools.CommandResult {
+// session's user helper. Returns the hold of this start, or a ready-to-return
+// failure CommandResult.
+func (h *Heartbeat) acquireDesktopLeases(sessionID string, winID uint32, wantConsentUI bool) (*desktopLeaseHold, *tools.CommandResult) {
 	h.mu.Lock()
 	lc := h.helperLifecycle
+	h.desktopLeaseSeq++
+	opID := desktopLeaseOpID(sessionID, h.desktopLeaseSeq)
 	h.mu.Unlock()
 	if lc == nil {
 		r := tools.NewErrorResult(errors.New("helper lifecycle manager is not running"), 0)
-		return &r
+		return nil, &r
 	}
 
 	roles := []ipc.HelperRole{ipc.HelperRoleSystem}
 	if wantConsentUI {
 		roles = append(roles, ipc.HelperRoleUser)
 	}
-	opID := desktopLeaseOpID(sessionID)
 	for i, role := range roles {
 		if err := lc.AcquireLease(winID, role, opID, desktopLeaseTTL); err != nil {
 			// Roll back any lease taken before the failure so a half-acquired
@@ -97,16 +111,17 @@ func (h *Heartbeat) acquireDesktopLeases(sessionID string, winID uint32, wantCon
 			log.Warn("desktop lease acquisition failed",
 				"sessionId", sessionID, "winSession", winID, "role", string(role), "error", err.Error())
 			r := tools.NewErrorResult(errors.New(msg), 0)
-			return &r
+			return nil, &r
 		}
 	}
+	hold := &desktopLeaseHold{winID: winID, roles: roles, opID: opID}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.desktopLeases == nil {
-		h.desktopLeases = make(map[string]*desktopLeaseHold)
+		h.desktopLeases = make(map[string][]*desktopLeaseHold)
 	}
-	h.desktopLeases[sessionID] = &desktopLeaseHold{winID: winID, roles: roles}
-	h.mu.Unlock()
-	return nil
+	h.desktopLeases[sessionID] = append(h.desktopLeases[sessionID], hold)
+	return hold, nil
 }
 
 // consentHelperPossible reports whether the target Windows session can host
@@ -134,30 +149,156 @@ func (h *Heartbeat) consentHelperPossible(sessionID string, winID uint32) bool {
 	return available
 }
 
-// releaseDesktopLeases stops renewal and releases every role held for the
+// releaseDesktopLeases stops renewal and releases everything held for the
 // remote session. Safe to call when nothing is held.
 func (h *Heartbeat) releaseDesktopLeases(sessionID string) {
 	h.mu.Lock()
-	hold := h.desktopLeases[sessionID]
-	delete(h.desktopLeases, sessionID)
-	lc := h.helperLifecycle
-	var cancel context.CancelFunc
-	var winID uint32
-	var roles []ipc.HelperRole
-	if hold != nil {
-		// Copy under the lock: startDesktopLeaseRenewal writes hold.cancel while
-		// holding h.mu, so reading it outside would race.
-		cancel, winID, roles = hold.cancel, hold.winID, hold.roles
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(*desktopLeaseHold) bool { return true })
+	h.mu.Unlock()
+	h.releaseDesktopHolds(dropped)
+}
+
+// releaseUnansweredDesktopLeases releases the hold of a start that has ended without
+// going live: it failed, was refused, or joined the other delivery of its command.
+func (h *Heartbeat) releaseUnansweredDesktopLeases(sessionID string, own *desktopLeaseHold) {
+	h.mu.Lock()
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(hold *desktopLeaseHold) bool { return hold == own && !hold.live })
+	h.mu.Unlock()
+	h.releaseDesktopHolds(dropped)
+}
+
+// releaseFailedDesktopLeases releases the hold of a start that failed (nil when it
+// took none). An earlier start keeps its hold only while its helper is connected and
+// still owns the remote session; a helper that crashed reports nothing, so its hold
+// goes too. viewed is the Windows session that is still viewed, or "" when none is;
+// pending is true when another start is on its way.
+func (h *Heartbeat) releaseFailedDesktopLeases(sessionID string, own *desktopLeaseHold) (viewed string, pending bool) {
+	streaming := ""
+	if owner := h.desktopOwnerSession(sessionID); owner != nil {
+		streaming = owner.SessionID
+	}
+	h.mu.Lock()
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(hold *desktopLeaseHold) bool {
+		return hold == own || (hold.live && hold.helper != streaming)
+	})
+	for _, hold := range h.desktopLeases[sessionID] {
+		if hold.live {
+			viewed = hold.target()
+		} else {
+			pending = true
+		}
 	}
 	h.mu.Unlock()
-	if hold == nil || lc == nil {
+	h.releaseDesktopHolds(dropped)
+	return viewed, pending
+}
+
+// releaseTornDownDesktop releases the target and leases of a start that was answered
+// but must not stand. Another start of the remote session keeps its own; when the
+// remote session itself has ended, the stop has released everything already.
+func (h *Heartbeat) releaseTornDownDesktop(sessionID string, own *desktopLeaseHold) {
+	if own == nil {
+		h.releaseDesktopLeases(sessionID)
+		h.takeDesktopTarget(sessionID)
 		return
 	}
-	if cancel != nil {
-		cancel()
+	h.mu.Lock()
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(hold *desktopLeaseHold) bool { return hold == own })
+	if len(h.desktopLeases[sessionID]) == 0 {
+		delete(h.desktopTargets, sessionID)
 	}
-	for _, role := range roles {
-		lc.ReleaseLease(winID, role, desktopLeaseOpID(sessionID))
+	h.mu.Unlock()
+	h.releaseDesktopHolds(dropped)
+}
+
+// endDesktopLeasesOf ends what the helper held for the remote session, after it
+// reported that its viewer is gone. A start that is on its way keeps its hold and
+// its target; if it is the one whose viewer left, desktopLeasesLive finds that out.
+// It returns the Windows session that was viewed, for the end-of-session notice.
+func (h *Heartbeat) endDesktopLeasesOf(sessionID string, helper *sessionbroker.Session) (viewed string) {
+	h.mu.Lock()
+	if len(h.desktopLeases[sessionID]) > 0 {
+		viewed = helper.WinSessionID
+	}
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(hold *desktopLeaseHold) bool {
+		if !hold.live || hold.helper != helper.SessionID {
+			return false
+		}
+		viewed = hold.target()
+		return true
+	})
+	if viewed == "" {
+		viewed = h.desktopTargets[sessionID]
+	}
+	if len(h.desktopLeases[sessionID]) == 0 {
+		delete(h.desktopTargets, sessionID)
+	}
+	h.mu.Unlock()
+	h.releaseDesktopHolds(dropped)
+	return viewed
+}
+
+func (hold *desktopLeaseHold) target() string { return strconv.FormatUint(uint64(hold.winID), 10) }
+
+// dropDesktopLeasesLocked removes the holds that match and stops their renewal.
+// The caller holds h.mu and passes the result to releaseDesktopHolds after
+// unlocking.
+func (h *Heartbeat) dropDesktopLeasesLocked(sessionID string, match func(*desktopLeaseHold) bool) []*desktopLeaseHold {
+	var kept, dropped []*desktopLeaseHold
+	for _, hold := range h.desktopLeases[sessionID] {
+		if !match(hold) {
+			kept = append(kept, hold)
+			continue
+		}
+		if hold.cancel != nil {
+			hold.cancel()
+		}
+		dropped = append(dropped, hold)
+	}
+	if len(kept) == 0 {
+		delete(h.desktopLeases, sessionID)
+	} else {
+		h.desktopLeases[sessionID] = kept
+	}
+	return dropped
+}
+
+func (h *Heartbeat) releaseDesktopHolds(holds []*desktopLeaseHold) {
+	lc := h.lifecycleController()
+	if lc == nil {
+		return
+	}
+	for _, hold := range holds {
+		for _, role := range hold.roles {
+			lc.ReleaseLease(hold.winID, role, hold.opID)
+		}
+	}
+}
+
+// desktopLeasesLive records that the start of this hold was answered, by the helper
+// or in direct mode (""): the hold is renewed from now on, and the hold of the stream
+// it replaces is released. Starts that are still on their way keep theirs.
+func (h *Heartbeat) desktopLeasesLive(sessionID string, own *desktopLeaseHold, helperSessionID string) {
+	h.mu.Lock()
+	if own == nil || !slices.Contains(h.desktopLeases[sessionID], own) {
+		// The whole remote session has ended meanwhile.
+		h.mu.Unlock()
+		return
+	}
+	// The viewer can be gone already: its report has removed the owner.
+	owner, _ := h.desktopOwners.Load(sessionID)
+	gone := helperSessionID != "" && owner != helperSessionID
+	own.live, own.helper = true, helperSessionID
+	dropped := h.dropDesktopLeasesLocked(sessionID, func(hold *desktopLeaseHold) bool {
+		return hold.live && (gone || hold != own)
+	})
+	if len(h.desktopLeases[sessionID]) == 0 {
+		delete(h.desktopTargets, sessionID)
+	}
+	h.mu.Unlock()
+	h.releaseDesktopHolds(dropped)
+	if !gone {
+		h.renewDesktopLeases(sessionID, own)
 	}
 }
 
@@ -179,32 +320,27 @@ func (h *Heartbeat) helperSessionPresent(key sessionbroker.HelperKey) bool {
 	return broker.HelperSessionByKey(key) != nil
 }
 
-// startDesktopLeaseRenewal keeps the desktop leases alive for the stream's
+// renewDesktopLeases keeps the leases of a hold alive for the stream's
 // lifetime. It stops itself when the system-role helper session has vanished
 // on two consecutive ticks (stream died without a stop_desktop); the lease TTL
 // + linger then reap the helper. Self-stopping deliberately does NOT release
 // the leases — only an explicit stop/failure does, so a momentary broker blip
 // can't tear down a live connect.
-func (h *Heartbeat) startDesktopLeaseRenewal(sessionID string) {
+func (h *Heartbeat) renewDesktopLeases(sessionID string, hold *desktopLeaseHold) {
 	h.mu.Lock()
-	hold := h.desktopLeases[sessionID]
 	lc := h.helperLifecycle
-	if hold == nil || lc == nil {
+	if lc == nil || !slices.Contains(h.desktopLeases[sessionID], hold) {
 		h.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if hold.cancel != nil {
-		// A previous renewal for the same remote session id — never expected,
-		// but stopping the old goroutine beats leaking it.
-		hold.cancel()
-	}
 	hold.cancel = cancel
-	winID, roles := hold.winID, append([]ipc.HelperRole(nil), hold.roles...)
+	winID, roles, opID, helper := hold.winID, hold.roles, hold.opID, hold.helper
 	h.mu.Unlock()
 
+	every := desktopLeaseRenewEvery
 	go func() {
-		ticker := time.NewTicker(desktopLeaseRenewEvery)
+		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		gone := 0
 		sysKey := sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem}
@@ -222,7 +358,8 @@ func (h *Heartbeat) startDesktopLeaseRenewal(sessionID string) {
 				if ctx.Err() != nil {
 					return
 				}
-				if !h.helperSessionPresent(sysKey) {
+				// A helper that took the place of a crashed one does not stream.
+				if !h.helperSessionPresent(sysKey) || (helper != "" && h.sessionBroker.SessionByID(helper) == nil) {
 					gone++
 					if gone >= 2 {
 						log.Warn("stopping desktop lease renewal: helper session vanished",
@@ -233,7 +370,7 @@ func (h *Heartbeat) startDesktopLeaseRenewal(sessionID string) {
 				}
 				gone = 0
 				for _, role := range roles {
-					if err := lc.RenewLease(winID, role, desktopLeaseOpID(sessionID), desktopLeaseTTL); err != nil {
+					if err := lc.RenewLease(winID, role, opID, desktopLeaseTTL); err != nil {
 						log.Warn("desktop lease renewal failed, stopping renewal",
 							"sessionId", sessionID, "winSession", winID, "role", string(role), "error", err.Error())
 						return

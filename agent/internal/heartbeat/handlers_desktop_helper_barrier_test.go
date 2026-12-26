@@ -218,7 +218,7 @@ func TestTerminalAfterStartKeepsTheOwnerMappingWhenTheStopFails(t *testing.T) {
 	h.desktopStartFence.noteStop("desktop-1", desktopStopFenceInput{Generation: 5, HasGeneration: true})
 	h.rememberDesktopOwner("desktop-1", session.SessionID)
 
-	if !h.desktopSessionTerminalAfterStart("desktop-1") {
+	if !h.desktopSessionTerminalAfterStart("desktop-1", nil) {
 		t.Fatal("a tombstoned session must be reported as terminal after its start")
 	}
 	if got := h.desktopOwnerSession("desktop-1"); got == nil {
