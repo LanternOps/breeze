@@ -10,7 +10,8 @@ import (
 )
 
 // WatchChanges calls notify after a change of a link, an address or a route, until
-// ctx is done.
+// ctx is done. Neighbour entries are routes here, and a busy network makes them all
+// the time; they do not call notify (RoutingChange). What cannot be read does.
 func WatchChanges(ctx context.Context, notify func()) error {
 	return watchChanges(ctx, nil, notify)
 }
@@ -24,7 +25,7 @@ func WatchReports(ctx context.Context, reports *Reports, notify func()) error {
 }
 
 func watchChanges(ctx context.Context, reports *Reports, notify func()) error {
-	fd, e := syscall.Socket(syscall.AF_ROUTE, syscall.SOCK_RAW, syscall.AF_UNSPEC)
+	fd, e := openRouteSocket()
 	if e != nil {
 		return e
 	}
@@ -42,7 +43,7 @@ func watchChanges(ctx context.Context, reports *Reports, notify func()) error {
 		if e = ctx.Err(); e != nil {
 			return e
 		}
-		n, _, e := syscall.Recvfrom(fd, b, 0)
+		n, e := readRouteSocket(fd, b)
 		if e == nil && reports != nil && RoutingChange(b[:n]) {
 			reports.Mark()
 			notify() // also for a message that has no case below
@@ -53,12 +54,15 @@ func watchChanges(ctx context.Context, reports *Reports, notify func()) error {
 		if e != nil {
 			return e
 		}
-		messages, e := route.ParseRIB(route.RIBTypeRoute, b[:n])
-		if e != nil && reports != nil {
-			continue // it was counted
+		if reports == nil {
+			if RoutingChange(b[:n]) {
+				notify()
+			}
+			continue
 		}
+		messages, e := route.ParseRIB(route.RIBTypeRoute, b[:n])
 		if e != nil {
-			return e
+			continue // it was counted
 		}
 		for _, m := range messages {
 			switch v := m.(type) {
