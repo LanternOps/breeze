@@ -221,7 +221,7 @@ interface BulkQuestion {
   ids: string[];
   approvedCount: number;
   deferredUntil: Array<string | null>;
-  ring: PatchListProps['ring'];
+  ring: NonNullable<PatchListProps['ring']> | null;
 }
 
 export default function PatchList({

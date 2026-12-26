@@ -95,7 +95,10 @@ export function ActiveChips(props: ActiveChipsProps) {
             {presetChip.label}
             <button
               type="button"
-              onClick={presetChip.onRemove}
+              onClick={() => {
+                presetChip.onRemove?.();
+                focusFallback();
+              }}
               aria-label={t('filterBar.remove', { filter: presetChip.label })}
               className={REMOVE}
             >

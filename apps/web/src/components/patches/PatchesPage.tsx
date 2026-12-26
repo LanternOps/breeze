@@ -578,6 +578,8 @@ export default function PatchesPage() {
   // For work that ends after the ring can have changed: reads the list that is shown then.
   const fetchPatchesRef = useRef(fetchPatches);
   fetchPatchesRef.current = fetchPatches;
+  const patchesUrlRef = useRef(patchesUrl);
+  patchesUrlRef.current = patchesUrl;
 
   // A review is about a patch in the ring it was opened in.
   useEffect(() => {
@@ -606,22 +608,33 @@ export default function PatchesPage() {
     const nextStatus: PatchApprovalStatus =
       action === 'approve' ? 'approved' : action === 'decline' ? 'declined' : 'deferred';
 
+    // Decided in the ring of a list that is gone: what it means here is for the server to say.
+    if (patchesUrlRef.current !== patchesUrl) {
+      void fetchPatchesRef.current();
+      return;
+    }
     setPatches(prev => prev.map(patch => (patch.id === patchId ? { ...patch, approvalStatus: nextStatus, deferUntil: deferUntil ?? null, approvedByRing: false } : patch)));
     setModalOpen(false);
     setSelectedPatch(null);
   };
 
   // Flip the given ids to approved in the local table, and say how many were.
+  // With another ring's list on screen by now, that list is read again instead:
+  // the approval was not for it.
   const reportApproved = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
-    const approved = new Set(ids);
-    setPatches(prev =>
-      prev.map(patch =>
-        approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
-      )
-    );
+    if (patchesUrlRef.current === patchesUrl) {
+      const approved = new Set(ids);
+      setPatches(prev =>
+        prev.map(patch =>
+          approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
+        )
+      );
+    } else {
+      void fetchPatchesRef.current();
+    }
     showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
-  }, [t]);
+  }, [t, patchesUrl]);
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
@@ -887,7 +900,7 @@ export default function PatchesPage() {
     try {
       const outcome = await queuePatchScan(deviceIds, t);
       if (outcome !== 'queued') return;
-      await fetchPatches();
+      await fetchPatchesRef.current();
     } catch (err) {
       // The scan call above surfaces its own outcome and never throws; a 401
       // from the scan POST already redirected and returned before reaching here.
@@ -1181,7 +1194,7 @@ export default function PatchesPage() {
               {APPROVALS_PERMISSION_HINT}
             </div>
           )}
-          {patchesIncomplete !== null && (
+          {patchesIncomplete !== null && patchesList === patchesUrl && (
             <div
               data-testid="patches-truncated-notice"
               data-cause={patchesIncomplete.cause}

@@ -60,6 +60,8 @@ describe('FilterBar: the row', () => {
     show({ presetChip: { label: 'Missing: Edge 131', onRemove } }, { filter: and(PRINTER) });
     expect(get('active').firstElementChild).toBe(get('preset'));
     fireEvent.click(within(get('preset')).getByRole('button', { name: /Missing: Edge 131/ }));
+    // The chip goes with its button: the focus must not go with them.
+    expect(get('add')).toHaveFocus();
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 

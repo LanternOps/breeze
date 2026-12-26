@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
@@ -476,14 +477,70 @@ describe('ticked rows', () => {
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() => expect(posted('/patches/bulk-approve')).toHaveLength(1));
     await follow(`#patches&ring=${A}`);
+    await shows('win', 'win-low', 'mac', 'deb');
     expect(screen.getByTestId('confirm-bulk-approve')).toBeInTheDocument();
+    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === listOf(A)).length;
+    expect(reads()).toBe(1);
     await act(async () => { answer(await ok({ approved: ['win'], failed: [] })()); });
     await waitFor(() => expect(screen.queryByTestId('confirm-bulk-approve')).toBeNull());
+    // It was not approved in this ring: what is so here is read, not assumed.
+    await waitFor(() => expect(reads()).toBe(2));
+    await shows('win', 'win-low', 'mac', 'deb');
+    expect(within(table()!).getByTestId('patch-row-win-approval')).toHaveTextContent('Pending');
   });
 });
 
-it('an organization switch keeps the filter and drops the patch and the page', async () => {
-  await open(`patches/deb&${LOW}&patches.page=2`);
+it('a scan that ends after another ring was chosen reads the list of that ring', async () => {
+  let answer!: (response: Response) => void;
+  answers['/patches/scan'] = () => new Promise((done) => { answer = done; });
+  vi.mocked(fetchWithAuth).mockImplementation((input) =>
+    (String(input).startsWith('/devices') ? ok({ data: [{ id: 'd1', orgId: 'o1' }], pagination: { total: 1 } }) : answers[String(input)] ?? ok({}))());
+  await open('patches');
+  await shows('win', 'win-low', 'mac', 'deb');
+  fireEvent.click(screen.getByTestId('patch-run-scan'));
+  await screen.findByText(/Scan for patches on 1 device/i);
+  fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+  await waitFor(() => expect(answer).toBeTypeOf('function'));
+  chooseRing(B);
+  await shows('win', 'win-low');
+  await act(async () => { answer(await ok({ success: true, queuedCommandIds: ['c1'], dispatchedCommandIds: ['c1'], deviceCount: 1, failedDeviceIds: [] })()); });
+  await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === listOf(B))).toHaveLength(2));
+  await shows('win', 'win-low');
+});
+
+it('the notice that the catalog is cut short is about the list on screen', async () => {
+  answers['/patches?limit=200'] = ok({ data: CATALOG, pagination: { page: 1, limit: 200, total: 6000 } });
+  answers['/patches?limit=200&page=2'] = ok({ data: [], pagination: { page: 2, limit: 200, total: 6000 } });
+  await open('patches');
+  expect(await screen.findByTestId('patches-truncated-notice')).toBeInTheDocument();
+  answers[listOf(A)] = () => new Promise(() => {});
+  chooseRing(A);
+  expect(screen.queryByTestId('patches-truncated-notice')).toBeNull();
+});
+
+it('Back over an opened and closed patch keeps the list, in StrictMode too', async () => {
+  window.history.replaceState({}, '', `/patches#patches&${LOW}`);
+  render(<StrictMode><PatchesPage /></StrictMode>);
   await shows('win-low', 'deb');
-  expect(orgSwitchKeptHash()).toBe(`patches&${LOW}`);
+  fireEvent.click(within(table()!).getByTestId('patch-row-deb-details'));
+  await screen.findByTestId('patch-details-drawer');
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByTestId('patch-details-drawer')).toBeNull());
+  await act(async () => { window.history.back(); await new Promise((done) => setTimeout(done, 50)); });
+  expect(await screen.findByTestId('patch-details-drawer')).toBeInTheDocument();
+  expect(window.location.hash).toBe(`#patches/deb&${LOW}`);
+  await act(async () => { window.history.back(); await new Promise((done) => setTimeout(done, 50)); });
+  expect(screen.queryByTestId('patch-details-drawer')).toBeNull();
+  expect(rows()).toEqual(['win-low', 'deb']);
+});
+
+it('an organization switch keeps the filter and drops the patch and the page', async () => {
+  const view = await open(`patches/deb&${LOW}&patches.page=2`);
+  await shows('win-low', 'deb');
+  const kept = orgSwitchKeptHash();
+  expect(kept).toBe(`patches&${LOW}`);
+  view.unmount();
+  await open(kept!);
+  await shows('win-low', 'deb');
+  expect(chip('severity')).toBeInTheDocument();
 });
