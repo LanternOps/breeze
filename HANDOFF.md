@@ -60,3 +60,30 @@ None.
 2. A manual version 1 flow with no event trigger shows nothing, because Run now is not new to it.
 3. A version 2 document typed by hand without `quietPeriodMinutes` gets the 60 minute default. The line does not mention it. Saves from the form keep 0.
 4. No test ties the editor's 60 to the server's. Exporting the number from `packages/shared` would; that was outside "web only".
+
+# Round 2
+
+Reviewed head: `bf899cbc86`. New head of the PR branch: `ffb02f38ac`. `origin/main` had not moved, so there was no merge. All three points held in the code.
+
+| Point | What changed | Red first |
+| --- | --- | --- |
+| 1. Flow moved back to its Job | `FlowEditorPage.tsx`: nothing is said when `flow.convertedFrom.state` is `reverted`. A second test pins that a `switched` flow still shows the line. | Yes: the line was there. The `switched` test passed from the start. |
+| 2. Flicker on the Document tab | `FlowEditorPage.tsx`: the line is worked out from the last document that parsed. It goes when a parsed document adds nothing, and broken JSON after that does not bring it back. | Yes: the text node was gone while the JSON was broken. |
+| 3. Tests | Save and enable asserts that version 2 was sent; a version 1 webhook flow shows Run now without the limit; a second edit must keep the same text node. | No, these pin behaviour that was right already. Sending version 1 on purpose failed the first; replacing the text node on every edit failed the third. The webhook case was not broken on purpose. |
+
+Checks after the last code change:
+
+| Check | Result |
+| --- | --- |
+| `FlowEditorPage.firstSaveNotice.test.tsx` | 20 passed |
+| Web: the same four paths as before | 144 files, 2571 passed, 1 todo |
+| `astro check` | 0 errors, 0 warnings |
+| `eslint src` (web) | clean |
+| API contract tests | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr` | 58 passed, 0 failed, 0 skipped |
+
+A round 2 comment and a new `@strix-security review` comment are on the PR. The PR description still has the round 1 counts: editing it cancels a CI run in progress. No calls were refused.
+
+Not verified: a browser, a real screen reader, CI on the new head. No second reviewer read the round 2 change.
+
+For the owner: the sentence in `features/flows.mdx` does not name the exception for a flow moved back to its Job. It was not in the points, so it is unchanged.
