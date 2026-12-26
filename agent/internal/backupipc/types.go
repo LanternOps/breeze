@@ -261,6 +261,10 @@ const (
 	HelperResultGrace            = 5 * time.Minute
 )
 
+// BMRReportBudget is how long a bmr_recover that is over keeps trying to report
+// its result to the server. The forwarder waits that much longer for it.
+const BMRReportBudget = 10 * time.Minute
+
 // BackupStopForwardTimeout is how long the agent waits for the helper's
 // backup_stop reply. BackupStopDrainTimeout is how long the helper may block
 // joining a cancelled workload's unwind before replying; it MUST stay below
