@@ -1,0 +1,92 @@
+# Handoff: webhooks, PSA, access reviews, service principals, API keys
+
+PR: #15328, https://github.com/LanternOps/breeze/pull/15328
+Branch: `fix/settings-connections-say-more`, base `main`. `Refs #14905`.
+
+## Answers asked for
+
+| Page | F | Result | Test |
+|---|---|---|---|
+| webhooks | F1 | fixed | `WebhooksPage.outcomes`: names the fixed message and does not promise the data of the event |
+| webhooks | F2 | fixed | `WebhookDeliveryHistory`: links the name of the organization; never shows the raw id; does not say "not in your list" of a list that was not read |
+| webhooks | F3 | fixed | `WebhooksPage.outcomes`: names the retention when the row still counts deliveries; says none yet when nothing was ever delivered |
+| webhooks | F6 | fixed | `WebhookDeliveryHistory`: shows the number of tries and the time of the next one; shows no next try for a delivery being sent |
+| webhooks | F7 | fixed | `WebhooksPage.outcomes`: turns Test and Retry off for status paused / failed and says why |
+| webhooks | F8 | fixed | `WebhooksPage.outcomes`: keeps the delivery history when a retry is refused |
+| webhooks | F9 | fixed | `WebhooksPage.outcomes`: keeps the search and the status filter when a webhook is tested |
+| psa | F6 | fixed | `PsaConnectionsPage.dialogs`: offers no Test while adding, and says when it can be tested |
+| psa | F7 | fixed | `PsaConnectionsPage.dialogs`: shows the provider as fixed while editing |
+| psa | F10 | fixed | `PsaTicketList`: says what is known for (each state) without an external ticket; does not claim "not created yet" once a person chose to create it anyway |
+| psa | F11 | fixed | `PsaAlertTicketingActivity`: the case for `rejected` and `skipped_ambiguous_company` |
+| psa | F12 | fixed | `PsaConnectionsPage.dialogs`, "says what worked": add, edit, pause, delete (resume has no test of its own) |
+| psa | F13 | fixed | `PsaConnectionsPage.dialogs`: shows the result in the window and keeps unsaved changes |
+| access-reviews | F5 | fixed | `AccessReviewPage.decisions`: counts calendar days in (zone) at (time) |
+| access-reviews | F6 | fixed | `AccessReviewPage.decisions`: says nothing about being late once the review is finished |
+| access-reviews | F7 | fixed | `AccessReviewPage.decisions`: updates that row and leaves the filter, the selection and the typed reasons of the others (and four more) |
+| access-reviews | F10 | fixed | `AccessReviewPage.decisions`: opens and closes the ones that are cut |
+| partner-service-principals | F3 | fixed | `PartnerServicePrincipalsPage.keys`: "what a principal and its keys show" |
+| partner-service-principals | F4 | fixed | `PartnerServicePrincipalsPage.keys`: "a form that cannot be sent" |
+| partner-service-principals | F5 | fixed | `PartnerServicePrincipalsPage.keys`: "expiry and rate limit of a new key" |
+| partner-service-principals | F6 | fixed | `PartnerServicePrincipalsPage.keys`: "a new key that could not be copied" |
+| api-keys | F5 | fixed | `ApiKeysPage.keyWindows`: says that the key was not copied, and keeps and selects it |
+| api-keys | F6 | fixed | `ApiKeysPage.keyWindows`: "who created a key" |
+| api-keys | F8 | fixed | `ApiKeysPage.keyWindows`: says after a rotate which key has a new value |
+
+None was already fixed or wrong.
+
+## Release notes, one line per page
+
+- Webhooks: a test keeps your search and filter, a waiting delivery shows its next try, and Test and Retry say why they are off.
+- PSA: a connection test shows its result in the edit window, actions confirm by name, and tickets that were never created say so.
+- Access reviews: due dates count days in your time zone, and a decision keeps your filter, selection and typed reasons.
+- Service principals: expired principals and keys read "Expired", and a new key can have an expiry and a rate limit.
+- API keys: the details name who created a key, and a new key that could not be copied stays on screen with a message.
+
+## Left
+
+- webhooks: the retention text says "90 days by default" because the API does not send the configured period. Smallest server change: return the retention days with the delivery list.
+- psa: the activity shows the internal reason codes of the worker as they are (as before). Smallest server change: send a reader's sentence, or a closed list of codes the web can translate.
+- api-keys: the API sends only the id of the creator. Smallest server change: join the user's name into the list, as it does for the organization.
+
+## Review summary
+
+Review run: in-session reviewer subagent. Ten findings, no blocker. Fixed, seven of them test-first: a partly refused decision for several people; a late answer clearing another review's input; a half-typed principal expiry saved as "never expires"; "not in your list" said of a list that was not read; a running PSA test marking the next form; "Not created yet" said of a ticket that may exist; internal codes and a promise of "their reason"; wording (gender, Portuguese "ticket", the webhook help). Not changed: the two in the decisions below.
+
+## Checks
+
+One French word changed after the first three runs; the i18n suites, the contract tests and `pre-pr` ran on the last code:
+- `vitest run src/components/settings`: 263 files, 4279 passed
+- `vitest run src/components/webhooks src/components/psa` with the access review and service principal files: 325 passed
+- `vitest run src/components/shared src/components/integrations src/lib/__tests__ src/lib/i18n src/locales`: 4286 passed, 2 failed (the French duplicate-string check); one French word changed, then `src/lib/i18n src/locales`: 989 passed
+- `apps/api`, `vitest run contract`: 287 files, 9511 passed, 3 skipped
+- `pnpm pre-pr` (complete; includes lint and `astro check` for the web): 57 passed, 0 failed, 0 skipped
+
+Seen red first: every fix. Cases in the new files that already passed on the old code, kept as guards: a refused single decision leaves its row; the "1 day overdue" case in Auckland; sending a key with neither limit; two of the first nine in `WebhooksPage.outcomes`.
+
+Two existing tests expected Save to be on for a principal without a name; they now type one first (F4). One existing test read the title "API Key Created" after a rotate; it now reads "API Key Rotated" (F8).
+
+No Playwright spec uses a changed text or control; none was adapted or run.
+
+## Refused calls
+
+None.
+
+## Not verified
+
+- Nothing was seen in a browser: the wider key table of service principals, the edit window with a test result, both themes, narrow screens.
+- A real clipboard refusal and a real half-typed date field (both are simulated in the tests).
+- Translations by a native speaker.
+- The rest of the web suite, the API unit suite, the integration suites and the end-to-end specs: left to CI.
+
+## Decisions for the owner
+
+1. A refused decision in an access review is still reported on the page behind the review window (F8 of that page, not in this brief). Next step: show it in the window.
+2. Issue key and Rotate stay on for an expired principal or key; the server refuses with its reason. The page says that the keys no longer work. Turn the buttons off with a reason?
+3. A person who was decided on leaves the selection, so that a later decision for several people cannot change a row a filter hides.
+4. The creator of an API key is in the details, not a column, to spare a tenth column and a name lookup per row. It reuses the name lookup of the audit baseline approvals.
+5. Ambiguous and rejected PSA tickets are listed without buttons, because the server accepts neither action for them. The docs page on PSA alert ticketing lists fewer states than the page now does; docs were not changed.
+6. The rate limit field says "leave empty for the default" without the number, because the API does not send its default.
+
+## Note
+
+One private note for the orchestrator: `apps/api/src/routes/psa.ts`.
