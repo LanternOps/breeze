@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // makeCaseSensitiveDir makes a folder as WSL and developer tools do.
@@ -75,14 +77,27 @@ func TestRestorePlaces_JunctionsOnWindows(t *testing.T) {
 func TestRestorePlaces_FileWithoutAccessOnWindows(t *testing.T) {
 	target := t.TempDir()
 	createTempFile(t, target, "file", "old")
-	if out, err := exec.Command("icacls.exe", filepath.Join(target, "file"), "/inheritance:r", "/grant:r", "*S-1-5-32-546:(F)").CombinedOutput(); err != nil {
-		t.Fatalf("take the access away: %v: %s", err, out)
+	// The whole access list is replaced: a file can carry entries of its own that
+	// taking the inherited ones away leaves in place.
+	locked := filepath.Join(target, "file")
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;BG)")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Not a read: Go asks for that with backup intent, which the backup right of
-	// an administrator allows whatever the access list says.
-	if f, err := os.OpenFile(filepath.Join(target, "file"), os.O_WRONLY, 0); err == nil {
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(locked, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatalf("take the access away: %v", err)
+	}
+	// Not a read: Go asks for that with backup intent, which can be allowed
+	// whatever the access list says.
+	if f, err := os.OpenFile(locked, os.O_WRONLY, 0); err == nil {
 		_ = f.Close()
-		t.Fatal("the file can still be written")
+		out, _ := exec.Command("icacls.exe", locked).CombinedOutput()
+		t.Fatalf("the file can still be written: %s", out)
 	}
 	provider := writePlaceSnapshot(t, []placeSource{{path: `C:\file`, content: "new"}, {path: `C:\FILE`, content: "second"}})
 	res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
