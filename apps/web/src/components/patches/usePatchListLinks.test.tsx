@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { act, render } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { adoptStatusLink } from './patchDeviceList';
 import { usePatchListLinks } from './usePatchListLinks';
@@ -42,4 +42,22 @@ it('keeps the patches list over a status link, also when the Compliance tab was 
     await new Promise((done) => setTimeout(done, 20));
   });
   expect(window.location.hash).toBe('#patches/p1&q=x');
+});
+
+const step = (go: () => void) => act(async () => { go(); await new Promise((done) => setTimeout(done, 40)); });
+
+it.each(['', '#123456789', '#jobs', '#session&q=x'])('writes nothing into the address of another page while this one is still there (%s)', async (other) => {
+  window.history.pushState({}, '', `/quick-support${other}`);
+  window.history.pushState({}, '', `/patches#${VIEW}`);
+  window.history.pushState({}, '', `/quick-support${other}`);
+  window.history.go(-1);
+  await vi.waitFor(() => expect(window.location.pathname).toBe('/patches'));
+  render(<Page />);
+  await step(() => window.history.back());
+  expect(window.location.pathname + window.location.hash).toBe(`/quick-support${other}`);
+  // The way back finds the list as it was left.
+  await step(() => window.history.forward());
+  expect(window.location.pathname + window.location.hash).toBe(`/patches#${VIEW}`);
+  await step(() => window.history.forward());
+  expect(window.location.pathname + window.location.hash).toBe(`/quick-support${other}`);
 });

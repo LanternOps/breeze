@@ -28,6 +28,7 @@
       "partnerLevel": "As aprovações de patches são gerenciadas no nível do parceiro",
       "chooseDeferUntil": "Escolha até quando o patch deve ficar adiado",
       "updateFailed": "Falha ao atualizar a aprovação do patch",
+      "updateFailedFor": "Falha ao atualizar a aprovação de “{{patch}}”.",
       "deferUntilPast": "Escolha um momento no futuro. Até lá, o patch não é instalado."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Confirmar aprovação do patch",
       "selectedRing": "(sem nome)",
-      "messageRingOne": "Aprovar patch em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
-      "messageRingMany": "Aprovar patch em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
-      "messagePartnerWide": "Aprovar patch para todas as organizações do seu parceiro?"
+      "messageRingOne": "Aprovar “{{patch}}” em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
+      "messageRingMany": "Aprovar “{{patch}}” em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
+      "messagePartnerWide": "Aprovar “{{patch}}” para todas as organizações do seu parceiro?"
     },
     "checkingAccess": "Verificando seu acesso..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Falha ao aprovar patches",
       "declinePatches": "Falha ao recusar patches",
+      "bulkInRing": "No anel {{ring}}: {{message}}",
+      "bulkInAllRings": "Para todos os anéis: {{message}}",
       "loadFailed": "Não foi possível carregar os patches.",
       "staleList": "{{message}} Exibindo a lista carregada anteriormente, que pode estar desatualizada."
     },

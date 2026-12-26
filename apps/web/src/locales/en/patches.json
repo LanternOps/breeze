@@ -28,6 +28,7 @@
       "partnerLevel": "Patch approvals are managed at the partner level",
       "chooseDeferUntil": "Choose when the patch should be deferred until",
       "updateFailed": "Failed to update patch approval",
+      "updateFailedFor": "The approval of “{{patch}}” could not be updated.",
       "deferUntilPast": "Choose a time in the future. Until then the patch is not installed."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Confirm patch approval",
       "selectedRing": "(unnamed)",
-      "messageRingOne": "Approve patch on {{count}} device across all organizations in ring {{ring}}?",
-      "messageRingMany": "Approve patch on {{count}} devices across all organizations in ring {{ring}}?",
-      "messagePartnerWide": "Approve patch for all organizations under your partner?"
+      "messageRingOne": "Approve “{{patch}}” on {{count}} device across all organizations in ring {{ring}}?",
+      "messageRingMany": "Approve “{{patch}}” on {{count}} devices across all organizations in ring {{ring}}?",
+      "messagePartnerWide": "Approve “{{patch}}” for all organizations under your partner?"
     },
     "checkingAccess": "Checking your access..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Failed to approve patches",
       "declinePatches": "Failed to decline patches",
+      "bulkInRing": "In ring {{ring}}: {{message}}",
+      "bulkInAllRings": "For all rings: {{message}}",
       "loadFailed": "The patches could not be loaded.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },

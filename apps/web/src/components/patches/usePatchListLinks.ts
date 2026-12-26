@@ -16,17 +16,21 @@ if (typeof window !== 'undefined') {
 /**
  * Rewrites an address that a link or Back brought to the form the page keeps
  * (`adoptPatchListLink`). Call it before every hook that reads the hash.
+ * On Back or Forward to another page this one is still mounted when the address
+ * changes: that address is the other page's, and is neither read nor written.
  */
 export function usePatchListLinks(): void {
   useIsomorphicLayoutEffect(() => {
     let before: string | null = null;
+    const page = window.location.pathname;
     const adopt = () => {
+      if (window.location.pathname !== page) return;
       const hash = window.location.hash;
       const next = adoptPatchListLink(hash, before);
       before = next;
       if (next !== hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
     };
-    const written = () => { before = window.location.hash; };
+    const written = () => { if (window.location.pathname === page) before = window.location.hash; };
     adopt();
     onHashChange = adopt;
     window.addEventListener(URL_CHANGE_EVENT, written);

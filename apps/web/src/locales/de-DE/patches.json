@@ -28,6 +28,7 @@
       "partnerLevel": "Patch-Freigaben werden auf Partnerebene verwaltet",
       "chooseDeferUntil": "Zeitpunkt auswählen, bis zu dem der Patch zurückgestellt werden soll",
       "updateFailed": "Patch-Freigabe konnte nicht aktualisiert werden",
+      "updateFailedFor": "Die Freigabe von „{{patch}}“ konnte nicht aktualisiert werden.",
       "deferUntilPast": "Wählen Sie einen Zeitpunkt in der Zukunft. Bis dahin wird der Patch nicht installiert."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Patch-Freigabe bestätigen",
       "selectedRing": "(unbenannt)",
-      "messageRingOne": "Patch auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
-      "messageRingMany": "Patch auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
-      "messagePartnerWide": "Patch für alle Organisationen Ihres Partners freigeben?"
+      "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Patches konnten nicht freigegeben werden",
       "declinePatches": "Patches konnten nicht abgelehnt werden",
+      "bulkInRing": "Im Ring {{ring}}: {{message}}",
+      "bulkInAllRings": "Für alle Ringe: {{message}}",
       "loadFailed": "Die Patches konnten nicht geladen werden.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },

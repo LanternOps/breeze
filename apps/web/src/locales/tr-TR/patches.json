@@ -28,6 +28,7 @@
       "partnerLevel": "Yama onayları iş ortağı düzeyinde yönetilir",
       "chooseDeferUntil": "Yamanın ne zamana kadar erteleneceğini seçin",
       "updateFailed": "Yama onayı güncellenemedi",
+      "updateFailedFor": "“{{patch}}” yamasının onayı güncellenemedi.",
       "deferUntilPast": "Gelecekte bir zaman seçin. O zamana kadar yama yüklenmez."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Yama onayını onaylayın",
       "selectedRing": "(adsız)",
-      "messageRingOne": "{{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda yama onaylansın mı?",
-      "messageRingMany": "{{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda yama onaylansın mı?",
-      "messagePartnerWide": "Yama, iş ortağınızın altındaki tüm kuruluşlar için onaylansın mı?"
+      "messageRingOne": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
+      "messageRingMany": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
+      "messagePartnerWide": "“{{patch}}”, iş ortağınızın altındaki tüm kuruluşlar için onaylansın mı?"
     },
     "checkingAccess": "Erişiminiz kontrol ediliyor..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Yamalar onaylanamadı",
       "declinePatches": "Yamalar reddedilemedi",
+      "bulkInRing": "{{ring}} halkasında: {{message}}",
+      "bulkInAllRings": "Tüm halkalar için: {{message}}",
       "loadFailed": "Yamalar yüklenemedi.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },

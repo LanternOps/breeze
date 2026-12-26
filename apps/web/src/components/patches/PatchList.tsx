@@ -29,6 +29,7 @@ import { useListHashState } from '../shared/list/useListHashState';
 import PatchFilterBar from './PatchFilterBar';
 import { isApprovedByRing, listedStatus, matchesPatchFilter, patchListFilterSupports, patchSearch } from './patchListFilterQuery';
 import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX } from './patchesHash';
+import { showToast } from '../shared/Toast';
 import { usePatchSelection } from './usePatchSelection';
 import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
 import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
@@ -379,8 +380,17 @@ export default function PatchList({
     setLastView(view);
     clearSelection();
     setAsked(null);
+    setBulkError(undefined);
   }
 
+  // The list on screen when a run ends can be another one than it was started in.
+  const shownList = useRef(listKey);
+  shownList.current = listKey;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const runBulk = async (next: BulkQuestion, run: () => Promise<void>, failed: string) => {
     setRunning(next);
     setBulkError(undefined);
@@ -388,7 +398,17 @@ export default function PatchList({
       await run();
       clearSelection();
     } catch (err) {
-      setBulkError(err instanceof Error ? err.message : failed);
+      const message = err instanceof Error ? err.message : failed;
+      if (mounted.current && shownList.current === listKey) {
+        setBulkError(message);
+        return;
+      }
+      const inItsRing = next.ring
+        ? t('patchList.errors.bulkInRing', { ring: next.ring.name ?? t('patchApprovalModal.confirm.selectedRing'), message })
+        : t('patchList.errors.bulkInAllRings', { message });
+      if (mounted.current) setBulkError(inItsRing);
+      // The tab was left: there is no list to say it in.
+      else showToast({ type: 'error', message: inItsRing });
     } finally {
       setRunning(null);
       setAsked(null);

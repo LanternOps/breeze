@@ -28,6 +28,7 @@
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "chooseDeferUntil": "Choisissez la date jusqu’à laquelle reporter le correctif",
       "updateFailed": "Impossible de mettre à jour l’approbation des correctifs",
+      "updateFailedFor": "Impossible de mettre à jour l’approbation de « {{patch}} ».",
       "deferUntilPast": "Choisissez un moment à venir. D'ici là, le correctif n'est pas installé."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Confirmer l’approbation du correctif",
       "selectedRing": "(sans nom)",
-      "messageRingOne": "Approuver le correctif sur {{count}} appareil dans toutes les organisations de l’anneau {{ring}} ?",
-      "messageRingMany": "Approuver le correctif sur {{count}} appareils dans toutes les organisations de l’anneau {{ring}} ?",
-      "messagePartnerWide": "Approuver le correctif pour toutes les organisations de votre partenaire ?"
+      "messageRingOne": "Approuver « {{patch}} » sur {{count}} appareil dans toutes les organisations de l’anneau {{ring}} ?",
+      "messageRingMany": "Approuver « {{patch}} » sur {{count}} appareils dans toutes les organisations de l’anneau {{ring}} ?",
+      "messagePartnerWide": "Approuver « {{patch}} » pour toutes les organisations de votre partenaire ?"
     },
     "checkingAccess": "Vérification de votre accès..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Impossible d’approuver les correctifs",
       "declinePatches": "Impossible de refuser les correctifs",
+      "bulkInRing": "Dans l’anneau {{ring}} : {{message}}",
+      "bulkInAllRings": "Pour tous les anneaux : {{message}}",
       "loadFailed": "Impossible de charger les correctifs.",
       "staleList": "{{message}} La liste précédemment chargée est affichée; elle peut être obsolète."
     },

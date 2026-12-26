@@ -28,6 +28,7 @@
       "partnerLevel": "Le approvazioni delle patch sono gestite a livello di partner",
       "chooseDeferUntil": "Scegli fino a quando rimandare la patch",
       "updateFailed": "Impossibile aggiornare l'approvazione della patch",
+      "updateFailedFor": "Impossibile aggiornare l'approvazione di “{{patch}}”.",
       "deferUntilPast": "Scegli un momento futuro. Fino ad allora la patch non viene installata."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Conferma approvazione patch",
       "selectedRing": "(senza nome)",
-      "messageRingOne": "Approvare la patch su {{count}} dispositivo in tutte le organizzazioni nell'anello {{ring}}?",
-      "messageRingMany": "Approvare la patch su {{count}} dispositivi in tutte le organizzazioni nell'anello {{ring}}?",
-      "messagePartnerWide": "Approvare la patch per tutte le organizzazioni del tuo partner?"
+      "messageRingOne": "Approvare “{{patch}}” su {{count}} dispositivo in tutte le organizzazioni nell'anello {{ring}}?",
+      "messageRingMany": "Approvare “{{patch}}” su {{count}} dispositivi in tutte le organizzazioni nell'anello {{ring}}?",
+      "messagePartnerWide": "Approvare “{{patch}}” per tutte le organizzazioni del tuo partner?"
     },
     "checkingAccess": "Verifica dell’accesso in corso..."
   },
@@ -279,6 +280,8 @@
     "errors": {
       "approvePatches": "Impossibile approvare le patch",
       "declinePatches": "Impossibile rifiutare le patch",
+      "bulkInRing": "Nell'anello {{ring}}: {{message}}",
+      "bulkInAllRings": "Per tutti gli anelli: {{message}}",
       "loadFailed": "Impossibile caricare le patch.",
       "staleList": "{{message}} Viene mostrato l'elenco caricato in precedenza, che potrebbe non essere aggiornato."
     },

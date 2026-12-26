@@ -234,8 +234,15 @@ export default function PatchesPage() {
   // yet tokenless for up to 90s (#3696), and wiping the hash there would be
   // #4010 again in slow motion. Logout also lands here, and leaves `#rings`
   // behind — harmless, because every logout path navigates away from the page.
+  //
+  // Back or Forward to another page changes the address while this page is still
+  // mounted. That hash names no tab of ours: following it would mount another
+  // tab's list, which writes its own keys into the other page's address.
+  const pagePath = useRef<string | null>(null);
   useEffect(() => {
+    pagePath.current ??= window.location.pathname;
     const syncFromHash = () => {
+      if (window.location.pathname !== pagePath.current) return;
       const raw = getTabFromHash();
       const resolved = resolveTab(raw, ringAccess === 'allowed');
       if (resolved === raw) {
@@ -578,8 +585,13 @@ export default function PatchesPage() {
   // For work that ends after the ring can have changed: reads the list that is shown then.
   const fetchPatchesRef = useRef(fetchPatches);
   fetchPatchesRef.current = fetchPatches;
-  const patchesUrlRef = useRef(patchesUrl);
-  patchesUrlRef.current = patchesUrl;
+  // One for each time a list is chosen, so that a ring that was left and chosen
+  // again is not taken for the list that work was started in.
+  const [chosen, setChosen] = useState({ url: patchesUrl, turn: 0 });
+  if (chosen.url !== patchesUrl) setChosen({ url: patchesUrl, turn: chosen.turn + 1 });
+  const { turn } = chosen;
+  const listTurn = useRef(turn);
+  listTurn.current = turn;
 
   // A review is about a patch in the ring it was opened in.
   useEffect(() => {
@@ -608,22 +620,19 @@ export default function PatchesPage() {
     const nextStatus: PatchApprovalStatus =
       action === 'approve' ? 'approved' : action === 'decline' ? 'declined' : 'deferred';
 
-    // Decided in the ring of a list that is gone: what it means here is for the server to say.
-    if (patchesUrlRef.current !== patchesUrl) {
+    // Decided in a list that was left since: what it means in this one is for the server to say.
+    if (listTurn.current !== turn) {
       void fetchPatchesRef.current();
       return;
     }
     setPatches(prev => prev.map(patch => (patch.id === patchId ? { ...patch, approvalStatus: nextStatus, deferUntil: deferUntil ?? null, approvedByRing: false } : patch)));
-    setModalOpen(false);
-    setSelectedPatch(null);
   };
 
   // Flip the given ids to approved in the local table, and say how many were.
-  // With another ring's list on screen by now, that list is read again instead:
-  // the approval was not for it.
+  // With another list chosen since, the one on screen is read again instead.
   const reportApproved = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
-    if (patchesUrlRef.current === patchesUrl) {
+    if (listTurn.current === turn) {
       const approved = new Set(ids);
       setPatches(prev =>
         prev.map(patch =>
@@ -634,7 +643,7 @@ export default function PatchesPage() {
       void fetchPatchesRef.current();
     }
     showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
-  }, [t, patchesUrl]);
+  }, [t, turn]);
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
