@@ -124,6 +124,15 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull();
   });
 
+  it('takes Missing apps out of the tabs again when its address is left', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await screen.findByTestId('missing-apps-list');
+    fireEvent.click(screen.getByTestId('patch-tab-jobs'));
+    await waitFor(() => expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull());
+    expect(window.location.hash).toBe('#jobs');
+  });
+
   it('lists Missing apps after Jobs once agents report them', async () => {
     outcomes.released = true;
     window.history.replaceState({}, '', '/patches');
