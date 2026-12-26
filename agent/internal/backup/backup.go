@@ -2431,6 +2431,8 @@ type backupFile struct {
 	linkTarget string
 	modeBits   uint32
 	owner      *FileOwner
+	// pathUsers mirrors SnapshotFile.PathUsers.
+	pathUsers *PathUsers
 	// winAttrs mirrors SnapshotFile.WinAttrs — the preserved Windows file
 	// attributes (#5407); 0 off Windows.
 	winAttrs uint32
@@ -2821,6 +2823,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
 	add := sink.add
+	var linkPath linkPathReader
 	report := func(err error) { errs = append(errs, err) }
 	if len(streaming) > 0 {
 		r := streaming[0]
@@ -3165,7 +3168,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
-					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), winAttrs: winFileAttrs(info),
+					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), pathUsers: linkPath.users(path, info, target), winAttrs: winFileAttrs(info),
 				})
 			}
 			if sp, skip := skipBackupDataFile(path, info); skip {

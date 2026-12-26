@@ -22,7 +22,8 @@ import (
 type ownedEntry struct {
 	path, content, link string
 	uid                 int
-	mode                os.FileMode // of a folder
+	way                 *backup.PathUsers // who can exchange the way to a link
+	mode                os.FileMode       // of a folder
 }
 
 func recoverOwned(t *testing.T, attested bool, entries ...ownedEntry) *RecoveryResult {
@@ -46,6 +47,7 @@ func recoverOwnedFrom(t *testing.T, attested bool, around func(providers.BackupP
 		if e.uid >= 0 {
 			f.Owner = &backup.FileOwner{UID: e.uid, GID: e.uid}
 		}
+		f.PathUsers = e.way
 		switch {
 		case e.link != "":
 			f.Kind = backup.KindSymlink
@@ -233,6 +235,103 @@ func TestRecoveryLinks_WhichLinksCarry(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// users is what a snapshot records about the way to a link.
+func users(uids ...int) *backup.PathUsers {
+	return &backup.PathUsers{UIDs: append([]int{}, uids...)}
+}
+
+// Everybody who could exchange the way to a link counts as its maker when the
+// recovery creates it. Records that contradict each other, or that nobody could
+// read, name nobody. Without a record the entries of the folders on the way
+// count.
+//
+// A link that stands (stays) is another matter. The recovery did not put it
+// there, so who could have done that on the backed-up machine says nothing:
+// here it is the system's, in a folder of the system, by its entry and on this
+// machine. It carries as before the way was recorded, also where its folder lies
+// in a user's home or in one that is open to all. Only the entries of the link
+// and of its own folder count, so only the case where these name two owners of
+// the folder refuses.
+func TestRecoveryLinks_TheRecordedWayToALink(t *testing.T) {
+	const user, second = testUser, testUser + 1
+	unread := &backup.PathUsers{Unknown: true}
+	walked := ownedEntry{path: "private", mode: 0o700} // the backup went through the folder above home
+	folder := func(path string, uid int) ownedEntry { return ownedEntry{path: path, uid: uid, mode: 0o755} }
+	for _, c := range []struct {
+		name           string
+		way            []*backup.PathUsers // by the entries of the link
+		others         []ownedEntry
+		place          int  // its owner on the machine; the folders above the link are the system's
+		creates, stays bool // carries when the recovery creates it, or finds it
+	}{
+		{name: "only the system", way: []*backup.PathUsers{users()}, creates: true, stays: true},
+		{name: "a user", way: []*backup.PathUsers{users(user)}, stays: true},
+		{name: "a user, and his place", way: []*backup.PathUsers{users(user)}, place: user, creates: true, stays: true},
+		{name: "a user, and no entry below a folder with entries", way: []*backup.PathUsers{users(user)}, others: []ownedEntry{walked}, stays: true},
+		{name: "two users", way: []*backup.PathUsers{users(user, second)}, stays: true},
+		{name: "two users, the place of the first", way: []*backup.PathUsers{users(user, second)}, place: user, stays: true},
+		{name: "two users, the place of the second", way: []*backup.PathUsers{users(user, second)}, place: second, stays: true},
+		{name: "not read", way: []*backup.PathUsers{unread}, stays: true},
+		{name: "not read, below a folder with entries", way: []*backup.PathUsers{unread}, others: []ownedEntry{walked, folder("home", 0)}, stays: true},
+		{name: "not recorded", way: []*backup.PathUsers{nil}, stays: true},
+		{name: "recorded once of two", way: []*backup.PathUsers{nil, users()}, creates: true, stays: true},
+		{name: "two answers", way: []*backup.PathUsers{users(), users(user)}, stays: true},
+		{name: "two answers, a user's place", way: []*backup.PathUsers{users(user), users()}, place: user, stays: true},
+		{name: "read once of two", way: []*backup.PathUsers{unread, users()}, stays: true},
+		{name: "somebody else by the entry of the folder", way: []*backup.PathUsers{users()}, others: []ownedEntry{folder("home", user)}, place: user, stays: true},
+		{name: "somebody else by an entry further up", way: []*backup.PathUsers{users()}, others: []ownedEntry{folder(".", user)}, place: user, stays: true},
+		{name: "the same by the entries", way: []*backup.PathUsers{users(user)}, others: []ownedEntry{folder("home", user)}, place: user, creates: true, stays: true},
+
+		{name: "older, a user further up", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder(".", user), walked}, stays: true},
+		{name: "older, a user further up, his place", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder(".", user), walked}, place: user, creates: true, stays: true},
+		{name: "older, two users", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder(".", second), folder("home", user)}, place: user, stays: true},
+		{name: "older, a user further up, no entry between", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder(".", user)}, stays: true},
+		{name: "older, two owners of the folder", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder("home", user), folder("home", 0)}},
+		{name: "older, two owners further up", way: []*backup.PathUsers{nil}, others: []ownedEntry{folder(".", user), folder(".", 0), folder("home", 0)}, place: user, stays: true},
+	} {
+		for _, stands := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s stands=%v", c.name, stands), func(t *testing.T) {
+				inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+					root := t.TempDir()
+					symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+					m := ownersOnMachine(t)
+					place, link := filepath.Join(root, "place"), filepath.Join(root, "home", "a")
+					m.folder(t, place, recordedOwner(&manifestFileOwner{UID: c.place}))
+					m.folder(t, filepath.Dir(link), systemOwner)
+					carries := c.creates
+					if stands {
+						m.link(t, place, link, systemOwner)
+						carries = c.stays
+					}
+					entries := []ownedEntry{{path: filepath.Join(link, "x"), content: "x", uid: -1}}
+					for _, way := range c.way {
+						entries = append(entries, ownedEntry{path: link, link: place, way: way})
+					}
+					for _, e := range c.others {
+						e.path = filepath.Join(root, e.path)
+						entries = append(entries, e)
+					}
+					res := recoverOwned(t, attested, order(entries)...)
+					if _, err := os.Lstat(filepath.Join(place, "x")); carries != (err == nil) {
+						t.Fatalf("content at the place: %v, %+v", err, res)
+					}
+					want := "completed"
+					if stands && !carries {
+						want = "partial"
+					} else {
+						if data, err := os.ReadFile(filepath.Join(link, "x")); err != nil || string(data) != "x" {
+							t.Fatalf("content = %q %v", data, err)
+						}
+					}
+					if named := strings.Contains(strings.Join(res.Warnings, "\n"), link); res.Status != want || named == carries {
+						t.Fatalf("%+v", res)
+					}
+				})
+			})
+		}
 	}
 }
 
@@ -864,27 +963,35 @@ func TestRecoveryLinks_AStandingLinkWhereALateLinkLeads(t *testing.T) {
 // any kind. What stands at its place is judged before that one is there.
 func TestRecoveryLinks_AStandingLinkBehindALinkToCome(t *testing.T) {
 	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
-		root := t.TempDir()
-		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
-		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
-		m := ownersOnMachine(t)
-		m.folder(t, at("data/f"), fmt.Sprint(testUser))
-		m.folder(t, at("data2"), systemOwner)
-		m.folder(t, at("system"), systemOwner)
-		m.folder(t, at("place"), "4712")
-		m.link(t, at("data2"), at("alias"), systemOwner)
-		m.link(t, at("system"), at("data/f/a"), fmt.Sprint(testUser))
-		res := recoverOwned(t, attested, order([]ownedEntry{
-			{path: at("data/f/a/x"), content: "x", uid: -1},
-			{path: at("alias/f/a"), link: at("place"), uid: 4712},
-			{path: at("alias/f/y"), content: "y", uid: -1},
-			{path: at("alias"), link: at("mid"), uid: 0},
-			{path: at("mid"), link: at("data"), uid: 0},
-			{path: root, mode: 0o755},
-		})...)
-		wantNothingIn(t, at("system"))
-		if said := strings.Join(res.Warnings, "\n"); !fileExists(at("data/f/a/x")) && !strings.Contains(said, at("data/f/a/x")) {
-			t.Fatalf("the content is missing without a word: %+v", res)
+		for _, field := range []bool{false, true} {
+			root := t.TempDir()
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			m := ownersOnMachine(t)
+			m.folder(t, at("data/f"), fmt.Sprint(testUser))
+			m.folder(t, at("data2"), systemOwner)
+			m.folder(t, at("system"), systemOwner)
+			m.folder(t, at("place"), "4712")
+			m.link(t, at("data2"), at("alias"), systemOwner)
+			m.link(t, at("system"), at("data/f/a"), fmt.Sprint(testUser))
+			only := func(uids ...int) *backup.PathUsers {
+				if !field {
+					return nil
+				}
+				return users(uids...)
+			}
+			res := recoverOwned(t, attested, order([]ownedEntry{
+				{path: at("data/f/a/x"), content: "x", uid: -1},
+				{path: at("alias/f/a"), link: at("place"), uid: 4712, way: only(testUser)},
+				{path: at("alias/f/y"), content: "y", uid: -1},
+				{path: at("alias"), link: at("mid"), uid: 0, way: only()},
+				{path: at("mid"), link: at("data"), uid: 0, way: only()},
+				{path: root, mode: 0o755},
+			})...)
+			wantNothingIn(t, at("system"))
+			if said := strings.Join(res.Warnings, "\n"); !fileExists(at("data/f/a/x")) && !strings.Contains(said, at("data/f/a/x")) {
+				t.Fatalf("field %v: the content is missing without a word: %+v", field, res)
+			}
 		}
 	})
 }
@@ -906,12 +1013,10 @@ func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 		m.link(t, at("data2"), at("home"), systemOwner)
 		m.link(t, at("system"), at("data2/f/b"), fmt.Sprint(testUser))
 		res := recoverOwned(t, attested, order([]ownedEntry{
-			{path: root, mode: 0o755},
-			{path: at("alias"), link: at("data")},
-			{path: at("alias/f"), mode: 0o755},
-			{path: at("alias/f/b"), link: at("place")},
+			{path: at("alias"), link: at("data"), way: users()},
+			{path: at("alias/f/b"), link: at("place"), way: users()},
 			{path: at("alias/f/y"), content: "y", uid: -1},
-			{path: at("home"), link: at("data2")},
+			{path: at("home"), link: at("data2"), way: users()},
 			{path: at("home/f/b/x"), content: "x", uid: -1},
 		})...)
 		wantNothingIn(t, at("system"))
@@ -1445,12 +1550,18 @@ func TestRecoveryLinks_AFolderEntryKeepsTheModeBehindALink(t *testing.T) {
 	}
 }
 
-// Which folders without an entry are the system's for certain.
-func TestFolderOwner(t *testing.T) {
+// Who can exchange the way to a folder, and which folders without an entry are
+// the system's for certain.
+func TestWayTo(t *testing.T) {
 	top := t.TempDir()
 	at := func(p string) string { return filepath.Join(top, filepath.FromSlash(p)) }
 	owned := func(kind, p string, uid int) manifestFile {
 		return manifestFile{SourcePath: at(p), Kind: kind, LinkTarget: "x", Owner: &manifestFileOwner{UID: uid}}
+	}
+	held := func(p string, uids ...int) manifestFile {
+		f := owned("symlink", p, 0)
+		f.PathUsers = &manifestPathUsers{UIDs: append([]int{}, uids...)}
+		return f
 	}
 	files := []manifestFile{
 		owned("symlink", "opt/app/v/cur", 0), owned("dir", "opt/private", 0), // /opt was gone through
@@ -1458,7 +1569,14 @@ func TestFolderOwner(t *testing.T) {
 		owned("symlink", "opt/link", testUser), owned("symlink", "opt/link/in/cur", 0),
 		{SourcePath: at("files/one"), BackupPath: "one"}, owned("symlink", "files/sub/cur", 0), // a file can be selected itself
 		owned("symlink", "own/two", 0), owned("symlink", "own/sub/cur", 0), // so can a link
+		held("top/cur"), held("excluded/u/cur", testUser), owned("dir", "excluded/other", 0), // the links tell
+		held("in/theirs/cur", 33, testUser), owned("dir", "in/theirs", testUser), held("both/a"), held("both/b", testUser),
+		held("in/changed/cur"), owned("dir", "in/changed", testUser), // the folder's own entry says something else
+		held("opt/link/other/cur"), owned("symlink", "sys", 0), held("sys/cur", 33),
+		owned("dir", "up/u", testUser), owned("dir", "up/u/a/b", 33), owned("symlink", "up/u/a/b/c/cur", 0), owned("symlink", "up/u/cur", 0),
 	}
+	files = append(files, manifestFile{SourcePath: at("unread/cur"), Kind: "symlink", PathUsers: &manifestPathUsers{Unknown: true}},
+		manifestFile{SourcePath: at("empty/cur"), Kind: "symlink", PathUsers: &manifestPathUsers{}})
 	r := &recoveryLinks{}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range files {
@@ -1474,13 +1592,16 @@ func TestFolderOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for p, want := range map[string]string{"opt/app/v": systemOwner, "opt/app": systemOwner, "opt": unknownOwner, "sel": unknownOwner,
-		"opt/link": fmt.Sprint(testUser), "opt/link/in": unknownOwner, "files/sub": unknownOwner, "own/sub": unknownOwner} {
-		if got := r.folderOwner(folders, at(p)); got != want {
+	user := fmt.Sprint(testUser)
+	for p, want := range map[string][]string{"opt/app/v": nil, "opt/app": nil, "opt": {unknownOwner}, "sel": {unknownOwner},
+		"opt/link": {user}, "opt/link/in": {user, unknownOwner}, "files/sub": {unknownOwner}, "own/sub": {unknownOwner},
+		"top": nil, "excluded/u": {user}, "in/theirs": {"33", user}, "both": {noOwner}, "in/changed": {noOwner}, "opt/link/other": {noOwner}, "sys": {"33"},
+		"up/u": {user}, "up/u/a": {user}, "up/u/a/b": {"33", user}, "up/u/a/b/c": {"33", user}, "unread": {noOwner}, "empty": {noOwner}} {
+		if got := r.wayTo(folders, at(p)); !slices.Equal(got, want) {
 			t.Errorf("%s: %q, want %q", p, got, want)
 		}
 	}
-	if runtime.GOOS != "windows" && r.folderOwner(folders, "/") != systemOwner {
+	if runtime.GOOS != "windows" && len(r.wayTo(folders, "/")) != 0 {
 		t.Error("the root of the system is not the system's")
 	}
 }
