@@ -192,8 +192,12 @@
     "statuses": {
       "active": "Actif",
       "disabled": "Désactivé",
-      "expired": "Expiré",
-      "revoked": "Révoqué"
+      "expired": "Expiré"
+    },
+    "keyStatuses": {
+      "active": "Active",
+      "expired": "Expirée",
+      "revoked": "Révoquée"
     },
     "expiresOn": "Expire le {{date}}",
     "expiredOn": "Expiré le {{date}}. Ses clés ne fonctionnent plus et aucune nouvelle clé ne peut être émise.",
@@ -201,6 +205,7 @@
     "sourceCidrs": "IP ou CIDR sources (une par ligne)",
     "writeScopeRestrictionsRequired": "La portée enrollment-keys:write exige une date d'expiration et au moins une IP ou un CIDR source.",
     "expiresAt": "Expire le",
+    "expiryIncomplete": "Choisissez une date et une heure complètes ou videz le champ.",
     "save": "Enregistrer",
     "cancel": "Annuler",
     "issueKey": "Émettre une clé",

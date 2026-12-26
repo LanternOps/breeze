@@ -106,6 +106,48 @@ describe('deciding on one person in an access review', () => {
     expect(within(row('ada')).getByRole('checkbox')).not.toBeChecked();
   });
 
+  it('keeps a refused person selected, with the reason, and still reads the list, when one of several is refused', async () => {
+    await open();
+    refuse = 'ada';
+    for (const name of ['ada', 'ben']) fireEvent.click(within(row(name)).getByRole('checkbox'));
+    fireEvent.change(screen.getByPlaceholderText('Reason for bulk action (optional)'), { target: { value: 'Checked' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+    expect(await screen.findByText('Not this one')).toBeInTheDocument();
+    expect(screen.getByText('1 of 3 reviewed')).toBeInTheDocument();
+    expect(listReads()).toBe(2);
+    expect(within(row('ada')).getByRole('checkbox')).toBeChecked();
+    expect(within(row('ben')).getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByPlaceholderText('Reason for bulk action (optional)')).toHaveValue('Checked');
+  });
+
+  it('does not clear what was typed in a review opened since', async () => {
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') await held;
+      if (url === '/access-reviews') return json({ data: [review, { ...review, id: 'rev-2', name: 'Q5 Review' }] });
+      if (url === '/access-reviews/rev-2') return json({ ...review, id: 'rev-2', name: 'Q5 Review', items: [person('dee')] });
+      return base(url, init);
+    });
+    render(<AccessReviewPage />);
+    const openReview = async (name: string) => fireEvent.click(
+      within((await screen.findByText(name)).closest('tr')!).getByRole('button', { name: 'Review' }));
+    await openReview('Q4 Review');
+    await screen.findByText('ada@example.test');
+    fireEvent.click(within(row('ada')).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await openReview('Q5 Review');
+    await screen.findByText('dee@example.test');
+    fireEvent.click(within(row('dee')).getByRole('checkbox'));
+    fireEvent.change(screen.getByPlaceholderText('Reason for bulk action (optional)'), { target: { value: 'Mine' } });
+    release();
+    await waitFor(() => expect(listReads()).toBe(2));
+    expect(within(row('dee')).getByRole('checkbox')).toBeChecked();
+    expect(screen.getByPlaceholderText('Reason for bulk action (optional)')).toHaveValue('Mine');
+  });
+
   it('leaves a refused row as it was', async () => {
     await open();
     refuse = 'ada';

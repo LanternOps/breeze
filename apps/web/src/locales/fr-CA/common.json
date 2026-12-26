@@ -1493,7 +1493,7 @@
         "actionFailed": "Impossible de mettre à jour l’activité des billets.",
         "actionSucceeded": "Activité des billets mise à jour.",
         "help": "Relancer reprend les créations échouées et les alertes sans entreprise liée. Marquer comme traité arrête le traitement sans modifier le billet PSA.",
-        "helpListedOnly": "Les billets refusés et les liens d’entreprise ambigus sont affichés avec leur motif, mais ne peuvent être ni relancés ni marqués comme traités ici.",
+        "helpListedOnly": "Les billets refusés et les liens d’entreprise ambigus sont affichés, mais ne peuvent être ni relancés ni marqués comme traités ici.",
         "empty": "Aucun billet ne nécessite votre attention.",
         "viewAlert": "Voir l’alerte",
         "createAnyway": "Créer quand même",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} tentatives",
         "nextTry": "Prochaine tentative : {{time}}",
         "organizationNotListed": "Organisation absente de votre liste",
+        "organizationNameUnavailable": "Nom de l’organisation non disponible",
         "status": {
           "failed": "Échec",
           "pending": "En attente",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Aucun modèle de charge utile n’a encore été enregistré.",
           "payloadPreview": "Aperçu du modèle de charge utile",
           "testEvent": "Événement test",
-          "testEventHelp": "Envoie le même message de test fixe pour tous les événements, sous le nom de l’événement sélectionné. Il contient uniquement message, timestamp et webhookId, et non les données d’un événement réel.",
+          "testEventHelp": "Envoie le même message de test fixe pour tous les événements, sous le nom de l’événement sélectionné. Ses données contiennent uniquement message, timestamp et webhookId, et non les données d’un événement réel.",
           "inactiveNote": "Ce webhook est désactivé. Activez-le pour envoyer un test ou relancer une livraison.",
           "title": "Détails sur le webhook"
         },

@@ -190,8 +190,12 @@
     "scopes": "Alcances",
     "noScopes": "Sin alcances otorgados",
     "statuses": {
+      "active": "Activo",
+      "disabled": "Desactivado",
+      "expired": "Vencido"
+    },
+    "keyStatuses": {
       "active": "Activa",
-      "disabled": "Desactivada",
       "expired": "Vencida",
       "revoked": "Revocada"
     },
@@ -201,6 +205,7 @@
     "sourceCidrs": "IPs o CIDRs de origen (uno por línea)",
     "writeScopeRestrictionsRequired": "El alcance enrollment-keys:write requiere una fecha de vencimiento y al menos una IP o CIDR de origen.",
     "expiresAt": "Expira el",
+    "expiryIncomplete": "Elija una fecha y hora completas o borre el campo.",
     "save": "Guardar",
     "cancel": "Cancelar",
     "issueKey": "Emitir clave",

@@ -19,8 +19,8 @@ export type PsaTicket = {
   connectionId?: string | null;
   alertId?: string | null;
   createState?: string | null;
-  /** Why the last try to create or update the ticket failed. */
-  lastError?: string | null;
+  /** A person chose "Create anyway": an earlier request may have made a ticket. */
+  createAnywayUsed?: boolean;
   externalTicketNumber?: string | null;
   externalTicketUrl?: string | null;
   syncedAt?: string | null;
@@ -60,8 +60,8 @@ const createStateClass = (state: string | null | undefined): string => {
  * The words for a row with no ticket in the PSA. The API's `title` is then only
  * our own row id. States whose outcome is open do not claim "not created".
  */
-const missingTicketKey = (state: string | null | undefined): string => {
-  switch (state) {
+const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string => {
+  switch (createState) {
     case 'failed':
     case 'rejected':
     case 'skipped_no_company':
@@ -69,8 +69,7 @@ const missingTicketKey = (state: string | null | undefined): string => {
     case 'skipped_resolved_before_create':
       return 'notCreated';
     case 'never_attempted':
-    case 'create_in_flight':
-      return 'notCreatedYet';
+      return createAnywayUsed ? 'noTicketNumber' : 'notCreatedYet';
     default:
       return 'noTicketNumber';
   }
@@ -90,8 +89,8 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
   const createStateLabel = (state: string) =>
     t(/* i18n-dynamic */ `longTail.psa.PsaAlertTicketingActivity.states.${state}`, { defaultValue: state });
 
-  const missingTicketLabel = (state: string | null | undefined) =>
-    t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(state)}`);
+  const missingTicketLabel = (ticket: PsaTicket) =>
+    t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(ticket)}`);
 
   const providerLabelByConnection = useMemo(
     () => new Map(connections.map(connection => [connection.id, providerMeta[connection.provider]?.label ?? connection.provider])),
@@ -110,7 +109,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
       const searchable = [
         ticket.externalTicketNumber,
         ticket.raw?.externalTicketId,
-        ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket.createState),
+        ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket),
         ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined
       ];
       const matchesQuery = normalizedQuery.length === 0
@@ -220,13 +219,10 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           </a>
                         ) : (
-                          <span className="break-all">{ticketLabel || missingTicketLabel(ticket.createState)}</span>
+                          <span className="break-all">{ticketLabel || missingTicketLabel(ticket)}</span>
                         )}
                         {ticketLabel && ticket.title && (
                           <span className="text-xs font-normal text-muted-foreground">{ticket.title}</span>
-                        )}
-                        {!ticketLabel && ticket.lastError && (
-                          <span className="break-words text-xs font-normal text-muted-foreground">{ticket.lastError}</span>
                         )}
                       </div>
                     </td>

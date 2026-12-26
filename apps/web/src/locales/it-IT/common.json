@@ -1493,7 +1493,7 @@
         "actionFailed": "Impossibile aggiornare l’attività dei ticket.",
         "actionSucceeded": "Attività dei ticket aggiornata.",
         "help": "Riprova ripete le creazioni non riuscite e gli avvisi senza azienda collegata. Segna come gestito interrompe l’elaborazione senza modificare il ticket PSA.",
-        "helpListedOnly": "I ticket rifiutati e i collegamenti azienda ambigui sono elencati con il relativo motivo, ma qui non possono essere riprovati né segnati come gestiti.",
+        "helpListedOnly": "I ticket rifiutati e i collegamenti azienda ambigui sono elencati, ma qui non possono essere riprovati né segnati come gestiti.",
         "empty": "Nessun ticket richiede attenzione.",
         "viewAlert": "Visualizza avviso",
         "createAnyway": "Crea comunque",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} tentativi",
         "nextTry": "Prossimo tentativo: {{time}}",
         "organizationNotListed": "Organizzazione non presente nel tuo elenco",
+        "organizationNameUnavailable": "Nome dell'organizzazione non disponibile",
         "status": {
           "failed": "Fallito",
           "pending": "In sospeso",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Nessun modello di payload ancora salvato.",
           "payloadPreview": "Anteprima del modello di carico utile",
           "testEvent": "Evento di prova",
-          "testEventHelp": "Invia lo stesso messaggio di prova fisso per ogni evento, con il nome dell'evento selezionato. Contiene solo message, timestamp e webhookId, non i dati di un evento reale.",
+          "testEventHelp": "Invia lo stesso messaggio di prova fisso per ogni evento, con il nome dell'evento selezionato. I suoi dati contengono solo message, timestamp e webhookId, non i dati di un evento reale.",
           "inactiveNote": "Questo webhook è disabilitato. Attivalo per inviare una prova o ripetere una consegna.",
           "title": "Dettagli del webhook"
         },

@@ -192,6 +192,10 @@
     "statuses": {
       "active": "Etkin",
       "disabled": "Devre dışı",
+      "expired": "Süresi dolmuş"
+    },
+    "keyStatuses": {
+      "active": "Etkin",
       "expired": "Süresi dolmuş",
       "revoked": "İptal edilmiş"
     },
@@ -201,6 +205,7 @@
     "sourceCidrs": "Kaynak IP'leri veya CIDR'ler (satır başına bir tane)",
     "writeScopeRestrictionsRequired": "enrollment-keys:write kapsamı bir son kullanma tarihi ve en az bir kaynak IP veya CIDR gerektirir.",
     "expiresAt": "Süresi doluyor",
+    "expiryIncomplete": "Eksiksiz bir tarih ve saat seçin veya alanı temizleyin.",
     "save": "Kaydet",
     "cancel": "İptal",
     "issueKey": "Sayı anahtarı",

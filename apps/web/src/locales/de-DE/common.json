@@ -1493,7 +1493,7 @@
         "actionFailed": "Ticketaktivität konnte nicht aktualisiert werden.",
         "actionSucceeded": "Ticketaktivität aktualisiert.",
         "help": "Erneutes Anstoßen wiederholt fehlgeschlagene Erstellungen und Alarme ohne Firmenverknüpfung. Als erledigt markieren beendet die Verarbeitung, ohne das PSA-Ticket zu ändern.",
-        "helpListedOnly": "Abgelehnte Tickets und mehrdeutige Firmenverknüpfungen werden mit ihrem Grund aufgeführt, können hier aber weder erneut angestoßen noch als erledigt markiert werden.",
+        "helpListedOnly": "Abgelehnte Tickets und mehrdeutige Firmenverknüpfungen werden aufgeführt, können hier aber weder erneut angestoßen noch als erledigt markiert werden.",
         "empty": "Keine Tickets erfordern Aufmerksamkeit.",
         "viewAlert": "Alarm anzeigen",
         "createAnyway": "Trotzdem erstellen",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} Versuche",
         "nextTry": "Nächster Versuch: {{time}}",
         "organizationNotListed": "Organisation nicht in Ihrer Liste",
+        "organizationNameUnavailable": "Name der Organisation nicht verfügbar",
         "status": {
           "failed": "Fehlgeschlagen",
           "pending": "Ausstehend",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Noch keine Payload-Vorlage gespeichert.",
           "payloadPreview": "Vorschau der Nutzlastvorlage",
           "testEvent": "Testereignis",
-          "testEventHelp": "Sendet für jedes Ereignis dieselbe feste Testnachricht unter dem Namen des ausgewählten Ereignisses. Sie enthält nur message, timestamp und webhookId, nicht die Daten eines echten Ereignisses.",
+          "testEventHelp": "Sendet für jedes Ereignis dieselbe feste Testnachricht unter dem Namen des ausgewählten Ereignisses. Ihre Daten enthalten nur message, timestamp und webhookId, nicht die Daten eines echten Ereignisses.",
           "inactiveNote": "Dieser Webhook ist deaktiviert. Aktivieren Sie ihn, um einen Test zu senden oder eine Zustellung zu wiederholen.",
           "title": "Webhook-Details"
         },

@@ -130,6 +130,20 @@ describe('a form that cannot be sent', () => {
   });
 });
 
+describe('the expiry of a principal', () => {
+  it('is not removed by a half-typed date', async () => {
+    await renderPage(principal({ expiresAt: FUTURE }));
+    fireEvent.click(screen.getByText('Edit'));
+    const field = screen.getByLabelText('Expires at');
+    fireEvent.change(field, { target: { value: '' } });
+    Object.defineProperty(field, 'validity', { value: { badInput: true } });
+    fireEvent.click(screen.getByTestId('save-principal'));
+    expect(await screen.findByText('Pick a full date and time, or clear the field.')).toBeInTheDocument();
+    expect(field).toBeInvalid();
+    expect(mocks.fetchWithAuth.mock.calls.filter(([, init]) => init?.method)).toEqual([]);
+  });
+});
+
 describe('expiry and rate limit of a new key', () => {
   it('sends neither when both are left empty', async () => {
     await openIssue();

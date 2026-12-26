@@ -133,6 +133,13 @@ describe('WebhookDeliveryHistory organization of a partner-wide webhook', () => 
     expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-event');
   });
 
+  it('does not say "not in your list" of a list that was not read', () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false });
+    render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);
+    expect(screen.getByText('Organization name not available')).toBeInTheDocument();
+    expect(screen.queryByText(/not in your list|org-event/)).toBeNull();
+  });
+
   it('never shows the raw id of an organization that is not in the list', () => {
     useOrgStore.setState({ organizations: [], organizationsLoaded: true });
     render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);

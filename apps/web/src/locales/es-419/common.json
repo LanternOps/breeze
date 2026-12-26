@@ -1493,7 +1493,7 @@
         "actionFailed": "No se pudo actualizar la actividad de tickets.",
         "actionSucceeded": "Actividad de tickets actualizada.",
         "help": "Reintentar vuelve a procesar las creaciones fallidas y las alertas sin empresa vinculada. Marcar como atendido detiene el procesamiento sin cambiar el ticket del PSA.",
-        "helpListedOnly": "Los tickets rechazados y los vínculos de empresa ambiguos se muestran con su motivo, pero aquí no se pueden reintentar ni marcar como atendidos.",
+        "helpListedOnly": "Los tickets rechazados y los vínculos de empresa ambiguos se muestran, pero aquí no se pueden reintentar ni marcar como atendidos.",
         "empty": "Ningún ticket requiere atención.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Crear de todos modos",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} intentos",
         "nextTry": "Próximo intento: {{time}}",
         "organizationNotListed": "Organización que no está en su lista",
+        "organizationNameUnavailable": "Nombre de la organización no disponible",
         "status": {
           "failed": "Fallido",
           "pending": "Pendiente",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Aún no se ha guardado ninguna plantilla de carga útil.",
           "payloadPreview": "Vista previa de la plantilla de carga útil",
           "testEvent": "Evento de prueba",
-          "testEventHelp": "Envía el mismo mensaje de prueba fijo para todos los eventos, con el nombre del evento seleccionado. Solo contiene message, timestamp y webhookId, no los datos de un evento real.",
+          "testEventHelp": "Envía el mismo mensaje de prueba fijo para todos los eventos, con el nombre del evento seleccionado. Sus datos solo contienen message, timestamp y webhookId, no los datos de un evento real.",
           "inactiveNote": "Este webhook está desactivado. Actívelo para enviar una prueba o reintentar una entrega.",
           "title": "Detalles del webhook"
         },

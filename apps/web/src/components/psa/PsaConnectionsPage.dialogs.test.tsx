@@ -142,6 +142,27 @@ describe('PsaConnectionsPage test from the edit window', () => {
   });
 });
 
+describe('PsaConnectionsPage test that is still running when the form is closed', () => {
+  it('neither marks nor fills the form opened next', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let answer!: () => void;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/test')) await new Promise<void>((resolve) => { answer = resolve; });
+      return base(input, init);
+    });
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await screen.findByTestId('psa-test-connection'));
+    expect(screen.getByTestId('psa-test-connection')).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    expect(await screen.findByTestId('psa-test-connection')).toBeEnabled();
+    await act(async () => { answer(); });
+    expect(screen.queryByTestId('psa-test-result')).toBeNull();
+  });
+});
+
 describe('PsaConnectionsPage form says what it can do', () => {
   it('offers no Test while adding, and says when it can be tested', async () => {
     const user = userEvent.setup();

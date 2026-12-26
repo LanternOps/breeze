@@ -192,6 +192,10 @@
     "statuses": {
       "active": "Active",
       "disabled": "Disabled",
+      "expired": "Expired"
+    },
+    "keyStatuses": {
+      "active": "Active",
       "expired": "Expired",
       "revoked": "Revoked"
     },
@@ -201,6 +205,7 @@
     "sourceCidrs": "Source IPs or CIDRs (one per line)",
     "writeScopeRestrictionsRequired": "The enrollment-keys:write scope requires an expiry date and at least one source IP or CIDR.",
     "expiresAt": "Expires at",
+    "expiryIncomplete": "Pick a full date and time, or clear the field.",
     "save": "Save",
     "cancel": "Cancel",
     "issueKey": "Issue key",

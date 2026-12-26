@@ -1493,7 +1493,7 @@
         "actionFailed": "Bilet etkinliği güncellenemedi.",
         "actionSucceeded": "Bilet etkinliği güncellendi.",
         "help": "Yeniden dene, başarısız oluşturma işlemlerini ve şirket bağlantısı olmayan uyarıları tekrar işler. İşlendi olarak işaretle, PSA biletini değiştirmeden işlemeyi durdurur.",
-        "helpListedOnly": "Reddedilen biletler ve belirsiz şirket bağlantıları nedenleriyle listelenir ancak burada yeniden denenemez veya işlendi olarak işaretlenemez.",
+        "helpListedOnly": "Reddedilen biletler ve belirsiz şirket bağlantıları listelenir ancak burada yeniden denenemez veya işlendi olarak işaretlenemez.",
         "empty": "İlgilenilmesi gereken bilet yok.",
         "viewAlert": "Uyarıyı görüntüle",
         "createAnyway": "Yine de oluştur",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} kez denendi",
         "nextTry": "Sonraki deneme: {{time}}",
         "organizationNotListed": "Kuruluş listenizde yok",
+        "organizationNameUnavailable": "Kuruluş adı kullanılamıyor",
         "status": {
           "failed": "Başarısız",
           "pending": "Beklemede",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Henüz kayıtlı yük şablonu yok.",
           "payloadPreview": "Yük şablonu önizlemesi",
           "testEvent": "Test etkinliği",
-          "testEventHelp": "Her etkinlik için, seçilen etkinliğin adıyla aynı sabit test mesajını gönderir. Yalnızca message, timestamp ve webhookId alanlarını içerir; gerçek bir etkinliğin verilerini içermez.",
+          "testEventHelp": "Her etkinlik için, seçilen etkinliğin adıyla aynı sabit test mesajını gönderir. Verileri yalnızca message, timestamp ve webhookId alanlarını içerir; gerçek bir etkinliğin verilerini içermez.",
           "inactiveNote": "Bu web kancası devre dışı. Test göndermek veya bir teslimatı yeniden denemek için etkinleştirin.",
           "title": "Web kancası ayrıntıları"
         },

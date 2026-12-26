@@ -1481,7 +1481,7 @@
         "unlinked": "Não vinculado",
         "notCreated": "Não criado",
         "notCreatedYet": "Ainda não criado",
-        "noTicketNumber": "Sem número de chamado",
+        "noTicketNumber": "Sem número de ticket",
         "loadFailed": "Não foi possível carregar os tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
@@ -1493,7 +1493,7 @@
         "actionFailed": "Não foi possível atualizar a atividade dos tickets.",
         "actionSucceeded": "Atividade dos tickets atualizada.",
         "help": "Reprocessar tenta novamente as criações com falha e os alertas sem empresa vinculada. Marcar como tratado interrompe o processamento sem alterar o ticket do PSA.",
-        "helpListedOnly": "Os chamados rejeitados e os vínculos de empresa ambíguos são listados com o motivo, mas não podem ser reprocessados nem marcados como tratados aqui.",
+        "helpListedOnly": "Os tickets rejeitados e os vínculos de empresa ambíguos são listados, mas não podem ser reprocessados nem marcados como tratados aqui.",
         "empty": "Nenhum ticket precisa de atenção.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Criar mesmo assim",
@@ -1543,6 +1543,7 @@
         "attempts_other": "{{count}} tentativas",
         "nextTry": "Próxima tentativa: {{time}}",
         "organizationNotListed": "Organização fora da sua lista",
+        "organizationNameUnavailable": "Nome da organização não disponível",
         "status": {
           "failed": "Falhou",
           "pending": "Pendente",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "Ainda não há modelo de payload salvo.",
           "payloadPreview": "Prévia do modelo de payload",
           "testEvent": "Evento de teste",
-          "testEventHelp": "Envia a mesma mensagem de teste fixa para todos os eventos, com o nome do evento selecionado. Ela contém apenas message, timestamp e webhookId, não os dados de um evento real.",
+          "testEventHelp": "Envia a mesma mensagem de teste fixa para todos os eventos, com o nome do evento selecionado. Os dados dela contêm apenas message, timestamp e webhookId, não os dados de um evento real.",
           "inactiveNote": "Este webhook está desativado. Ative-o para enviar um teste ou repetir uma entrega.",
           "title": "Detalhes do webhook"
         },

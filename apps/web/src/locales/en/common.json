@@ -1493,7 +1493,7 @@
         "actionFailed": "Could not update ticket activity.",
         "actionSucceeded": "Ticket activity updated.",
         "help": "Re-drive retries failed creates and alerts without company links. Mark handled stops work on the mapping without changing the PSA ticket.",
-        "helpListedOnly": "Rejected tickets and ambiguous company links are listed with their reason, but cannot be re-driven or marked handled here.",
+        "helpListedOnly": "Rejected tickets and ambiguous company links are listed, but cannot be re-driven or marked handled here.",
         "empty": "No tickets need attention.",
         "viewAlert": "View alert",
         "createAnyway": "Create anyway",
@@ -1543,6 +1543,7 @@
         "attempts_other": "Tried {{count}} times",
         "nextTry": "Next try: {{time}}",
         "organizationNotListed": "Organization not in your list",
+        "organizationNameUnavailable": "Organization name not available",
         "status": {
           "failed": "Failed",
           "pending": "Pending",
@@ -1763,7 +1764,7 @@
           "noPayloadTemplate": "No payload template saved yet.",
           "payloadPreview": "Payload template preview",
           "testEvent": "Test event",
-          "testEventHelp": "Sends the same fixed test message for every event, under the name of the selected event. It holds only message, timestamp and webhookId, not the data of a real event.",
+          "testEventHelp": "Sends the same fixed test message for every event, under the name of the selected event. Its data holds only message, timestamp and webhookId, not the data of a real event.",
           "inactiveNote": "This webhook is disabled. Turn it on to send a test or to retry a delivery.",
           "title": "Webhook details"
         },

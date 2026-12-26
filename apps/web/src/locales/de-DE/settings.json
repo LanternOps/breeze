@@ -192,6 +192,10 @@
     "statuses": {
       "active": "Aktiv",
       "disabled": "Deaktiviert",
+      "expired": "Abgelaufen"
+    },
+    "keyStatuses": {
+      "active": "Aktiv",
       "expired": "Abgelaufen",
       "revoked": "Widerrufen"
     },
@@ -201,6 +205,7 @@
     "sourceCidrs": "Quell-IPs oder CIDRs (eine pro Zeile)",
     "writeScopeRestrictionsRequired": "Der Bereich enrollment-keys:write erfordert ein Ablaufdatum und mindestens eine Quell-IP oder CIDR.",
     "expiresAt": "Läuft ab am",
+    "expiryIncomplete": "Wählen Sie ein vollständiges Datum mit Uhrzeit oder leeren Sie das Feld.",
     "save": "Speichern",
     "cancel": "Abbrechen",
     "issueKey": "Schlüssel ausstellen",

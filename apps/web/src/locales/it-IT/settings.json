@@ -192,8 +192,12 @@
     "statuses": {
       "active": "Attivo",
       "disabled": "Disattivato",
-      "expired": "Scaduto",
-      "revoked": "Revocato"
+      "expired": "Scaduto"
+    },
+    "keyStatuses": {
+      "active": "Attiva",
+      "expired": "Scaduta",
+      "revoked": "Revocata"
     },
     "expiresOn": "Scade il {{date}}",
     "expiredOn": "Scaduto il {{date}}. Le sue chiavi non funzionano più e non è possibile emetterne di nuove.",
@@ -201,6 +205,7 @@
     "sourceCidrs": "IP di origine o CIDR (uno per riga)",
     "writeScopeRestrictionsRequired": "L'ambito enrollment-keys:write richiede una data di scadenza e almeno un IP o CIDR di origine.",
     "expiresAt": "Scade il",
+    "expiryIncomplete": "Scegli una data e un'ora complete oppure svuota il campo.",
     "save": "Salva",
     "cancel": "Annulla",
     "issueKey": "Emetti chiave",

@@ -1,7 +1,7 @@
 import { i18n } from '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { useJwtClaims } from '@/lib/authScope';
 import { handleActionError, runAction } from '@/lib/runAction';
@@ -188,6 +188,8 @@ export default function AccessReviewPage() {
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const [bulkReason, setBulkReason] = useState('');
+  const openReviewIdRef = useRef<string>(undefined);
+  openReviewIdRef.current = selectedReview?.id;
   const [expandedItemIds, setExpandedItemIds] = useState<string[]>([]);
   const [notifying, setNotifying] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -450,13 +452,16 @@ export default function AccessReviewPage() {
     });
     if (decidableIds.length === 0) return;
 
+    const reviewId = selectedReview.id;
     setSubmitting(true);
     try {
-      await Promise.all(
+      // Every answer is waited for: the ones that were saved show as saved, and
+      // the refused ones stay selected with their reason.
+      const outcomes = await Promise.allSettled(
         decidableIds.map(async (itemId) => {
           const notes = bulkReason || itemNotes[itemId];
           const response = await fetchWithAuth(
-            `/access-reviews/${selectedReview.id}/items/${itemId}`,
+            `/access-reviews/${reviewId}/items/${itemId}`,
             {
               method: 'PATCH',
               body: JSON.stringify({ decision, notes })
@@ -467,14 +472,18 @@ export default function AccessReviewPage() {
             throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
           }
           const saved: Partial<AccessReviewItem> = await response.json();
-          applyDecision(selectedReview.id, itemId, saved);
+          applyDecision(reviewId, itemId, saved);
           setItemNotes((prev) => ({ ...prev, [itemId]: saved.notes ?? '' }));
         })
       );
 
-      setSelectedItemIds([]);
-      setBulkReason('');
+      const refused = outcomes.find((outcome) => outcome.status === 'rejected');
+      if (!refused && openReviewIdRef.current === reviewId) {
+        setSelectedItemIds([]);
+        setBulkReason('');
+      }
       await fetchReviews({ quiet: true });
+      if (refused) throw refused.reason;
     } catch (err) {
       setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
     } finally {

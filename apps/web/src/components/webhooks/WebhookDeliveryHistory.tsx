@@ -109,8 +109,11 @@ function ResponseCell({ delivery }: { delivery: WebhookDelivery }) {
 function DeliveryOrganization({ orgId }: { orgId: string }) {
   const { t } = useTranslation('common');
   const name = useOrgStore(state => state.organizations.find(org => org.id === orgId)?.name);
+  const listed = useOrgStore(state => state.organizationsLoaded);
   if (name) return <EntityLink kind="org" id={orgId} name={name} tone="muted" />;
-  return <>{t('longTail.webhooks.WebhookDeliveryHistory.organizationNotListed')}</>;
+  return listed
+    ? <>{t('longTail.webhooks.WebhookDeliveryHistory.organizationNotListed')}</>
+    : <>{t('longTail.webhooks.WebhookDeliveryHistory.organizationNameUnavailable')}</>;
 }
 
 function formatTimestamp(value: string, timezone?: string) {

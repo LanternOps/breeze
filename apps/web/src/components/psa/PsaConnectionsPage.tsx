@@ -274,8 +274,14 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   // not change the target of a form that was opened since.
   const openSeq = useRef(0);
 
+  const nextOpenSeq = () => {
+    // A test that still runs belongs to the form before.
+    setTestingConnection(false);
+    return ++openSeq.current;
+  };
+
   const handleAdd = () => {
-    openSeq.current++;
+    nextOpenSeq();
     setEditLoadError(null);
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -283,7 +289,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleEdit = async (connection: PsaConnection) => {
-    const seq = ++openSeq.current;
+    const seq = nextOpenSeq();
     const result = await fetchConnectionDetails(connection.id);
     if (seq !== openSeq.current) return;
     if (!('details' in result)) {
@@ -320,19 +326,19 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleDelete = (connection: PsaConnection) => {
-    openSeq.current++;
+    nextOpenSeq();
     setSelectedConnection(connection);
     setModalMode('delete');
   };
 
   const handleImportCompanies = (connection: PsaConnection) => {
-    openSeq.current++;
+    nextOpenSeq();
     setSelectedConnection(connection);
     setModalMode('import');
   };
 
   const handleCloseModal = () => {
-    openSeq.current++;
+    nextOpenSeq();
     setModalMode('closed');
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -372,7 +378,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           ?? (err instanceof Error ? err.message : t('longTail.psa.PsaConnectionsPage.errors.testFailed'))
       });
     } finally {
-      setTestingConnection(false);
+      if (seq === openSeq.current) setTestingConnection(false);
     }
   };
 

@@ -129,6 +129,8 @@ export default function PartnerServicePrincipalsPage() {
   const [editing, setEditing] = useState<Principal | 'new' | null>(null);
   const [draft, setDraft] = useState<PrincipalDraft>(EMPTY_DRAFT);
   const [originalDraft, setOriginalDraft] = useState<PrincipalDraft>(EMPTY_DRAFT);
+  const expiresAtRef = useRef<HTMLInputElement>(null);
+  const [expiryIncomplete, setExpiryIncomplete] = useState(false);
   const [issueTarget, setIssueTarget] = useState<Principal | null>(null);
   const [keyName, setKeyName] = useState('');
   const [keyExpiresAt, setKeyExpiresAt] = useState('');
@@ -202,7 +204,7 @@ export default function PartnerServicePrincipalsPage() {
     setKeyRateLimit('');
     setKeyErrors({});
   };
-  const openCreate = () => { setEditing('new'); setDraft({ ...EMPTY_DRAFT, scopes: [...READ_SCOPES] }); };
+  const openCreate = () => { setExpiryIncomplete(false); setEditing('new'); setDraft({ ...EMPTY_DRAFT, scopes: [...READ_SCOPES] }); };
   const openEdit = (principal: Principal) => {
     const seeded: PrincipalDraft = {
       name: principal.name,
@@ -211,6 +213,7 @@ export default function PartnerServicePrincipalsPage() {
       expiresAt: principal.expiresAt ? toDateTimeLocal(principal.expiresAt) : '',
       sourceCidrs: principal.sourceCidrs.join('\n'),
     };
+    setExpiryIncomplete(false);
     setEditing(principal);
     setDraft(seeded);
     setOriginalDraft(seeded);
@@ -218,6 +221,10 @@ export default function PartnerServicePrincipalsPage() {
 
   const savePrincipal = async () => {
     if (!editing || !draft.name.trim() || draft.scopes.length === 0) return;
+    // A half-typed date reads as '', which would be saved as "no expiry".
+    const incomplete = Boolean(expiresAtRef.current?.validity.badInput);
+    setExpiryIncomplete(incomplete);
+    if (incomplete) return;
     const creating = editing === 'new';
     const payload = creating ? principalPayload(draft) : changedFields(draft, originalDraft);
     if (!creating && Object.keys(payload).length === 0) {
@@ -405,7 +412,7 @@ export default function PartnerServicePrincipalsPage() {
         </div>
       </div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">{t('partnerServicePrincipals.keyName')}</th><th>{t('partnerServicePrincipals.prefix')}</th><th>{t('partnerServicePrincipals.status')}</th><th>{t('partnerServicePrincipals.expiry')}</th><th>{t('partnerServicePrincipals.lastUsed')}</th><th>{t('partnerServicePrincipals.rateLimit')}</th><th className="text-right">{t('partnerServicePrincipals.actions')}</th></tr></thead><tbody>
-        {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2">{key.name}</td><td className="font-mono">{key.keyPrefix}…</td><td>{t(/* i18n-dynamic */ `partnerServicePrincipals.statuses.${shownStatus(key)}`)}</td>
+        {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2">{key.name}</td><td className="font-mono">{key.keyPrefix}…</td><td>{t(/* i18n-dynamic */ `partnerServicePrincipals.keyStatuses.${shownStatus(key)}`)}</td>
           <td>{key.expiresAt ? dateTime(key.expiresAt) : t('partnerServicePrincipals.neverExpires')}</td>
           <td>{key.lastUsedAt ? dateTime(key.lastUsedAt) : t('partnerServicePrincipals.neverUsed')}</td>
           <td>{t('partnerServicePrincipals.perHour', { limit: formatNumber(key.rateLimit) })}</td>
@@ -427,7 +434,7 @@ export default function PartnerServicePrincipalsPage() {
         return <label key={scope} className={`block text-xs${addBlocked ? ' cursor-not-allowed opacity-50' : ''}`} title={addBlocked && editingNonOwner ? t('partnerServicePrincipals.ownerOnlyScopeTooltip', { owner: ownerName(editingNonOwner) }) : undefined}><input type="checkbox" data-testid={`scope-checkbox-${scope}`} disabled={addBlocked} checked={draft.scopes.includes(scope)} onChange={(event) => setDraft({ ...draft, scopes: event.target.checked ? [...draft.scopes, scope] : draft.scopes.filter((item) => item !== scope) })} /> <span className="font-mono">{scope}</span><span data-testid={`scope-description-${scope}`} className="block pl-5 text-muted-foreground">{t(/* i18n-dynamic */ `partnerServicePrincipals.scopeDescriptions.${partnerServicePrincipalScopeI18nKey(scope)}`)}</span></label>;
       })}</div>{writeScopeMissingRestrictions && <p data-testid="write-scope-restrictions-required" className="mt-1 text-xs text-destructive">{t('partnerServicePrincipals.writeScopeRestrictionsRequired')}</p>}</fieldset>
       <label className="block text-sm">{t('partnerServicePrincipals.sourceCidrs')}<textarea className="mt-1 w-full rounded border bg-background p-2 font-mono" value={draft.sourceCidrs} onChange={(event) => setDraft({ ...draft, sourceCidrs: event.target.value })} /></label>
-      <label className="block text-sm">{t('partnerServicePrincipals.expiresAt')}<input type="datetime-local" className="mt-1 w-full rounded border bg-background p-2" value={draft.expiresAt} onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })} /></label>
+      <div><label className="block text-sm">{t('partnerServicePrincipals.expiresAt')}<input ref={expiresAtRef} type="datetime-local" aria-invalid={expiryIncomplete} aria-describedby={expiryIncomplete ? 'principal-expiry-error' : undefined} className="mt-1 w-full rounded border bg-background p-2" value={draft.expiresAt} onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })} /></label>{expiryIncomplete && <p id="principal-expiry-error" role="alert" className="mt-1 text-xs text-destructive">{t('partnerServicePrincipals.expiryIncomplete')}</p>}</div>
       {nonOwnerLoosens && editingNonOwner && <p data-testid="owner-only-widening" className="text-xs text-destructive">{t('partnerServicePrincipals.ownerOnlyWidening', { owner: ownerName(editingNonOwner) })}</p>}
       </div>
       <MissingFieldsHint id="principal-missing-fields" fields={missingFields} />
