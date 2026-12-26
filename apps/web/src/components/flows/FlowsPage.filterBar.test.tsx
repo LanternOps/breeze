@@ -98,6 +98,22 @@ describe('what a link opens', () => {
     expect(lastRead()).toEqual({ limit: '25', offset: '25' });
   });
 
+  it('200 rows a page are two requests, because one answers 100 at most', async () => {
+    flows = Array.from({ length: 130 }, (_, i) => make(`f${i}`, 'draft'));
+    answer = (query) => (Number(query.get('limit')) > 100 ? json({}, 400) : null);
+    open(`${link(is('draft'))}&size=200`);
+    await row('f129');
+    expect(shownRows()).toHaveLength(130);
+    expect(reads().map((url) => url.split('?')[1])).toEqual(['status=draft&limit=100&offset=0', 'status=draft&limit=100&offset=100']);
+    expect(screen.getByTestId('flow-pager-range')).toHaveTextContent('130');
+  });
+
+  it('200 rows a page are one request when there are no more than 100', async () => {
+    open('size=200');
+    await row('draft');
+    expect(reads()).toHaveLength(1);
+  });
+
   it.each(NAMES)('"status is %s" is the first request, with its chip', async (status) => {
     open(link(is(status)));
     await row(status);
@@ -403,6 +419,22 @@ describe('an open question', () => {
       expect(screen.queryByTestId('flow-enable-dialog')).toBeNull();
     });
 
+    it('a late answer about a flow that was cancelled leaves the question about the next one alone', async () => {
+      let refuse!: () => void;
+      await pressEnable(async () => detail(), () => new Promise((resolve) => { refuse = () => resolve(json({ error: 'version_conflict' }, 409)); }));
+      await screen.findByTestId('flow-enable-dialog');
+      await press('flow-enable-confirm');
+      await press('flow-enable-cancel');
+      fireEvent.click(within(await row('enabled')).getByTestId('flow-menu-enabled'));
+      await press('flow-action-disable-enabled');
+      await act(async () => refuse());
+      expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+      expect(screen.queryByTestId('flow-enable-dialog')).toBeNull();
+      // The question that is open is not the one that was answered: it still goes with its list.
+      await go(link(is('draft')));
+      expect(screen.queryByTestId('flow-disable-confirm')).toBeNull();
+    });
+
     it('stays while its request runs, so a refusal is still read', async () => {
       let refuse!: () => void;
       await pressEnable(async () => detail(), () => new Promise((resolve) => { refuse = () => resolve(json({ error: 'webhook_secret_missing' }, 422)); }));
@@ -414,6 +446,19 @@ describe('an open question', () => {
       await go(link(is('paused')));
       expect(screen.queryByTestId('flow-enable-dialog')).toBeNull();
     });
+  });
+
+  it('cannot be closed while its request runs', async () => {
+    let done!: () => void;
+    const list = fetchWithAuth.getMockImplementation()!;
+    await ask();
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise((resolve) => { done = () => resolve(list(url, init)); }) : list(url, init));
+    await press('flow-disable-confirm');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+    await act(async () => done());
+    await waitFor(() => expect(screen.queryByTestId('flow-disable-confirm')).toBeNull());
   });
 
   it('is about the row as it was, also when the list was read again meanwhile', async () => {
@@ -450,9 +495,14 @@ it('an older answer replaces neither the rows nor the versions of a newer one', 
 });
 
 it('the header’s organization switch keeps the status and drops the page', async () => {
-  open(`${link(is('paused'))}&size=25&page=2`);
+  const { unmount } = open(`${link(is('paused'))}&size=25&page=2`);
   await screen.findByTestId('flows-filter-bar');
   const kept = orgSwitchKeptHash();
+  unmount();
   expect(kept).toContain(link(is('paused')));
   expect(kept).not.toContain('page=');
+  // The page of the next organization opens on what was kept.
+  open(kept!);
+  await row('paused');
+  expect(lastRead()).toEqual({ limit: '25', offset: '0', status: 'paused' });
 });

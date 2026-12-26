@@ -21,6 +21,21 @@ import { useListFocus } from './useListFocus';
 /** `read` is not sent: another number is another read of the same rows. */
 type FlowQuery = { limit: number; offset: number; status?: FlowStatus; read: number };
 
+/** GET /flows answers this many rows at most; the list also offers 200 a page. */
+const MAX_LIMIT = 100;
+
+/** The rows of one page, in as many requests as the endpoint needs for it. */
+async function readPage({ limit, offset, status }: FlowQuery): Promise<{ flows: FlowSummaryDto[]; total: number }> {
+  const part = (from: number) => listFlows({ ...(status && { status }), limit: Math.min(limit, MAX_LIMIT), offset: offset + from });
+  const { flows, total } = await part(0);
+  const rows = new Map(flows.map((flow) => [flow.id, flow]));
+  for (let from = MAX_LIMIT; from < limit && offset + from < total; from += MAX_LIMIT) {
+    // By id: a flow created between the two requests moves a row into the second one as well.
+    for (const flow of (await part(from)).flows) rows.set(flow.id, flow);
+  }
+  return { flows: [...rows.values()], total };
+}
+
 /**
  * Flows list (#5218 W3 PR B). A flow is built in the manual editor (New
  * automation, `/flows/new`, Flows completion W01e #12438), drafted in AI chat,
@@ -70,7 +85,7 @@ export default function FlowsPage() {
       }),
       load: async (q, signal) => {
         try {
-          const res = await listFlows({ limit: q.limit, offset: q.offset, ...(q.status ? { status: q.status } : {}) });
+          const res = await readPage(q);
           // An older answer says nothing about the rows of a newer one.
           if (!signal.aborted) for (const flow of res.flows) seen.current.set(flow.id, flow);
           return { rows: res.flows, total: res.total };

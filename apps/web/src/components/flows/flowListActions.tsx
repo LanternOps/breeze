@@ -143,8 +143,8 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   // Enabled together, and whether that cleared their secret could not be read.
   const [secretUnread, setSecretUnread] = useState<NamedFlow[]>([]);
   const readSeq = useRef(0);
-  // The request of the open question is under way.
-  const answering = useRef(false);
+  // The open question whose request is under way: the flow of the enable dialog, or 'bulk'. It stays until it is answered.
+  const answering = useRef<string | null>(null);
   // The rows as the list showed them when the question was asked, not as it reads them later.
   const rowsOf = useCallback((ids: string[]) => ids.flatMap((id) => rowFor(id) ?? []), [rowFor]);
 
@@ -166,12 +166,18 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   );
   const closeEnable = () => {
     readSeq.current += 1; // a read still under way must not open the dialog again
+    answering.current = null;
     setEnableTarget(null);
   };
 
+  /** The latest enable dialog; an answer can arrive after it was closed, or after one for another flow took its place. */
+  const openTarget = useRef(enableTarget);
+  openTarget.current = enableTarget;
+  const isOpenFor = (id: string) => openTarget.current?.flow.id === id;
+
   const dismiss = useCallback(() => {
     readSeq.current += 1;
-    if (answering.current) return;
+    if (answering.current !== null) return;
     setPendingDelete(null);
     setPendingDisable(null);
     setPendingEnable(null);
@@ -190,7 +196,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
     async (action: FlowBulkAction, rows: FlowSummaryDto[]): Promise<FlowSummaryDto[]> => {
       const items = rows.map((row) => ({ id: row.id, expectedVersion: row.definitionVersion }));
       if (items.length === 0) return [];
-      answering.current = true;
+      answering.current = 'bulk';
       try {
         const result = await runAction<BulkItemsResult<string, FlowBulkCode>>({
           request: () => fetchWithAuth('/flows/bulk', { method: 'POST', body: JSON.stringify({ action, items }) }),
@@ -206,7 +212,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         showToast({ type: 'error', message: t('bulk.failed') });
         return [];
       } finally {
-        answering.current = false;
+        answering.current = null;
         refresh();
       }
     },
@@ -281,7 +287,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
       confirmLabel={t('bulk.deleteDraft')}
       confirmTestId="flow-delete-draft-confirm"
       isLoading={deleting}
-      onClose={() => setPendingDelete(null)}
+      onClose={() => { if (!deleting) setPendingDelete(null); }}
       onConfirm={() => {
         const rows = pendingDelete;
         setDeleting(true);
@@ -301,7 +307,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
           count={pendingDisable.rows.length}
           leftOut={pendingDisable.leftOut}
           isLoading={disabling}
-          onClose={() => setPendingDisable(null)}
+          onClose={() => { if (!disabling) setPendingDisable(null); }}
           onConfirm={() => {
             setDisabling(true);
             void sendBulk('disable', pendingDisable.rows).finally(() => {
@@ -325,7 +331,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
           confirmTestId="flow-bulk-enable-confirm"
           dialogTestId="flow-bulk-enable-dialog"
           isLoading={enabling}
-          onClose={() => setPendingEnable(null)}
+          onClose={() => { if (!enabling) setPendingEnable(null); }}
           onConfirm={() => {
             const rows = pendingEnable;
             setEnabling(true);
@@ -345,14 +351,18 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
           flow={enableTarget.flow}
           validation={enableTarget.validation}
           onClose={closeEnable}
-          onBusyChange={(busy) => { answering.current = busy; }}
+          onBusyChange={(busy) => {
+            const { id } = enableTarget.flow;
+            if (busy) answering.current = id;
+            else if (answering.current === id) answering.current = null;
+          }}
           onStale={() => {
-            void openEnable(enableTarget.flow.id);
+            if (isOpenFor(enableTarget.flow.id)) void openEnable(enableTarget.flow.id);
             refresh();
           }}
           onEnabled={(result) => {
             const { id, name } = enableTarget.flow;
-            closeEnable();
+            if (isOpenFor(id)) closeEnable();
             setSecretCleared((prev) => {
               const others = prev.filter((flow) => flow.id !== id);
               return result.webhookSecretInvalidated === true ? [...others, { id, name }] : others;
