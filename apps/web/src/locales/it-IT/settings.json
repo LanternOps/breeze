@@ -2738,6 +2738,7 @@
     "decision": "Decisione",
     "reason": "Motivo",
     "more": "altri",
+    "showFewer": "Mostra meno",
     "reasonOptional": "Motivo (opzionale)",
     "approve": "Approva",
     "revoke": "Revoca",

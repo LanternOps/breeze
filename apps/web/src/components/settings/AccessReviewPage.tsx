@@ -8,7 +8,7 @@ import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
-import AccessReviewList, { type AccessReview } from './AccessReviewList';
+import AccessReviewList, { calendarDaysUntil, type AccessReview } from './AccessReviewList';
 import AccessReviewForm, { type AccessReviewFormValues } from './AccessReviewForm';
 import { formatDate as formatLocaleDate } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
@@ -124,20 +124,16 @@ function getDeadlineStatus(dueDate?: string | null): DeadlineStatus {
   if (!dueDate) {
     return { label: i18n.t('settings:accessReviewPage.noDeadline'), isOverdue: false };
   }
-  const due = new Date(dueDate);
-  if (Number.isNaN(due.getTime())) {
+  const remainingDays = calendarDaysUntil(dueDate);
+  if (remainingDays === null) {
     return { label: i18n.t('settings:accessReviewPage.noDeadline'), isOverdue: false };
   }
-  const now = new Date();
-  const diffMs = due.getTime() - now.getTime();
-  if (diffMs < 0) {
-    const overdueDays = Math.ceil(Math.abs(diffMs) / dayMs);
+  if (remainingDays < 0) {
     return {
-      label: i18n.t('settings:accessReviewPage.daysOverdue', { count: overdueDays }),
+      label: i18n.t('settings:accessReviewPage.daysOverdue', { count: -remainingDays }),
       isOverdue: true
     };
   }
-  const remainingDays = Math.ceil(diffMs / dayMs);
   if (remainingDays === 0) {
     return { label: i18n.t('settings:accessReviewPage.dueToday'), isOverdue: false };
   }
@@ -192,18 +188,26 @@ export default function AccessReviewPage() {
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const [bulkReason, setBulkReason] = useState('');
+  const [expandedItemIds, setExpandedItemIds] = useState<string[]>([]);
   const [notifying, setNotifying] = useState(false);
   const [reporting, setReporting] = useState(false);
 
-  const fetchReviews = useCallback(async () => {
+  // A quiet read keeps the page, and an open review, on screen.
+  const fetchReviews = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(undefined);
       setLoadError(null);
       const response = await fetchWithAuth('/access-reviews');
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const result = await response.json();
-      setReviews(result.data ?? []);
+      const rows: AccessReview[] = result.data ?? [];
+      setReviews(rows);
+      // The first decision starts the review; its status is the server's to say.
+      setSelectedReview((open) => {
+        const row = open && rows.find((review) => review.id === open.id);
+        return row && row.status !== open.status ? { ...open, status: row.status } : open;
+      });
     } catch (err) {
       setLoadError(loadErrorFromThrown(err));
     } finally {
@@ -275,6 +279,7 @@ export default function AccessReviewPage() {
     setItemNotes({});
     setBulkReason('');
     setDecisionFilter('all');
+    setExpandedItemIds([]);
   };
 
   const handleNotifyReviewers = useCallback(
@@ -379,6 +384,31 @@ export default function AccessReviewPage() {
     }
   };
 
+  /** Put what the server saved for one person into the open review; nothing else moves. */
+  const applyDecision = (reviewId: string, itemId: string, saved: Partial<AccessReviewItem>) => {
+    setSelectedReview((open) =>
+      open?.id === reviewId
+        ? {
+            ...open,
+            items: open.items.map((item) =>
+              item.id === itemId
+                ? {
+                    ...item,
+                    decision: saved.decision ?? item.decision,
+                    notes: saved.notes ?? undefined,
+                    reviewedAt: saved.reviewedAt,
+                    selfDecided: saved.selfDecided
+                  }
+                : item
+            )
+          }
+        : open
+    );
+    // Decided: it must not be part of the next decision for the selection,
+    // where a filter may be hiding it.
+    setSelectedItemIds((prev) => prev.filter((id) => id !== itemId));
+  };
+
   const handleUpdateDecision = async (
     itemId: string,
     decision: AccessReviewDecision,
@@ -400,8 +430,8 @@ export default function AccessReviewPage() {
         throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
       }
 
-      await fetchReviewDetail(selectedReview.id);
-      await fetchReviews();
+      applyDecision(selectedReview.id, itemId, await response.json());
+      await fetchReviews({ quiet: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
     } finally {
@@ -436,13 +466,15 @@ export default function AccessReviewPage() {
           if (!response.ok) {
             throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
           }
+          const saved: Partial<AccessReviewItem> = await response.json();
+          applyDecision(selectedReview.id, itemId, saved);
+          setItemNotes((prev) => ({ ...prev, [itemId]: saved.notes ?? '' }));
         })
       );
 
       setSelectedItemIds([]);
       setBulkReason('');
-      await fetchReviewDetail(selectedReview.id);
-      await fetchReviews();
+      await fetchReviews({ quiet: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
     } finally {
@@ -547,7 +579,9 @@ export default function AccessReviewPage() {
     return { approved, revoked, pending, reviewed, total: selectedReview.items.length };
   }, [selectedReview]);
 
-  const deadlineStatus = selectedReview ? getDeadlineStatus(selectedReview.dueDate) : null;
+  // A finished review is not late, however long ago it was due.
+  const deadlineStatus =
+    selectedReview && selectedReview.status !== 'completed' ? getDeadlineStatus(selectedReview.dueDate) : null;
   const progressPercent =
     decisionCounts.total > 0 ? Math.round((decisionCounts.reviewed / decisionCounts.total) * 100) : 0;
 
@@ -778,14 +812,16 @@ export default function AccessReviewPage() {
                   >
                     {selectedReview.dueDate ? formatDate(selectedReview.dueDate) : t('accessReviewPage.noDeadline')}
                   </p>
-                  <p
-                    className={cn(
-                      'text-xs',
-                      deadlineStatus?.isOverdue ? 'text-destructive' : 'text-muted-foreground'
-                    )}
-                  >
-                    {deadlineStatus?.label ?? t('accessReviewPage.noDeadline')}
-                  </p>
+                  {deadlineStatus && (
+                    <p
+                      className={cn(
+                        'text-xs',
+                        deadlineStatus.isOverdue ? 'text-destructive' : 'text-muted-foreground'
+                      )}
+                    >
+                      {deadlineStatus.label}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <p className="text-xs uppercase text-muted-foreground">{t('accessReviewPage.reviewer')}</p>
@@ -890,6 +926,7 @@ export default function AccessReviewPage() {
                 <tbody>
                   {filteredItems.map((item) => {
                     const permissions = item.permissions ?? [];
+                    const showAllPermissions = expandedItemIds.includes(item.id);
                     const ownItemBlocked = isOwnItemBlocked(selectedReview, item);
                     const ownItemSelfDecision =
                       selectedReview.viewer?.userId === item.userId &&
@@ -923,7 +960,7 @@ export default function AccessReviewPage() {
                         <td className="px-4 py-3">
                           {permissions.length > 0 ? (
                             <div className="flex flex-wrap gap-1">
-                              {permissions.slice(0, 3).map((permission) => (
+                              {(showAllPermissions ? permissions : permissions.slice(0, 3)).map((permission) => (
                                 <span
                                   key={`${item.id}-${permission}`}
                                   className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
@@ -932,8 +969,22 @@ export default function AccessReviewPage() {
                                 </span>
                               ))}
                               {permissions.length > 3 && (
-                                <span className="text-xs text-muted-foreground">
-                                  +{permissions.length - 3} {t('accessReviewPage.more')}</span>
+                                <button
+                                  type="button"
+                                  aria-expanded={showAllPermissions}
+                                  onClick={() =>
+                                    setExpandedItemIds((prev) =>
+                                      prev.includes(item.id)
+                                        ? prev.filter((id) => id !== item.id)
+                                        : [...prev, item.id]
+                                    )
+                                  }
+                                  className="rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  {showAllPermissions
+                                    ? t('accessReviewPage.showFewer')
+                                    : `+${permissions.length - 3} ${t('accessReviewPage.more')}`}
+                                </button>
                               )}
                             </div>
                           ) : (
