@@ -163,6 +163,20 @@ describe('write-scoped storage sessions', () => {
     expect(stale.ok).toBe(false);
   });
 
+  runDb('an ordinary backup goes on after two million objects', async () => {
+    const t = await seedWriteTenant();
+    const minted = await mint(t);
+    if (minted.mode !== 'brokered') throw new Error('expected brokered');
+    await getTestDb().execute(sql`
+      UPDATE backup_storage_sessions SET resolved_object_count = 2000000, call_count = 200000 WHERE id = ${minted.sessionId}
+    `);
+    const session = await authed(t, minted.envelope);
+    const key = `snapshots/${minted.snapshotId}/files/a.bin`;
+    const result = await asAgent(t, session, (r) => resolveWriteSessionObjects(session, r, [{ method: 'PUT', key, size: 1 }], fakeDeps()));
+    expect(result.status).toBe(200);
+    expect(await sessionRow(minted.sessionId)).toMatchObject({ resolved_object_count: 2_000_001, call_count: 200_001, revoked_reason: null });
+  });
+
   runDb('a redelivered session may not upload until every URL the earlier session issued has expired', async () => {
     const t = await seedWriteTenant();
     const first = await mint(t);
