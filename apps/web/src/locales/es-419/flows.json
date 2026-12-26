@@ -882,8 +882,8 @@
     "saveAndEnable": "Guardar y habilitar",
     "firstSave": {
       "eventLimit": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización.",
-      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción Ejecutar ahora queda disponible.",
-      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción Ejecutar ahora queda disponible."
+      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción \"Ejecutar ahora\" queda disponible.",
+      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción \"Ejecutar ahora\" queda disponible."
     },
     "shadow": {
       "title": "¿Restablecer la comparación?",

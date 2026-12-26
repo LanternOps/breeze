@@ -881,9 +881,9 @@
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
     "firstSave": {
-      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Una volta abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
-      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Una volta abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e Esegui ora diventa disponibile.",
-      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Una volta abilitato, Esegui ora diventa disponibile."
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
     },
     "shadow": {
       "title": "Reimpostare il confronto?",

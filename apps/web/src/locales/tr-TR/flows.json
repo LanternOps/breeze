@@ -882,8 +882,8 @@
     "saveAndEnable": "Kaydet ve etkinleştir",
     "firstSave": {
       "eventLimit": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır.",
-      "eventLimitAndRunNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır ve Şimdi çalıştır kullanılabilir olur.",
-      "runNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde Şimdi çalıştır kullanılabilir olur."
+      "eventLimitAndRunNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır ve \"Şimdi çalıştır\" seçeneği kullanılabilir olur.",
+      "runNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde \"Şimdi çalıştır\" seçeneği kullanılabilir olur."
     },
     "shadow": {
       "title": "Karşılaştırma sıfırlansın mı?",

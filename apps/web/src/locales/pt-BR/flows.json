@@ -882,8 +882,8 @@
     "saveAndEnable": "Salvar e ativar",
     "firstSave": {
       "eventLimit": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização.",
-      "eventLimitAndRunNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização, e Executar agora fica disponível.",
-      "runNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, Executar agora fica disponível."
+      "eventLimitAndRunNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização, e \"Executar agora\" fica disponível.",
+      "runNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, \"Executar agora\" fica disponível."
     },
     "shadow": {
       "title": "Redefinir a comparação?",

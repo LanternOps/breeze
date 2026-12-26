@@ -352,10 +352,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const isShadow = flow?.convertedFrom?.state === 'shadow';
   // The first save of a version 1 flow stores it as version 2: say what that adds (#13824).
   const addition = firstSaveAddition(baseline, parsedDoc);
-  const firstSaveNotice = addition && (
-    <span data-testid="flow-editor-first-save">{t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE })}</span>
-  );
-  // The shadow question carries it, until that question is answered and its save has failed.
+  const firstSaveNotice = addition && t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE });
+  // The shadow question shows it, until that question is answered and its save has failed.
   const noticeInQuestion = isShadow && (!shadowAcknowledged || busy);
 
   const saveValidation = saveError?.kind === 'invalid' && saveError.text === editor.text ? saveError.validation : null;
@@ -758,9 +756,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       {editable && (
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <div className="min-w-64 flex-1 space-y-1">
-            {/* Always here, so that a screen reader reads the notice when it appears. */}
-            <div role="status" className="text-sm" data-testid="flow-editor-first-save-region">
-              {noticeInQuestion ? null : firstSaveNotice}
+            {/* Always here, so that a screen reader reads the notice when it appears; only read, not seen, where the question shows it. */}
+            <div role="status" className={noticeInQuestion ? 'sr-only' : 'text-sm'} data-testid="flow-editor-first-save">
+              {firstSaveNotice}
             </div>
             <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
               {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
@@ -818,7 +816,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         message={(
           <>
             {t('flowEditor.shadow.message')}
-            {firstSaveNotice && <span role="status" className="mt-2 block">{firstSaveNotice}</span>}
+            {firstSaveNotice && <span className="mt-2 block" data-testid="flow-editor-first-save-in-question">{firstSaveNotice}</span>}
           </>
         )}
         confirmLabel={t('flowEditor.save')}

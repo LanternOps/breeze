@@ -51,6 +51,7 @@ vi.mock('./FlowDocumentTab', () => ({
     <textarea data-testid="mock-doc" value={text} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
+vi.mock('../FlowEnableDialog', () => ({ FlowEnableDialog: () => <div data-testid="mock-enable" /> }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { ActionError } from '@/lib/runAction';
@@ -90,7 +91,8 @@ function stored(definition: unknown, overrides: Record<string, unknown> = {}) {
 }
 const SHADOW = { convertedFrom: { automationId: 'a1', name: 'Job', conversionId: 'c1', state: 'shadow' } };
 
-const notice = () => screen.queryByTestId('flow-editor-first-save');
+const notice = () => screen.getByTestId('flow-editor-first-save');
+const inQuestion = () => screen.queryByTestId('flow-editor-first-save-in-question');
 const click = (id: string) => fireEvent.click(screen.getByTestId(id));
 async function open(definition: unknown, overrides?: Record<string, unknown>) {
   api.getFlow.mockResolvedValue(stored(definition, overrides));
@@ -108,7 +110,7 @@ beforeEach(() => {
 describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)', () => {
   it('names the event limit and Run now once there is something to save, does not hold Save, and never shows again', async () => {
     await open(v1('event'));
-    expect(notice()).toBeNull(); // an unchanged document is not saved, so nothing is added
+    expect(notice()).toBeEmptyDOMElement(); // an unchanged document is not saved, so nothing is added
     click('rename');
     expect(notice()).toHaveTextContent(/at most 60 runs a minute for each organization/);
     expect(notice()).toHaveTextContent(/Run now becomes available/);
@@ -118,20 +120,31 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
     expect(api.updateFlowDraft.mock.calls[0][1].document.version).toBe(2);
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
     click('rename');
     expect(screen.getByTestId('mock-form-name')).toHaveTextContent('Cleanup!!');
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
   });
 
-  it('appears inside a status region that was there before it, so a screen reader reads it', async () => {
+  it('is a status region that was there before its text, so a screen reader reads it', async () => {
     await open(v1('event'));
-    const region = screen.getByTestId('flow-editor-first-save-region');
+    const region = notice();
     expect(region).toHaveAttribute('role', 'status');
     expect(region).toBeEmptyDOMElement();
     click('rename');
-    expect(screen.getByTestId('flow-editor-first-save-region')).toBe(region);
-    expect(within(region).getByTestId('flow-editor-first-save')).toBeInTheDocument();
+    expect(notice()).toBe(region);
+    expect(region).toHaveTextContent(/at most 60 runs a minute/);
+    expect(region).not.toHaveClass('sr-only');
+  });
+
+  it('Save and enable stores version 2 without another question, and the notice goes', async () => {
+    await open(v1('event'));
+    click('rename');
+    api.getFlow.mockResolvedValue(stored(v2Event(), { definitionVersion: 4 }));
+    click('flow-editor-save-enable');
+    expect(await screen.findByTestId('mock-enable')).toBeInTheDocument();
+    expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
+    expect(notice()).toBeEmptyDOMElement();
   });
 
   it('names no limit for a flow that no event starts', async () => {
@@ -147,7 +160,7 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
   it('does not offer Run now as new to a manual flow, which has it already', async () => {
     await open(v1('manual'));
     click('rename');
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
     click('add-event');
     expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
     expect(notice()).not.toHaveTextContent(/Run now/);
@@ -157,7 +170,7 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     await open(v1('event'));
     click('rename');
     click('unrename');
-    expect(notice()).toBeInTheDocument();
+    expect(notice()).toHaveTextContent(/at most 60/);
     click('flow-editor-save');
     await screen.findByTestId('flow-editor-saved');
     expect(api.updateFlowDraft.mock.calls[0][1].document).toMatchObject({ version: 2, name: 'Cleanup' });
@@ -167,14 +180,14 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     await open(v2Event());
     click('rename');
     expect(screen.getByTestId('mock-form-name')).toHaveTextContent('Cleanup!');
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
   });
 
   it('never shows for a new flow', async () => {
     render(<FlowEditorPage />);
     await screen.findByTestId('mock-form');
     click('add-event');
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
   });
 
   it('on the Document tab it follows the version that is typed', async () => {
@@ -182,7 +195,7 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     click('flow-editor-tab-document');
     const type = (doc: unknown) => fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
     type({ ...v1('event'), name: 'Still version 1' });
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
     type({ ...(v2Event() as object), name: 'Now version 2' });
     expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
     type({ ...(v2Event() as object), triggers: [null, 'x'] });
@@ -211,38 +224,54 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     api.getFlow.mockResolvedValue(stored(reloaded(), { definitionVersion: 9 }));
     click('flow-editor-reload');
     await waitFor(() => expect(screen.queryByTestId('flow-editor-conflict')).toBeNull());
-    expect(notice()).toBeNull();
+    expect(notice()).toBeEmptyDOMElement();
     click('rename');
     if (expected) expect(notice()).toHaveTextContent(expected);
-    else expect(notice()).toBeNull();
+    else expect(notice()).toBeEmptyDOMElement();
   });
 
   describe('a flow whose save asks a question already', () => {
-    it('says it in that question, not beside Save, and asks once', async () => {
+    it('shows it in that question, not beside Save too, and asks once', async () => {
       await open(v1('event'), SHADOW);
       click('rename');
-      expect(screen.getByTestId('flow-editor-first-save-region')).toBeEmptyDOMElement();
+      // Read when it appears, seen in the question.
+      expect(notice()).toHaveClass('sr-only');
+      expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
       click('flow-editor-save');
       const dialog = await screen.findByRole('dialog');
-      expect(within(dialog).getByTestId('flow-editor-first-save')).toHaveTextContent(/at most 60 runs a minute.*Run now becomes available/);
-      expect(within(dialog).getByRole('status')).toHaveTextContent(/at most 60 runs a minute/);
+      expect(within(dialog).getByTestId('flow-editor-first-save-in-question')).toHaveTextContent(/at most 60 runs a minute.*Run now becomes available/);
+      expect(dialog).toHaveTextContent(/resets the comparison/);
       expect(api.updateFlowDraft).not.toHaveBeenCalled();
       click('flow-editor-shadow-confirm');
+      expect(notice()).toHaveClass('sr-only'); // not a second time while that save runs
       await screen.findByTestId('flow-editor-saved');
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
-      expect(notice()).toBeNull();
+      expect(notice()).toBeEmptyDOMElement();
     });
 
-    it('says it beside Save once the question was answered and that save failed', async () => {
+    it('a question that was cancelled shows it again at the next Save', async () => {
+      await open(v1('event'), SHADOW);
+      click('rename');
+      click('flow-editor-save');
+      fireEvent.click(within(await screen.findByRole('dialog')).getByText('Cancel'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      click('flow-editor-save');
+      await screen.findByRole('dialog');
+      expect(inQuestion()).toHaveTextContent(/at most 60 runs a minute/);
+      expect(api.updateFlowDraft).not.toHaveBeenCalled();
+    });
+
+    it('shows it beside Save once the question was answered and that save failed', async () => {
       await open(v1('event'), SHADOW);
       api.updateFlowDraft.mockRejectedValueOnce(new ActionError('boom', 500));
       click('rename');
       click('flow-editor-save');
       fireEvent.click(await screen.findByTestId('flow-editor-shadow-confirm'));
-      expect(notice()).toBeNull(); // not a second time while that save runs
       await waitFor(() => expect(screen.getByTestId('flow-editor-save')).toBeEnabled());
-      expect(within(screen.getByTestId('flow-editor-first-save-region')).getByTestId('flow-editor-first-save')).toBeInTheDocument();
+      expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
+      expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
+      expect(notice()).not.toHaveClass('sr-only');
     });
 
     it('a version 2 flow gets the question as it was', async () => {
@@ -250,7 +279,8 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
       click('rename');
       click('flow-editor-save');
       expect(await screen.findByRole('dialog')).toHaveTextContent(/resets the comparison/);
-      expect(notice()).toBeNull();
+      expect(inQuestion()).toBeNull();
+      expect(notice()).toBeEmptyDOMElement();
     });
   });
 });
