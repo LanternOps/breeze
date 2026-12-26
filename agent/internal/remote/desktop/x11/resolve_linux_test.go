@@ -93,7 +93,7 @@ func TestFindXServerProcAt(t *testing.T) {
 				wantArgs = []string{"/usr/bin/Xorg", ":0", "-auth", "/tmp/test.Xauthority"}
 				write("200/cmdline", strings.Join(wantArgs, "\x00")+"\x00")
 			}
-			pid, argv, uid, ok := findXServerProcAt(root, tc.display)
+			pid, argv, uid, ok := findXServerProcAt(root, tc.display, -1)
 			if pid != tc.wantPID || ok != (tc.wantPID != 0) {
 				t.Fatalf("findXServerProcAt = (%d, %v), want (%d, %v)", pid, ok, tc.wantPID, tc.wantPID != 0)
 			}

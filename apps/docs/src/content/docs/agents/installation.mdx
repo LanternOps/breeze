@@ -82,11 +82,13 @@ beyond that depends on the distribution's package manager and display server:
   Remote desktop and screenshots require an X11 session. Wayland-only
   sessions -- the default GNOME and KDE sessions on current Ubuntu and Fedora
   releases, and compositors such as Hyprland and Sway -- are not supported
-  yet. When no X11 display exists the device page reports **Wayland
-  Unsupported** and **Connect Desktop** is disabled; on compositors that run
-  XWayland the agent may attach to that display instead and show only X11
-  application windows. Everything else works normally. Where the login
-  screen offers an X11 session, selecting it restores remote desktop.
+  yet. On a Wayland session the device page reports **Wayland Unsupported**
+  and **Connect Desktop** is disabled. This holds when the compositor runs
+  XWayland for X11 applications: the agent does not attach to an XWayland
+  display, because it would show only those application windows. An X11
+  (Xorg) session on the same device, including another user's, still
+  connects. Everything else works normally. Where the login screen offers an
+  X11 session, selecting it restores remote desktop.
 </Aside>
 
 Distributions without systemd (for example Alpine with OpenRC) can run the
