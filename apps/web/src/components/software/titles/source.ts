@@ -79,15 +79,20 @@ export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): Sof
         }
         throw failure;
       }
-      let json: { data?: unknown; pagination?: { total?: unknown } };
+      let json: { data?: unknown; pagination?: { total?: unknown } } | null;
       try {
         json = await res.json();
       } catch {
         const failure: ListLoadError = { kind: 'network', message: failedToLoad() };
         throw failure;
       }
+      // An answer without a list says nothing about the software: not "none collected yet".
+      if (!Array.isArray(json?.data)) {
+        const failure: ListLoadError = { kind: 'network', message: failedToLoad() };
+        throw failure;
+      }
       return {
-        rows: Array.isArray(json.data) ? (json.data as SoftwareTitleRow[]) : [],
+        rows: json.data as SoftwareTitleRow[],
         total: typeof json.pagination?.total === 'number' ? json.pagination.total : null,
       };
     },

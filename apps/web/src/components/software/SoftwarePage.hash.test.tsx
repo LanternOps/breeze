@@ -1,17 +1,23 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 vi.mock('./SoftwareInventory', () => ({ 
-  default: (p: { onSwitchToPolicies(prefill: { name: string }): void }) => (
-    <div data-testid="inventory-tab">
-      <button type="button" onClick={() => p.onSwitchToPolicies({ name: 'Zoom' })}>create-policy</button>
-    </div>
-  ),
+  default: (p: { onSwitchToPolicies(prefill: { name: string }): void; onSiteRead(siteId: string, orgId: string): void }) => {
+    // The site of the links below belongs to the selected organization.
+    useEffect(() => p.onSiteRead('s1', 'org-1'), []);
+    return (
+      <div data-testid="inventory-tab">
+        <button type="button" onClick={() => p.onSwitchToPolicies({ name: 'Zoom' })}>create-policy</button>
+      </div>
+    );
+  },
 }));
 vi.mock('./ComplianceDashboard', () => ({ default: () => <div data-testid="policies-tab" /> }));
 
 import { replaceUrl } from '@/lib/replaceUrl';
+import { useOrgStore } from '@/stores/orgStore';
 import SoftwarePage from './SoftwarePage';
 
 describe('SoftwarePage tab from the hash', () => {
@@ -34,6 +40,7 @@ describe('SoftwarePage keeps the inventory while another tab is open', () => {
   const LIST = 'filters=abc&q=zoom&sort=name.asc&page=3';
   const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const open = (at: string, props?: { defaultTab: 'policies' }) => {
+    useOrgStore.setState({ currentOrgId: 'org-1' });
     window.history.replaceState(null, '', at);
     render(<SoftwarePage {...props} />);
   };
@@ -106,6 +113,30 @@ describe('SoftwarePage keeps the inventory while another tab is open', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
     });
     expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it('a filter of the Policies tab does not take the place of the one of the inventory', async () => {
+    open(`/software#inventory&${LIST}`);
+    tab('Policies');
+    act(() => { window.location.hash = '#policies&policyStatus=violation'; });
+    await waitFor(() => expect(window.location.hash).toBe('#policies&policyStatus=violation'));
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it.each(['/devices#q=other', '/devices#inventory&q=other', '/devices'])('the address of another page (%s) is not taken over', async (other) => {
+    open(`/software#inventory&${LIST}`);
+    tab('Policies');
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    // The browser's own event for the tab change comes first.
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent('hashchange', {
+        oldURL: new URL(other, window.location.href).href, newURL: window.location.href,
+      }));
+    });
     tab('Inventory');
     expect(window.location.hash).toBe(`#inventory&${LIST}`);
   });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageHistory } from "@/lib/usePageHistory";
 import { Package, ShieldCheck } from "lucide-react";
 import SoftwareInventory from "./SoftwareInventory";
@@ -6,7 +6,8 @@ import ComplianceDashboard from "./ComplianceDashboard";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useHashState } from "@/lib/useHashState";
-import { inventoryTabHash } from "./softwareDeviceList";
+import { useOrgStore } from "../../stores/orgStore";
+import { inventoryTabHash, readSiteHash, withoutSiteHash } from "./softwareDeviceList";
 type Tab = "inventory" | "policies";
 
 const VALID_TABS: Tab[] = ["inventory", "policies"];
@@ -47,12 +48,30 @@ export default function SoftwarePage({
     const onHashChange = ({ oldURL }: HashChangeEvent) => {
       const at = (hash: string) => tabFromHash(hash.replace(/^#/, "")) ?? defaultTab;
       if (!oldURL || at(window.location.hash) === "inventory") return;
-      const left = new URL(oldURL).hash;
+      const { pathname, hash: left } = new URL(oldURL);
+      // Another page's address says nothing about the inventory.
+      if (pathname !== window.location.pathname) return;
       if (at(left) === "inventory") inventoryHash.current = inventoryTabHash(left);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [defaultTab]);
+
+  // The organization of each site the inventory read (null: it could not be read).
+  const siteOrgs = useRef(new Map<string, string | null>());
+  const handleSiteRead = useCallback((siteId: string, orgId: string | null) => {
+    siteOrgs.current.set(siteId, orgId);
+  }, []);
+  // A site in the hash moves the header to its organization when the list mounts. The
+  // tab is not a link to a site: a site of an organization that is not selected, or
+  // one not read yet, stays out. One that cannot be read moves nothing and shows as that.
+  const rememberedInventory = () => {
+    const site = readSiteHash(inventoryHash.current);
+    if (!site) return inventoryHash.current;
+    const owner = siteOrgs.current.get(site);
+    if (owner === null || (owner !== undefined && owner === useOrgStore.getState().currentOrgId)) return inventoryHash.current;
+    return `#${withoutSiteHash(inventoryHash.current)}`;
+  };
 
   // Reflect the tab in the URL hash so it's deep-linkable and the contextual
   // help button resolves to the right doc (inventory vs. software policies).
@@ -60,7 +79,7 @@ export default function SoftwarePage({
     if (next === "inventory" && tab === "inventory") return;
     if (typeof window !== "undefined") {
       if (tab === "inventory") inventoryHash.current = inventoryTabHash(window.location.hash);
-      window.location.hash = next === "inventory" ? inventoryHash.current : next;
+      window.location.hash = next === "inventory" ? rememberedInventory() : next;
     }
     setTab(next);
   };
@@ -126,7 +145,7 @@ export default function SoftwarePage({
       </div>
 
       {tab === "inventory" && (
-        <SoftwareInventory onSwitchToPolicies={handleSwitchToPolicies} />
+        <SoftwareInventory onSwitchToPolicies={handleSwitchToPolicies} onSiteRead={handleSiteRead} />
       )}
       {tab === "policies" && <ComplianceDashboard prefill={prefill} />}
     </div>

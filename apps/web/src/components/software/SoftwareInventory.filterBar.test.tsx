@@ -275,6 +275,13 @@ describe('a read that fails', () => {
     expect(screen.queryByTestId('software-titles-state-error')).toBeNull();
   });
 
+  it('an answer that is not a list shows the error, not "no software"', async () => {
+    list = () => json({ data: { rows: [] }, pagination: { total: 0 } });
+    open('#inventory');
+    expect(await screen.findByTestId('software-titles-state-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-titles-empty')).toBeNull();
+  });
+
   it('a 403 shows no access', async () => {
     list = () => json({ error: 'x' }, 403);
     open('#inventory');
@@ -410,6 +417,17 @@ describe('nothing acts on rows of another filter', () => {
     list = never;
     fireEvent.click(quick('blocked'));
     expect(stop()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('on a site view Clear status of a title that keeps removing asks first', async () => {
+    serveZoomRemoval({ keepRemoving: true });
+    open(`#inventory&site=${SITE}`);
+    await row('Zoom');
+    await pause(50);
+    openMenu('Zoom');
+    fireEvent.click(menuItem('clear', 'Zoom'));
+    expect(await screen.findByTestId('software-clear-keep-removing-confirm')).toBeInTheDocument();
+    expect(posts('/software-inventory/clear')).toEqual([]);
   });
 
   it('the question before Clear status goes away with another site', async () => {

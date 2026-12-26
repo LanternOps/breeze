@@ -79,18 +79,20 @@ function cancelledDetail(result: ListWriteResult | undefined, t: Translate): str
 }
 
 /**
- * One title: Approve / Deny add it to the organization's Default Allowlist /
- * Blocklist; Clear takes it off both. #9635: the API refuses Approve and Deny
+ * One title, written in `orgId` whatever the switcher shows by then: Approve /
+ * Deny add it to the organization's Default Allowlist / Blocklist; Clear takes
+ * it off both. #9635: the API refuses Approve and Deny
  * (409 SOFTWARE_POLICY_WOULD_NOT_APPLY) when that list would govern no device
  * because another software policy wins them; runAction toasts the refusal,
  * naming the winner. Except (#14797): an Approve still takes a denied title
  * off the Default Blocklist, and the toast says that is all it did.
  */
-async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: Translate) {
+async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, orgId: string, t: Translate) {
   const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
     request: () =>
       fetchWithAuth(`/software-inventory/${action}`, {
         method: 'POST',
+        orgIdOverride: orgId,
         body: JSON.stringify({ softwareName: title.name, vendor: title.vendor || undefined }),
       }),
     errorFallback: failedText(action, t),
@@ -196,13 +198,13 @@ function toastUnlessToasted(err: unknown, fallback: string): void {
 /** #14794: a Clear of titles of which at least one keeps removing, waiting for its confirm. */
 interface PendingClear {
   titles: SoftwareTitleKey[];
-  /** The organization the titles were ticked in: the bulk write goes there. */
+  /** The organization the titles were chosen in: the write goes there. */
   orgId: string | null;
 }
 
-/** A Clear ends keep removing for the title, as its status line read it. It leaves a deactivated list as it is. */
-function clearEnds(orgId: string | null, title: SoftwareTitleKey): boolean {
-  const summary = knownTitleRemovalSummary(orgId, title);
+/** A Clear ends keep removing for the title, as its status line read it in that organization and site. It leaves a deactivated list as it is. */
+function clearEnds(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): boolean {
+  const summary = knownTitleRemovalSummary(orgId, title, siteId);
   return summary?.keepRemoving === true && !summary.keepRemovingInactive;
 }
 
@@ -211,6 +213,8 @@ interface PendingMatching {
   label: string;
   /** The organization the selection was captured in: the write goes there. */
   orgId: string;
+  /** The site it was captured on, or null. */
+  siteId: string | null;
   resolution: SoftwareTitleResolution;
 }
 
@@ -241,15 +245,11 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   /** One title by the row route, several in one bulk request; whether the write landed. */
   const writeTitles = useCallback(
     async (action: ListWrite, titles: SoftwareTitleKey[], target: string | null): Promise<boolean> => {
+      if (titles.length === 0) return false;
       try {
-        if (titles.length === 1) {
-          await writeDefaultList(action, titles[0]!, t);
-        } else if (titles.length > 1) {
-          if (!target) throw new Error(t('software.softwareInventory.chooseOrganizationToChange'));
-          await writeDefaultListBulk(action, titles, target, t);
-        } else {
-          return false;
-        }
+        if (!target) throw new Error(t('software.softwareInventory.chooseOrganizationToChange'));
+        if (titles.length === 1) await writeDefaultList(action, titles[0]!, target, t);
+        else await writeDefaultListBulk(action, titles, target, t);
       } catch (err) {
         toastUnlessToasted(err, failedText(action, t));
         return false;
@@ -273,7 +273,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         return;
       }
       if (seq !== resolveSeq.current || !capturedOrg) return;
-      setPending({ action, label, orgId: capturedOrg, resolution });
+      setPending({ action, label, orgId: capturedOrg, siteId: targets.query.siteId ?? null, resolution });
     },
     [t],
   );
@@ -292,7 +292,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       // #14794: Clear ends keep removing and cancels the queued automatic
       // uninstalls, so on a title that keeps removing (as its status line read
       // it) it asks first, once for the batch. Any other Clear runs at once.
-      if (action === 'clear' && titles.some((title) => clearEnds(orgId, title))) {
+      if (action === 'clear' && titles.some((title) => clearEnds(orgId, siteId, title))) {
         setPendingClear({ titles, orgId });
         return;
       }
@@ -333,7 +333,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         run: run('clear', clearLabel),
       },
     ];
-  }, [t, canWrite, scope, orgId, refresh, resolveMatching, writeTitles]);
+  }, [t, canWrite, scope, orgId, siteId, refresh, resolveMatching, writeTitles]);
 
   const pendingOrgName = useOrgStore((s) =>
     pending ? (s.organizations.find((o) => o.id === pending.orgId)?.name ?? null) : null,
@@ -404,7 +404,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     const clearEndsKeepRemoving =
       typeof resolution.keepRemovingCount === 'number'
         ? resolution.keepRemovingCount > 0
-        : resolution.eligibleIds.some((title) => clearEnds(pending.orgId, title));
+        : resolution.eligibleIds.some((title) => clearEnds(pending.orgId, pending.siteId, title));
     element = (
       <ConfirmDialog
         open

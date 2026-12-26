@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DeviceDrawer from "./DeviceDrawer";
 import {
   closeDrawerHash,
@@ -52,6 +52,8 @@ type SoftwareInventoryProps = {
     vendor?: string;
     mode?: string;
   }) => void;
+  /** The organization a site in the hash belongs to, once it is read; null for a site that cannot be read. */
+  onSiteRead?: (siteId: string, orgId: string | null) => void;
 };
 
 const titleLabel = (row: SoftwareTitleRow) => row.name;
@@ -64,12 +66,18 @@ const titleLabel = (row: SoftwareTitleRow) => row.name;
  */
 export default function SoftwareInventory({
   onSwitchToPolicies,
+  onSiteRead,
 }: SoftwareInventoryProps = {}) {
   const { t, i18n } = useTranslation("policies");
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site shows the chip's state and no rows.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
   const { canRead, siteId } = siteFromHash;
+  const siteScope = siteFromHash.scope;
+  useEffect(() => {
+    if (siteScope.status === "resolved" || siteScope.status === "mismatch") onSiteRead?.(siteScope.siteId, siteScope.site.orgId);
+    else if (siteScope.status === "forbidden" || siteScope.status === "notFound") onSiteRead?.(siteScope.siteId, null);
+  }, [onSiteRead, siteScope]);
   const orgScope = useOrgScope();
   const scope: "all" | "org" = orgScope.scope === "org" ? "org" : "all";
   const orgId = orgScope.scope === "org" ? orgScope.orgId : null;
