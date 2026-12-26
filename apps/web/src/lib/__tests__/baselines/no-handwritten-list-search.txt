@@ -53,5 +53,4 @@ components/settings/TdSynnexCatalogPanel.tsx
 components/settings/TdSynnexSftpPanel.tsx
 components/settings/TenantVariablesPage.tsx
 components/settings/UserList.tsx
-components/software/SoftwareInventory.tsx
 components/webhooks/WebhookList.tsx

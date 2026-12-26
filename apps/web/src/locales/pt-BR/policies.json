@@ -2575,7 +2575,6 @@
       "failedToApprove": "Falha ao aprovar",
       "failedToDeny": "Falha ao negar",
       "failedToClearStatus": "Falha ao limpar o status",
-      "searchSoftware": "Pesquisar software...",
       "uniqueSoftwareSummary": "{{total}} softwares exclusivos",
       "vendor": "Fornecedor",
       "devices": "Dispositivos",
@@ -2613,7 +2612,6 @@
       "clearKeepRemovingTitleMany": "Limpar o status de {{formatted}} aplicativos?",
       "clearKeepRemovingMessage": "\"Continuar removendo\" termina, e as desinstalações automáticas que nenhum dispositivo pegou ainda são canceladas. Um dispositivo que já está executando a desinstalação a conclui.",
       "chooseOrganizationToChange": "Escolha uma organização para alterar suas listas de software",
-      "filterByName": "Filtrar esta lista por nome do software...",
       "tableLabel": "Títulos de software",
       "bulk": {
         "codeNotFound": "não está no inventário desta organização",
@@ -3021,6 +3019,16 @@
       "deviceNotEligible": "O dispositivo não podia mais receber instalações quando chegou a vez dele, então nada foi enviado a ele.",
       "movedOrganization": "O dispositivo foi movido para outra organização, então nada foi enviado a ele.",
       "requesterInactive": "O usuário que criou a implantação não está mais ativo, então nada foi enviado ao dispositivo."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Pesquisar nomes de software",
+    "rowsLoading": "Indisponível até que a lista seja carregada.",
+    "refused": {
+      "notHere": "A lista de software não pode ser filtrada por isto",
+      "twice": "A lista aceita uma única condição no status da política",
+      "value": "O status da política aceita um ou mais status da lista"
     }
   },
   "policyRecord": {

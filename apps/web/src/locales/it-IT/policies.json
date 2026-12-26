@@ -2575,7 +2575,6 @@
       "failedToApprove": "Impossibile approvare",
       "failedToDeny": "Impossibile negare",
       "failedToClearStatus": "Impossibile cancellare lo stato",
-      "searchSoftware": "Cerca software...",
       "uniqueSoftwareSummary": "{{total}} software univoco",
       "vendor": "Fornitore",
       "devices": "Dispositivi",
@@ -2613,7 +2612,6 @@
       "clearKeepRemovingTitleMany": "Cancellare lo stato di {{formatted}} applicazioni?",
       "clearKeepRemovingMessage": "«Continua a rimuovere» termina e le disinstallazioni automatiche che nessun dispositivo ha ancora preso in carico vengono annullate. Un dispositivo che sta già eseguendo la disinstallazione la completa.",
       "chooseOrganizationToChange": "Scegli un’organizzazione per modificarne gli elenchi software",
-      "filterByName": "Filtra questo elenco per nome del software...",
       "tableLabel": "Titoli software",
       "bulk": {
         "codeNotFound": "non presente nell'inventario di questa organizzazione",
@@ -3021,6 +3019,16 @@
       "deviceNotEligible": "Il dispositivo non poteva più ricevere installazioni quando è arrivato il suo turno, quindi non gli è stato inviato nulla.",
       "movedOrganization": "Il dispositivo è stato spostato in un'altra organizzazione, quindi non gli è stato inviato nulla.",
       "requesterInactive": "L'utente che ha creato la distribuzione non è più attivo, quindi al dispositivo non è stato inviato nulla."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Cerca nomi di software",
+    "rowsLoading": "Non disponibile finché l’elenco non è caricato.",
+    "refused": {
+      "notHere": "L’elenco dei software non può essere filtrato in base a questo",
+      "twice": "L’elenco accetta una sola condizione sullo stato del criterio",
+      "value": "Lo stato del criterio accetta uno o più stati dell’elenco"
     }
   },
   "policyRecord": {

@@ -2575,7 +2575,6 @@
       "failedToApprove": "Impossible d’approuver",
       "failedToDeny": "Impossible de nier",
       "failedToClearStatus": "Impossible de valider le statut",
-      "searchSoftware": "Rechercher un logiciel...",
       "uniqueSoftwareSummary": "{{total}} logiciels uniques",
       "vendor": "Fournisseur",
       "devices": "Dispositifs",
@@ -2613,7 +2612,6 @@
       "clearKeepRemovingTitleMany": "Effacer le statut de {{formatted}} applications?",
       "clearKeepRemovingMessage": "« Continuer à retirer » prend fin, et les désinstallations automatiques qu'aucun appareil n'a encore prises en charge sont annulées. Un appareil qui exécute déjà la désinstallation la termine.",
       "chooseOrganizationToChange": "Choisissez une organisation pour modifier ses listes de logiciels",
-      "filterByName": "Filtrer cette liste par nom de logiciel...",
       "tableLabel": "Titres de logiciels",
       "bulk": {
         "codeNotFound": "absent de l'inventaire de cette organisation",
@@ -3021,6 +3019,16 @@
       "deviceNotEligible": "L’appareil ne pouvait plus recevoir d’installation quand son tour est venu : rien ne lui a été envoyé.",
       "movedOrganization": "L’appareil a été déplacé vers une autre organisation : rien ne lui a été envoyé.",
       "requesterInactive": "L’utilisateur qui a créé le déploiement n’est plus actif : rien n’a été envoyé à l’appareil."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Logiciels",
+    "search": "Rechercher des noms de logiciels",
+    "rowsLoading": "Non disponible tant que la liste n’est pas chargée.",
+    "refused": {
+      "notHere": "La liste des logiciels ne peut pas être filtrée par ceci",
+      "twice": "La liste accepte une seule condition sur le statut de la politique",
+      "value": "Le statut de la politique accepte un ou plusieurs statuts de la liste"
     }
   },
   "policyRecord": {

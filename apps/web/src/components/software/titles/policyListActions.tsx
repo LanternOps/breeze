@@ -19,11 +19,11 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
-import { useListSetChange } from '../../shared/list/useListSetChange';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY, wouldNotApplyMessage } from '../softwarePolicyCompetitors';
 import { noteDefaultListWrite, type DefaultListWriteNotes } from './defaultListNotes';
 import type { SoftwareTitleActionContext } from './registry';
 import { resolveSoftwareTitleTargets, type SoftwareTitleResolution } from './targets';
+import { useTitlesChange } from './useTitlesChange';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from './types';
 
 type ListWrite = 'approve' | 'deny' | 'clear';
@@ -224,15 +224,15 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   element: ReactNode;
 } {
   const { t } = useTranslation('policies');
-  const { scope, orgId, refresh } = ctx;
+  const { scope, orgId, siteId, refresh } = ctx;
   // Each of these writes asks for it (`/software-inventory/approve|deny|clear|bulk`).
   const canWrite = usePermissions().can('devices', 'write');
   const [pending, setPending] = useState<PendingMatching | null>(null);
   const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const resolveSeq = useRef(0);
-  // Another filter or search: what was chosen before it is dropped, asked or not.
-  useListSetChange(() => {
+  // Another filter, search or site: what was chosen before it is dropped, asked or not.
+  useTitlesChange(siteId, () => {
     resolveSeq.current += 1;
     setPending(null);
     setPendingClear(null);

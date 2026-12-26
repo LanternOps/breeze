@@ -1,8 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-vi.mock('./SoftwareInventory', () => ({ default: () => <div data-testid="inventory-tab" /> }));
+vi.mock('./SoftwareInventory', () => ({ 
+  default: (p: { onSwitchToPolicies(prefill: { name: string }): void }) => (
+    <div data-testid="inventory-tab">
+      <button type="button" onClick={() => p.onSwitchToPolicies({ name: 'Zoom' })}>create-policy</button>
+    </div>
+  ),
+}));
 vi.mock('./ComplianceDashboard', () => ({ default: () => <div data-testid="policies-tab" /> }));
 
 import SoftwarePage from './SoftwarePage';
@@ -20,5 +26,72 @@ describe('SoftwarePage tab from the hash', () => {
     window.history.replaceState(null, '', `/software${hash}`);
     render(<SoftwarePage />);
     expect(await screen.findByTestId(tab)).toBeInTheDocument();
+  });
+});
+
+describe('SoftwarePage keeps the inventory while another tab is open', () => {
+  const LIST = 'filters=abc&q=zoom&sort=name.asc&page=3';
+  const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const open = (at: string, props?: { defaultTab: 'policies' }) => {
+    window.history.replaceState(null, '', at);
+    render(<SoftwarePage {...props} />);
+  };
+
+  it('the search, filter, sort, page and site come back with the tab, and the other tab has a short link', async () => {
+    open(`/software#inventory&site=s1&${LIST}`);
+    tab('Policies');
+    expect(window.location.hash).toBe('#policies');
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&site=s1&${LIST}`);
+  });
+
+  it('an open application does not open again, and its device list is not kept', () => {
+    open(`/software#inventory&${LIST}&app=Edge&vendor=Maker&devices.q=pc`);
+    tab('Policies');
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it('a list opened without the tab in the address comes back on the tab, also where Policies is the default', () => {
+    open(`/software-inventory#${LIST}`);
+    tab('Policies');
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it('what the Policies tab keeps in the address is not taken over', () => {
+    open('/software-policies#policyStatus=all', { defaultTab: 'policies' });
+    tab('Inventory');
+    expect(window.location.hash).toBe('#inventory');
+    tab('Policies');
+    expect(window.location.hash).toBe('#policies');
+  });
+
+  it('the tab that is open already changes nothing', () => {
+    open(`/software#inventory&${LIST}`);
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it('a link to the other tab keeps it too, and a link to the inventory says what it shows', async () => {
+    open(`/software#inventory&${LIST}`);
+    act(() => { window.location.hash = '#policies'; });
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+    tab('Policies');
+    act(() => { window.location.hash = '#inventory&q=other'; });
+    expect(await screen.findByTestId('inventory-tab')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#inventory&q=other');
+  });
+
+  it('Create policy keeps it as well', async () => {
+    open(`/software#inventory&${LIST}`);
+    fireEvent.click(screen.getByText('create-policy'));
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#policies');
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
   });
 });

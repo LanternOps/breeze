@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { createSoftwareTitleSource } from './source';
-import { filterForPolicyStatuses } from './StatusFilter';
+import { filterForPolicyStatuses } from './titleFilterQuery';
 import { titleKeyFromRowId, titleRowId } from './types';
 import type { ListQueryState } from '../../shared/list/types';
 
