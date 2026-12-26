@@ -104,7 +104,6 @@ export function useFindingsList({ view, query, canRead }: FindingsListArgs): Fin
       }
     }
     // `view` names everything `query` holds.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, canRead, failed]);
 
   useEffect(() => {

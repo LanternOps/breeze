@@ -2436,11 +2436,11 @@
         "statuses": {
           "open": "Aç",
           "acknowledged": "Onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "status": {
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "deviceCount": "{{count}} cihazlar",
@@ -2471,7 +2471,7 @@
           "body": "Bu bulgu, temel sinyali temizlendiğinden çözüldü. Desen tekrarlanırsa yeni bir bulgu olarak yeniden ortaya çıkacaktır.",
           "reason": "Çözüm nedeni: {{reason}}"
         },
-        "dismissNotesHeading": "İşten çıkarılma notu",
+        "dismissNotesHeading": "Reddetme notu",
         "evidenceHeading": "Kanıt",
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
@@ -2493,7 +2493,7 @@
         "dismiss": {
           "notesLabel": "Bunu neden reddediyorsunuz? (gerekli)",
           "notesPlaceholder": "Bilinen hatalı pozitif, başka yerde takip edilen, kabul edilen risk…",
-          "confirm": "Bulmayı reddet"
+          "confirm": "Bulguyu reddet"
         },
         "actions": {
           "remediate": "{{count}} cihazlarda düzeltme yapın",
@@ -2501,7 +2501,7 @@
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
           "acknowledge": "Teşekkür ederim",
-          "dismiss": "Kapat",
+          "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
         "errors": {
@@ -3528,7 +3528,7 @@
       "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
       "notHere": "Bulgu listesi buna göre filtrelenemez",
-      "organization": "Sayfanın üst kısmında bir organizasyon seçili. Başka birine göre filtrelemek için orada tüm organizasyonları seçin"
+      "organization": "Sayfanın üst kısmında bir organizasyon seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin"
     },
     "dismiss": {
       "action": "Reddet",

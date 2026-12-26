@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { acquire } from '@/lib/fetchLimiter';
 import { i18n } from '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
-import { ActionError } from '@/lib/runAction';
+import { ActionError, mayHaveHappened } from '@/lib/runAction';
 import { patchFinding, type FleetFinding } from '@/services/fleetFindings';
 import { showToast } from '../shared/Toast';
 
@@ -33,8 +33,8 @@ export async function dismissFindings(findings: readonly FleetFinding[], note: s
         signedOut = true;
         return null;
       }
-      const answered = err instanceof ActionError && err.status !== 0;
-      return { failed: { finding, reason: answered ? err.message : t('common:fleetFindingFilters.dismiss.noAnswer') } };
+      const refused = err instanceof ActionError && !mayHaveHappened(err);
+      return { failed: { finding, reason: refused ? err.message : t('common:fleetFindingFilters.dismiss.noAnswer') } };
     } finally {
       release();
     }

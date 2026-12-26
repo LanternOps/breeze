@@ -438,6 +438,79 @@ describe('FindingsFeed failures', () => {
   });
 });
 
+describe('FindingsFeed when a request ends late or fails', () => {
+  const failure = (status: number) => new ActionError('The server says no', status, undefined, { error: 'The server says no' });
+  const openAndDismiss = async () => {
+    fireEvent.click(await screen.findByTestId(`finding-row-${FINDING_A}`));
+    fireEvent.click(await screen.findByTestId('finding-dismiss'));
+    fireEvent.change(screen.getByTestId('finding-dismiss-notes'), { target: { value: 'known' } });
+    fireEvent.click(screen.getByTestId('finding-dismiss-confirm'));
+  };
+
+  it('a refresh that the server refuses as invalid keeps the rows and offers no Retry', async () => {
+    render(<FindingsFeed />);
+    await screen.findByTestId(`finding-row-${FINDING_A}`);
+    listFindingsMock.mockRejectedValueOnce(failure(400));
+    fireEvent.click(screen.getByTestId('findings-refresh'));
+    expect(await screen.findByTestId('findings-refresh-failed')).toHaveTextContent('The server says no');
+    expect(screen.queryByTestId('findings-refresh-failed-retry')).toBeNull();
+    expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy();
+  });
+
+  it('the list hears of a dismissal whose drawer was closed before the answer', async () => {
+    const answer = deferred<FleetFinding>();
+    patchFindingMock.mockImplementationOnce(() => answer.promise);
+    render(<FindingsFeed />);
+    await openAndDismiss();
+    fireEvent.click(screen.getByTestId('finding-drawer-close'));
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+    listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
+    await act(async () => { answer.resolve(finding({ status: 'dismissed' })); });
+    await waitFor(() => expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull());
+  });
+
+  it.each(['refresh', 'load more'])('a %s from before a dismissal never brings the finding back', async (which) => {
+    listFindingsMock.mockResolvedValue({ findings: [finding()], total: 2 });
+    render(<FindingsFeed />);
+    await screen.findByTestId(`finding-row-${FINDING_A}`);
+    const old = deferred<{ findings: FleetFinding[]; total: number }>();
+    listFindingsMock.mockImplementationOnce(() => old.promise);
+    fireEvent.click(screen.getByTestId(which === 'refresh' ? 'findings-refresh' : 'findings-load-more'));
+    patchFindingMock.mockResolvedValue(finding({ status: 'dismissed' }));
+    listFindingsMock.mockResolvedValue({ findings: [finding({ id: FINDING_B })], total: 1 });
+    await openAndDismiss();
+    await screen.findByText('Showing 1 of 1');
+    await act(async () => { old.resolve({ findings: [finding(), finding({ id: 'old' })], total: 2 }); });
+    expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull();
+    expect(screen.queryByTestId('finding-row-old')).toBeNull();
+    expect(screen.getByTestId(`finding-row-${FINDING_B}`)).toBeTruthy();
+  });
+
+  it('a next page that fails keeps the rows, says so and can be asked for again', async () => {
+    listFindingsMock.mockResolvedValue({ findings: [finding()], total: 2 });
+    render(<FindingsFeed />);
+    fireEvent.click(await screen.findByTestId('findings-load-more').then((el) => {
+      listFindingsMock.mockRejectedValueOnce(failure(500));
+      return el;
+    }));
+    expect(await screen.findByTestId('findings-load-more-error')).toHaveTextContent('The server says no');
+    expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy();
+    listFindingsMock.mockResolvedValueOnce({ findings: [finding({ id: FINDING_B })], total: 2 });
+    fireEvent.click(screen.getByTestId('findings-load-more'));
+    await screen.findByText('Showing 2 of 2');
+    expect(screen.queryByTestId('findings-load-more-error')).toBeNull();
+  });
+
+  it('a next page that the person may no longer read takes the rows away', async () => {
+    listFindingsMock.mockResolvedValueOnce({ findings: [finding()], total: 2 }).mockRejectedValueOnce(failure(403));
+    render(<FindingsFeed />);
+    fireEvent.click(await screen.findByTestId('findings-load-more'));
+    await waitFor(() => expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull());
+    expect(screen.queryByTestId('findings-error-retry')).toBeNull();
+    expect(screen.getByTestId('findings-filter-bar')).toBeTruthy();
+  });
+});
+
 describe('FindingsFeed when the list changes under "load more"', () => {
   const ids = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => finding({ id: `f${from + i}`, title: `F${from + i}` }));
   const shownIds = () => screen.getAllByTestId(/^finding-row-/).map((el) => el.getAttribute('data-testid')!.slice('finding-row-'.length));

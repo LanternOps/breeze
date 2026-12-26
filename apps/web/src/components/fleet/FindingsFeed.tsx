@@ -126,8 +126,9 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
     (finding: FleetFinding) => isDismissable(finding) || { reason: t('fleetFindingFilters.dismiss.onlyActive') },
     [t],
   );
-  const loadedIds = useMemo(() => (findings ? new Set(findings.map(findingId)) : undefined), [findings]);
-  const selection = useListSelection<FleetFinding>({ getRowId: findingId, isSelectable, resetKey: view, presentIds: loadedIds });
+  // A ticked finding that left the list, or was closed while it stays in it, is unticked.
+  const dismissableIds = useMemo(() => (findings ? new Set(findings.filter(isDismissable).map(findingId)) : undefined), [findings]);
+  const selection = useListSelection<FleetFinding>({ getRowId: findingId, isSelectable, resetKey: view, presentIds: dismissableIds });
   // Only what is on screen, as it is now: never a row as it was when it was ticked.
   const ticked = selectable ? (findings ?? []).filter((f) => selection.isSelected(f.id)) : [];
 
@@ -150,6 +151,15 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   };
   const tickedRows = new Map(ticked.map((f) => [f.id, { row: f, facts: null }]));
 
+  // The button that opened the question goes with the ticks: focus stays in this part of the page.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (question || !answered.current) return;
+    answered.current = false;
+    if (!document.activeElement || document.activeElement === document.body) titleRef.current?.focus();
+  }, [question]);
+
   const dismissAsked = async (note: string) => {
     if (!question || dismissing) return;
     setDismissing(true);
@@ -159,6 +169,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
       applyChanges(outcome.dismissed, { reread: outcome.failed.length > 0 });
       showDismissOutcome(outcome, t);
     } finally {
+      answered.current = true;
       setDismissing(false);
       setQuestion(null);
     }
@@ -283,7 +294,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <h2 ref={titleRef} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold focus:outline-none">
             <Sparkles className="h-5 w-5 text-primary" />
             {t('longTail.fleet.FindingsFeed.title')}
           </h2>
@@ -311,13 +322,19 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
       <StateRegion label={t('longTail.fleet.FindingsFeed.title')} className={ticked.length > 0 ? 'pb-20 sm:pb-0' : undefined}>
         {findings !== null && list.error && (
           <div className="p-4 pb-0">
-            <ReadFailed
-              variant="warning"
-              message={t('stateParts.error.refreshFailed')}
-              onRetry={list.reload}
-              testId="findings-refresh-failed"
-              retryTestId="findings-refresh-failed-retry"
-            />
+            {list.error.retryable ? (
+              <ReadFailed
+                variant="warning"
+                message={t('stateParts.error.refreshFailed')}
+                onRetry={list.reload}
+                testId="findings-refresh-failed"
+                retryTestId="findings-refresh-failed-retry"
+              />
+            ) : (
+              <p role="alert" data-testid="findings-refresh-failed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning">
+                {t('stateParts.error.refreshFailed')} {list.error.message}
+              </p>
+            )}
           </div>
         )}
         {content}

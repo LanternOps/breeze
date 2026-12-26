@@ -181,6 +181,31 @@ describe('dismissing several findings', () => {
     expect(screen.getByTestId('findings-bulk-count')).toHaveTextContent('2 selected');
   });
 
+  it('does not say that one was not dismissed when the server broke off, and shows what became of it', async () => {
+    answers.f1 = () => {
+      server = server.map((f) => (f.id === 'f1' ? { ...f, status: 'dismissed' } : f));
+      return json({ error: 'Bad gateway' }, 502);
+    };
+    render(<FindingsFeed />);
+    await tick('f1');
+    ask();
+    confirm();
+    expect((await toast())[0]![0].detail).toBe('Finding 1 (Acme Corp): no answer came, so it is not known whether it was dismissed');
+    await waitFor(() => expect(screen.queryByTestId('finding-row-f1')).toBeNull());
+    expect(screen.queryByTestId('findings-bulk')).toBeNull();
+  });
+
+  it('keyboard focus stays on the page part after all were dismissed', async () => {
+    render(<FindingsFeed />);
+    await tick('f1', 'f2', 'f3');
+    screen.getByTestId('findings-bulk-action-dismiss').focus();
+    ask();
+    confirm();
+    await screen.findByTestId('findings-empty');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus();
+  });
+
   it('says it when none was dismissed', async () => {
     answers.f1 = () => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
     render(<FindingsFeed />);
@@ -303,6 +328,19 @@ describe('the ticks and the question belong to the list on screen', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-2', allOrgs: false } as never));
     await screen.findByTestId('finding-row-f1');
     expect(box('f1').checked).toBe(false);
+  });
+
+  it('a ticked finding that was closed in its drawer is no longer ticked, also when the list still shows it', async () => {
+    window.history.replaceState(null, '', link('status', ['open', 'dismissed'], 'in'));
+    render(<FindingsFeed />);
+    await tick('f1', 'f2');
+    fireEvent.click(screen.getByTestId('finding-row-f1'));
+    fireEvent.click(await screen.findByTestId('finding-dismiss'));
+    fireEvent.change(screen.getByTestId('finding-dismiss-notes'), { target: { value: 'known' } });
+    fireEvent.click(screen.getByTestId('finding-dismiss-confirm'));
+    await waitFor(() => expect(box('f1')).toBeDisabled());
+    await waitFor(() => expect(box('f1').checked).toBe(false));
+    expect(screen.getByTestId('findings-bulk-count')).toHaveTextContent('1 selected');
   });
 
   it('opening a finding ticks nothing, and a tick opens nothing', async () => {
