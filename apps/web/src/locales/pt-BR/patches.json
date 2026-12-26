@@ -269,7 +269,6 @@
   "patchList": {
     "title": "Patches",
     "summary": "{{shown}} de {{total}} patches",
-    "searchPlaceholder": "Pesquisar patches...",
     "loading": "Carregando patches...",
     "emptyTitle": "Ainda não há patches",
     "emptyDescription": "Os patches aparecem aqui depois que um dispositivo é verificado em busca de atualizações.",
@@ -302,18 +301,6 @@
       "approvedByRingHint": "As regras do anel aprovam este patch e a próxima execução agendada o instala. Ninguém precisa decidir.",
       "deferredUntil": "Adiado até {{date}}",
       "deferredUndated": "Adiado até alguém decidir"
-    },
-    "filters": {
-      "allSeverities": "Todas as severidades",
-      "allStatus": "Todos os status",
-      "moreFilters": "Mais filtros",
-      "lessFilters": "Menos filtros",
-      "allSources": "Todas as fontes",
-      "allOs": "Todos os SOs",
-      "severityLabel": "Gravidade",
-      "statusLabel": "Status de aprovação",
-      "sourceLabel": "Origem",
-      "osLabel": "Sistema operacional"
     },
     "actions": {
       "deploy": "Implantar",
@@ -392,6 +379,35 @@
       "deferredUntil_other": "{{count}} destes patches estão adiados, no máximo até {{date}}. A aprovação encerra o adiamento.",
       "deferredUndated_one": "{{count}} destes patches está adiado sem data de término. A aprovação encerra o adiamento.",
       "deferredUndated_other": "{{count}} destes patches estão adiados, pelo menos um deles sem data de término. A aprovação encerra o adiamento."
+    }
+  },
+  "patchFilters": {
+    "category": "Patch",
+    "search": "Pesquisar por nome, ID do pacote, KB ou CVE",
+    "fields": {
+      "severity": "Gravidade",
+      "status": "Status de aprovação",
+      "os": "Sistema operacional",
+      "source": "Origem"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Desconhecido"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Terceiros",
+      "custom": "Personalizada"
+    },
+    "held": "Retidos indefinidamente",
+    "refused": {
+      "field": "A lista de patches não tem este filtro",
+      "operator": "Esta comparação não está disponível para este filtro",
+      "value": "Este filtro não reconhece este valor"
     }
   },
   "patchesPage": {
@@ -494,8 +510,7 @@
       "dismiss": "Descartar os patches escolhidos"
     },
     "heldNotice": {
-      "message": "Mostrando apenas os patches pendentes que este anel retém indefinidamente: eles não têm data de lançamento, então o adiamento nunca termina. Aprove-os manualmente para liberá-los.",
-      "showAll": "Mostrar todos os patches"
+      "message": "Mostrando apenas os patches pendentes que este anel retém indefinidamente: eles não têm data de lançamento, então o adiamento nunca termina. Aprove-os manualmente para liberá-los."
     }
   },
   "patchJobsList": {
@@ -583,15 +598,6 @@
     "allRings": "Todos os anéis",
     "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
     "unknownRing": "Anel selecionado (nome não carregado)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Todos",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Terceiros"
-    }
   },
   "updateRingForm": {
     "discardChanges": {

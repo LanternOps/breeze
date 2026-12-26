@@ -269,7 +269,6 @@
   "patchList": {
     "title": "Parches",
     "summary": "{{shown}} de parches {{total}}",
-    "searchPlaceholder": "Buscar parches...",
     "loading": "Cargando parches...",
     "emptyTitle": "Aún no hay parches",
     "emptyDescription": "Los parches aparecen aquí cuando se analiza un dispositivo en busca de actualizaciones.",
@@ -302,18 +301,6 @@
       "approvedByRingHint": "Las reglas del anillo aprueban este parche y la próxima ejecución programada lo instala. Nadie tiene que decidir.",
       "deferredUntil": "Diferido hasta {{date}}",
       "deferredUndated": "Diferido hasta que alguien decida"
-    },
-    "filters": {
-      "allSeverities": "Todas las gravedades",
-      "allStatus": "Todo el estado",
-      "moreFilters": "Más filtros",
-      "lessFilters": "Menos filtros",
-      "allSources": "Todas las fuentes",
-      "allOs": "Todo OS",
-      "severityLabel": "Gravedad",
-      "statusLabel": "Estado de aprobación",
-      "sourceLabel": "Fuente",
-      "osLabel": "Sistema operativo"
     },
     "actions": {
       "deploy": "Desplegar",
@@ -392,6 +379,35 @@
       "deferredUntil_other": "{{count}} de estos parches están diferidos, a más tardar hasta {{date}}. Al aprobarlos termina el aplazamiento.",
       "deferredUndated_one": "{{count}} de estos parches está diferido sin fecha de fin. Al aprobarlo termina el aplazamiento.",
       "deferredUndated_other": "{{count}} de estos parches están diferidos, al menos uno sin fecha de fin. Al aprobarlos termina el aplazamiento."
+    }
+  },
+  "patchFilters": {
+    "category": "Parche",
+    "search": "Buscar por nombre, ID de paquete, KB o CVE",
+    "fields": {
+      "severity": "Gravedad",
+      "status": "Estado de aprobación",
+      "os": "Sistema operativo",
+      "source": "Fuente"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Desconocido"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "De terceros",
+      "custom": "Personalizada"
+    },
+    "held": "Retenidos indefinidamente",
+    "refused": {
+      "field": "La lista de parches no tiene este filtro",
+      "operator": "Esta comparación no está disponible para este filtro",
+      "value": "Este filtro no reconoce este valor"
     }
   },
   "patchesPage": {
@@ -494,8 +510,7 @@
       "dismiss": "Descartar los parches elegidos"
     },
     "heldNotice": {
-      "message": "Se muestran solo los parches pendientes que este anillo retiene indefinidamente: no tienen fecha de lanzamiento, por lo que el aplazamiento nunca termina. Apruébelos manualmente para liberarlos.",
-      "showAll": "Mostrar todos los parches"
+      "message": "Se muestran solo los parches pendientes que este anillo retiene indefinidamente: no tienen fecha de lanzamiento, por lo que el aplazamiento nunca termina. Apruébelos manualmente para liberarlos."
     }
   },
   "patchJobsList": {
@@ -583,15 +598,6 @@
     "allRings": "Todos los anillos",
     "ringOption": "{{name}} (Orden {{order}}, +{{days}}d)",
     "unknownRing": "Anillo seleccionado (nombre no cargado)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Todo",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Tercero"
-    }
   },
   "updateRingForm": {
     "discardChanges": {

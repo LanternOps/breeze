@@ -269,7 +269,6 @@
   "patchList": {
     "title": "Patches",
     "summary": "{{shown}} of {{total}} patches",
-    "searchPlaceholder": "Search patches...",
     "loading": "Loading patches...",
     "emptyTitle": "No patches yet",
     "emptyDescription": "Patches appear here once a device has been scanned for updates.",
@@ -302,18 +301,6 @@
       "approvedByRingHint": "The ring's own rules approve this patch, and the next scheduled run installs it. Nobody has to decide.",
       "deferredUntil": "Deferred until {{date}}",
       "deferredUndated": "Deferred until somebody decides"
-    },
-    "filters": {
-      "allSeverities": "All Severities",
-      "allStatus": "All Status",
-      "moreFilters": "More filters",
-      "lessFilters": "Less filters",
-      "allSources": "All Sources",
-      "allOs": "All OS",
-      "severityLabel": "Severity",
-      "statusLabel": "Approval status",
-      "sourceLabel": "Source",
-      "osLabel": "Operating system"
     },
     "actions": {
       "deploy": "Deploy",
@@ -392,6 +379,35 @@
       "deferredUntil_other": "{{count}} of these patches are deferred, until {{date}} at the latest. Approving them ends the deferral.",
       "deferredUndated_one": "{{count}} of these patches is deferred with no end date. Approving it ends the deferral.",
       "deferredUndated_other": "{{count}} of these patches are deferred, at least one of them with no end date. Approving them ends the deferral."
+    }
+  },
+  "patchFilters": {
+    "category": "Patch",
+    "search": "Search by name, package ID, KB or CVE",
+    "fields": {
+      "severity": "Severity",
+      "status": "Approval status",
+      "os": "Operating system",
+      "source": "Source"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Unknown"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Third-party",
+      "custom": "Custom"
+    },
+    "held": "Held indefinitely",
+    "refused": {
+      "field": "The patches list has no such filter",
+      "operator": "This comparison is not available for this filter",
+      "value": "This filter does not know this value"
     }
   },
   "patchesPage": {
@@ -494,8 +510,7 @@
       "dismiss": "Forget the chosen patches"
     },
     "heldNotice": {
-      "message": "Showing only the pending patches this ring holds indefinitely: they have no release date, so its deferral window never ends. Approve them manually to release them.",
-      "showAll": "Show all patches"
+      "message": "Showing only the pending patches this ring holds indefinitely: they have no release date, so its deferral window never ends. Approve them manually to release them."
     }
   },
   "patchJobsList": {
@@ -583,15 +598,6 @@
     "allRings": "All Rings",
     "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
     "unknownRing": "Selected ring (name not loaded)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "All",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Third-party"
-    }
   },
   "updateRingForm": {
     "discardChanges": {

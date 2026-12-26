@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -56,7 +56,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     });
   });
 
-  it('opens the counted patches from the count, and Show all patches ends the filter', async () => {
+  it('opens the counted patches from the count, and removing the chip ends the filter', async () => {
     render(<PatchesPage />);
     fireEvent.click(await heldLink());
 
@@ -64,7 +64,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     expect(window.location.hash).toBe(`#patches&held=${RING}`);
     await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200&held=indefinitely`));
 
-    fireEvent.click(screen.getByTestId('patches-held-clear'));
+    fireEvent.click(within(screen.getByTestId('patches-held-chip')).getByRole('button'));
     await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
     expect(screen.queryByTestId('patches-held-notice')).not.toBeInTheDocument();
     // The ring stays chosen, and stays in the address.
@@ -76,14 +76,16 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     const first = render(<PatchesPage />);
     await screen.findByRole('option', { name: /Pilot/ });
     fireEvent.change(screen.getByLabelText('Update Ring:'), { target: { value: OTHER } });
-    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'edge, beta' } });
-    expect(window.location.hash).toBe(`#patches&ring=${OTHER}&q=edge%2C%20beta`);
+    const box = await screen.findByTestId('patches-filter-bar-search');
+    fireEvent.change(box, { target: { value: 'edge, beta' } });
+    fireEvent.blur(box);
+    expect(window.location.hash).toBe(`#patches&ring=${OTHER}&patches.q=edge%2C%20beta`);
 
     first.unmount();
     fetchMock.mockClear();
     render(<PatchesPage />);
     await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${OTHER}/patches?limit=200`));
-    expect(await screen.findByRole('searchbox')).toHaveValue('edge, beta');
+    expect(await screen.findByTestId('patches-filter-bar-search')).toHaveValue('edge, beta');
     expect(screen.getByLabelText('Update Ring:')).toHaveValue(OTHER);
   });
 
@@ -125,7 +127,7 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) =>
       String(input).endsWith('/patches?limit=200') ? json({}, false) : answer(input, init));
-    fireEvent.click(screen.getByTestId('patches-held-clear'));
+    fireEvent.click(within(screen.getByTestId('patches-held-chip')).getByRole('button'));
     await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
     await waitFor(() => expect(screen.queryByText('Undated update')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: /try again|retry/i })).toBeInTheDocument();

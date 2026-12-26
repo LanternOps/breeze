@@ -22,7 +22,6 @@ import PatchJobDetail from './PatchJobDetail';
 import UpdateRingList, { type RingHeldCount, type UpdateRingItem } from './UpdateRingList';
 import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } from './UpdateRingForm';
 import RingSelector, { type UpdateRing } from './RingSelector';
-import SourceFilterChips from './SourceFilterChips';
 import type { LoadPatchDevices } from './PatchDevicesPopover';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -45,8 +44,8 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
-import { PATCHES_TABS, encodePatchListHash, orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
-import { writeHashKeys } from '../../lib/hashParams';
+import { orgAgnosticPatchesHash, parsePatchesHash, withOpenPatch, withPatchesTab, withRing, type PatchesTab } from './patchesHash';
+import { usePatchListLinks } from './usePatchListLinks';
 
 type TabKey = PatchesTab;
 
@@ -79,10 +78,11 @@ function setTabInHash(tab: TabKey, ringId: string | null) {
   if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
   // Likewise the patches tab's held filter.
   if (tab === 'patches' && getTabFromHash() === 'patches') return;
-  const url = new URL(window.location.href);
-  // The ring narrows two tabs, and goes with the user between them.
-  url.hash = tab === 'compliance' ? (ringId ? `ring=${ringId}` : '') : tab === 'patches' ? encodePatchListHash({ ringId }) : tab;
-  replaceUrl(url.toString());
+  writeHash(withPatchesTab(window.location.hash, tab, ringId));
+}
+
+function writeHash(hash: string) {
+  replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
 }
 
 // Resolve a hash-derived tab against the user's access. Rings are partner-scoped:
@@ -194,6 +194,9 @@ export default function PatchesPage() {
   const { enabled: vendorUpdatesEnabled } = useVendorUpdatesGate();
   useEffect(() => setMounted(true), []);
 
+  // Before every hook that reads the hash: what they read is the form the page keeps.
+  usePatchListLinks();
+
   // Start from the SSR-safe default; the hash (with the org-scope guard) is
   // applied post-mount by the sync effect below, avoiding an SSR hydration
   // mismatch (#2421).
@@ -250,8 +253,6 @@ export default function PatchesPage() {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [ringAccess, setActiveTab, vendorUpdatesEnabled]);
-  // The search text lives in the hash too (`&q=`).
-  const [search, setSearch] = useHashState<string>('', (hash) => parsePatchesHash(hash).search);
   const [selectedPatch, setSelectedPatch] = useState<Patch | null>(null);
   // Read-only details drawer (#9544): the patch id lives in the hash.
   const [detailsPatchId, setDetailsPatchId] = useHashState<string | null>(null, parsePatchIdFromHash);
@@ -262,22 +263,16 @@ export default function PatchesPage() {
   const writeRing = useCallback((ringId: string | null) => {
     setHeldRingId(null);
     setHashRingId(ringId);
-    const next = writeHashKeys(window.location.hash, { held: null, ring: ringId ? [ringId] : null }, PATCHES_TABS);
-    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+    writeHash(withRing(window.location.hash, ringId));
   }, [setHashRingId, setHeldRingId]);
   const clearHeldFilter = useCallback(() => writeRing(selectedRingId), [writeRing, selectedRingId]);
   const selectRing = (ringId: string | null) => {
     if (ringId !== selectedRingId) writeRing(ringId);
   };
-  const changeSearch = useCallback((text: string) => {
-    setSearch(text);
-    const next = writeHashKeys(window.location.hash, { q: text ? [text] : null }, PATCHES_TABS);
-    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
-  }, [setSearch]);
   const openPatchDetails = useCallback((patch: Patch) => {
     setDetailsPatchId(patch.id);
-    window.location.hash = encodePatchListHash({ patchId: patch.id, heldRingId, ringId: selectedRingId, search });
-  }, [heldRingId, selectedRingId, search, setDetailsPatchId]);
+    window.location.hash = withOpenPatch(window.location.hash, patch.id);
+  }, [setDetailsPatchId]);
   // The drawer is gated on the patches tab; drop the id when leaving it so a
   // return to the tab (tab switches replaceUrl without a hashchange) doesn't
   // resurrect a drawer the URL no longer names.
@@ -288,14 +283,13 @@ export default function PatchesPage() {
     if (prevTabRef.current === 'patches' && activeTab !== 'patches') {
       setDetailsPatchId(null);
       setHeldRingId(null);
-      setSearch('');
     }
     prevTabRef.current = activeTab;
-  }, [activeTab, setDetailsPatchId, setHeldRingId, setSearch]);
+  }, [activeTab, setDetailsPatchId, setHeldRingId]);
   const closePatchDetails = useCallback(() => {
     setDetailsPatchId(null);
-    window.location.hash = encodePatchListHash({ heldRingId, ringId: selectedRingId, search });
-  }, [heldRingId, selectedRingId, search, setDetailsPatchId]);
+    window.location.hash = withOpenPatch(window.location.hash, null);
+  }, [setDetailsPatchId]);
   // #10083: a header org switch re-renders this page in place. Keep the tab and
   // the compliance status filter (same meaning in every org); never the patch id
   // the drawer selected, which belongs to the org being left. Read at switch
@@ -332,10 +326,10 @@ export default function PatchesPage() {
   const [patchesLoading, setPatchesLoading] = useState(true);
   const [patchesFailure, setPatchesFailure] = useState<LoadError | null>(null);
   // The list whose patches are in `patches`: rows of another ring, or of all its
-  // patches in place of the held ones, never stay under a failure.
-  const patchesList = useRef<string | null>(null);
-  // Null while no count is known, so that a chip never shows a zero nobody sent.
-  const [sourceCounts, setSourceCounts] = useState<Record<string, number> | null>(null);
+  // patches in place of the held ones, never stay under a failure, nor pass for this one's.
+  const [patchesList, setPatchesList] = useState<string | null>(null);
+  const patchesListRef = useRef(patchesList);
+  patchesListRef.current = patchesList;
   // Set when the walk brought back fewer patches than the API reported, i.e.
   // the list on screen is incomplete and the user must be told (#3157). The
   // cause decides the advice: hitting the fetch cap genuinely can't be resolved
@@ -346,7 +340,6 @@ export default function PatchesPage() {
     useState<{ total: number; cause: 'cap' | 'shifted' } | null>(null);
   // Monotonic id for the in-flight catalog walk; see fetchPatches.
   const patchFetchGeneration = useRef(0);
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'microsoft' | 'apple' | 'linux' | 'third_party'>('all');
   const [scanLoading, setScanLoading] = useState(false);
   const [pendingScan, setPendingScan] = useState<{ deviceIds: string[]; orgNames: string[] } | null>(null);
 
@@ -460,6 +453,11 @@ export default function PatchesPage() {
     return { patchCount: held.patchCount, deviceCount: held.deviceCount };
   }, []);
 
+  // Ring-scoped patches use a dedicated endpoint with the same page shape
+  // and the same 200 cap, so the walk below is identical for both.
+  const patchesUrl = selectedRingId
+    ? `/update-rings/${selectedRingId}/patches?limit=${PATCH_FETCH_PAGE_LIMIT}${heldOnly ? '&held=indefinitely' : ''}`
+    : `/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`;
   const fetchPatches = useCallback(async () => {
     // Only the newest walk may write state. A walk is now up to
     // PATCH_FETCH_MAX_PAGES sequential requests, so switching rings (or hitting
@@ -468,11 +466,7 @@ export default function PatchesPage() {
     const generation = patchFetchGeneration.current + 1;
     patchFetchGeneration.current = generation;
     const isStale = () => patchFetchGeneration.current !== generation;
-    // Ring-scoped patches use a dedicated endpoint with the same page shape
-    // and the same 200 cap, so the walk below is identical for both.
-    const baseUrl = selectedRingId
-      ? `/update-rings/${selectedRingId}/patches?limit=${PATCH_FETCH_PAGE_LIMIT}${heldOnly ? '&held=indefinitely' : ''}`
-      : `/patches?limit=${PATCH_FETCH_PAGE_LIMIT}`;
+    const baseUrl = patchesUrl;
 
     try {
       setPatchesLoading(true);
@@ -493,7 +487,6 @@ export default function PatchesPage() {
       // follow-up that would let us drop the page walk entirely.
       const collected: Patch[] = [];
       const seenIds = new Set<string>();
-      let counts: Record<string, number> | null = null;
       let reportedTotal: number | null = null;
       let hitPageCap = false;
       let page = 1;
@@ -527,12 +520,6 @@ export default function PatchesPage() {
           seenIds.add(normalized.id);
           collected.push(normalized);
         }
-        // Counts are catalog-wide and identical on every page — keep the first
-        // page that supplies them.
-        if (counts === null && data && typeof data.counts === 'object' && data.counts !== null) {
-          counts = data.counts as Record<string, number>;
-        }
-
         const pagination = (data?.pagination ?? {}) as { total?: unknown; limit?: unknown };
         const total = Number(pagination.total);
         const pageLimit = Number(pagination.limit) || PATCH_FETCH_PAGE_LIMIT;
@@ -559,9 +546,8 @@ export default function PatchesPage() {
       // anomaly, and for rows dropped as duplicates.
       const shortOfTotal = reportedTotal !== null && collected.length < reportedTotal;
 
-      patchesList.current = baseUrl;
+      setPatchesList(baseUrl);
       setPatches(collected);
-      setSourceCounts(counts ?? {});
       setPatchesIncomplete(
         shortOfTotal && reportedTotal !== null
           ? { total: reportedTotal, cause: hitPageCap ? 'cap' : 'shifted' }
@@ -571,15 +557,15 @@ export default function PatchesPage() {
     } catch (err) {
       if (isStale()) return;
       const failure = loadErrorFromThrown(err);
-      if (failure?.kind === 'forbidden' || patchesList.current !== baseUrl) {
+      if (failure?.kind === 'forbidden' || patchesListRef.current !== baseUrl) {
+        setPatchesList(baseUrl);
         setPatches([]);
-        setSourceCounts(null);
         setPatchesIncomplete(null);
       }
       setPatchesFailure(failure);
       if (failure) setPatchesLoading(false); // null: the session ended, as above
     }
-  }, [selectedRingId, heldOnly]);
+  }, [patchesUrl]);
 
   useEffect(() => {
     fetchRings();
@@ -592,6 +578,12 @@ export default function PatchesPage() {
   // For work that ends after the ring can have changed: reads the list that is shown then.
   const fetchPatchesRef = useRef(fetchPatches);
   fetchPatchesRef.current = fetchPatches;
+
+  // A review is about a patch in the ring it was opened in.
+  useEffect(() => {
+    setModalOpen(false);
+    setSelectedPatch(null);
+  }, [patchesUrl]);
 
   // ---- Handlers ----
 
@@ -1173,11 +1165,6 @@ export default function PatchesPage() {
       {/* Patches tab */}
       {activeTab === 'patches' && (
         <>
-          <SourceFilterChips
-            counts={sourceCounts}
-            value={sourceFilter}
-            onChange={setSourceFilter}
-          />
           {partnerWideDenied && (
             <div
               data-testid="patches-partner-wide-notice"
@@ -1223,17 +1210,9 @@ export default function PatchesPage() {
           {heldOnly && (
             <div
               data-testid="patches-held-notice"
-              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
+              className="mt-4 rounded-md border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground"
             >
-              <span>{t('patchesPage.heldNotice.message')}</span>
-              <button
-                type="button"
-                onClick={clearHeldFilter}
-                data-testid="patches-held-clear"
-                className="ml-auto rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-              >
-                {t('patchesPage.heldNotice.showAll')}
-              </button>
+              {t('patchesPage.heldNotice.message')}
             </div>
           )}
           {/* An empty ring has no device reports of its own, so device-derived
@@ -1247,16 +1226,13 @@ export default function PatchesPage() {
             </div>
           )}
           <PatchList
-            patches={sourceFilter === 'all' ? patches : patches.filter((p) => p.source === sourceFilter)}
-            loading={patchesLoading}
+            patches={patches}
+            listKey={patchesUrl}
+            // For the moment before the read starts, the rows are still those of the list before.
+            loading={patchesLoading || patchesList !== patchesUrl}
             error={patchesFailure}
             onRetry={fetchPatches}
-            hostFilter={
-              sourceFilter !== 'all' ? { clear: () => setSourceFilter('all') }
-                // "Nothing is held" is not "no patches yet".
-                : heldOnly && patches.length === 0 ? { clear: clearHeldFilter }
-                  : undefined
-            }
+            hostFilter={heldOnly ? { label: t('patchFilters.held'), testId: 'patches-held-chip', clear: clearHeldFilter } : undefined}
             onScan={canScan ? () => void handleScan() : undefined}
             scanning={scanLoading}
             onReview={handleReview}
@@ -1267,8 +1243,6 @@ export default function PatchesPage() {
             onBulkDecline={handleBulkDecline}
             ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
             approvalDisabledReason={approvalDisabledReason}
-            search={search}
-            onSearchChange={changeSearch}
             loadPatchDevices={loadPatchDevices}
           />
         </>
