@@ -14,7 +14,7 @@ import { jsonResponse as json, makeTicketDetail, setViewport } from './ticketRec
 
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: () => {} }) }));
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me', name: 'Me', permissions: [{ resource: 'tickets', action: 'write' }] }, tokens: null, sessionGeneration: 1 };
+  const state = { user: { id: 'u-me', name: 'Me', permissions: [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] }, tokens: null, sessionGeneration: 1 };
   return {
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
@@ -26,6 +26,14 @@ vi.mock('./TicketChecklistCard', () => ({ default: () => null }));
 vi.mock('./TicketLinksCard', () => ({ default: () => null }));
 vi.mock('./TicketEndpointPanel', () => ({ default: () => null }));
 vi.mock('./useTicketEndpoint', () => ({ useTicketEndpoint: () => ({ state: { kind: 'loading' }, session: null, alerts: null }) }));
+// Only the confirm button of the dialog: the merge itself, and its answer.
+vi.mock('./MergeTicketDialog', () => ({
+  default: ({ source, onMerged }: { source: { id: string }; onMerged: (s: { id: string; internalNumber: string | null }) => void }) => (
+    <button data-testid="merge-now" onClick={() => {
+      void fetchWithAuth(`/tickets/${source.id}/merge`, { method: 'POST' }).then(() => onMerged({ id: 'tk-2', internalNumber: 'T-1002' }));
+    }} />
+  ),
+}));
 vi.mock('./InboundReviewQueue', () => ({ default: () => null }));
 vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
 vi.mock('../../lib/ticketConfigApi', async (importOriginal) => ({
@@ -46,6 +54,7 @@ const TICKETS = [
 ];
 const fetchMock = vi.mocked(fetchWithAuth);
 let refuse: Record<string, number> = {};
+let writes: Array<(r: Response) => Promise<void>> = [];
 const listUrls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/tickets?'));
 const detailReads = (id: string) => fetchMock.mock.calls.filter(([url]) => String(url) === `/tickets/${id}`).length;
 
@@ -72,11 +81,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   runLogoutHooks();
   refuse = {};
+  writes = [];
   setViewport(false);
   window.localStorage.clear();
   history.pushState({ index: 1, scrollX: 0, scrollY: 0 }, '', '/tickets');
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
+    if (init?.method === 'PATCH' || init?.method === 'DELETE' || url.endsWith('/merge')) {
+      return new Promise<Response>((resolve) => { writes.push((r) => act(async () => resolve(r))); });
+    }
     if (url === '/tickets/stats') return json({ data: { open: 3, unassigned: 3, mine: 0, breached: 0 } });
     if (url.startsWith('/tickets?')) return json({ data: TICKETS });
     if (url === '/ticket-categories' || url === '/users') return json({ data: [] });
@@ -233,6 +246,36 @@ describe('Back over the tabs', () => {
     shows('conversation');
   });
 
+  it('Esc after Details and then j goes to the board at once', async () => {
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await subject('Printer');
+    fireEvent.click(detailsTab());
+    press('j');
+    await subject('VPN');
+    press('Escape');
+    await waitFor(() => expect(address()).toBe('/tickets'));
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+
+  it('a reload on Details still knows the way to the board', async () => {
+    window.location.hash = '#sort=due';
+    const { unmount } = render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await subject('Printer');
+    fireEvent.click(detailsTab());
+    unmount();
+    render(<TicketsPage />);
+    await subject('Printer');
+    shows('details');
+    press('Escape');
+    await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+    expect(window.location.hash).toBe('#sort=due');
+    history.forward();
+    await subject('Printer');
+    shows('conversation');
+  });
+
   it('a ticket opened by a link goes back to the queue in place, and keeps no tab', async () => {
     window.location.hash = '#T-1001&tab=details&sort=due';
     render(<TicketsPage />);
@@ -337,5 +380,58 @@ describe('one first-level heading', () => {
     expect(await screen.findByTestId('ticket-workbench-forbidden')).toHaveTextContent('Access denied');
     expect(within(screen.getByTestId('tickets-focus')).getByTestId('ticket-focus-back')).toBeInTheDocument();
     expect(headings()).toEqual(['Ticket']);
+  });
+});
+
+describe('an answer for a ticket that is no longer open', () => {
+  const openRow = async (id: string, text: string) => { fireEvent.click(await screen.findByTestId(`ticket-row-${id}`)); await subject(text); };
+
+  it('a change saved for A leaves B open when B is not in the list', async () => {
+    // B was opened by its number, so only the page's hold keeps it on screen.
+    const other = makeTicketDetail({ id: 'tk-8', internalNumber: 'T-1008', subject: 'Scanner' });
+    const usual = fetchMock.getMockImplementation()!;
+    let lookups = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/tickets/tk-8') return json({ data: other });
+      if (url.startsWith('/tickets?') && url.includes('T-1008')) { lookups += 1; return json({ data: [other] }); }
+      return usual(input, init);
+    });
+    render(<TicketsPage />);
+    await openRow('tk-1', 'Printer');
+    fireEvent.change(screen.getByTestId('ticket-workbench-priority'), { target: { value: 'urgent' } });
+    go('#T-1008');
+    await subject('Scanner');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    fireEvent.change(await screen.findByTestId('ticket-workbench-resolve-note'), { target: { value: 'Half a note' } });
+    const before = lookups;
+    await writes[0]!(json({ data: {} }));
+    expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveValue('Half a note');
+    expect(lookups).toBe(before);
+  });
+
+  it.each([
+    ['deleted', async () => {
+      fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+      fireEvent.click(await screen.findByTestId('ticket-delete-button'));
+      fireEvent.click(await screen.findByTestId('ticket-delete-confirm'));
+    }],
+    ['merged', async () => {
+      fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+      fireEvent.click(await screen.findByTestId('ticket-merge-open'));
+      fireEvent.click(await screen.findByTestId('merge-now'));
+    }],
+  ])('A %s after the board and B were opened: B stays', async (_what, act_) => {
+    render(<TicketsPage />);
+    await openRow('tk-1', 'Printer');
+    await act_();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    history.back();
+    await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+    await openRow(UUID, 'Laptop');
+    await writes[0]!(json({ success: true }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Laptop');
+    expect(address()).toBe('/tickets#T-1003');
   });
 });

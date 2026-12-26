@@ -249,7 +249,7 @@ describe('a header change that the server refuses', () => {
     expect(onTicketPatched).toHaveBeenCalledWith('tk-a', expect.objectContaining({ priority: 'urgent' }));
   });
 
-  it('a pending reason sent for one ticket does not close the form open on the next', async () => {
+  it('a resolution sent for one ticket does not close the form open on the next', async () => {
     let answer!: (r: Response) => void;
     api((url, init) => {
       if (reads(url, init)) return json({ data: makeTicket({ id: url.split('/')[2]!, subject: url }) });
@@ -265,6 +265,24 @@ describe('a header change that the server refuses', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-resolve-note'), { target: { value: 'Note for B' } });
     await act(async () => answer(json({ success: true })));
     expect(screen.getByTestId('ticket-workbench-resolve-note')).toHaveValue('Note for B');
+  });
+
+  it('a pending reason sent for one ticket does not close the form open on the next', async () => {
+    let answer!: (r: Response) => void;
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: makeTicket({ id: url.split('/')[2]!, subject: url }) });
+      return init?.method === 'POST' && url.endsWith('/status') ? new Promise<Response>((r) => { answer = r; }) : undefined;
+    });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-a" assignees={USERS} />);
+    fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-pending-reason'), { target: { value: 'Reason for A' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-pending-submit'));
+    rerender(<TicketWorkbench ticketId="tk-b" assignees={USERS} />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('/tickets/tk-b'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    fireEvent.change(screen.getByTestId('ticket-workbench-pending-reason'), { target: { value: 'Reason for B' } });
+    await act(async () => answer(json({ success: true })));
+    expect(screen.getByTestId('ticket-workbench-pending-reason')).toHaveValue('Reason for B');
   });
 });
 
@@ -331,5 +349,48 @@ describe('answers out of order', () => {
     await waitFor(() => expect(select).toHaveValue('urgent'));
     await act(async () => slow!(json({ data: makeTicket({ priority: 'normal' }) })));
     expect(select).toHaveValue('urgent');
+  });
+
+  /** Every read of a ticket waits here, in the order asked. */
+  const heldReads = () => {
+    const waiting: Array<{ id: string; answer: (r: Response) => Promise<void> }> = [];
+    const hold = (url: string) => new Promise<Response>((resolve) => {
+      waiting.push({ id: url.split('/')[2]!, answer: (r) => act(async () => resolve(r)) });
+    });
+    return { waiting, hold };
+  };
+
+  it('back on a ticket while its change is still being saved: it is shown, also when the reload after the change fails', async () => {
+    let saved!: (r: Response) => void;
+    const { waiting, hold } = heldReads();
+    api((url, init) => {
+      if (reads(url, init)) return hold(url);
+      return init?.method === 'PATCH' ? new Promise<Response>((r) => { saved = r; }) : undefined;
+    });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-a" assignees={[]} />);
+    await waiting[0]!.answer(json({ data: makeTicket({ id: 'tk-a' }) }));
+    fireEvent.change(screen.getByTestId('ticket-workbench-priority'), { target: { value: 'urgent' } });
+    rerender(<TicketWorkbench ticketId="tk-b" assignees={[]} />);
+    rerender(<TicketWorkbench ticketId="tk-a" assignees={[]} />);
+    expect(screen.queryByTestId('ticket-workbench-subject')).toBeNull();
+    await act(async () => saved(json({ data: {} })));
+    expect(waiting.map((w) => w.id)).toEqual(['tk-a', 'tk-b', 'tk-a', 'tk-a']);
+    await waiting[3]!.answer(json({ error: 'busy' }, 503));
+    await waiting[2]!.answer(json({ data: makeTicket({ id: 'tk-a', subject: 'A again' }) }));
+    expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('A again');
+  });
+
+  it('a read asked for earlier never brings back a ticket that was refused since', async () => {
+    const { waiting, hold } = heldReads();
+    api((url, init) => (reads(url, init) ? hold(url) : undefined));
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" refreshToken={0} />);
+    await waiting[0]!.answer(json({ data: makeTicket() }));
+    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={1} />);
+    rerender(<TicketWorkbench ticketId="tk-1" refreshToken={2} />);
+    await waiting[2]!.answer(json({ error: 'Forbidden' }, 403));
+    expect(await screen.findByTestId('ticket-workbench-forbidden')).toBeInTheDocument();
+    await waiting[1]!.answer(json({ data: makeTicket() }));
+    expect(screen.getByTestId('ticket-workbench-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-workbench-subject')).toBeNull();
   });
 });

@@ -215,14 +215,22 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   //
   // Every answer is checked against what is current when it lands: one asked
   // for another ticket is dropped (it must never paint over the ticket now on
-  // screen), and so is one asked for before a newer local change
-  // (`mutationEpochRef`, bumped by afterMutation) or before the read whose
-  // answer is on screen.
-  const currentTicketIdRef = useRef(ticketId);
+  // screen), and so is one asked for before the read whose answer is on
+  // screen. One asked for before a newer local change (`mutationEpochRef`,
+  // bumped by afterMutation) is dropped too, unless no ticket is on screen yet:
+  // there is no newer value to protect then, and the reload that follows the
+  // change can fail in silence, which would leave the skeleton up for good.
+  //
+  // null once this view is gone, so that an answer that arrives later moves nothing.
+  const currentTicketIdRef = useRef<string | null>(ticketId);
   currentTicketIdRef.current = ticketId;
+  useEffect(() => {
+    currentTicketIdRef.current = ticketId;
+    return () => { currentTicketIdRef.current = null; };
+  }, [ticketId]);
   const mutationEpochRef = useRef(0);
   const askedRef = useRef(0);
-  const shownRef = useRef(0);
+  const answeredRef = useRef(0);
   const hasTicketRef = useRef(false);
   hasTicketRef.current = ticket !== null;
   const load = useCallback(async (opts?: { background?: boolean; keepIfUnchanged?: boolean }) => {
@@ -230,7 +238,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const requestedId = ticketId;
     const epoch = mutationEpochRef.current;
     const asked = ++askedRef.current;
-    const stale = () => currentTicketIdRef.current !== requestedId || mutationEpochRef.current !== epoch || asked < shownRef.current;
+    const stale = () => currentTicketIdRef.current !== requestedId || asked < answeredRef.current
+      || (hasTicketRef.current && mutationEpochRef.current !== epoch);
     if (!background) {
       setLoading(true);
       setFailure(null);
@@ -241,13 +250,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       const next = ((await res.json()) as { data?: TicketDetail } | null)?.data;
       if (stale()) return;
       if (!next) throw { kind: 'error', retryable: true } satisfies LoadError;
-      shownRef.current = asked;
+      answeredRef.current = asked;
       setTicket((prev) => (opts?.keepIfUnchanged && prev && prev.id === next.id && sameTicket(prev, next) ? prev : next));
       setRefreshFailed(false);
     } catch (e) {
       if (background || stale()) return; // swallow — the mutation already succeeded
       const why = loadErrorFromThrown(e);
       if (!why) return; // the session ended: the sign-in redirect answers it
+      answeredRef.current = asked;
       const refused = why.kind === 'forbidden' || why.kind === 'notFound';
       // The ticket on screen, and what is being written in it, outlive a read that got no answer about it.
       if (hasTicketRef.current && !refused) setRefreshFailed(true);
@@ -578,7 +588,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         successMessage: t('ticketWorkbench.delete.deleted'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      if (currentTicketIdRef.current !== ticketId) { onChanged?.(); return; } // the next ticket is open: it stays
+      if (currentTicketIdRef.current !== ticketId) { onChanged?.(); return; } // another ticket, or the board, is open: it stays
       setDeleteOpen(false);
       formOpenWhenLeavingRef.current = false; // the ticket is gone, there is no status to save
       onDeleted?.(ticketId);
@@ -594,10 +604,11 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // The dialog already toasted "Merged into T-…". The queue host moves its
   // focus to the survivor; standalone, go to the survivor's page.
   const handleMerged = useCallback((survivor: { id: string; internalNumber: string | null }) => {
+    if (currentTicketIdRef.current !== ticketId) { onChanged?.(); return; } // another ticket, or the board, is open: it stays
     setMergeOpen(false);
     if (onMerged) onMerged(survivor.id, survivor.internalNumber);
     else void navigateTo(`/tickets/${survivor.id}`);
-  }, [onMerged]);
+  }, [ticketId, onChanged, onMerged]);
 
   // The queue row carries the counts too: closing several tickets asks by them.
   const onChecklistCounts = useCallback((counts: { done: number; total: number; known: boolean }) => {

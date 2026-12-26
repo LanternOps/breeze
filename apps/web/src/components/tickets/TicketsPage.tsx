@@ -433,7 +433,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     const seen = seenTickets.current.get(id);
     if (seen) seenTickets.current.set(id, { ...seen, ...patch });
     setHeldTicket((prev) => {
-      const base = prev?.id === id ? prev : ticketsRef.current.find((t) => t.id === id);
+      if (prev && prev.id !== id) return prev; // a late answer for a ticket left since: the hold is the open one's
+      const base = prev ?? ticketsRef.current.find((t) => t.id === id);
       return base ? { ...base, ...patch } : prev;
     });
     // Resolving (or closing) offers the next ticket; it never opens it.
