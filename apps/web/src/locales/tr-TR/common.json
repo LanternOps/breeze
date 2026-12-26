@@ -2085,6 +2085,7 @@
           "notOwnEntry": "Yalnızca kendi zaman girişlerinizi düzenleyebilirsiniz.",
           "entryBilled": "Bu giriş faturalandırıldığı için silinemez. Önce faturayı iptal et.",
           "entryBilledEdit": "Bu giriş faturalandırıldı. Artık yalnızca açıklaması değiştirilebilir.",
+          "entryDrawnByBlock": "Bu giriş, ön ödemeli bir saat bloğundan düşüldü. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil."
@@ -2138,6 +2139,7 @@
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
         "editEntry": "Girişi düzenle: {{entry}}",
+        "linkMissing": "Bu bağlantının girişi bu haftada yok. Taşınmış veya silinmiş olabilir.",
         "times": {
           "start": "Başlangıç",
           "end": "Bitiş",

@@ -2085,6 +2085,7 @@
           "notOwnEntry": "You can only edit your own time entries.",
           "entryBilled": "This entry has been invoiced and can't be deleted. Void the invoice first.",
           "entryBilledEdit": "This entry has been invoiced. Only its description can still be changed.",
+          "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
           "entryNotFound": "This entry no longer exists."
@@ -2138,6 +2139,7 @@
         "nonBillable": "non-billable",
         "running": "running",
         "editEntry": "Edit entry {{entry}}",
+        "linkMissing": "The entry of this link is not in this week. It may have been moved or deleted.",
         "times": {
           "start": "Start",
           "end": "End",

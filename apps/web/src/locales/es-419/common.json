@@ -2085,6 +2085,7 @@
           "notOwnEntry": "Sólo puede editar sus propias entradas de tiempo.",
           "entryBilled": "Esta entrada ya se facturó y no se puede eliminar. Anula la factura primero.",
           "entryBilledEdit": "Esta entrada ya fue facturada. Solo se puede cambiar su descripción.",
+          "entryDrawnByBlock": "Esta entrada se descontó de un bloque de horas prepagadas. Solo se puede cambiar su descripción.",
           "notOwnEntryDelete": "Solo puedes eliminar tus propias entradas de tiempo.",
           "entryDeleteLost": "La entrada cambió mientras se eliminaba. Recarga e inténtalo de nuevo.",
           "entryNotFound": "Esta entrada ya no existe."
@@ -2101,7 +2102,7 @@
           "bulkApproved": "{{count}} aprobado",
           "bulkUnapproved": "{{count}} no aprobado",
           "entryUpdated": "Entrada actualizada",
-          "entryMoved": "Entrada actualizada. Ahora está en {{day}}, en la semana del {{week}}.",
+          "entryMoved": "Entrada actualizada. Ahora figura en el día {{day}}, en la semana del {{week}}.",
           "entryDeleted": "Entrada eliminada"
         },
         "skipped": {
@@ -2138,6 +2139,7 @@
         "nonBillable": "no facturable",
         "running": "en ejecución",
         "editEntry": "Editar entrada {{entry}}",
+        "linkMissing": "La entrada de este enlace no está en esta semana. Es posible que se haya movido o eliminado.",
         "times": {
           "start": "Inicio",
           "end": "Fin",

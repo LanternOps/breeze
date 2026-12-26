@@ -15,8 +15,8 @@ import { PageHeader } from '../shared/PageHeader';
 import TicketQuickTimeEntry, { type LoggedTime } from '../tickets/TicketQuickTimeEntry';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
-import EntryTimesFields, { openTimesEdit, type TimesEdit } from './EntryTimesFields';
-import { planTimes, refusedField } from './entryTimes';
+import EntryTimesFields, { openTimesEdit, planOf, type TimesEdit } from './EntryTimesFields';
+import { refusedField } from './entryTimes';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -189,6 +189,7 @@ const FRIENDLY: Record<string, string> = {
   APPROVED_IMMUTABLE: 'friendly.approvedImmutable',
   NOT_OWN_ENTRY: 'friendly.notOwnEntry',
   ENTRY_BILLED: 'friendly.entryBilledEdit',
+  ENTRY_DRAWN_BY_BLOCK: 'friendly.entryDrawnByBlock',
   INVALID_RANGE: 'times.endNotAfterStart',
 };
 
@@ -566,6 +567,7 @@ export default function TimesheetPage() {
   }, [selected, week, tech, loadSheet]);
 
   // Inline edit
+  const editSession = useRef(0);
   const startEdit = useCallback((entry: TsEntry) => {
     // Its box goes while it is edited; a tick nobody sees must not be approved.
     setSelected((prev) => new Set([...prev].filter((id) => id !== entry.id)));
@@ -577,9 +579,11 @@ export default function TimesheetPage() {
       hourlyRate: entry.hourlyRate ?? '',
     });
     setTimesEdit(canEditTimes(entry) ? openTimesEdit(entry.id, entry) : null);
+    editSession.current += 1;
   }, [canEditTimes]);
 
-  // The entry whose form is on screen NOW, read when a save settles.
+  // The entry whose form is on screen NOW, and which opening of it: read when a
+  // save settles.
   const editingRef = useRef<string | null>(null);
   editingRef.current = editingId;
 
@@ -587,9 +591,11 @@ export default function TimesheetPage() {
   const [saving, setSaving] = useState(false);
   const saveEdit = useCallback(async (entry: TsEntry) => {
     if (savingEdit.current) return;
-    const times = canEditTimes(entry) && timesEdit?.entryId === entry.id ? planTimes(timesEdit.from, timesEdit.draft) : null;
+    // Offered when the form was opened. If the entry was approved or invoiced
+    // since, the server says so; new times are never dropped in silence.
+    const times = timesEdit?.entryId === entry.id ? planOf(timesEdit) : null;
     if (times?.problem) {
-      setTimesEdit((cur) => cur && { ...cur, judged: true });
+      setTimesEdit((cur) => cur && { ...cur, judged: { start: true, end: true } });
       const { field, reason } = times.problem;
       const dayFilled = field === 'start' ? timesEdit?.draft.startDay : timesEdit?.draft.endDay;
       document.getElementById(`timesheet-edit-${field}-${reason === 'missing' && dayFilled ? 'time' : 'day'}-${entry.id}`)?.focus();
@@ -597,6 +603,7 @@ export default function TimesheetPage() {
     }
     const newTimes = times?.changed ?? {};
     const timesSent = Object.keys(newTimes).length > 0;
+    const session = editSession.current;
     savingEdit.current = true;
     setSaving(true);
     const outcome = watchOutcome();
@@ -604,7 +611,7 @@ export default function TimesheetPage() {
     // field is present at all, not just when it changed — send only the
     // description. The locked inputs are disabled in the form for the same reason.
     const body = entry.billingStatus === 'billed'
-      ? { description: editForm.description || null }
+      ? { description: editForm.description || null, ...newTimes }
       : {
           description: editForm.description || null,
           ...(editForm.workTypeId !== (entry.workTypeId ?? null) ? { workTypeId: editForm.workTypeId } : {}),
@@ -616,24 +623,24 @@ export default function TimesheetPage() {
     // say it. A 404 closes the form, and a 401 and a trust denial have their own way.
     const saidInForm = (status: number, answer: unknown) =>
       timesSent && status >= 400 && status < 500 && status !== 401 && status !== 404
-      && !isTrustDenial(answer) && onPage.current && editingRef.current === entry.id;
+      && !isTrustDenial(answer) && onPage.current && editingRef.current === entry.id && editSession.current === session;
     let refusedInForm = false;
     try {
-      await runAction({
+      const saved = await runAction({
         request: () => fetchWithAuth(`/time-entries/${entry.id}`, {
           method: 'PATCH',
           body: JSON.stringify(body),
         }),
         errorFallback: t('longTail.time.TimesheetPage.errors.saveEntryFailed'),
-        successMessage: (saved: { data?: { startedAt?: string } }) => {
-          const day = timesheetDayOf(saved.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt);
+        successMessage: (answer: { data?: Partial<TsEntry> }) => {
+          const day = timesheetDayOf(answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt);
           const entryWeek = timesheetWeekOf(day);
           return newTimes.startedAt && entryWeek !== viewRef.current.week
             ? t('longTail.time.TimesheetPage.toasts.entryMoved', { day: dayLabel(day), week: weekName(entryWeek) })
             : t('longTail.time.TimesheetPage.toasts.entryUpdated');
         },
         friendly,
-        parseSuccess: (data) => requireApiAnswer(data) as { data?: { startedAt?: string } },
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: Partial<TsEntry> },
         suppressErrorToast: (status, code, answer) => {
           if (outcome.suppressErrorToast(status, code, answer)) return true;
           refusedInForm = saidInForm(status, answer);
@@ -641,9 +648,23 @@ export default function TimesheetPage() {
         },
       });
       setEditingId((cur) => (cur === entry.id ? null : cur));
-      void loadSheet(week, tech, true);
+      if (timesSent) {
+        // Until the sheet is read again, Edit must open with what was saved.
+        const now = { startedAt: saved.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt, endedAt: saved.data?.endedAt ?? newTimes.endedAt ?? entry.endedAt };
+        setSheet((cur) => cur && { ...cur, days: cur.days.map((d) => ({ ...d, entries: d.entries.map((e) => (e.id === entry.id ? { ...e, ...now } : e)) })) });
+      }
+      // The person may have gone to the entry's new week meanwhile.
+      const shown = viewRef.current;
+      const newWeek = newTimes.startedAt ? timesheetWeekOf(timesheetDayOf(newTimes.startedAt)) : week;
+      void loadSheet(shown.week === newWeek ? newWeek : week, tech, true);
     } catch (err) {
-      if (outcome.saidNotKnown()) { void loadSheet(week, tech, true); return; }
+      if (outcome.saidNotKnown()) {
+        setTimesEdit((cur) => (cur?.entryId === entry.id
+          ? { ...cur, resend: [...new Set([...cur.resend, ...(Object.keys(newTimes) as Array<keyof typeof newTimes>)])] }
+          : cur));
+        void loadSheet(week, tech, true);
+        return;
+      }
       if (refusedInForm && err instanceof ActionError) {
         const refusal = { field: refusedField(err.code), message: err.message };
         setTimesEdit((cur) => (cur?.entryId === entry.id ? { ...cur, refusal } : cur));
@@ -860,6 +881,12 @@ export default function TimesheetPage() {
         </div>
       )}
 
+      {sheet && linkedEntry && focusedLink.current !== linkedEntry && !sheet.days.some((d) => d.entries.some((e) => e.id === linkedEntry)) && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="timesheet-link-missing">
+          {t('longTail.time.TimesheetPage.linkMissing')}
+        </p>
+      )}
+
       {/* Days */}
       {sheet && (
         <div className="flex flex-col gap-3">
@@ -913,6 +940,8 @@ export default function TimesheetPage() {
                       {editingId === entry.id ? (
                         // Inline edit form
                         <div className="flex flex-1 flex-wrap items-center gap-2">
+                          {/* Off while saving: the answer closes the form, and with it anything typed since. */}
+                          <fieldset disabled={saving} className="contents">
                           <input
                             type="text"
                             value={editForm.description}
@@ -924,13 +953,8 @@ export default function TimesheetPage() {
                           <p className="mt-1 w-full text-xs text-muted-foreground" data-testid="time-entry-note-invoice-cue">
                             {t('longTail.time.TimesheetPage.noteInvoiceCue')}
                           </p>
-                          {timesEdit?.entryId === entry.id && canEditTimes(entry) && (
-                            <EntryTimesFields
-                              edit={timesEdit}
-                              plan={planTimes(timesEdit.from, timesEdit.draft)}
-                              onChange={(change) => setTimesEdit((cur) => cur && { ...cur, draft: { ...cur.draft, ...change }, judged: false, refusal: null })}
-                              onLeave={() => setTimesEdit((cur) => cur && { ...cur, judged: true })}
-                            />
+                          {timesEdit?.entryId === entry.id && (
+                            <EntryTimesFields edit={timesEdit} onEdit={(change) => setTimesEdit((cur) => cur && change(cur))} />
                           )}
                           <div className="w-full sm:w-40">
                             <WorkTypeSelect
@@ -963,8 +987,11 @@ export default function TimesheetPage() {
                             className="w-24 rounded-md border bg-background px-2 py-1 text-sm"
                             data-testid={`timesheet-edit-rate-${entry.id}`}
                           />
+                          </fieldset>
+                          {/* No blur on press: a message that appears then would move the buttons from under the pointer. */}
                           <button
                             type="button"
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => void saveEdit(entry)}
                             disabled={saving}
                             data-testid={`timesheet-edit-save-${entry.id}`}
@@ -974,6 +1001,7 @@ export default function TimesheetPage() {
                           </button>
                           <button
                             type="button"
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => setEditingId(null)}
                             data-testid={`timesheet-edit-cancel-${entry.id}`}
                             className="rounded-md border px-2.5 py-1.5 text-xs hover:bg-muted"

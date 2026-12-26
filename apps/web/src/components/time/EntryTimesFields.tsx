@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { formatMinutes } from '../../lib/timeFormat';
-import { timesDraftOf, type EntryTimes, type TimesDraft, type TimesPlan } from './entryTimes';
+import { planTimes, timesDraftOf, type EntryTimes, type TimesDraft, type TimesPlan } from './entryTimes';
 
 /** The start and end of one entry while they are being corrected. */
 export interface TimesEdit {
@@ -10,15 +10,19 @@ export interface TimesEdit {
   /** The times the entry had when the form was opened. */
   from: EntryTimes;
   draft: TimesDraft;
-  /** A problem is said once a field is left or Save is pressed, not while typing. */
-  judged: boolean;
+  /** A problem is said once its side is left or Save is pressed, not while typing. */
+  judged: { start: boolean; end: boolean };
+  /** Times that were sent without an answer: sent again with the next Save. */
+  resend: Array<keyof EntryTimes>;
   /** The server's refusal, until something is changed. `field` null: about the entry as a whole. */
   refusal: { field: 'start' | 'end' | null; message: string } | null;
 }
 
 export function openTimesEdit(entryId: string, from: EntryTimes): TimesEdit {
-  return { entryId, from, draft: timesDraftOf(from), judged: false, refusal: null };
+  return { entryId, from, draft: timesDraftOf(from), judged: { start: false, end: false }, resend: [], refusal: null };
 }
+
+export const planOf = (edit: TimesEdit): TimesPlan => planTimes(edit.from, edit.draft, new Date(), edit.resend);
 
 const inputClass = 'rounded-md border bg-background px-2 py-1 text-sm';
 
@@ -26,17 +30,23 @@ function Problem({ id, children }: { id: string; children: string }) {
   return <p id={id} role="alert" className="text-xs text-destructive-ink" data-testid={id}>{children}</p>;
 }
 
-export default function EntryTimesFields({ edit, plan, onChange, onLeave }: {
+export default function EntryTimesFields({ edit, onEdit }: {
   edit: TimesEdit;
-  plan: TimesPlan;
-  onChange: (change: Partial<TimesDraft>) => void;
-  onLeave: () => void;
+  onEdit: (change: (cur: TimesEdit) => TimesEdit) => void;
 }) {
   const { t } = useTranslation('common');
   const id = (part: string) => `timesheet-edit-${part}-${edit.entryId}`;
   const { draft, refusal } = edit;
+  const plan = planOf(edit);
+  const type = (which: 'start' | 'end', change: Partial<TimesDraft>) => onEdit((cur) => ({
+    ...cur,
+    draft: { ...cur.draft, ...change },
+    // What is wrong with the end depends on the start, not the other way round.
+    judged: { start: which === 'start' ? false : cur.judged.start, end: false },
+    refusal: null,
+  }));
 
-  const words = plan.problem && edit.judged
+  const words = plan.problem && edit.judged[plan.problem.field]
     ? plan.problem.reason === 'missing' ? t('longTail.time.TimesheetPage.times.missing')
       : plan.problem.reason === 'endNotAfterStart' ? t('longTail.time.TimesheetPage.times.endNotAfterStart')
       : t(/* i18n-dynamic */ `errors:${plan.problem.reason}`)
@@ -51,7 +61,7 @@ export default function EntryTimesFields({ edit, plan, onChange, onLeave }: {
     const start = which === 'start';
     const wrong = shown?.field === which;
     const common = {
-      onBlur: onLeave,
+      onBlur: () => onEdit((cur) => ({ ...cur, judged: { ...cur.judged, [which]: true } })),
       'aria-invalid': wrong ? true : undefined,
       'aria-describedby': wrong ? id(`${which}-problem`) : id('zone'),
       className: inputClass,
@@ -64,7 +74,7 @@ export default function EntryTimesFields({ edit, plan, onChange, onLeave }: {
             {...common}
             type="date"
             value={start ? draft.startDay : draft.endDay}
-            onChange={(e) => onChange(start ? { startDay: e.target.value } : { endDay: e.target.value })}
+            onChange={(e) => type(which, start ? { startDay: e.target.value } : { endDay: e.target.value })}
             aria-label={start ? t('longTail.time.TimesheetPage.times.startDay') : t('longTail.time.TimesheetPage.times.endDay')}
             id={id(`${which}-day`)}
             data-testid={id(`${which}-day`)}
@@ -73,7 +83,7 @@ export default function EntryTimesFields({ edit, plan, onChange, onLeave }: {
             {...common}
             type="time"
             value={start ? draft.startClock : draft.endClock}
-            onChange={(e) => onChange(start ? { startClock: e.target.value } : { endClock: e.target.value })}
+            onChange={(e) => type(which, start ? { startClock: e.target.value } : { endClock: e.target.value })}
             aria-label={start ? t('longTail.time.TimesheetPage.times.startTime') : t('longTail.time.TimesheetPage.times.endTime')}
             id={id(`${which}-time`)}
             data-testid={id(`${which}-time`)}

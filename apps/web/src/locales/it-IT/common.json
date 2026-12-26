@@ -2085,6 +2085,7 @@
           "notOwnEntry": "Puoi modificare solo i tuoi orari.",
           "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Annulla prima la fattura.",
           "entryBilledEdit": "Questa voce è stata fatturata. Si può ancora modificare solo la descrizione.",
+          "entryDrawnByBlock": "Questa voce è stata scalata da un blocco di ore prepagate. Si può ancora modificare solo la descrizione.",
           "notOwnEntryDelete": "Puoi eliminare solo le tue voci di tempo.",
           "entryDeleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
           "entryNotFound": "Questa voce non esiste più."
@@ -2138,6 +2139,7 @@
         "nonBillable": "non fatturabile",
         "running": "in esecuzione",
         "editEntry": "Modifica voce {{entry}}",
+        "linkMissing": "La voce di questo link non è in questa settimana. Potrebbe essere stata spostata o eliminata.",
         "times": {
           "start": "Inizio",
           "end": "Fine",

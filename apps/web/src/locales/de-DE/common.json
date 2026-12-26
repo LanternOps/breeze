@@ -2085,6 +2085,7 @@
           "notOwnEntry": "Sie können nur Ihre eigenen Zeiteinträge bearbeiten.",
           "entryBilled": "Dieser Eintrag wurde bereits abgerechnet und kann nicht gelöscht werden. Stornieren Sie zuerst die Rechnung.",
           "entryBilledEdit": "Dieser Eintrag wurde in Rechnung gestellt. Nur seine Beschreibung kann noch geändert werden.",
+          "entryDrawnByBlock": "Dieser Eintrag wurde von einem Kontingent vorausbezahlter Stunden abgezogen. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
           "entryNotFound": "Dieser Eintrag existiert nicht mehr."
@@ -2138,6 +2139,7 @@
         "nonBillable": "Nicht abrechenbar",
         "running": "läuft",
         "editEntry": "Eintrag {{entry}} bearbeiten",
+        "linkMissing": "Der Eintrag dieses Links steht nicht in dieser Woche. Möglicherweise wurde er verschoben oder gelöscht.",
         "times": {
           "start": "Beginn",
           "end": "Ende",

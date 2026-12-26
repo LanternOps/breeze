@@ -17,7 +17,7 @@ export interface TimesPlan {
   /** Whole minutes as the server counts them; null while there is no length. */
   minutes: number | null;
   problem: TimesProblem | null;
-  /** Only what the person changed. Empty while there is a problem. */
+  /** Only what the person changed, and what has to be sent again. Empty while there is a problem. */
   changed: Partial<EntryTimes>;
 }
 
@@ -40,8 +40,12 @@ function instantOf(day: string, clock: string, original: string): Date | null {
   return Number.isNaN(instant.getTime()) ? null : instant;
 }
 
-/** What a draft means for an entry that stood at `from`, judged by the server's own rules. */
-export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new Date()): TimesPlan {
+/**
+ * What a draft means for an entry that stood at `from`, judged by the server's
+ * own rules. `resend`: fields sent before without an answer. What the server
+ * holds for them is not known, so they are sent even when put back to `from`.
+ */
+export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new Date(), resend: ReadonlyArray<keyof EntryTimes> = []): TimesPlan {
   const start = instantOf(draft.startDay, draft.startClock, from.startedAt);
   const end = instantOf(draft.endDay, draft.endClock, from.endedAt);
   if (!start || !end) {
@@ -66,8 +70,8 @@ export function planTimes(from: EntryTimes, draft: TimesDraft, now: Date = new D
     start, end, problem,
     minutes: length > 0 ? Math.floor(length / MINUTE) : null,
     changed: problem ? {} : {
-      ...(startChanged ? { startedAt: start.toISOString() } : {}),
-      ...(endChanged ? { endedAt: end.toISOString() } : {}),
+      ...(startChanged || resend.includes('startedAt') ? { startedAt: start.toISOString() } : {}),
+      ...(endChanged || resend.includes('endedAt') ? { endedAt: end.toISOString() } : {}),
     },
   };
 }

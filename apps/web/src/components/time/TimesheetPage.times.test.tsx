@@ -90,6 +90,12 @@ describe('which entries offer start and end', () => {
     await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
   });
 
+  it('also when a link names the person themselves', async () => {
+    window.location.hash = '#week=2026-06-08&tech=u-me';
+    await open();
+    expect(field('start-day')).toBeInTheDocument();
+  });
+
   it('not one of somebody else', async () => {
     window.location.hash = '#week=2026-06-08&tech=u-1';
     await open();
@@ -167,10 +173,42 @@ describe('refusals', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('moving both days: nothing is said about the end before the person gets to it', async () => {
+    await open();
+    type('start-day', '2026-06-10');
+    fireEvent.blur(field('start-day'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(field('end-day'));
+    expect(field('end-problem')).toHaveTextContent('The end must be after the start.');
+  });
+
+  it('pressing Save or Cancel does not leave the field first, which would move the buttons', async () => {
+    await open();
+    expect(fireEvent.mouseDown(field('save'))).toBe(false);
+    expect(fireEvent.mouseDown(field('cancel'))).toBe(false);
+  });
+
+  it('an entry that was invoiced while its form was open: the times are not dropped in silence', async () => {
+    await open();
+    type('end-time', '10:31');
+    entries = [{ ...base, billingStatus: 'billed' }];
+    answer = () => res({ error: 'x', code: 'ENTRY_BILLED' }, 409);
+    const before = reads();
+    act(() => { window.dispatchEvent(new CustomEvent('breeze:timer-changed')); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await waitFor(() => expect(field('rate')).toBeDisabled());
+    expect(field('end-time')).toHaveValue('10:31');
+    save();
+    expect(await screen.findByTestId('timesheet-edit-times-problem-te-1')).toHaveTextContent('has been invoiced');
+    expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:31:00.000Z' }]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ error: 'startedAt cannot be in the future', code: 'TIME_ENTRY_START_IN_FUTURE' }, 'start-problem', 'The start cannot be in the future.'],
     [{ error: 'endedAt must be after startedAt', code: 'INVALID_RANGE' }, 'end-problem', 'The end must be after the start.'],
     [{ error: 'x', code: 'ENTRY_BILLED' }, 'times-problem', 'This entry has been invoiced. Only its description can still be changed.'],
+    [{ error: 'x', code: 'ENTRY_DRAWN_BY_BLOCK' }, 'times-problem', 'This entry was taken from a block of prepaid hours. Only its description can still be changed.'],
   ])('of the server stand in the same place, and what was typed stays (%o)', async (body, place, words) => {
     answer = () => res(body, 400);
     await open();
@@ -195,6 +233,40 @@ describe('refusals', () => {
     fireEvent.click(field('cancel'));
     await act(async () => { settle(res({ error: 'x', code: 'INVALID_RANGE' }, 400)); });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The end must be after the start.' }));
+  });
+
+  it('a refusal of an earlier press does not land in a form that was opened anew', async () => {
+    let settle!: (r: Response) => void;
+    answer = () => new Promise((r) => { settle = r; });
+    await open();
+    type('end-time', '10:31');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    // Nothing can be typed that the answer would throw away.
+    expect(field('end-time')).toBeDisabled();
+    expect(field('description')).toBeDisabled();
+    fireEvent.click(field('cancel'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    await act(async () => { settle(res({ error: 'x', code: 'INVALID_RANGE' }, 400)); });
+    expect(screen.queryByTestId('timesheet-edit-end-problem-te-1')).toBeNull();
+    expect(field('end-time')).toBeEnabled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('no answer: a time that was sent is sent again, also when it is put back', async () => {
+    answer = (body) => {
+      entries = entries.map((e) => (e.id === 'te-1' ? { ...e, ...body } as Entry : e));
+      throw new TypeError('Failed to fetch');
+    };
+    await open();
+    type('end-time', '10:31');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    await waitFor(() => expect(field('save')).toBeEnabled());
+    type('end-time', '17:30');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]).toEqual({ description: 'patching', endedAt: base.endedAt });
   });
 
   it('a refusal while no time was changed is said as before', async () => {
@@ -223,6 +295,39 @@ describe('after the save', () => {
     await waitFor(() => expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull());
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated. It is now under Wed, Jun 3, in the week of June 1, 2026.' });
     expect(window.location.hash).toBe('#week=2026-06-08');
+  });
+
+  it('the person is on the entry\'s new week when the answer comes: that week is read again', async () => {
+    let settle!: () => void;
+    answer = (body) => new Promise((r) => {
+      settle = () => {
+        entries = entries.map((e) => (e.id === 'te-1' ? { ...e, ...body } as Entry : e));
+        r(res({ data: entries[0] }));
+      };
+    });
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    await screen.findByTestId('timesheet-day-2026-06-03');
+    await act(async () => { settle(); });
+    expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated' });
+  });
+
+  it('Edit pressed before the sheet is read again opens with the saved times', async () => {
+    await open();
+    type('end-time', '10:31');
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return answer(JSON.parse(init.body as string));
+      if (url.startsWith('/time-entries/timesheet')) return res({}, 503);
+      return res({ data: {} });
+    });
+    save();
+    fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+    expect(field('end-time')).toHaveValue('10:31');
   });
 
   it('ticks on other rows stay; the changed row is not ticked', async () => {
@@ -268,5 +373,22 @@ describe('a link to one entry', () => {
     fireEvent.click(screen.getByTestId('timesheet-next-week'));
     fireEvent.click(await screen.findByTestId('timesheet-prev-week'));
     expect(await screen.findByTestId('timesheet-entry-te-1')).not.toHaveAttribute('data-linked');
+  });
+
+  it('says so when the entry is not in that week', async () => {
+    window.location.hash = '#week=2026-06-08&entry=te-gone';
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-link-missing')).toHaveTextContent('The entry of this link is not in this week.');
+    expect(screen.getByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+  });
+
+  it('says nothing when the entry was there and the person moved it', async () => {
+    window.location.hash = '#week=2026-06-08&entry=te-1';
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull());
+    expect(screen.queryByTestId('timesheet-link-missing')).toBeNull();
   });
 });
