@@ -492,7 +492,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   }, [linkedJobMissing, linkedJob, fetchJobs]);
 
   const forbidden = loadError?.kind === 'forbidden';
-  const { actions, question } = useBackupJobActions({
+  const { actions, question } = useBackupJobActions<BackupJob>({
     rows: forbidden ? [] : jobs,
     isShown: matchesBackupJob,
     onBulkStopped: () => setBulkStops((n) => n + 1),

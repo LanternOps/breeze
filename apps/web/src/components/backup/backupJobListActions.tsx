@@ -9,7 +9,8 @@ import { formatNumber } from '../../lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkResultMessage } from '../shared/list/bulkResultToast';
-import type { ListToolbarApi, ObjectAction } from '../shared/list/types';
+import type { ListToolbarApi } from '../shared/list/ObjectList';
+import type { ObjectAction } from '../shared/list/types';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
