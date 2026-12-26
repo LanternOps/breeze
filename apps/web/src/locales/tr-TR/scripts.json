@@ -1090,7 +1090,7 @@
     "builtIn": "Yerleşik komut dosyaları",
     "unknownOrganization": "Bilinmeyen organizasyon",
     "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
-    "orNever": "{{condition}} veya hiç",
+    "orNever": "{{condition}} veya hiçbir zaman",
     "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
     "notHere": "Komut dosyası listesi buna göre filtrelenemez"
   },
