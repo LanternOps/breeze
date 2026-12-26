@@ -72,11 +72,18 @@ export function eitherPlatform(a: PlatformLimit, b: PlatformLimit): PlatformLimi
   return a === null || b === null ? null : inOrder([...a, ...b]);
 }
 
-/** Must satisfy both: the narrower wins. */
-export function bothPlatforms(a: PlatformLimit, b: PlatformLimit): PlatformLimit {
-  if (a === null) return b;
-  if (b === null) return a;
-  return inOrder(a.filter((p) => b.includes(p)));
+/**
+ * Must satisfy all: the platforms every limit names. Limits that name desktop
+ * platforms but share none contradict each other, which sets no limit. They are
+ * compared together, not in pairs, so that a later limit cannot undo that.
+ */
+export function everyPlatform(limits: PlatformLimit[]): PlatformLimit {
+  const stated = limits.filter((l) => l !== null);
+  if (stated.length === 0) return null;
+  const desktop = stated.filter((l) => l.length > 0);
+  const shared = PLATFORM_ORDER.filter((p) => desktop.every((l) => l.includes(p)));
+  if (shared.length === 0) return null;
+  return desktop.length < stated.length ? [] : shared;
 }
 
 /** What a node says about the platform, when it is a plain "running on" list. */
@@ -88,10 +95,10 @@ function nodePlatforms(node: JsonObject): PlatformLimit {
   return matches.map((m) => osPlatforms(m.criteria)).reduce(eitherPlatform);
 }
 
-/** The platforms an `AND` configuration requires. */
-export function configurationPlatforms(configuration: JsonObject): PlatformLimit {
-  if (configuration.operator !== 'AND' || configuration.negate === true) return null;
-  return asObjects(configuration.nodes).map(nodePlatforms).reduce(bothPlatforms, null);
+/** The limit each node of an `AND` configuration sets; all of them apply. */
+export function configurationPlatforms(configuration: JsonObject): PlatformLimit[] {
+  if (configuration.operator !== 'AND' || configuration.negate === true) return [];
+  return asObjects(configuration.nodes).map(nodePlatforms);
 }
 
 /** The platform named by the vulnerable CPE's own target_sw field. */

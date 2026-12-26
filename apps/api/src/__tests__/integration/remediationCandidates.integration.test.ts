@@ -123,7 +123,7 @@ async function seedRanges(
   sw: { name: string; vendor: string | null },
   ranges: Array<Partial<Record<
     'versionStartIncluding' | 'versionStartExcluding' | 'versionEndIncluding' | 'versionEndExcluding', string
-  >>>,
+  >> & { platforms?: string[] }>,
 ): Promise<string> {
   const lookupName = sw.name.toLowerCase();
   const lookupVendor = sw.vendor?.toLowerCase() ?? null;
@@ -408,6 +408,13 @@ describe('remediation candidates: installed product', () => {
         [{ versionEndIncluding: '129.0' }, { versionStartIncluding: '130.0', versionEndExcluding: '130.5' }],
         ['129.0', '129.5', '130.0', '130.5'],
       )).toEqual(['129.5', '130.5']);
+    });
+
+    runDb('ignores a range that applies to mobile platforms only (#15185)', async () => {
+      expect(await versionsLeft(
+        [{ versionEndExcluding: '130.0' }, { versionEndExcluding: '140.0', platforms: [] }],
+        ['129.0', '131.0'],
+      )).toEqual(['131.0']);
     });
 
     runDb('leaves no candidate when every version is still vulnerable', async () => {

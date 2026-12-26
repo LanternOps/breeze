@@ -264,6 +264,21 @@ describe('platform conditions (#15185)', () => {
       .toEqual([['windows']]);
   });
 
+  const zoomFor = (target: string) => app(`cpe:2.3:a:zoom:zoom:*:*:*:*:*:${target}:*:*`);
+
+  it.each([
+    ['target_sw and the condition', and(zoomFor('macos'), on('o:microsoft:windows'))],
+    ['two conditions', and(app(), on('o:apple:macos'), on('o:microsoft:windows'))],
+    ['two of three conditions', and(app(), on('o:apple:macos'), on('o:microsoft:windows'), on('o:microsoft:windows'))],
+    ['two conditions, with target_sw naming one of them', and(zoomFor('windows'), on('o:apple:macos'), on('o:microsoft:windows'))],
+  ])('sets no limit when %s name different desktop platforms', (_label, configuration) => {
+    expect(platformsOf(configuration)).toEqual([undefined]);
+  });
+
+  it('keeps a mobile-only limit next to a desktop one', () => {
+    expect(platformsOf(and(zoomFor('android'), on('o:microsoft:windows')))).toEqual([[]]);
+  });
+
   it('joins the platforms of configurations that repeat one match', () => {
     expect(platformsOf(and(app(), on('o:google:android')), and(app(), on('o:microsoft:windows'))))
       .toEqual([['windows']]);

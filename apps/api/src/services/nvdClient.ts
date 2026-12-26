@@ -1,8 +1,8 @@
 import { assertSomeValidCveIds, isValidCveId, warnMalformedCveIds } from './cveId';
 import {
-  bothPlatforms,
   configurationPlatforms,
   eitherPlatform,
+  everyPlatform,
   targetSoftwarePlatforms,
   type AgentPlatform,
   type PlatformLimit,
@@ -80,16 +80,16 @@ function selectedMetric(cve: JsonObject): JsonObject | null {
   return asObject(metric);
 }
 
-/** Every node of every configuration, with the platforms its configuration requires. */
-function flattenNodes(configurations: unknown): Array<{ node: JsonObject; platforms: PlatformLimit }> {
-  const nodes: Array<{ node: JsonObject; platforms: PlatformLimit }> = [];
+/** Every node of every configuration, with the platform limits its configuration sets. */
+function flattenNodes(configurations: unknown): Array<{ node: JsonObject; limits: PlatformLimit[] }> {
+  const nodes: Array<{ node: JsonObject; limits: PlatformLimit[] }> = [];
   for (const entry of asArray(configurations)) {
     const configuration = asObject(entry);
     if (!configuration) continue;
-    const platforms = configurationPlatforms(configuration);
+    const limits = configurationPlatforms(configuration);
     for (const node of asArray(configuration.nodes)) {
       const parsedNode = asObject(node);
-      if (parsedNode) nodes.push({ node: parsedNode, platforms });
+      if (parsedNode) nodes.push({ node: parsedNode, limits });
     }
   }
   return nodes;
@@ -158,7 +158,7 @@ export function parseNvd(doc: unknown): NvdParseResult {
     const cpeMatches: Parameters<typeof mergeMatches>[0] = [];
     const nodes = flattenNodes(cve.configurations);
 
-    for (const { node, platforms } of nodes) {
+    for (const { node, limits } of nodes) {
       for (const cpeMatch of asArray(node.cpeMatch)) {
         const match = asObject(cpeMatch);
         const criteria = asString(match?.criteria);
@@ -189,7 +189,7 @@ export function parseNvd(doc: unknown): NvdParseResult {
         cpeMatches.push({
           cpePrefix: cpePrefix(criteria),
           range,
-          platforms: bothPlatforms(platforms, targetSoftwarePlatforms(criteria)),
+          platforms: everyPlatform([...limits, targetSoftwarePlatforms(criteria)]),
         });
       }
     }
