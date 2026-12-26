@@ -1,0 +1,272 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+// Correcting the start and end of a time entry on the timesheet.
+let canWriteTime = true;
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (_r: string, action: string) => (action === 'write' ? canWriteTime : true) }),
+}));
+const fetchWithAuth = vi.fn();
+vi.mock('../../stores/auth', () => {
+  const state = { user: { id: 'u-me' }, tokens: null };
+  return {
+    fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+    registerOrgIdProvider: vi.fn(),
+    useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }),
+  };
+});
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
+
+import TimesheetPage from './TimesheetPage';
+
+const base = {
+  id: 'te-1', startedAt: '2026-06-08T09:00:41.250Z', endedAt: '2026-06-08T17:30:12.900Z', durationMinutes: 509, description: 'patching',
+  isBillable: true, hourlyRate: '100.00', currencyCode: 'EUR', isApproved: false, ticketId: null, ticketNumber: null, ticketSubject: null,
+  userName: 'Me', billingStatus: 'not_billed',
+};
+type Entry = Omit<typeof base, 'endedAt'> & { endedAt: string | null };
+let entries: Entry[];
+let answer: (body: Record<string, unknown>) => Promise<Response> | Response;
+const res = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
+
+const sheetFor = (weekStart: string) => {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(Date.parse(`${weekStart}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10);
+    return { date, totalMinutes: 0, billableMinutes: 0, entries: entries.filter((e) => new Date(e.startedAt).toISOString().slice(0, 10) === date) };
+  });
+  return { weekStart, days, totals: { totalMinutes: 0, billableMinutes: 0, billableAmounts: [] } };
+};
+const patches = () => fetchWithAuth.mock.calls.filter(([, i]) => i?.method === 'PATCH').map(([, i]) => JSON.parse(i.body));
+const reads = () => fetchWithAuth.mock.calls.filter(([u]) => (u as string).startsWith('/time-entries/timesheet')).length;
+const field = (name: string, id = 'te-1') => screen.getByTestId(`timesheet-edit-${name}-${id}`);
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+const save = () => fireEvent.click(field('save'));
+const open = async (id = 'te-1') => {
+  render(<TimesheetPage />);
+  fireEvent.click(await screen.findByTestId(`timesheet-edit-${id}`));
+};
+
+const zoneBefore = process.env.TZ;
+beforeEach(() => {
+  canWriteTime = true;
+  entries = [base, { ...base, id: 'te-2', startedAt: '2026-06-09T09:00:00.000Z', endedAt: '2026-06-09T10:00:00.000Z' }];
+  answer = (body) => {
+    entries = entries.map((e) => (e.id === 'te-1' ? { ...e, ...body } as Entry : e));
+    return res({ data: entries[0] });
+  };
+  window.location.hash = '#week=2026-06-08';
+  showToast.mockReset();
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') return answer(JSON.parse(init.body as string));
+    if (url === '/billing-profiles/work-types') return res({ workTypes: [] });
+    if (url.startsWith('/time-entries/timesheet')) return res({ data: sheetFor(new URLSearchParams(url.split('?')[1]).get('weekStart')!) });
+    if (url.startsWith('/users')) return res({ data: [{ id: 'u-1', name: 'Other', email: 'o@x' }] });
+    return res({ data: {} });
+  });
+});
+afterEach(() => { if (zoneBefore === undefined) delete process.env.TZ; else process.env.TZ = zoneBefore; });
+
+describe('which entries offer start and end', () => {
+  it('the person\'s own finished entry, with its day and time', async () => {
+    await open();
+    expect(field('start-day')).toHaveValue('2026-06-08');
+    expect(field('start-time')).toHaveValue('09:00');
+    expect(field('end-day')).toHaveValue('2026-06-08');
+    expect(field('end-time')).toHaveValue('17:30');
+    expect(field('start-day')).toHaveAccessibleName('Start day');
+    expect(field('end-time')).toHaveAccessibleName('End time');
+  });
+
+  it.each([
+    ['approved', { isApproved: true }], ['billed', { billingStatus: 'billed' }], ['running', { endedAt: null }],
+  ])('not one that is %s', async (_name, change) => {
+    entries = [{ ...base, ...change }];
+    await open();
+    expect(field('description')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-edit-start-day-te-1')).toBeNull();
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
+  });
+
+  it('not one of somebody else', async () => {
+    window.location.hash = '#week=2026-06-08&tech=u-1';
+    await open();
+    expect(screen.queryByTestId('timesheet-edit-start-day-te-1')).toBeNull();
+  });
+
+  it('not without the right to write time', async () => {
+    canWriteTime = false;
+    await open();
+    expect(screen.queryByTestId('timesheet-edit-start-day-te-1')).toBeNull();
+  });
+});
+
+describe('what is sent', () => {
+  it('no time when none was changed, also when one was changed and put back', async () => {
+    await open();
+    type('end-time', '10:00');
+    type('end-time', '17:30');
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
+  });
+
+  it('only the changed end; the new duration is shown while typing', async () => {
+    await open();
+    expect(field('duration')).toHaveTextContent('8h 29m');
+    type('end-time', '10:31');
+    expect(field('duration')).toHaveTextContent('1h 30m');
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:31:00.000Z' }]));
+  });
+
+  it('nothing while a field is empty: the form says so beside it', async () => {
+    await open();
+    type('start-time', '');
+    save();
+    expect(field('start-problem')).toHaveTextContent('Enter a day and a time.');
+    expect(field('start-time')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('start-time')).toHaveAttribute('aria-describedby', field('start-problem').id);
+    expect(field('start-time')).toHaveFocus();
+    expect(patches()).toEqual([]);
+  });
+
+  it('times are those of the timesheet, not of the browser, and the browser\'s own are named', async () => {
+    process.env.TZ = 'America/Denver';
+    await open();
+    expect(field('start-time')).toHaveValue('09:00');
+    expect(field('zone')).toHaveTextContent('UTC');
+    expect(field('local')).toHaveTextContent(/3:00.*11:30/);
+    type('end-time', '10:00');
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', endedAt: '2026-06-08T10:00:00.000Z' }]));
+  });
+
+  it('a browser in UTC sees no second pair of times', async () => {
+    process.env.TZ = 'UTC';
+    await open();
+    expect(field('zone')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-edit-local-te-1')).toBeNull();
+  });
+});
+
+describe('refusals', () => {
+  it.each([
+    ['end', { 'end-time': '09:00' }, 'The end must be after the start.'],
+    ['start', { 'start-day': '2126-06-08' }, 'The start cannot be in the future.'],
+    ['end', { 'end-day': '2026-06-10' }, 'A time entry can be 24 hours at most.'],
+  ])('of the form stand beside the %s, once the field is left, and nothing is sent', async (side, changes, words) => {
+    await open();
+    for (const [name, value] of Object.entries(changes)) type(name, value);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.blur(field(Object.keys(changes)[0]!));
+    expect(field(`${side}-problem`)).toHaveTextContent(words);
+    save();
+    expect(patches()).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ error: 'startedAt cannot be in the future', code: 'TIME_ENTRY_START_IN_FUTURE' }, 'start-problem', 'The start cannot be in the future.'],
+    [{ error: 'endedAt must be after startedAt', code: 'INVALID_RANGE' }, 'end-problem', 'The end must be after the start.'],
+    [{ error: 'x', code: 'ENTRY_BILLED' }, 'times-problem', 'This entry has been invoiced. Only its description can still be changed.'],
+  ])('of the server stand in the same place, and what was typed stays (%o)', async (body, place, words) => {
+    answer = () => res(body, 400);
+    await open();
+    type('end-time', '10:31');
+    type('description', 'typed');
+    save();
+    expect(await screen.findByTestId(`timesheet-edit-${place}-te-1`)).toHaveTextContent(words);
+    expect(field('end-time')).toHaveValue('10:31');
+    expect(field('description')).toHaveValue('typed');
+    expect(showToast).not.toHaveBeenCalled();
+    type('end-time', '10:32');
+    expect(screen.queryByTestId(`timesheet-edit-${place}-te-1`)).toBeNull();
+  });
+
+  it('a refusal that comes after the form was closed is still said', async () => {
+    let settle!: (r: Response) => void;
+    answer = () => new Promise((r) => { settle = r; });
+    await open();
+    type('end-time', '10:31');
+    save();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    fireEvent.click(field('cancel'));
+    await act(async () => { settle(res({ error: 'x', code: 'INVALID_RANGE' }, 400)); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The end must be after the start.' }));
+  });
+
+  it('a refusal while no time was changed is said as before', async () => {
+    answer = () => res({ error: 'x', code: 'APPROVED_IMMUTABLE' }, 403);
+    await open();
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+  });
+});
+
+describe('after the save', () => {
+  it('a new day of the same week: the entry stands there, with the usual message', async () => {
+    await open();
+    type('start-day', '2026-06-10');
+    type('end-day', '2026-06-10');
+    save();
+    await waitFor(() => expect(screen.getByTestId('timesheet-day-2026-06-10')).toContainElement(screen.getByTestId('timesheet-entry-te-1')));
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated' });
+  });
+
+  it('another week: the message says where the entry went, and the week on screen stays', async () => {
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated. It is now under Wed, Jun 3, in the week of June 1, 2026.' });
+    expect(window.location.hash).toBe('#week=2026-06-08');
+  });
+
+  it('ticks on other rows stay; the changed row is not ticked', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-te-1'));
+    fireEvent.click(screen.getByTestId('timesheet-select-te-2'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    type('end-time', '10:31');
+    const before = reads();
+    save();
+    expect(await screen.findByTestId('timesheet-select-te-1')).not.toBeChecked();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId('timesheet-select-te-2')).toBeChecked();
+    expect(screen.getByTestId('timesheet-select-te-1')).not.toBeChecked();
+  });
+
+  it('a tick on an entry that has gone meanwhile goes with it', async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-te-2'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    entries = [base];
+    save();
+    await waitFor(() => expect(screen.queryByTestId('timesheet-entry-te-2')).toBeNull());
+    expect(screen.queryByTestId('timesheet-bulk-bar')).toBeNull();
+  });
+});
+
+describe('a link to one entry', () => {
+  it('shows its week, marks the entry and puts the focus there, once', async () => {
+    window.location.hash = '#week=2026-06-08&entry=te-1';
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('timesheet-entry-te-1');
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(row).toHaveAttribute('data-linked', 'true');
+    // A later read of the sheet does not take the focus again.
+    screen.getByTestId('timesheet-edit-te-2').focus();
+    const before = reads();
+    act(() => { window.dispatchEvent(new CustomEvent('breeze:timer-changed')); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId('timesheet-edit-te-2')).toHaveFocus();
+    fireEvent.click(screen.getByTestId('timesheet-next-week'));
+    fireEvent.click(await screen.findByTestId('timesheet-prev-week'));
+    expect(await screen.findByTestId('timesheet-entry-te-1')).not.toHaveAttribute('data-linked');
+  });
+});

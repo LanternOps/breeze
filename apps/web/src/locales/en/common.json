@@ -2072,6 +2072,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Stop timer",
+        "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
+        "openEntry": "Open the entry",
         "descriptionPlaceholder": "What did you work on?",
         "billable": "Billable",
         "stopAndSave": "Stop & save"
@@ -2082,6 +2084,7 @@
           "approvedImmutable": "Approved entries can only be changed by an admin.",
           "notOwnEntry": "You can only edit your own time entries.",
           "entryBilled": "This entry has been invoiced and can't be deleted. Void the invoice first.",
+          "entryBilledEdit": "This entry has been invoiced. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
           "entryNotFound": "This entry no longer exists."
@@ -2098,6 +2101,7 @@
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
           "entryUpdated": "Entry updated",
+          "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryDeleted": "Entry deleted"
         },
         "skipped": {
@@ -2134,6 +2138,19 @@
         "nonBillable": "non-billable",
         "running": "running",
         "editEntry": "Edit entry {{entry}}",
+        "times": {
+          "start": "Start",
+          "end": "End",
+          "startDay": "Start day",
+          "startTime": "Start time",
+          "endDay": "End day",
+          "endTime": "End time",
+          "duration": "Duration: {{duration}}",
+          "zone": "Days and times are in UTC, like the days of the timesheet.",
+          "local": "In your time zone: {{start}} to {{end}}",
+          "missing": "Enter a day and a time.",
+          "endNotAfterStart": "The end must be after the start."
+        },
         "total": "Total: {{duration}}",
         "billableTotal": "Billable: {{duration}}",
         "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",

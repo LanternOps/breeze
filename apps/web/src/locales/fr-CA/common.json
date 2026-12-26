@@ -2072,6 +2072,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Arrêter le minuteur",
+        "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
+        "openEntry": "Ouvrir l’entrée",
         "descriptionPlaceholder": "Sur quoi avez-vous travaillé ?",
         "billable": "Facturable",
         "stopAndSave": "Arrêter et enregistrer"
@@ -2082,6 +2084,7 @@
           "approvedImmutable": "Les entrées approuvées ne peuvent être modifiées que par un administrateur.",
           "notOwnEntry": "Vous ne pouvez modifier que vos propres entrées de temps.",
           "entryBilled": "Cette entrée a été facturée et ne peut pas être supprimée. Annulez d’abord la facture.",
+          "entryBilledEdit": "Cette entrée a été facturée. Seule sa description peut encore être modifiée.",
           "notOwnEntryDelete": "Vous ne pouvez supprimer que vos propres entrées de temps.",
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
           "entryNotFound": "Cette entrée n’existe plus."
@@ -2098,6 +2101,7 @@
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
           "entryUpdated": "Entrée mise à jour",
+          "entryMoved": "Entrée mise à jour. Elle se trouve maintenant au {{day}}, dans la semaine du {{week}}.",
           "entryDeleted": "Entrée supprimée"
         },
         "skipped": {
@@ -2134,6 +2138,19 @@
         "nonBillable": "non facturable",
         "running": "En cours",
         "editEntry": "Modifier l’entrée {{entry}}",
+        "times": {
+          "start": "Début",
+          "end": "Fin",
+          "startDay": "Jour de début",
+          "startTime": "Heure de début",
+          "endDay": "Jour de fin",
+          "endTime": "Heure de fin",
+          "duration": "Durée : {{duration}}",
+          "zone": "Les jours et les heures sont en UTC, comme les jours de la feuille de temps.",
+          "local": "Dans votre fuseau horaire : de {{start}} à {{end}}",
+          "missing": "Saisissez un jour et une heure.",
+          "endNotAfterStart": "La fin doit être postérieure au début."
+        },
         "total": "Total : {{duration}}",
         "billableTotal": "Facturable : {{duration}}",
         "billedVsWorked": "{{worked}} h travaillées · {{billed}} h facturées",

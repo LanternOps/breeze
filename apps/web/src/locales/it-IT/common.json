@@ -2072,6 +2072,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Arresta il timer",
+        "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
+        "openEntry": "Apri la voce",
         "descriptionPlaceholder": "Su cosa hai lavorato?",
         "billable": "Fatturabile",
         "stopAndSave": "Arresta e salva"
@@ -2082,6 +2084,7 @@
           "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
           "notOwnEntry": "Puoi modificare solo i tuoi orari.",
           "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Annulla prima la fattura.",
+          "entryBilledEdit": "Questa voce è stata fatturata. Si può ancora modificare solo la descrizione.",
           "notOwnEntryDelete": "Puoi eliminare solo le tue voci di tempo.",
           "entryDeleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
           "entryNotFound": "Questa voce non esiste più."
@@ -2098,6 +2101,7 @@
           "bulkApproved": "{{count}} approvato",
           "bulkUnapproved": "{{count}} non approvato",
           "entryUpdated": "Voce aggiornata",
+          "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryDeleted": "Voce eliminata"
         },
         "skipped": {
@@ -2134,6 +2138,19 @@
         "nonBillable": "non fatturabile",
         "running": "in esecuzione",
         "editEntry": "Modifica voce {{entry}}",
+        "times": {
+          "start": "Inizio",
+          "end": "Fine",
+          "startDay": "Giorno di inizio",
+          "startTime": "Ora di inizio",
+          "endDay": "Giorno di fine",
+          "endTime": "Ora di fine",
+          "duration": "Durata: {{duration}}",
+          "zone": "Giorni e orari sono in UTC, come i giorni della scheda attività.",
+          "local": "Nel tuo fuso orario: da {{start}} a {{end}}",
+          "missing": "Inserisci un giorno e un orario.",
+          "endNotAfterStart": "La fine deve essere successiva all’inizio."
+        },
         "total": "Totale: {{duration}}",
         "billableTotal": "Fatturabile: {{duration}}",
         "billedVsWorked": "{{worked}} h lavorate · {{billed}} h fatturate",

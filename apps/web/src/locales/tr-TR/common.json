@@ -2072,6 +2072,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
+        "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
         "billable": "Faturalandırılabilir",
         "stopAndSave": "Durdur ve kaydet"
@@ -2082,6 +2084,7 @@
           "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
           "notOwnEntry": "Yalnızca kendi zaman girişlerinizi düzenleyebilirsiniz.",
           "entryBilled": "Bu giriş faturalandırıldığı için silinemez. Önce faturayı iptal et.",
+          "entryBilledEdit": "Bu giriş faturalandırıldı. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil."
@@ -2098,6 +2101,7 @@
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
           "entryUpdated": "Giriş güncellendi",
+          "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
           "entryDeleted": "Giriş silindi"
         },
         "skipped": {
@@ -2134,6 +2138,19 @@
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
         "editEntry": "Girişi düzenle: {{entry}}",
+        "times": {
+          "start": "Başlangıç",
+          "end": "Bitiş",
+          "startDay": "Başlangıç günü",
+          "startTime": "Başlangıç saati",
+          "endDay": "Bitiş günü",
+          "endTime": "Bitiş saati",
+          "duration": "Süre: {{duration}}",
+          "zone": "Günler ve saatler, zaman çizelgesinin günleri gibi UTC olarak gösterilir.",
+          "local": "Saat diliminizde: {{start}} – {{end}}",
+          "missing": "Bir gün ve saat girin.",
+          "endNotAfterStart": "Bitiş, başlangıçtan sonra olmalıdır."
+        },
         "total": "Toplam: {{duration}}",
         "billableTotal": "Faturalandırılabilir: {{duration}}",
         "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",

@@ -607,7 +607,7 @@ Invoices bill the minutes of time entries, so a mistyped year or date must not t
 
 **A running timer is not limited.** A timer that ran for more than 24 hours can always be stopped, and is recorded with the time it really ran; a phone that was offline sends the stop later. Starting a new timer still stops it. A timer that was started offline and is only on the phone is a new entry when the phone sends it, so the 24 hours apply to it.
 
-An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected through the API (`PATCH /time-entries/:id`) or the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
+An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected on the timesheet, through the API (`PATCH /time-entries/:id`) or by the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
 
 Over the API, a refusal is a `400` with one of these codes:
 
@@ -617,6 +617,20 @@ Over the API, a refusal is a `400` with one of these codes:
 | `TIME_ENTRY_START_IN_FUTURE` | The start is in the future |
 | `TIME_ENTRY_START_TOO_EARLY` | The start is before 2000-01-01 |
 | `TIME_ENTRY_ONLY_SHORTER` | The entry is longer than 24 hours already, and the change would make it longer |
+
+### Correcting the start and end
+
+A timer you forgot to stop does not have to be deleted and logged again. You can correct the start and end of **your own finished entries** until they are approved or invoiced:
+
+1. Open **/timesheet**, go to the week of the entry and click **Edit** on its row.
+2. Change the day or time of **Start** or **End**. The new duration is shown while you type.
+3. Click **Save**.
+
+Days and times in this form are in **UTC**, because the timesheet lists each entry under the UTC day of its start. If your own time zone is different, the form also shows the start and end in your time zone.
+
+The [limits on time entries](#limits-on-time-entries) apply, and the end must be after the start. The form says what is wrong beside the field and keeps what you typed. An entry whose start moves to another week leaves the week on screen, and the message after saving says where it went.
+
+Correcting a running timer's entry starts with stopping the timer. When you stop a timer that ran for more than 8 hours, the message has a link to its entry on the timesheet.
 
 ### Deleting a time entry
 

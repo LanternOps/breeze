@@ -2072,6 +2072,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Stoppen Sie den Timer",
+        "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
+        "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
         "billable": "Abrechnungsfähig",
         "stopAndSave": "Stoppen und speichern"
@@ -2082,6 +2084,7 @@
           "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
           "notOwnEntry": "Sie können nur Ihre eigenen Zeiteinträge bearbeiten.",
           "entryBilled": "Dieser Eintrag wurde bereits abgerechnet und kann nicht gelöscht werden. Stornieren Sie zuerst die Rechnung.",
+          "entryBilledEdit": "Dieser Eintrag wurde in Rechnung gestellt. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
           "entryNotFound": "Dieser Eintrag existiert nicht mehr."
@@ -2098,6 +2101,7 @@
           "bulkApproved": "{{count}} genehmigt",
           "bulkUnapproved": "{{count}} nicht genehmigt",
           "entryUpdated": "Eintrag aktualisiert",
+          "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryDeleted": "Eintrag gelöscht"
         },
         "skipped": {
@@ -2134,6 +2138,19 @@
         "nonBillable": "Nicht abrechenbar",
         "running": "läuft",
         "editEntry": "Eintrag {{entry}} bearbeiten",
+        "times": {
+          "start": "Beginn",
+          "end": "Ende",
+          "startDay": "Tag des Beginns",
+          "startTime": "Uhrzeit des Beginns",
+          "endDay": "Tag des Endes",
+          "endTime": "Uhrzeit des Endes",
+          "duration": "Dauer: {{duration}}",
+          "zone": "Tage und Uhrzeiten sind in UTC angegeben, wie die Tage des Stundenzettels.",
+          "local": "In Ihrer Zeitzone: {{start}} bis {{end}}",
+          "missing": "Geben Sie einen Tag und eine Uhrzeit ein.",
+          "endNotAfterStart": "Das Ende muss nach dem Beginn liegen."
+        },
         "total": "Gesamt: {{duration}}",
         "billableTotal": "Abrechnungsfähig: {{duration}}",
         "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
