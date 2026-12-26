@@ -77,6 +77,12 @@ describe('old links open the same rows', () => {
     expect(unreadableFilter).toContain(segment.split('=')[0]);
   });
 
+  it('origin=system names no filter, so it never holds the list', () => {
+    expect(read('#origin=system&os=linux')).toMatchObject({ filter: and(is('osTypes', 'linux')) });
+    expect(read('#origin=system')).toMatchObject({ filter: null });
+    expect(read('#origin=system').unreadableFilter).toBeUndefined();
+  });
+
   it('a filter in the new form wins over the old keys', () => {
     const { filter } = read(`#os=linux&filters=${encodeListFilter(and(is('language', 'cmd')))}`);
     expect(filter).toEqual(and(is('language', 'cmd')));
@@ -109,6 +115,17 @@ describe('the rows of a filter', () => {
     expect(matchesScriptList(system, { filter: and(is('orgId', PARTNER_WIDE)), search: '' } as ListQueryState)).toBe(false);
   });
 
+  it('a time of the last run that cannot be read is neither within nor outside', () => {
+    const odd = row('odd', { lastRunAt: 'yesterday' });
+    for (const operator of ['withinLast', 'notWithinLast']) {
+      expect(matchesScriptList(odd, { filter: and(is('lastRunAt', { amount: 7, unit: 'days' }, operator)), search: '' } as ListQueryState)).toBe(false);
+    }
+  });
+
+  it('takes parts of a day', () => {
+    expect(accepts(and(is('lastRunAt', { amount: 1.5, unit: 'days' }, 'withinLast')))).toBe(true);
+  });
+
   it('counts a month back to its own last day', () => {
     const at = (iso: string) => matchesScriptList(row('x', { lastRunAt: iso }), { filter: and(is('lastRunAt', { amount: 1, unit: 'months' }, 'withinLast')), search: '' } as ListQueryState);
     expect(at('2026-02-28T12:00:00.000Z')).toBe(true);
@@ -127,6 +144,8 @@ describe('what the list does not take', () => {
     ['a duration below one', is('lastRunAt', { amount: 0, unit: 'days' }, 'withinLast'), 'notHere'],
     ['a duration past any date', is('lastRunAt', { amount: 1e12, unit: 'months' }, 'withinLast'), 'notHere'],
     ['a unit nobody knows', is('lastRunAt', { amount: 3, unit: 'moons' }, 'withinLast'), 'notHere'],
+    ['half a month', is('lastRunAt', { amount: 0.5, unit: 'months' }, 'withinLast'), 'wholeMonths'],
+    ['one and a half months', is('lastRunAt', { amount: 1.5, unit: 'months' }, 'notWithinLast'), 'wholeMonths'],
     ['no category', is('category', ''), 'noValue'],
     ['an empty choice', is('language', [], 'in'), 'noValue'],
   ])('%s', (_name, condition, reason) => {

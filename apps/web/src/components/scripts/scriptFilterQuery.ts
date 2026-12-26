@@ -56,12 +56,18 @@ function startOf(value: unknown): number | null {
   return Number.isNaN(start.getTime()) ? null : start.getTime();
 }
 
+/** A part of a month is no number of days, and the server would count one: whole months only. */
+const isPartOfMonth = (value: unknown): boolean => {
+  const { amount, unit } = (value ?? {}) as { amount?: unknown; unit?: unknown };
+  return unit === 'months' && typeof amount === 'number' && Number.isFinite(amount) && !Number.isInteger(amount);
+};
+
 const isLastRun = ({ field, operator }: FilterCondition): boolean =>
   field === 'lastRunAt' && (operator === 'withinLast' || operator === 'notWithinLast');
 
 function takes(condition: FilterCondition): boolean {
   const { field, operator, value } = condition;
-  if (isLastRun(condition)) return startOf(value) !== null;
+  if (isLastRun(condition)) return !isPartOfMonth(value) && startOf(value) !== null;
   const choice = choiceOf(field);
   if (!choice) return false;
   if (operator === 'equals') return choice.known(value);
@@ -75,6 +81,7 @@ export function scriptFilterSupports(t: (key: string) => string): FilterSupports
     const walk = (entry: Entry, path: number[]): void => {
       if (isGroup(entry)) entry.conditions.forEach((c, i) => walk(c, [...path, i]));
       else if (!conditionIsComplete(entry)) unsupported.push({ path, reason: t('common:filterBar.noValue') });
+      else if (isLastRun(entry) && isPartOfMonth(entry.value)) unsupported.push({ path, reason: t('scripts:scriptFilters.wholeMonths') });
       else if (!takes(entry)) unsupported.push({ path, reason: t('scripts:scriptFilters.notHere') });
     };
     walk(filter, []);
@@ -118,7 +125,8 @@ export const SCRIPT_LEGACY_KEYS: LegacyFilterKeys = {
   category: choiceKey('category'),
   lang: choiceKey('language'),
   os: choiceKey('osTypes'),
-  origin: choiceKey('origin'),
+  // `system` opened the library: the page takes it, and it never was a filter.
+  origin: (values) => (values.join(',') === 'system' ? undefined : choiceKey('origin')(values)),
 };
 
 /** The hash without an `origin=system`, which opens the library of built-in scripts and filters nothing; null when it has none. */

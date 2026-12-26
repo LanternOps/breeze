@@ -3,7 +3,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Library } from 'lucide-react';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { conditionText } from '../shared/filter/conditionText';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { isGroup } from '../shared/filter/filterGroup';
 import type { FilterBarState, FilterSupports } from '../shared/filter/types';
@@ -56,6 +57,13 @@ export default function ScriptFilterBar({ state, supports, scripts, categories, 
   }), [filter, categories, owners, organizations, t]);
   const quickFilters = useMemo(() => scriptQuickFilters(t), [t]);
 
+  const footer = ({ operator, value }: FilterCondition) => (
+    <>
+      {operator === 'notWithinLast' && <p>{t('scriptFilters.includesNeverRun')}</p>}
+      {(value as { unit?: unknown } | null)?.unit === 'months' && <p>{t('scriptFilters.wholeMonths')}</p>}
+    </>
+  );
+
   return (
     <FilterBar
       state={state}
@@ -65,7 +73,9 @@ export default function ScriptFilterBar({ state, supports, scripts, categories, 
       supports={supports}
       // Every row is here already, so the list follows each key.
       search={{ scope: t('scriptFilters.search'), wait: false }}
-      valueFooter={(_field, { operator }) => (operator === 'notWithinLast' ? t('scriptFilters.includesNeverRun') : null)}
+      valueFooter={(_field, condition) => footer(condition)}
+      describe={(field, condition) =>
+        condition.operator === 'notWithinLast' ? t('scriptFilters.orNever', { condition: conditionText(field, condition) }) : undefined}
       end={onOpenLibrary && (
         <button
           type="button"

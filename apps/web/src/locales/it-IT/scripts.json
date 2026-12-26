@@ -1090,6 +1090,8 @@
     "builtIn": "Script integrati",
     "unknownOrganization": "Organizzazione sconosciuta",
     "includesNeverRun": "Include gli script mai eseguiti",
+    "orNever": "{{condition}}, o mai",
+    "wholeMonths": "Per i mesi sono ammessi solo numeri interi",
     "notHere": "L’elenco degli script non può essere filtrato in base a questo"
   },
   "scriptList": {

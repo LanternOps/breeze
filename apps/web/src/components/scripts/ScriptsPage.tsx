@@ -80,6 +80,11 @@ export default function ScriptsPage() {
     asked.current++;
     setMode(mode);
   };
+  const [bulkQuestion, setBulkQuestion] = useState(false);
+  const onBulkQuestion = useCallback((open: boolean) => {
+    if (open) asked.current++;
+    setBulkQuestion(open);
+  }, []);
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
   const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
@@ -195,8 +200,11 @@ export default function ScriptsPage() {
     setSelectedScript(null);
     setSelectedExecution(null);
   };
-  // The question is about a row of the list as it was.
-  useListSetChange(() => { if (modalMode === 'delete') handleCloseModal(); }, { legacyKeys: SCRIPT_LEGACY_KEYS });
+  // A question, and a Run still on its way, are about a row of the list as it was.
+  useListSetChange(() => {
+    asked.current++;
+    if (modalMode === 'delete') handleCloseModal();
+  }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
     scriptId: string,
@@ -279,24 +287,27 @@ export default function ScriptsPage() {
   // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
   const [libraryAsked, setLibraryAsked] = useState(false);
   useIsomorphicLayoutEffect(() => {
-    const take = () => {
+    const take = (followed: string) => {
+      if (withoutLibraryLink(followed) === null) return;
       const rest = withoutLibraryLink(window.location.hash);
-      if (rest === null) return;
-      replaceUrl(window.location.pathname + window.location.search + rest);
+      if (rest !== null) replaceUrl(window.location.pathname + window.location.search + rest);
       setLibraryAsked(true);
     };
-    take();
-    // In the capture phase: before the list reads the hash.
-    window.addEventListener('hashchange', take, true);
-    return () => window.removeEventListener('hashchange', take, true);
+    take(window.location.hash);
+    // The link as it was followed: the list can have rewritten the address before this is called.
+    const onHashChange = ({ newURL }: HashChangeEvent) => take(newURL ? new URL(newURL).hash : window.location.hash);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
-  // The library opens on the target to import into, so it waits until that is known, and for an open dialog.
+  // The library opens on the target to import into, so it waits until that is known, and for an open dialog or question.
   const targetKnown = claims.status === 'resolved' && (currentOrgId !== null || organizationsLoaded || organizationsError !== null);
   useEffect(() => {
-    if (!libraryAsked || !targetKnown || modalMode !== 'closed') return;
+    if (!libraryAsked) return;
+    if (modalMode === 'import-library') setLibraryAsked(false); // open already
+    if (!targetKnown || modalMode !== 'closed' || bulkQuestion) return;
     setLibraryAsked(false);
     handleOpenLibrary();
-  }, [libraryAsked, targetKnown, modalMode]);
+  }, [libraryAsked, targetKnown, modalMode, bulkQuestion]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;
@@ -437,7 +448,7 @@ export default function ScriptsPage() {
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={() => void handleOpenLibrary()}
-          onAsk={() => { asked.current++; }}
+          onQuestion={onBulkQuestion}
           onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
         />

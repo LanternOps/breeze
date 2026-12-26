@@ -1090,6 +1090,8 @@
     "builtIn": "Built-in scripts",
     "unknownOrganization": "Unknown organization",
     "includesNeverRun": "Includes scripts that never ran",
+    "orNever": "{{condition}}, or never",
+    "wholeMonths": "Months take whole numbers only",
     "notHere": "The scripts list cannot be filtered by this"
   },
   "scriptList": {

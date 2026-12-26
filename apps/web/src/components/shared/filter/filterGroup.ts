@@ -16,8 +16,13 @@ export type HoldsOne = (field: string) => boolean;
 export const isGroup = (entry: Entry): entry is FilterConditionGroup => 'conditions' in entry;
 
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-const sameCondition = (a: FilterCondition, b: FilterCondition): boolean =>
+const written = (a: FilterCondition, b: FilterCondition): boolean =>
   a.field === b.field && a.operator === b.operator && sameValue(a.value, b.value);
+/** "Is any of" with one value is "is" with that value. */
+const single = (c: FilterCondition): FilterCondition =>
+  c.operator === 'in' && Array.isArray(c.value) && c.value.length === 1 ? ({ ...c, operator: 'equals', value: c.value[0] } as FilterCondition) : c;
+/** Whether two conditions leave the same rows. */
+const sameCondition = (a: FilterCondition, b: FilterCondition): boolean => written(single(a), single(b));
 
 /** Whether any one of several entries is enough. One entry alone reads the same either way. */
 export const isAnyOf = (group: FilterConditionGroup | null): boolean =>
@@ -140,7 +145,8 @@ export function mergeChoices(
   const known = andEntries(before);
   const choices = next.conditions.filter((entry): entry is FilterCondition => !isGroup(entry) && isChoice(entry));
   const fields = new Set(
-    choices.filter((c) => !known.some((entry) => !isGroup(entry) && sameCondition(entry, c))).map((c) => c.field),
+    // As written: one value chosen again in the other form is a new choice, which joins the first.
+    choices.filter((c) => !known.some((entry) => !isGroup(entry) && written(entry, c))).map((c) => c.field),
   );
   let merged: FilterConditionGroup | null = next;
   for (const field of fields) {

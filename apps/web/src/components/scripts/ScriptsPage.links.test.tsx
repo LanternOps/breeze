@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'react-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
+import { useHashState } from '../../lib/useHashState';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
@@ -29,6 +31,10 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 const token = (claims: object) => `x.${btoa(JSON.stringify(claims))}.x`;
 const signIn = () => useAuthStore.setState({ tokens: { accessToken: token({ scope: 'partner', partnerId: 'p1' }) } } as never);
 const open = (hash: string) => window.history.replaceState(null, '', `/scripts${hash}`);
+const follow = (hash: string) => act(() => {
+  open(hash);
+  window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
+});
 const library = () => screen.queryByTestId('scripts-library-dialog');
 
 beforeEach(() => {
@@ -60,10 +66,7 @@ describe('an old link to the built-in scripts', () => {
     signIn();
     render(<ScriptsPage />);
     await screen.findByTestId('script-table-row-one');
-    act(() => {
-      open('#origin=system&os=windows');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    follow('#origin=system&os=windows');
     expect(library()).toBeInTheDocument();
     expect(screen.getByTestId('script-table-row-two')).toBeInTheDocument();
     expect(screen.queryByTestId('script-table-row-one')).toBeNull();
@@ -85,17 +88,83 @@ describe('an old link to the built-in scripts', () => {
   });
 });
 
+// Chromium calls the listeners on window in the order they were added, capture or not, and React draws between two of them.
+describe('a followed library link does not depend on the order of the listeners', () => {
+  const { addEventListener, removeEventListener } = window;
+  beforeEach(() => {
+    const wrapped = new Map<unknown, EventListener>();
+    window.addEventListener = ((type: string, fn: EventListener, opts?: AddEventListenerOptions | boolean) => {
+      if (type !== 'hashchange') return addEventListener.call(window, type, fn, opts);
+      const own: EventListener = (event) => flushSync(() => fn(event));
+      wrapped.set(fn, own);
+      return addEventListener.call(window, type, own);
+    }) as typeof window.addEventListener;
+    window.removeEventListener = ((type: string, fn: EventListener, opts?: EventListenerOptions | boolean) =>
+      type === 'hashchange' ? removeEventListener.call(window, type, wrapped.get(fn) ?? fn) : removeEventListener.call(window, type, fn, opts)) as typeof window.removeEventListener;
+  });
+  afterEach(() => {
+    cleanup(); // while the listeners can still be taken off
+    Object.assign(window, { addEventListener, removeEventListener });
+  });
+
+  function Panel() {
+    useHashState('', (hash) => hash);
+    return null;
+  }
+
+  it.each([
+    ['the page first', false],
+    ['the shared hash listener first', true],
+  ])('%s', async (_name, panel) => {
+    signIn();
+    if (panel) render(<Panel />);
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    follow('#origin=system&os=windows');
+    expect(library()).toBeInTheDocument();
+    expect(screen.getByTestId('script-table-row-two')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-table-row-one')).toBeNull();
+    expect(parseListHash(window.location.hash)).toMatchObject({ filter: { conditions: [{ field: 'osTypes', value: 'windows' }] } });
+    expect(window.location.hash).not.toContain('origin');
+  });
+});
+
 describe('the library link and what is open', () => {
+  it('followed while the library is open, it does not open it again after it is closed', async () => {
+    signIn();
+    render(<ScriptsPage />);
+    fireEvent.click(await screen.findByTestId('script-open-library'));
+    follow('#origin=system');
+    expect(library()).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('scripts-library-close'));
+    expect(library()).toBeNull();
+  });
+
+  it.each([
+    ['bulkDelete', 'script-bulk-delete-dialog'],
+    ['changeCategory', 'script-bulk-category-dialog'],
+  ])('waits for an open %s question', async (action, dialog) => {
+    const user = userEvent.setup();
+    signIn();
+    render(<ScriptsPage />);
+    await user.click(within(await screen.findByTestId('script-table')).getByTestId('script-table-select-one'));
+    await user.click(screen.getByTestId(`script-bulk-action-${action}`));
+    expect(await screen.findByTestId(dialog)).toBeInTheDocument();
+    follow('#origin=system');
+    expect(library()).toBeNull();
+    expect(screen.getByTestId(dialog)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId(dialog)).toBeNull();
+    expect(library()).toBeInTheDocument();
+  });
+
   it('waits for an open dialog, and opens when that one closes', async () => {
     const user = userEvent.setup();
     signIn();
     render(<ScriptsPage />);
     await user.click(within(await screen.findByTestId('script-table')).getByTestId('script-inline-run-one'));
     expect(await screen.findByTestId('run-dialog')).toBeInTheDocument();
-    act(() => {
-      open('#origin=system');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    follow('#origin=system');
     expect(library()).toBeNull();
     expect(screen.getByTestId('run-dialog')).toBeInTheDocument();
     await user.click(screen.getByTestId('run-dialog-close'));
@@ -183,6 +252,19 @@ describe('an action goes to the row that was pressed', () => {
     expect(screen.getByTestId(dialog)).toBeInTheDocument();
   });
 
+  it('Run, then a search: a late answer opens nothing', async () => {
+    const user = userEvent.setup();
+    let answerA!: (r: Response) => void;
+    answers['/scripts/one'] = () => new Promise((resolve) => { answerA = resolve; });
+    render(<ScriptsPage />);
+    const table = within(await screen.findByTestId('script-table'));
+    await user.click(table.getByTestId('script-inline-run-one'));
+    fireEvent.change(screen.getByTestId('script-search'), { target: { value: 'two' } });
+    await waitFor(() => expect(screen.queryByTestId('script-table-row-one')).toBeNull());
+    await act(async () => answerA(json(script('one'))));
+    expect(screen.queryByTestId('run-dialog')).toBeNull();
+  });
+
   it('the delete question goes when the list changes under it', async () => {
     const user = userEvent.setup();
     render(<ScriptsPage />);
@@ -190,10 +272,7 @@ describe('an action goes to the row that was pressed', () => {
     await user.click(table.getByTestId('script-menu-one'));
     await user.click(await screen.findByTestId('script-action-delete-one'));
     expect(await screen.findByTestId('script-delete-dialog')).toBeInTheDocument();
-    act(() => {
-      open('#os=windows');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
+    follow('#os=windows');
     await waitFor(() => expect(screen.queryByTestId('script-delete-dialog')).toBeNull());
   });
 });

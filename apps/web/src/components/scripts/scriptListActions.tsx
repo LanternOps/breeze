@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SCRIPT_BULK_MAX, type BulkItemsResult, type ScriptBulkCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -29,8 +29,8 @@ export interface ScriptListActionOptions {
   onDelete?: (script: Script) => void;
   /** A bulk request changed something: the page reloads the scripts. */
   onChanged: () => void;
-  /** A bulk question opens: the page opens nothing over it for an earlier press. */
-  onAsk?: () => void;
+  /** A bulk question opened or closed: the page opens nothing over one. Must keep its identity between renders. */
+  onQuestion?: (open: boolean) => void;
 }
 
 type Targets = ActionTargets<unknown>;
@@ -51,7 +51,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   element: ReactNode;
 } {
   const { t } = useTranslation(['scripts', 'common']);
-  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onAsk } = opts;
+  const { scripts, categories, onRun, onEdit, onDuplicate, onDelete, onChanged, onQuestion } = opts;
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,6 +69,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
   const close = () => setPending(null);
+  const asking = pending !== null;
+  useEffect(() => {
+    if (!asking) return;
+    onQuestion?.(true);
+    return () => onQuestion?.(false);
+  }, [asking, onQuestion]);
   // The question is about rows ticked in the list as it was.
   useListSetChange(close, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
@@ -98,7 +104,6 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   };
 
   const ask = (kind: 'delete' | 'category', targets: Targets) => {
-    onAsk?.();
     setCategory('');
     setPending({ kind, ids: tickedIds(targets) });
   };

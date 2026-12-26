@@ -67,6 +67,17 @@ describe('fields', () => {
     expect(screen.getByTestId('script-filter-chip-orgId')).toHaveTextContent('Beta');
   });
 
+  it.each([
+    ['one organization and partner-wide scripts', [LINUX, row('all', { orgId: null, partnerId: 'p1' })], ['Partner-wide', 'Alpha']],
+    ['partner-wide scripts alone', [row('all', { orgId: null, partnerId: 'p1' })], ['Partner-wide']],
+  ])('offers Organization for %s', (_name, rows, labels) => {
+    render(<ScriptList scripts={rows} organizations={ORGS} />);
+    expect(offered()).toContain('Organization');
+    press('script-filter-field-orgId');
+    const boxes = within(screen.getByTestId('script-filter-chip-orgId-editor')).getAllByRole('checkbox');
+    expect(boxes.map((box) => box.closest('label')!.textContent)).toEqual(labels);
+  });
+
   it('says that an organization is not known by name instead of showing its id, until the names arrive', () => {
     open(filterLink(and(is('orgId', ORG_B))));
     const rows = [LINUX, row('beta', { orgId: ORG_B })];
@@ -94,6 +105,27 @@ describe('fields', () => {
     expect(screen.getByTestId('script-filter-chip-lastRunAt-editor')).toHaveTextContent('Includes scripts that never ran');
   });
 
+  it.each([
+    ['notWithinLast', 'Last Run not within last 30 Days, or never'],
+    ['withinLast', 'Last Run within last 30 Days'],
+  ])('the chip of %s says whether scripts that never ran are included', (operator, text) => {
+    open(filterLink(and(is('lastRunAt', { amount: 30, unit: 'days' }, operator))));
+    render(<ScriptList scripts={ROWS} />);
+    expect(screen.getByTestId('script-filter-chip-lastRunAt').textContent!.toLowerCase()).toBe(text.toLowerCase());
+  });
+
+  it('takes whole months only, and the editor says so', () => {
+    open(filterLink(and(is('lastRunAt', { amount: 1, unit: 'months' }, 'withinLast'))));
+    render(<ScriptList scripts={ROWS} />);
+    press('script-filter-chip-lastRunAt');
+    const editor = screen.getByTestId('script-filter-chip-lastRunAt-editor');
+    expect(editor).toHaveTextContent('Months take whole numbers only');
+    fireEvent.change(within(editor).getByRole('spinbutton'), { target: { value: '1.5' } });
+    press('script-filter-chip-lastRunAt-apply');
+    expect(screen.getByTestId('script-filter-reasons')).toHaveTextContent('Months take whole numbers only');
+    expect(shown()).toEqual([]);
+  });
+
   it.each(['category', 'osTypes', 'orgId', 'language', 'origin', 'lastRunAt'])('drawing the editor of %s changes nothing', (field) => {
     const value = field === 'lastRunAt' ? { amount: 7, unit: 'days' } : field === 'orgId' ? [ORG_A] : { category: ['maintenance'], osTypes: ['linux'], language: ['bash'], origin: ['human'] }[field];
     open(filterLink(and(is(field, value, field === 'lastRunAt' ? 'withinLast' : 'in'))));
@@ -117,6 +149,22 @@ describe('a script runs on several systems', () => {
     press('script-filter-quick-windows');
     expect(shown()).toEqual(['linux', 'both']);
     expect(filterInUrl()).toEqual(and(is('osTypes', 'linux')));
+  });
+});
+
+describe('a quick filter beside a chip with its one value', () => {
+  it('is on, and a press takes the chip out instead of adding a second', () => {
+    render(<ScriptList scripts={ROWS} />);
+    press('script-filter-add');
+    press('script-filter-field-osTypes');
+    fireEvent.click(within(screen.getByTestId('script-filter-chip-osTypes-editor')).getByLabelText('Windows'));
+    press('script-filter-chip-osTypes-apply');
+    expect(filterInUrl()).toEqual(and(is('osTypes', ['windows'], 'in')));
+    expect(shown()).toEqual(['both', 'windows']);
+    expect(screen.getByTestId('script-filter-quick-windows')).toHaveAttribute('aria-pressed', 'true');
+    press('script-filter-quick-windows');
+    expect(filterInUrl()).toBeNull();
+    expect(shown()).toEqual(['linux', 'both', 'windows']);
   });
 });
 
