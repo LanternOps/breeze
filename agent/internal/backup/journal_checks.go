@@ -218,7 +218,7 @@ func (c *resumeChecks) task(line journalEntryLine, now time.Time) *checkTask {
 		} else if !standing || !storedCheckFresh(rec, now) {
 			t.read = true
 			if v.checker != nil {
-				t.proof = line.ordinaryProof
+				t.proof = line.StoreProof
 			}
 		}
 	}

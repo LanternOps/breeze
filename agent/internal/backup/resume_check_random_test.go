@@ -2,7 +2,6 @@ package backup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,8 +110,15 @@ func checkRandomResume(t *testing.T, seed uint64) {
 				line.BackupPath = "snapshots/" + checkFixtureID + "/files/X" + line.BackupPath
 			}
 		case 14, 15, 16, 17, 18:
-			line.Verification = ordinaryLine(i, e, data).(journalEntryLine).Verification
+			line.StoreProof = md5Proof(data)
 			line.Volatile = k == 14
+			// The same job continued it before this one, or one with another base.
+			switch k {
+			case 17:
+				line.Verification = record(storedCheckNone, time.Hour, generation)
+			case 18:
+				line.Verification = record(storedCheckNone, time.Hour, "another")
+			}
 			confirmed[e.BackupPath] = true
 		}
 		if r.IntN(12) == 0 {
@@ -176,17 +182,6 @@ func checkRandomResume(t *testing.T, seed uint64) {
 		none := []string{"timeout", "forbidden", "502"}[r.IntN(3)]
 		f.store.headFault = func(string) string { return none }
 	}
-	// Only the pass that reads the proofs of ordinary uploads takes one back, with
-	// a line that says nothing else.
-	added := func(journal string, from int64) []string {
-		return slices.DeleteFunc(addedLines(t, journal, from), func(raw string) bool {
-			var line journalEntryLine
-			if err := json.Unmarshal([]byte(raw), &line); err != nil {
-				t.Fatal(err)
-			}
-			return line.Verification == nil && confirmed[line.BackupPath]
-		})
-	}
 	from := journalSize(t, f.journal)
 	pass := func(name string, streaming bool, prepare func(*checkStore) context.Context) (string, []bool, *checkStore, error) {
 		path := filepath.Join(f.dir, name)
@@ -231,7 +226,7 @@ func checkRandomResume(t *testing.T, seed uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantLines, gotLines := added(oldPath, from), added(newPath, from)
+	wantLines, gotLines := addedLines(t, oldPath, from), addedLines(t, newPath, from)
 	differ(fmt.Sprintf("status %d, HEAD fault %v, ", status, f.store.headFault != nil), got, want)
 	if !slices.Equal(gotLines, wantLines) {
 		t.Errorf("wrote %d lines, one at a time %d", len(gotLines), len(wantLines))
@@ -273,7 +268,7 @@ func checkRandomResume(t *testing.T, seed uint64) {
 	if err != nil && !errors.Is(err, errBackupStopped) && !errors.Is(err, context.Canceled) && !errors.Is(err, providers.ErrStorageSessionUnavailable) {
 		t.Fatal(err)
 	}
-	lines := added(cutPath, from)
+	lines := addedLines(t, cutPath, from)
 	for i, line := range lines {
 		// The read a stop interrupts leaves a record that still owes it.
 		if i >= len(wantLines) || line != wantLines[i] && (!stopped || i != len(lines)-1) {
@@ -298,7 +293,7 @@ func checkRandomResume(t *testing.T, seed uint64) {
 		t.Fatal(err)
 	}
 	differ(fmt.Sprintf("after a cut (stopped=%v at %d) ", stopped, at), got, want)
-	if !slices.Equal(added(newPath, from), added(oldPath, from)) {
+	if !slices.Equal(addedLines(t, newPath, from), addedLines(t, oldPath, from)) {
 		t.Errorf("after a cut (stopped=%v at %d) the journals differ", stopped, at)
 	}
 }

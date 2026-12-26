@@ -119,8 +119,13 @@ func (s *checkStore) RoundTrip(r *http.Request) (*http.Response, error) {
 			s.mu.Unlock()
 		}()
 	}
-	if err := s.sleep(r.Context()); err != nil {
-		return nil, err
+	// The writer renews its lease under a lock that the other calls wait for. In
+	// fake time a delay there would never end: a goroutine waiting for a lock
+	// keeps the clock of the bubble from moving on.
+	if path.Base(r.URL.Path) != "renew" {
+		if err := s.sleep(r.Context()); err != nil {
+			return nil, err
+		}
 	}
 	w := httptest.NewRecorder()
 	switch r.Method {
@@ -320,6 +325,21 @@ func newCheckFixture(t *testing.T, n, size int, line func(i int, e SnapshotFile,
 		t.Fatal(err)
 	}
 	return f
+}
+
+// verifyStored says whether the next check belongs to another job than the one
+// that uploaded the files.
+func (f *checkFixture) verifyStored(t *testing.T, other bool) {
+	t.Helper()
+	j, _, err := openSnapshotJournalAt(testJournalPath(t, f.journal), "check", 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Abandon()
+	j.header.VerifyStoredEntries = other
+	if err := j.rewriteHeader(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // check runs the check pass of the next job. It returns which files are reused,

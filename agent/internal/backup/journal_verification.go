@@ -81,9 +81,8 @@ const (
 // exists only after the source hashed to the entry's checksum, so it always
 // stands for that, whatever StoredObjectCheck says.
 type journalVerification struct {
-	// Upload alone never sets VerifiedAt. In particular an older verifier must
-	// still hash the source when it sees this line. For a seed upload it leaves
-	// BaseGeneration empty too; see ordinaryUpload for the other kind.
+	// Upload alone never sets VerifiedAt or BaseGeneration. In particular an
+	// older verifier must still hash the source when it sees this line.
 	Upload            *uploadEvidence   `json:"upload,omitempty"`
 	StoredObjectCheck storedObjectCheck `json:"storedObjectCheck,omitempty"`
 	// VerifiedAt is when the record was written. Only a stored "ok" has its age
@@ -95,25 +94,6 @@ type journalVerification struct {
 	BaseGeneration string `json:"baseGeneration"`
 }
 
-// ordinaryUpload reports whether v is no record but the proof of an ordinary
-// upload: the MD5 the store answered the PUT with, which equalled that of the
-// bytes sent.
-//
-// The proof of a seed upload lets a seed resume reuse the entry without reading
-// the source file. An ordinary upload gives no such permission: its entry is
-// reused only after the source and the stored object were both checked, and the
-// proof only lets HEAD answer for the object instead of a full read. So the two
-// must stay apart, and this one carries the BaseGeneration a seed upload leaves
-// out, without a VerifiedAt.
-//
-// Because it is checked against the store when it is used, it vouches for nothing
-// that could go stale: replacing the object needs no retraction, and a torn tail
-// or an older helper in between does not void it. The first check of the entry
-// replaces it with a record like any other.
-func (v *journalVerification) ordinaryUpload() bool {
-	return v != nil && v.Upload != nil && v.VerifiedAt.IsZero() && v.BaseGeneration != "" && v.StoredObjectCheck == storedCheckNone
-}
-
 // journalEntryLine is a journal data line: an entry, with its record if it has
 // one. Journal-only: SnapshotFile itself goes into manifests.
 type journalEntryLine struct {
@@ -121,10 +101,21 @@ type journalEntryLine struct {
 	maskedVerification bool                 // proof suppressed by a torn tail, never valid for reuse
 	joinedSeq          uint64               // evidence sequence at visit start, never serialized
 	tainted            bool                 // replay only, never serialized
-	ordinaryProof      *uploadEvidence      // replay only: split from Verification, see ordinaryUpload
 	position           uint64               // resume traversal only: one-based place in the plan
 	source             string               // resume traversal only: the file to read ahead, "" for none
 	Verification       *journalVerification `json:"verification,omitempty"`
+	// StoreProof is the MD5 the store answered an ordinary upload with, which
+	// equalled that of the bytes sent. It lets HEAD answer for the object
+	// instead of a full read, and nothing else: the source is still read. The
+	// proof of a seed upload (Verification.Upload) also spares a seed resume
+	// that read, so this one is kept outside Verification, where a seed resume
+	// does not look and an older helper, which ignores the member, finds the
+	// plain line it would have written.
+	//
+	// It is no record. It is checked against the store when it is used, so
+	// replacing the object needs no retraction, and a torn tail or an older
+	// helper in between does not void it. The in-memory pass does not load it.
+	StoreProof *uploadEvidence `json:"storeProof,omitempty"`
 }
 
 // journalBaseGeneration identifies what a record was verified against: the
@@ -165,7 +156,13 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 		return nil
 	}
 	key := journalEntryKey(entry)
-	if err := j.appendEvidenceLine(key, journalEntryLine{SnapshotFile: entry, Verification: &v}); err != nil {
+	next := journalEntryLine{SnapshotFile: entry, Verification: &v}
+	if line := j.currentFor(key); line != nil && v.StoredObjectCheck == storedCheckNone && line.BackupPath == entry.BackupPath {
+		// The object was not looked at: what the store said about its upload
+		// still helps the job that will.
+		next.StoreProof = line.StoreProof
+	}
+	if err := j.appendEvidenceLine(key, next); err != nil {
 		return err
 	}
 	if j.appendOnly {
@@ -367,16 +364,14 @@ func (j *snapshotJournal) recordDigestUpload(e SnapshotFile, tier, digest string
 }
 
 // recordOrdinaryUpload is Record for an upload whose bytes the store confirmed.
-// A file changed moments before is left without the proof, like every seed
-// upload, since an older helper does not tell the two apart.
 func (j *snapshotJournal) recordOrdinaryUpload(e SnapshotFile, proof uploadEvidence) error {
 	if j == nil {
 		return nil
 	}
-	if !stableDigestSource(e) || proof.Tier == "" || proof.Digest == "" {
+	if proof.Tier == "" || proof.Digest == "" {
 		return j.Record(e)
 	}
-	return j.recordUpload(e, journalEntryLine{SnapshotFile: e, Verification: &journalVerification{Upload: &proof, BaseGeneration: j.baseGeneration()}})
+	return j.recordUpload(e, journalEntryLine{SnapshotFile: e, StoreProof: &proof})
 }
 
 type digestChecker interface {
@@ -475,14 +470,6 @@ func (v *resumeVerifier) uploadProof(key string) *uploadEvidence {
 
 func (v *resumeVerifier) clearVerification(key string) {
 	if line := v.journal.currentFor(key); line != nil {
-		if line.ordinaryProof != nil {
-			// Harmless here, but an older helper takes it for the proof of a
-			// seed upload, which spares a seed run the read of the source. A
-			// line without it is all that needs. If it cannot be written the
-			// entry is what any ordinary upload left.
-			_ = v.journal.Record(line.SnapshotFile)
-			return
-		}
 		v.journal.clearVerification(key, *line)
 		return
 	}

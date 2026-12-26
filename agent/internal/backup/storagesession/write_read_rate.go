@@ -14,7 +14,7 @@ import (
 const (
 	readObjectsPerSecond     = 450
 	readObjectsPerSecondSlow = 90
-	readSlowFor              = 5 * time.Minute
+	readSlowFor              = time.Minute
 )
 
 type readRate struct {

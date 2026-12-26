@@ -79,9 +79,9 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 			return errInvalidWalkRecord
 		}
 		var entry struct {
-			Verification *journalVerification `json:"verification"`
-			Size         int64                `json:"size"`
-			BackupPath   string               `json:"backupPath"`
+			Verification *struct{} `json:"verification"`
+			Size         int64     `json:"size"`
+			BackupPath   string    `json:"backupPath"`
 		}
 		if err := json.Unmarshal(last[offset:], &entry); err != nil {
 			return err
@@ -89,7 +89,7 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 		if err := paths.add(entry.BackupPath); err != nil {
 			return err
 		}
-		if r.tornAt != noTornTail && walkOrder.Uint64(last[offset-8:offset]) == r.epoch && entry.Verification != nil && !entry.Verification.ordinaryUpload() {
+		if r.tornAt != noTornTail && walkOrder.Uint64(last[offset-8:offset]) == r.epoch && entry.Verification != nil {
 			r.dropped++
 		}
 		spool.resumedBytes += entry.Size
@@ -140,9 +140,6 @@ func (s *journalSpool) Drain(visit func(journalEntryLine) error) error {
 		var e journalEntryLine
 		if err := json.Unmarshal(b[start:], &e); err != nil {
 			return err
-		}
-		if e.Verification.ordinaryUpload() {
-			e.ordinaryProof, e.Verification = e.Verification.Upload, nil
 		}
 		if walkOrder.Uint64(b[start-8:]) != s.epoch {
 			e.Verification = nil

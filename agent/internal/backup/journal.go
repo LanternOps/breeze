@@ -586,9 +586,7 @@ func (r *journalRead) applyLine(line []byte) error {
 	// journal's entries become unreachable by Lookup. last-entry-wins.
 	key := journalEntryKey(entry.SnapshotFile)
 	r.entries[key] = entry.SnapshotFile
-	// This pass reads every object back, so it has no use for the proof of an
-	// ordinary upload and does not hold millions of them in memory.
-	if entry.Verification == nil || entry.Verification.ordinaryUpload() {
+	if entry.Verification == nil {
 		// A line without a record supersedes the one before it.
 		delete(r.verifications, key)
 		return nil

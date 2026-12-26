@@ -61,7 +61,7 @@ func md5Proof(data []byte) *uploadEvidence {
 
 // ordinaryLine is what an ordinary upload writes when the store confirmed it.
 func ordinaryLine(_ int, e SnapshotFile, data []byte) any {
-	return journalEntryLine{SnapshotFile: e, Verification: &journalVerification{Upload: md5Proof(data), BaseGeneration: journalBaseGeneration(checkFixtureID, "")}}
+	return journalEntryLine{SnapshotFile: e, StoreProof: md5Proof(data)}
 }
 
 func TestResumeCheckReadsAhead(t *testing.T) {
@@ -252,10 +252,11 @@ func TestResumeCheckHeadsOrdinaryUploads(t *testing.T) {
 	if f.store.headCalls != n/100 || f.store.gets != 2 {
 		t.Errorf("%d HEAD calls and %d reads", f.store.headCalls, f.store.gets)
 	}
-	// The verdicts stand for the next job like those of a read-back.
+	// The verdicts stand for the next job like those of a read-back. Nothing
+	// was recorded about the changed file, so its proof is asked about again.
 	f.store.heads, f.store.gets = 0, 0
 	reused, err = f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
-	if err != nil || countReused(reused) != n-3 || f.store.heads != 0 || f.store.gets != 2 {
+	if err != nil || countReused(reused) != n-3 || f.store.heads != 1 || f.store.gets != 2 {
 		t.Errorf("next job reused %d with %d HEAD and %d reads: %v", countReused(reused), f.store.heads, f.store.gets, err)
 	}
 }
@@ -313,29 +314,135 @@ func TestOrdinaryProofNeedsNoRetraction(t *testing.T) {
 	}
 }
 
-// An older helper takes the proof for that of a seed upload, and in a seed run
-// reuses such an entry without reading the source. So a source found to have
-// changed behind an unchanged size and time takes the proof with it.
-func TestOrdinaryProofEndsWithAChangedSource(t *testing.T) {
-	f := newCheckFixture(t, 3, 64, ordinaryLine)
-	rewriteKeepingStat(t, f.files[1].sourcePath, string(checkContent(5000, 64)))
-	reused, err := f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
-	if err != nil || !slices.Equal(reused, []bool{true, false, true}) {
-		t.Fatal(reused, err)
+// v0.133.0 reads a journal line into these members and ignores any other. It must
+// find the plain upload it would have written itself: a proof it took for that of
+// a seed upload would spare its seed runs the read of the source, and cost its
+// ordinary runs one HEAD call per file.
+func TestOrdinaryProofIsNothingToAnOlderAgent(t *testing.T) {
+	type line0133 struct {
+		SnapshotFile
+		Verification *struct {
+			Upload            *uploadEvidence `json:"upload,omitempty"`
+			StoredObjectCheck string          `json:"storedObjectCheck,omitempty"`
+			VerifiedAt        time.Time       `json:"verifiedAt"`
+			BaseGeneration    string          `json:"baseGeneration"`
+		} `json:"verification,omitempty"`
 	}
-	data, err := os.ReadFile(f.journal)
+	path := filepath.Join(t.TempDir(), "journal")
+	j, _, err := createFreshJournalWithID(testJournalPath(t, path), "check", checkFixtureID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var last journalEntryLine
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		var e journalEntryLine
-		if err := json.Unmarshal([]byte(line), &e); err == nil && e.SourcePath == f.files[1].sourcePath {
-			last = e
-		}
+	defer j.Abandon()
+	e := SnapshotFile{SourcePath: "a", BackupPath: "snapshots/" + checkFixtureID + "/files/a", Size: 1, ModTime: time.Now().Add(-time.Hour).UTC(), Checksum: "sum"}
+	from := journalSize(t, path)
+	if err := j.recordOrdinaryUpload(e, *md5Proof([]byte("a"))); err != nil {
+		t.Fatal(err)
 	}
-	if last.Verification != nil || last.Checksum != f.entries[1].Checksum {
-		t.Fatalf("the last line still carries %+v", last.Verification)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data[from:]), md5Proof([]byte("a")).Digest) {
+		t.Fatalf("no proof in %s", data[from:])
+	}
+	var old line0133
+	if err := json.Unmarshal(data[from:], &old); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(old)
+	if want, _ := json.Marshal(e); string(got) != string(want) {
+		t.Fatalf("an older agent reads\n%s, want\n%s", got, want)
+	}
+}
+
+// A restart lets the same job continue first. It hashes the sources and does not
+// look at the objects, so the job after it still finds the proofs.
+func TestOrdinaryProofSurvivesTheSameJob(t *testing.T) {
+	const n = 300
+	f := newCheckFixture(t, n, 64, ordinaryLine)
+	f.verifyStored(t, false)
+	reused, err := f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
+	if err != nil || countReused(reused) != n || f.store.heads+f.store.gets != 0 {
+		t.Fatalf("same job: reused %d, HEAD %d, reads %d: %v", countReused(reused), f.store.heads, f.store.gets, err)
+	}
+	f.verifyStored(t, true)
+	delete(f.store.objects, f.entries[7].BackupPath)
+	reused, err = f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
+	if err != nil || countReused(reused) != n-1 || reused[7] || f.store.heads != n || f.store.gets != 1 {
+		t.Fatalf("next job: reused %d, HEAD %d, reads %d: %v", countReused(reused), f.store.heads, f.store.gets, err)
+	}
+}
+
+// Beside a record the proof goes when the record does: with a source that changed
+// and with a new upload.
+func TestOrdinaryProofEndsWithItsRecord(t *testing.T) {
+	f := newCheckFixture(t, 2, 64, func(i int, e SnapshotFile, data []byte) any {
+		l := ordinaryLine(i, e, data).(journalEntryLine)
+		// Of a job with another base, so the source is read again.
+		l.Verification = &journalVerification{VerifiedAt: time.Now().UTC(), BaseGeneration: "another"}
+		return l
+	})
+	rewriteKeepingStat(t, f.files[0].sourcePath, string(checkContent(5000, 64)))
+	f.verifyStored(t, false)
+	reused, err := f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
+	if err != nil || !slices.Equal(reused, []bool{false, true}) {
+		t.Fatal(reused, err)
+	}
+	last := func(i int) (line journalEntryLine) {
+		data, err := os.ReadFile(f.journal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for raw := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+			var l journalEntryLine
+			if err := json.Unmarshal([]byte(raw), &l); err == nil && l.SourcePath == f.entries[i].SourcePath {
+				line = l
+			}
+		}
+		return line
+	}
+	if l := last(0); l.StoreProof != nil || l.Verification != nil {
+		t.Errorf("changed source: %+v", l)
+	}
+	if l := last(1); l.StoreProof == nil || l.Verification == nil {
+		t.Errorf("unchanged source: %+v", l)
+	}
+	j, _, err := openAppendOnlyForTest(t, f.journal, "check", 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Record(f.entries[1]); err != nil {
+		t.Fatal(err)
+	}
+	j.Abandon()
+	if l := last(1); l.StoreProof != nil || l.Verification != nil {
+		t.Errorf("uploaded again: %+v", l)
+	}
+}
+
+// A verdict belongs to one entry, also when another one names the same object.
+func TestResumeCheckSharedObject(t *testing.T) {
+	const n = 40
+	var shared string
+	f := newCheckFixture(t, n, 64, func(i int, e SnapshotFile, data []byte) any {
+		l := ordinaryLine(i, e, data).(journalEntryLine)
+		switch i {
+		case 5:
+			shared = e.BackupPath
+		case 6: // other content than the object of entry 5 holds
+			l.BackupPath = shared
+		}
+		return l
+	})
+	reused, err := f.check(t.Context(), t, f.store.writer(t, f.id, -1), f.journal, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range reused {
+		if r != (i != 6) {
+			t.Errorf("file %d reused=%v", i, r)
+		}
 	}
 }
 
@@ -504,8 +611,7 @@ func TestOrdinaryUploadRecordsStoreProof(t *testing.T) {
 	}
 	store.heads, store.gets = 0, 0
 	reused, err := f.check(t.Context(), t, store.writer(t, checkFixtureID, -1), journal, true)
-	// The file changed moments before its upload has no proof and is read.
-	if err != nil || countReused(reused) != 3 || store.heads != 2 || store.gets != 1 {
+	if err != nil || countReused(reused) != 3 || store.heads != 3 || store.gets != 0 {
 		t.Fatalf("reused %v, HEAD %d, reads %d: %v", reused, store.heads, store.gets, err)
 	}
 }
