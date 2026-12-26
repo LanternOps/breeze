@@ -936,15 +936,16 @@ func TestRestorePlaces_IdentityOfASpelling(t *testing.T) {
 			t.Fatal("not taken for one place after it was replaced")
 		}
 	})
+	// No letter is left for a third spelling, so the names are read.
 	t.Run("one folder", func(t *testing.T) {
 		target := t.TempDir()
 		places := open(t, target)
-		if err := os.MkdirAll(filepath.Join(target, "x", "Data"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(target, "x", "D1"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		createTempFile(t, filepath.Join(target, "x", "Data"), "f", "x")
-		places.put(placeEntry, filepath.FromSlash("x/Data/f"), securefs.FileID{}, file("/x/Data/f"))
-		if !taken(t, places, target, "x/data/f", "x/Data/f") {
+		createTempFile(t, filepath.Join(target, "x", "D1"), "f", "x")
+		places.put(placeEntry, filepath.FromSlash("x/D1/f"), securefs.FileID{}, file("/x/D1/f"))
+		if !taken(t, places, target, "x/d1/f", "x/D1/f") {
 			t.Fatal("not taken for one place")
 		}
 	})
@@ -1004,6 +1005,50 @@ func TestRestorePlaces_IdentityOfASpelling(t *testing.T) {
 			t.Fatal("the whole restore ends")
 		}
 	})
+}
+
+func TestRestorePlaces_ThirdSpelling(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"Data", "data", "DatA"}, {"data", "DATA", ""}, {"Dir 5.d", "dir 5.d", "Dir 5.D"}, {"A1", "a1", ""},
+		{"a\u00c9", "a\u00e9", ""}, {"a[", "a{", ""}, {"caf\u00e9", "cafe\u0301", ""},
+	} {
+		if got := thirdSpelling(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("%q %q = %q, want %q", tc[0], tc[1], got, tc[2])
+		}
+	}
+}
+
+// The names of folders can be new on both sides. They cost no list of their
+// own either.
+func TestRestorePlaces_ManyTwinFolders(t *testing.T) {
+	target := caseSensitiveDir(t)
+	const n = 100
+	var entries []placeSource
+	for i := range n {
+		for _, name := range []string{"Dir", "dir"} {
+			p := fmt.Sprintf("/%s %d/f", name, i)
+			entries = append(entries, placeSource{path: p, content: p})
+			if name == "dir" {
+				if err := os.Mkdir(filepath.Dir(filepath.Join(target, p)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				createTempFile(t, filepath.Dir(filepath.Join(target, p)), "f", "old")
+			}
+		}
+	}
+	lists := 0
+	listTargetNames = func(base, relative string, visit func(string) error) error {
+		lists++
+		return securefs.ListNames(base, relative, visit)
+	}
+	t.Cleanup(func() { listTargetNames = securefs.ListNames })
+	wantPlaceResult(t, restorePlaceSnapshot(t, writePlaceSnapshot(t, entries), RestoreConfig{TargetPath: target}), "completed", 2*n)
+	if lists > 1 {
+		t.Errorf("listed %d times", lists)
+	}
+	for _, e := range entries {
+		wantPlaceContent(t, target, e.path, e.content)
+	}
 }
 
 // Each folder is listed once, however many names in it differ in case only.

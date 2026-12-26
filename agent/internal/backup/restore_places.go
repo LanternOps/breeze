@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -300,13 +301,27 @@ func (p *restorePlaces) listedName(folder, name string) (bool, error) {
 	return at != 0, p.fail(err)
 }
 
-// twoFolders reads the folder as it is now. forNote ends the comparing when it
-// has cost too much.
+// twoFolders compares two names of folders. A spelling that is in no list
+// tells whether the target ignores case. If there is none, it reads the names
+// that are in the folder now. forNote ends that when it has cost too much.
 func (p *restorePlaces) twoFolders(folder, a, b string, forNote bool) (bool, error) {
 	key := nameKey(placePair, folder+"\x00"+a+"\x00"+b)
 	at, value, err := p.index.find(key)
 	if err != nil || at != 0 {
 		return value == "2", p.fail(err)
+	}
+	if name := thirdSpelling(a, b); name != "" {
+		listed, err := p.listedName(folder, name)
+		if err != nil {
+			return false, err
+		}
+		_, err = securefs.Inspect(p.base, filepath.Join(folder, name))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return true, p.fail(p.index.put(key, "2"))
+		case err == nil && !listed:
+			return false, p.fail(p.index.put(key, "1"))
+		}
 	}
 	if forNote && p.compared > maxComparedNames {
 		return true, nil
@@ -322,6 +337,29 @@ func (p *restorePlaces) twoFolders(folder, a, b string, forNote bool) (bool, err
 		return false, err
 	}
 	return seen == 2, p.fail(p.index.put(key, fmt.Sprint(seen)))
+}
+
+// thirdSpelling is a name that a folder takes for a and b if it ignores case:
+// a with its last letter that is the same in b in the other case. "" if a and
+// b differ in more than the case of plain letters, or have no such letter.
+func thirdSpelling(a, b string) string {
+	if len(a) != len(b) {
+		return ""
+	}
+	last := -1
+	for i := range len(a) {
+		letter := isASCIILetter(a[i])
+		switch {
+		case a[i] == b[i] && letter:
+			last = i
+		case a[i] != b[i] && (!letter || a[i]^0x20 != b[i]):
+			return ""
+		}
+	}
+	if last < 0 {
+		return ""
+	}
+	return a[:last] + string(a[last]^0x20) + a[last+1:]
 }
 
 // check is a securefs.Placement's Check for an entry: it refuses a place that
