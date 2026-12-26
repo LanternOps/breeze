@@ -284,6 +284,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { flow, baseline, version } = loadedState;
   const parsed = useMemo(() => (editor ? parseDocumentText(editor.text) : null), [editor]);
   const parsedDoc = parsed?.ok ? parsed.value : null;
+  // The last text that was JSON, so that the first-save line does not come and go while someone types.
+  const [lastParsedDoc, setLastParsedDoc] = useState<unknown>(parsedDoc);
+  if (parsed?.ok && parsed.value !== lastParsedDoc) setLastParsedDoc(parsed.value);
   const partnerWide = isNew ? owner === 'partner' : flow?.ownerScope === 'partner';
   const ownerBody = isNew
     ? owner === 'partner'
@@ -351,7 +354,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const dirty = isNew || !sameFlowDocument(parsedDoc, baseline);
   const isShadow = flow?.convertedFrom?.state === 'shadow';
   // The first save of a version 1 flow stores it as version 2: say what that adds (#13824).
-  const addition = firstSaveAddition(baseline, parsedDoc);
+  // A flow moved back to its job gains neither: the server starts no run of it, whatever its version.
+  const addition = flow?.convertedFrom?.state === 'reverted' ? null : firstSaveAddition(baseline, lastParsedDoc);
   const firstSaveNotice = addition && t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE });
   // The shadow question shows it, until that question is answered and its save has failed.
   const noticeInQuestion = isShadow && (!shadowAcknowledged || busy);

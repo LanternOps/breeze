@@ -72,6 +72,7 @@ const TRIGGERS = {
   event: { type: 'event', event: 'device.online', filter: {} },
   schedule: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
   manual: { type: 'manual' },
+  webhook: { type: 'webhook', auth: 'token' },
 };
 function v1(trigger: keyof typeof TRIGGERS) {
   const { triggers: _t, quietPeriodMinutes: _q, version: _v, ...rest } = compileFlowForm(values) as unknown as Record<string, unknown>;
@@ -89,7 +90,8 @@ function stored(definition: unknown, overrides: Record<string, unknown> = {}) {
     validation,
   };
 }
-const SHADOW = { convertedFrom: { automationId: 'a1', name: 'Job', conversionId: 'c1', state: 'shadow' } };
+const converted = (state: 'shadow' | 'switched' | 'reverted') => ({ convertedFrom: { automationId: 'a1', name: 'Job', conversionId: 'c1', state } });
+const SHADOW = converted('shadow');
 
 const notice = () => screen.getByTestId('flow-editor-first-save');
 const inQuestion = () => screen.queryByTestId('flow-editor-first-save-in-question');
@@ -135,6 +137,11 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     expect(notice()).toBe(region);
     expect(region).toHaveTextContent(/at most 60 runs a minute/);
     expect(region).not.toHaveClass('sr-only');
+    // The next edit leaves the text alone: a replaced node would be read again.
+    const text = region.firstChild;
+    click('rename');
+    expect(screen.getByTestId('mock-form-name')).toHaveTextContent('Cleanup!!');
+    expect(region.firstChild).toBe(text);
   });
 
   it('Save and enable stores version 2 without another question, and the notice goes', async () => {
@@ -144,11 +151,12 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     click('flow-editor-save-enable');
     expect(await screen.findByTestId('mock-enable')).toBeInTheDocument();
     expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
+    expect(api.updateFlowDraft.mock.calls[0][1].document.version).toBe(2);
     expect(notice()).toBeEmptyDOMElement();
   });
 
-  it('names no limit for a flow that no event starts', async () => {
-    await open(v1('schedule'));
+  it.each(['schedule', 'webhook'] as const)('names no limit for a %s flow, which no event starts', async (trigger) => {
+    await open(v1(trigger));
     click('rename');
     expect(notice()).toHaveTextContent(/Run now becomes available/);
     expect(notice()).not.toHaveTextContent(/60|minute/);
@@ -200,6 +208,39 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
     type({ ...(v2Event() as object), triggers: [null, 'x'] });
     expect(notice()).not.toHaveTextContent(/60/);
+  });
+
+  it('on the Document tab it stays as it was while the JSON does not parse', async () => {
+    await open(v1('event'));
+    click('flow-editor-tab-document');
+    const type = (value: string) => fireEvent.change(screen.getByTestId('mock-doc'), { target: { value } });
+    type('{');
+    expect(notice()).toBeEmptyDOMElement(); // the last document was the stored one
+    type(JSON.stringify(v2Event()));
+    const text = notice().firstChild;
+    expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
+    type(JSON.stringify(v2Event()).slice(0, -1));
+    expect(notice().firstChild).toBe(text);
+    type(JSON.stringify(v2Event()));
+    expect(notice().firstChild).toBe(text);
+    // A document for which nothing is said takes it away, and broken JSON after that does not bring it back.
+    type(JSON.stringify(v1('event')));
+    expect(notice()).toBeEmptyDOMElement();
+    type('{');
+    expect(notice()).toBeEmptyDOMElement();
+  });
+
+  it('says nothing for a flow moved back to its job, which neither events nor a person can start', async () => {
+    await open(v1('event'), converted('reverted'));
+    click('rename');
+    expect(screen.getByTestId('mock-form-name')).toHaveTextContent('Cleanup!');
+    expect(notice()).toBeEmptyDOMElement();
+  });
+
+  it('shows for a flow that was switched over from its job', async () => {
+    await open(v1('event'), converted('switched'));
+    click('rename');
+    expect(notice()).toHaveTextContent(/at most 60 runs a minute/);
   });
 
   it('stays after a save that fails', async () => {
