@@ -214,10 +214,22 @@ describe('the device as it is now', () => {
     expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Offline');
   });
 
-  it.each([['shutdown', /shut ?down/i], ['reboot', /reboot/i]])('says in the question that %s is not possible any more', async (id, button) => {
+  it('turns the reboot question into the waiting one when the device is offline by now', async () => {
     await show();
     const give = held();
-    pick(await openMenu(), id);
+    pick(await openMenu(), 'reboot');
+    const dialog = await screen.findByRole('dialog');
+    await give({ ...DEVICE, status: 'offline' });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(dialog).toHaveTextContent('is not online. The reboot is queued and runs when the device checks in again.');
+    expect(within(dialog).getByRole('button', { name: 'Reboot when online' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says in the question that shut down is not possible any more', async () => {
+    const button = /shut ?down/i;
+    await show();
+    const give = held();
+    pick(await openMenu(), 'shutdown');
     const dialog = await screen.findByRole('dialog');
     const confirm = () => within(dialog).getByRole('button', { name: button });
     expect(confirm()).toHaveAttribute('aria-disabled', 'true');

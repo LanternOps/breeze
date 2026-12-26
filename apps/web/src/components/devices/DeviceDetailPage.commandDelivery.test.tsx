@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceDetailPage from './DeviceDetailPage';
+import { COMMAND_QUEUED_EVENT } from './commandQueuedEvent';
 
 /**
  * #5128 W2 — the single-command toast on the device detail page now reads
@@ -151,6 +152,18 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     expect(success?.message).toMatch(/reboot: command sent to ws-detail-01/i);
     expect(success?.message).not.toMatch(/runs when the device is online/i);
   });
+
+  it.each([['queued_offline', 1], ['queued_live', 0], ['delivered', 0], ['cancelled', 0]])(
+    'tells Queued actions of a command that waits: %s, %i time(s)', async (delivery, times) => {
+      const heard = vi.fn();
+      const listen = (event: Event) => heard((event as CustomEvent).detail);
+      window.addEventListener(COMMAND_QUEUED_EVENT, listen);
+      await rebootFromDetailPage({ id: 'cmd-1', deviceId: DEVICE_ID, type: 'reboot', delivery, deliverBy: null });
+      window.removeEventListener(COMMAND_QUEUED_EVENT, listen);
+      expect(heard).toHaveBeenCalledTimes(times);
+      if (times > 0) expect(heard).toHaveBeenCalledWith({ deviceId: DEVICE_ID });
+    },
+  );
 
   it('omits the expiry clause when a queued_offline result carries no deliverBy', async () => {
     const toasts = await rebootFromDetailPage({

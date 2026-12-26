@@ -59,8 +59,12 @@ vi.mock('../../lib/devicesFetch', () => ({
   fetchAllManualAssets: vi.fn(),
 }));
 
+const stream = vi.hoisted(() => ({ onEvent: (_event: { type: string; payload: Record<string, unknown> }): void => {} }));
 vi.mock('../../hooks/useEventStream', () => ({
-  useEventStream: () => ({ subscribe: vi.fn() }),
+  useEventStream: ({ onEvent }: { onEvent: typeof stream.onEvent }) => {
+    stream.onEvent = onEvent;
+    return { subscribe: vi.fn() };
+  },
 }));
 
 vi.mock('../../services/deviceActions', async (importOriginal) => ({
@@ -1934,5 +1938,103 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
       await screen.findByTestId('confirm-device-action');
       expect(box()!.checked).toBe(false);
     });
+  });
+});
+
+// #14905: the row menu, the grid card and the bulk action say the same as the
+// device page before they queue a reboot for a device that is not online.
+describe('a reboot that waits for a device', () => {
+  const WAITS = 'is not online. The reboot is queued and runs when the device checks in again. '
+    + "Until then, you can cancel it under Queued actions on the device's Overview tab.";
+  const WHERE = "Until then, you can cancel it under Queued actions on the device's Overview tab.";
+  const offline = { status: 'offline' } as const;
+  const dialog = () => screen.getByRole('dialog');
+  const live = (type: string, deviceId: string) => act(() => stream.onEvent({ type, payload: { deviceId } }));
+
+  it('from the grid card: the waiting question, and the same request', async () => {
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'queued_offline', deliverBy: null } as never);
+    await mount([alpha(offline)], { grid: true });
+    fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+    expect(dialog()).toHaveTextContent(`host-alpha ${WAITS}`);
+    expect(screen.getByTestId('confirm-device-action')).toHaveTextContent('Reboot when online');
+    fireEvent.click(screen.getByTestId('confirm-device-action'));
+    await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_1, 'reboot'));
+  });
+
+  it('from the grid card: the normal question for a device that is online', async () => {
+    await mount([alpha()], { grid: true });
+    fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+    expect(dialog()).toHaveTextContent('Are you sure you want to reboot host-alpha?');
+    expect(dialog()).not.toHaveTextContent('is not online');
+  });
+
+  /** The rows the list read, and the action on them. */
+  const reboot = async (rows: DeviceSummary[], action = 'reboot') => {
+    await mount(rows);
+    await bulk(action, rows);
+  };
+
+  it('from the row menu: the waiting question, and the same request', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [], queuedOffline: [DEV_2] } as never);
+    await reboot([beta(offline)]);
+    expect(dialog()).toHaveTextContent(`host-beta ${WAITS}`);
+    expect(screen.getByTestId('confirm-bulk-command')).toHaveTextContent('Reboot when online');
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_2], 'reboot'));
+  });
+
+  it('in a mixed selection: how many wait', async () => {
+    await reboot([alpha(), beta(offline), gamma(offline)]);
+    expect(dialog()).toHaveTextContent('1 online now · 2 queued for next check-in.');
+    expect(dialog()).toHaveTextContent(
+      `2 devices are not online. The reboot of each is queued and runs when that device checks in again. ${WHERE}`,
+    );
+    expect(screen.getByTestId('confirm-bulk-command')).toHaveTextContent(/^Reboot$/);
+  });
+
+  it('in a mixed selection of which one waits', async () => {
+    await reboot([alpha(), beta(offline)]);
+    expect(dialog()).toHaveTextContent(`1 device is not online. Its reboot is queued and runs when the device checks in again. ${WHERE}`);
+  });
+
+  it('says nothing about waiting when every device is online, or for another action', async () => {
+    await reboot([alpha(), beta()]);
+    expect(dialog()).toHaveTextContent('2 online now · 0 queued for next check-in.');
+    expect(dialog()).not.toHaveTextContent('not online');
+    cleanup();
+    await reboot([alpha(), beta(offline)], 'reboot-safe-mode');
+    expect(dialog()).not.toHaveTextContent('not online');
+  });
+
+  it('counts a device in maintenance that was just seen as online, as its own page does', async () => {
+    const seen = { status: 'maintenance', lastSeenAt: new Date().toISOString() } as Partial<DeviceSummary>;
+    await reboot([alpha(seen), beta(offline)]);
+    expect(dialog()).toHaveTextContent('1 online now · 1 queued for next check-in.');
+  });
+
+  it('follows the status while the question of the grid card is open', async () => {
+    await mount([alpha(offline)], { grid: true });
+    fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+    expect(dialog()).toHaveTextContent(WAITS);
+    live('device.online', DEV_1);
+    expect(dialog()).toHaveTextContent('Are you sure you want to reboot host-alpha?');
+    live('device.offline', DEV_1);
+    expect(dialog()).toHaveTextContent(WAITS);
+  });
+
+  it('follows the status while the bulk question is open, and when the rows are read again', async () => {
+    await reboot(fleet());
+    live('device.offline', DEV_2);
+    expect(dialog()).toHaveTextContent('2 online now · 1 queued for next check-in.');
+    act(() => listView.props!.onRowsLoaded!([alpha(offline), beta(offline), gamma()]));
+    expect(dialog()).toHaveTextContent('2 devices are not online.');
+  });
+
+  it('knows a change that came before the question was asked', async () => {
+    await mount(fleet());
+    live('device.offline', DEV_1);
+    // The list hands over the row as it was read.
+    await bulk('reboot', [alpha()]);
+    expect(dialog()).toHaveTextContent(`host-alpha ${WAITS}`);
   });
 });

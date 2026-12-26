@@ -18,6 +18,7 @@ import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
+import { announceCommandQueued } from "./commandQueuedEvent";
 import { fetchWithAuth } from "../../stores/auth";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import {
@@ -302,6 +303,7 @@ export function useDeviceRecordActions({
                 ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy) })
                 : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
           });
+          if (result.delivery === "queued_offline") announceCommandQueued(device.id);
           break;
         }
 

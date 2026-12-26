@@ -5,7 +5,9 @@
  *
  * - Included: the eligible count. Skipped: one line per reason the server gave.
  * - Lock also says an offline device is locked only if it reconnects within
- *   the wait, as the per-page Lock confirm does (#14375).
+ *   the wait, as the per-page Lock confirm does (#14375). Reboot says that it
+ *   waits for a device that is not online (#14905); the server does not say how
+ *   many of them there are.
  * - Over the action's cap, blocked (`mixedOrg`, `belowMin`) or with nothing
  *   eligible, the dialog says why and Confirm stays disabled (no ids came back).
  * - When fields devices report about themselves chose the set, it says which
@@ -100,6 +102,11 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
     {action.id === 'lock' && (
       <span className="mt-1 block" data-testid={`${testId}-lock-offline`}>
         {t('deviceListV2.matching.lockOfflineExpiry', { minutes: LOCK_OFFLINE_WAIT_MINUTES })}
+      </span>
+    )}
+    {action.id === 'reboot' && (
+      <span className="mt-1 block" data-testid={`${testId}-reboot-offline`}>
+        {t('deviceListV2.matching.rebootOffline')}
       </span>
     )}
     </>

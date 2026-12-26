@@ -4,6 +4,7 @@ import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import "../../lib/i18n";
 
 type QueuedCommand = {
@@ -131,6 +132,14 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     setRunningRows([]);
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const onQueued = (event: Event) => {
+      if ((event as CustomEvent<{ deviceId: string }>).detail.deviceId === deviceId) void load();
+    };
+    window.addEventListener(COMMAND_QUEUED_EVENT, onQueued);
+    return () => window.removeEventListener(COMMAND_QUEUED_EVENT, onQueued);
+  }, [deviceId, load]);
 
   const heldPowerRow = rows.find((row) => POWER_COMMAND_TYPES.has(row.type));
   // The barrier counts only running commands for the SAME target role

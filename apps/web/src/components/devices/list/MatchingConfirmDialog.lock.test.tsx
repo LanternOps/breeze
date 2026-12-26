@@ -49,4 +49,15 @@ describe('MatchingConfirmDialog: devices Lock skips (#14375)', () => {
     render(<MatchingConfirmDialog action={reboot} resolution={resolution} onClose={() => {}} onConfirm={() => {}} testId="m" />);
     expect(screen.queryByTestId('m-lock-offline')).toBeNull();
   });
+
+  // #14905: the server does not say how many of them are online, so the sentence names no number.
+  it.each([['reboot', true], ['reboot-safe-mode', false]])('%s: says that a device that is not online waits: %s', (id, says) => {
+    render(<MatchingConfirmDialog action={{ ...action, id, label: id } as DeviceAction} resolution={resolution} onClose={() => {}} onConfirm={() => {}} testId="m" />);
+    const sentence = screen.queryByTestId('m-reboot-offline');
+    if (!says) expect(sentence).toBeNull();
+    else {
+      expect(sentence).toHaveTextContent('If a device is not online, its reboot is queued and runs when the device checks in again. '
+        + "Until then, you can cancel it under Queued actions on the device's Overview tab.");
+    }
+  });
 });

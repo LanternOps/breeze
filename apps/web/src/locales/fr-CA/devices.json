@@ -433,6 +433,11 @@
         "message": "Voulez-vous vraiment redémarrer {{hostname}} ? Cela déconnectera temporairement l’appareil et toutes les sessions actives.",
         "confirm": "Redémarrer"
       },
+      "rebootQueued": {
+        "title": "Redémarrer une fois en ligne",
+        "message": "{{hostname}} n'est pas en ligne. Le redémarrage est mis en file d'attente et s'exécute dès que l'appareil reprend contact. D'ici là, vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
+        "confirm": "Redémarrer une fois en ligne"
+      },
       "rebootSafeMode": {
         "title": "Redémarrer en mode sans échec",
         "message": "Êtes-vous sûr de vouloir redémarrer {{hostname}} en mode sans échec avec réseau ? L’appareil démarrera dans un environnement minimal Windows avec accès réseau. L’agent efface automatiquement l’indicateur de mode sans échec pour que le prochain redémarrage revienne en mode normal.",
@@ -522,6 +527,8 @@
     },
     "runScriptQueuedLabel": "Exécuter le script une fois en ligne",
     "runScriptQueuedHint": "{{reason}}. Le script est mis en file d'attente et s'exécute au prochain contact de l'appareil.",
+    "rebootQueuedLabel": "Redémarrer une fois en ligne",
+    "rebootQueuedHint": "{{reason}}. Le redémarrage est mis en file d'attente et s'exécute au prochain contact de l'appareil.",
     "remoteTools": "Outils à distance",
     "reRunAgentInventoryCollectorsSo": "Collecter l’inventaire maintenant",
     "refresh": "Actualiser",
@@ -3137,6 +3144,8 @@
       "message_other": "{{action}} sera envoyé à {{count}} appareils {{scope}}.",
       "messageSplit_one": "{{action}} sera envoyé à {{count}} appareil {{scope}} : {{online}} en ligne maintenant · {{queued}} en file d'attente jusqu'au prochain check-in.",
       "messageSplit_other": "{{action}} sera envoyé à {{count}} appareils {{scope}} : {{online}} en ligne maintenant · {{queued}} en file d'attente jusqu'au prochain check-in.",
+      "rebootQueued_one": "{{count}} appareil n'est pas en ligne. Son redémarrage est mis en file d'attente et s'exécute dès que l'appareil reprend contact. D'ici là, vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
+      "rebootQueued_other": "{{count}} appareils ne sont pas en ligne. Le redémarrage de chacun est mis en file d'attente et s'exécute dès que cet appareil reprend contact. D'ici là, vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
       "messageSplitLock_one": "{{action}} sera envoyé à {{count}} appareil {{scope}} : {{online}} en ligne maintenant · {{queued}} hors ligne. Un appareil hors ligne n’est verrouillé que s’il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et ne s’exécute jamais.",
       "messageSplitLock_other": "{{action}} sera envoyé à {{count}} appareils {{scope}} : {{online}} en ligne maintenant · {{queued}} hors ligne. Un appareil hors ligne n’est verrouillé que s’il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et ne s’exécute jamais."
     },
@@ -5834,6 +5843,7 @@
       "title": "{{action}} : tous les appareils correspondants",
       "included": "Inclus : {{formatted}}",
       "lockOfflineExpiry": "Un appareil hors ligne n’est verrouillé que s’il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et ne s’exécute jamais.",
+      "rebootOffline": "Si un appareil n'est pas en ligne, son redémarrage est mis en file d'attente et s'exécute dès que l'appareil reprend contact. D'ici là, vous pouvez l'annuler sous Actions en file d'attente, dans l'onglet Aperçu de l'appareil.",
       "skippedHeading": "Ignorés :",
       "skipped": {
         "excluded": "Décochés : {{formatted}}",

@@ -1,9 +1,10 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceQueuedActions from './DeviceQueuedActions';
+import { announceCommandQueued } from './commandQueuedEvent';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -96,6 +97,26 @@ describe('DeviceQueuedActions', () => {
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
     expect(screen.queryByTestId('device-queued-actions')).toBeNull();
+  });
+
+  // #14905: the reboot question says that the waiting command is cancelled here.
+  it('shows a command that was just queued for this device, and does not read again for another', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+    const view = render(<DeviceQueuedActions deviceId={deviceId} />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+
+    await act(async () => announceCommandQueued('another-device'));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      jsonResponse({ data: String(url).includes('status=pending') ? [queuedCommand({ type: 'reboot' })] : [] }));
+    await act(async () => announceCommandQueued(deviceId));
+    expect(await screen.findByTestId('queued-action-row')).toHaveTextContent('Reboot');
+
+    view.unmount();
+    const reads = fetchWithAuthMock.mock.calls.length;
+    await act(async () => announceCommandQueued(deviceId));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads);
   });
 
   it('swallows a 401 from the list fetch — no rows, no toast (auth redirect owns it)', async () => {

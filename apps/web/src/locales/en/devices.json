@@ -433,6 +433,11 @@
         "message": "Are you sure you want to reboot {{hostname}}? This will temporarily disconnect the device and any active sessions.",
         "confirm": "Reboot"
       },
+      "rebootQueued": {
+        "title": "Reboot when online",
+        "message": "{{hostname}} is not online. The reboot is queued and runs when the device checks in again. Until then, you can cancel it under Queued actions on the device's Overview tab.",
+        "confirm": "Reboot when online"
+      },
       "rebootSafeMode": {
         "title": "Reboot to Safe Mode",
         "message": "Are you sure you want to reboot {{hostname}} into Safe Mode with Networking? The device will boot into a minimal Windows environment with network access. The agent will automatically clear the safe mode flag so the next reboot returns to normal mode.",
@@ -522,6 +527,8 @@
     },
     "runScriptQueuedLabel": "Run script when online",
     "runScriptQueuedHint": "{{reason}}. The script is queued and runs when the device next checks in.",
+    "rebootQueuedLabel": "Reboot when online",
+    "rebootQueuedHint": "{{reason}}. The reboot is queued and runs when the device next checks in.",
     "remoteTools": "Remote Tools",
     "reRunAgentInventoryCollectorsSo": "Collect fresh inventory now",
     "refresh": "Refresh",
@@ -3137,6 +3144,8 @@
       "message_other": "{{action}} will be sent to {{count}} devices {{scope}}.",
       "messageSplit_one": "{{action}} will be sent to {{count}} device {{scope}}: {{online}} online now · {{queued}} queued for next check-in.",
       "messageSplit_other": "{{action}} will be sent to {{count}} devices {{scope}}: {{online}} online now · {{queued}} queued for next check-in.",
+      "rebootQueued_one": "{{count}} device is not online. Its reboot is queued and runs when the device checks in again. Until then, you can cancel it under Queued actions on the device's Overview tab.",
+      "rebootQueued_other": "{{count}} devices are not online. The reboot of each is queued and runs when that device checks in again. Until then, you can cancel it under Queued actions on the device's Overview tab.",
       "messageSplitLock_one": "{{action}} will be sent to {{count}} device {{scope}}: {{online}} online now · {{queued}} offline. An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
       "messageSplitLock_other": "{{action}} will be sent to {{count}} devices {{scope}}: {{online}} online now · {{queued}} offline. An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs."
     },
@@ -5834,6 +5843,7 @@
       "title": "{{action}}: all matching devices",
       "included": "Included: {{formatted}}",
       "lockOfflineExpiry": "An offline device is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
+      "rebootOffline": "If a device is not online, its reboot is queued and runs when the device checks in again. Until then, you can cancel it under Queued actions on the device's Overview tab.",
       "skippedHeading": "Skipped:",
       "skipped": {
         "excluded": "Unticked: {{formatted}}",

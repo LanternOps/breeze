@@ -30,6 +30,9 @@ import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
+import { rebootWaits } from './rebootQuestion';
+import { useLatestDeviceStatus } from './useLatestDeviceStatus';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
@@ -539,6 +542,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const singleRestartBitLockerBoxVisible = pendingDeviceAction !== null
     && isRestartAction(pendingDeviceAction.action)
     && isWindowsOs(pendingDeviceAction.device.os);
+  // An open question follows the status of its devices (#14905).
+  const { noteRows, noteEvent, withLatest } = useLatestDeviceStatus(
+    pendingBulkCommand?.devices ?? (pendingDeviceAction ? [pendingDeviceAction.device] : []),
+  );
   // #3987: bulk Remove asks the agent question ONCE for the whole selection,
   // then runBulkRemove runs the per-device DELETE loop with that one answer.
   const [pendingBulkRemove, setPendingBulkRemove] = useState<Device[] | null>(null);
@@ -700,8 +707,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   );
 
   const handleDeviceEvent = useCallback((event: { type: string; payload: Record<string, unknown> }) => {
+    noteEvent(event);
     for (const listener of listV2LiveListeners.current) listener(event);
-  }, []);
+  }, [noteEvent]);
 
   // The stream follows the switcher's organization, so a pinned list (#14310) does not open it;
   // a hosted list's page reads again on its own refresh and after an action, as before.
@@ -2035,9 +2043,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const hostRowsLoaded = hosted?.list.onRowsLoaded;
   const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
     const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    noteRows(loaded.values());
     setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
     hostRowsLoaded?.(rows);
-  }, [hostRowsLoaded]);
+  }, [hostRowsLoaded, noteRows]);
   const hostAccessDenied = hosted?.list.onAccessDenied;
   const handleListV2AccessDenied = useCallback((denied: boolean) => {
     setListV2Denied(denied);
@@ -2453,7 +2462,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {scriptRun.dialogs}
 
       {pendingBulkCommand && (() => {
-        const { action, devices: targets } = pendingBulkCommand;
+        const { action } = pendingBulkCommand;
+        const targets = pendingBulkCommand.devices.map(withLatest);
         const orgIds = [...new Set(targets.map(d => d.orgId).filter(Boolean))];
         const orgNames = orgIds.length > 0
           ? orgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
@@ -2462,7 +2472,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           ? t('devicesPage.confirmBulkCommand.scopeSingle', { org: orgNames[0] })
           : t('devicesPage.confirmBulkCommand.scopeMulti', { count: orgNames.length, orgs: orgNames.join(', ') });
         const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
-        const online = targets.filter(d => d.status === 'online').length;
+        const waiting = action === 'reboot' ? targets.filter(rebootWaits).length : 0;
+        const online = action === 'reboot' ? targets.length - waiting : targets.filter(d => d.status === 'online').length;
+        // One device that waits is asked about as on its own page (#14905).
+        const oneWaits = waiting === 1 && targets.length === 1;
         const split = QUEUEING_BULK_COMMANDS.has(action);
         // #13204: a restart that reaches a Windows device, or one whose OS is not known.
         const bitLockerBoxVisible = isRestartAction(action) && restartReachesWindows(targets.map(d => d.os));
@@ -2475,11 +2488,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               setPendingBulkCommand(null);
               void runBulkAction(p.action, p.devices, restartBitLockerAnswer(bitLockerBoxVisible, p.skipBitLockerSuspend));
             }}
-            title={t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
+            title={oneWaits
+              ? t('deviceActions.confirm.rebootQueued.title')
+              : t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
             variant="warning"
-            confirmLabel={verb}
+            confirmLabel={oneWaits ? t('deviceActions.confirm.rebootQueued.confirm') : verb}
             confirmTestId="confirm-bulk-command"
-            message={split && action === 'lock'
+            message={oneWaits
+              ? t('deviceActions.confirm.rebootQueued.message', {
+                hostname: deviceLabelWithHostname(targets[0].displayName, targets[0].hostname),
+              })
+              : split && action === 'lock'
               ? t('devicesPage.confirmBulkCommand.messageSplitLock', {
                 action: verb,
                 count: targets.length,
@@ -2489,13 +2508,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                 minutes: LOCK_OFFLINE_WAIT_MINUTES,
               })
               : split
-              ? t('devicesPage.confirmBulkCommand.messageSplit', {
-                action: verb,
-                count: targets.length,
-                scope,
-                online,
-                queued: targets.length - online,
-              })
+              ? [
+                t('devicesPage.confirmBulkCommand.messageSplit', {
+                  action: verb,
+                  count: targets.length,
+                  scope,
+                  online,
+                  queued: targets.length - online,
+                }),
+                ...(waiting > 0 ? [t('devicesPage.confirmBulkCommand.rebootQueued', { count: waiting })] : []),
+              ].join(' ')
               : t('devicesPage.confirmBulkCommand.message', {
                 action: verb,
                 count: targets.length,
@@ -2566,7 +2588,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         />
       )}
 
-      {pendingDeviceAction && pendingDeviceAction.action !== 'decommission' && (
+      {pendingDeviceAction && pendingDeviceAction.action !== 'decommission' && (() => {
+        // #14905: a reboot asks the question of the device's status now, with the text of its own page.
+        const device = withLatest(pendingDeviceAction.device);
+        const waits = pendingDeviceAction.action === 'reboot' && rebootWaits(device);
+        const confirmKey = waits ? 'rebootQueued' : confirmKeyFor(pendingDeviceAction.action);
+        const hostname = waits ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        return (
         <ConfirmDialog
           open={true}
           onClose={() => setPendingDeviceAction(null)}
@@ -2583,13 +2611,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           // {{hostname}} permanently?" — because that is the last thing the
           // operator reads before an irreversible delete. A no-op for the
           // existing keys, whose titles carry no placeholder.
-          title={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.title`, {
-            hostname: pendingDeviceAction.device.hostname,
-          })}
-          message={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.message`, {
-            hostname: pendingDeviceAction.device.hostname,
-          })}
-          confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.confirm`)}
+          title={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.title`, { hostname })}
+          message={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.message`, { hostname })}
+          confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.confirm`)}
           variant={DESTRUCTIVE_CONFIRM_ACTIONS.has(pendingDeviceAction.action) ? 'destructive' : 'warning'}
           confirmTestId="confirm-device-action"
         >
@@ -2601,7 +2625,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             />
           ) : null}
         </ConfirmDialog>
-      )}
+        );
+      })()}
 
       {pendingBulkRemove && (
         <RemoveDeviceDialog

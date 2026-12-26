@@ -68,6 +68,7 @@ import {
   isCommandQueueable,
   notOnlineTitle,
   notQueueableTitle,
+  waitsForCheckIn,
 } from '../bulkActionGating';
 
 import {
@@ -390,16 +391,22 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
   return {
     // Compare is a hidden feature (`device_compare`): the page passes its handler only while it is available.
     compare: { label: t('devices:deviceListV2.actions.compare'), surfaces: bulk },
-    reboot: { label: t('devices:deviceListV2.actions.reboot'), surfaces: rowAndBulk, visibleFor: isAgent },
+    reboot: {
+      label: t('devices:deviceListV2.actions.reboot'),
+      recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.rebootQueuedLabel') : undefined,
+      recordHint: ({ status }) => waitsForCheckIn(status)
+        ? t('devices:deviceActions.rebootQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
+      surfaces: rowAndBulk,
+      visibleFor: isAgent,
+    },
     'reboot-safe-mode': { label: t('devices:deviceListV2.actions.rebootSafeMode'), surfaces: bulk },
     shutdown: { label: t('devices:deviceListV2.actions.shutdown'), surfaces: bulk },
     lock: { label: t('devices:deviceListV2.actions.lock'), surfaces: bulk },
     'send-message': { label: t('devices:deviceListV2.actions.sendMessage'), surfaces: bulk },
     'run-script': {
       label: t('devices:deviceListV2.actions.runScript'),
-      recordLabel: ({ status }) => status !== 'online' && isCommandQueueable(status)
-        ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
-      recordHint: ({ status }) => status !== 'online' && isCommandQueueable(status)
+      recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
+      recordHint: ({ status }) => waitsForCheckIn(status)
         ? t('devices:deviceActions.runScriptQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
       surfaces: rowAndBulk,
       visibleFor: isAgent,
