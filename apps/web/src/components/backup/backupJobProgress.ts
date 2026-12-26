@@ -95,6 +95,7 @@ type CheckPassFields = {
   status?: string;
   transferredSize?: number | null;
   verifiedSize?: number | null;
+  verifiedFiles?: number | null;
 };
 
 export type JobPhaseFields = CheckPassFields & {
@@ -139,9 +140,15 @@ export function phaseFileLabel(job: JobPhaseFields, t: TFunction<'backup'>): str
 }
 
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
-  const label = reportedPhaseLabel(reportedPhase(job), t);
+  const phase = reportedPhase(job);
+  const label = reportedPhaseLabel(phase, t);
   const count = phaseFileLabel(job, t);
   if (count) return count;
+  // A resumed run checks what an earlier one uploaded, for hours on a large
+  // selection. The device counts those files apart from the phase.
+  if ((phase === 'recovering' || phase === 'checking') && job.verifiedFiles && checkPassBytes(job) != null) {
+    return `${label} · ${t('backup:deviceBackupTab.filesChecked', { files: formatNumber(job.verifiedFiles) })}`;
+  }
   if (job.phase !== 'waiting_for_previous_writer') return label;
   const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
   return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
