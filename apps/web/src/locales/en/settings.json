@@ -7604,6 +7604,8 @@
       "remove": "Remove policy assignment",
       "allOrgPolicies": "All policies for {{organization}}",
       "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level.",
+      "assignedToast": "“{{policy}}” is assigned to this site.",
+      "removedToast": "“{{policy}}” is no longer assigned to this site.",
       "appliedTitle": "Also applies here",
       "appliedHelp": "For most features the closest level wins. Open a device to see what is in effect on it, including policies assigned to that device alone.",
       "appliedEmpty": "No other configuration policies apply here.",

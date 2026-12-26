@@ -7609,6 +7609,8 @@
       "remove": "İlke atamasını kaldır",
       "allOrgPolicies": "{{organization}} için tüm politikalar",
       "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz.",
+      "assignedToast": "“{{policy}}” bu siteye atandı.",
+      "removedToast": "“{{policy}}” artık bu siteye atanmış değil.",
       "appliedTitle": "Burada da geçerli olanlar",
       "appliedHelp": "Çoğu özellikte en yakın düzey geçerli olur. Bir cihazda nelerin yürürlükte olduğunu, yalnızca o cihaza atanan politikalar dahil görmek için cihazı açın.",
       "appliedEmpty": "Burada geçerli olan başka yapılandırma politikası yok.",

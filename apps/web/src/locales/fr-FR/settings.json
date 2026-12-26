@@ -7546,6 +7546,8 @@
       "remove": "Retirer l'affectation de politique",
       "allOrgPolicies": "Toutes les politiques de {{organization}}",
       "removeConfirmMessage": "« {{policy}} » cesse de s'appliquer aux appareils de ce site, sauf si elle est aussi assignée à un autre niveau.",
+      "assignedToast": "« {{policy}} » est assignée à ce site.",
+      "removedToast": "« {{policy}} » n'est plus assignée à ce site.",
       "appliedTitle": "S’appliquent aussi ici",
       "appliedHelp": "Pour la plupart des caractéristiques, le niveau le plus proche l’emporte. Ouvrez un appareil pour voir ce qui y est en vigueur, y compris les politiques assignées à ce seul appareil.",
       "appliedEmpty": "Aucune autre politique de configuration ne s’applique ici.",

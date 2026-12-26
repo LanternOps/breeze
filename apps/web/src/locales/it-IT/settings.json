@@ -7599,6 +7599,8 @@
       "remove": "Rimuovi l'assegnazione della policy",
       "allOrgPolicies": "Tutti i criteri di {{organization}}",
       "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello.",
+      "assignedToast": "«{{policy}}» è assegnato a questo sito.",
+      "removedToast": "«{{policy}}» non è più assegnato a questo sito.",
       "appliedTitle": "Si applicano anche qui",
       "appliedHelp": "Per la maggior parte delle funzionalità prevale il livello più vicino. Apri un dispositivo per vedere cosa è in vigore, compresi i criteri assegnati solo a quel dispositivo.",
       "appliedEmpty": "Nessun altro criterio di configurazione si applica qui.",
