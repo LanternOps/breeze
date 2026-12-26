@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
@@ -507,7 +509,7 @@ describe('ApiKeysPage windows are dialogs', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Rotate' }));
       fireEvent.click(screen.getByRole('button', { name: 'Rotate Key' }));
       await screen.findByDisplayValue('brz_new_secret_value');
-      const dialog = screen.getByRole('dialog', { name: 'API Key Created' });
+      const dialog = screen.getByRole('dialog', { name: 'API Key Rotated' });
       await hasFocus(dialog);
 
       escape(dialog);
