@@ -1,9 +1,24 @@
 import { assertSomeValidCveIds, isValidCveId, warnMalformedCveIds } from './cveId';
+import {
+  bothPlatforms,
+  configurationPlatforms,
+  eitherPlatform,
+  targetSoftwarePlatforms,
+  type AgentPlatform,
+  type PlatformLimit,
+} from './nvdPlatforms';
 import type { VersionRange } from './versionCompare';
 
 const NVD_CVES_URL = 'https://services.nvd.nist.gov/rest/json/cves/2.0';
 
 type JsonObject = Record<string, unknown>;
+
+export interface NvdCpeMatch {
+  cpePrefix: string;
+  range: VersionRange;
+  /** Absent = every platform; `[]` = only platforms without a Breeze agent (#15185). */
+  platforms?: AgentPlatform[];
+}
 
 export interface NvdRecord {
   cveId: string;
@@ -11,7 +26,7 @@ export interface NvdRecord {
   cvssScore: number | null;
   cvssVector: string | null;
   severity: string | null;
-  cpeMatches: Array<{ cpePrefix: string; range: VersionRange }>;
+  cpeMatches: NvdCpeMatch[];
   /** NVD has analysed the CVE: it carries at least one configuration node (#14475). */
   hasConfigurations: boolean;
   /** NVD vulnStatus is "Rejected": the CVE affects nothing (#14475). */
@@ -65,15 +80,34 @@ function selectedMetric(cve: JsonObject): JsonObject | null {
   return asObject(metric);
 }
 
-function flattenNodes(configurations: unknown): JsonObject[] {
-  const nodes: JsonObject[] = [];
-  for (const configuration of asArray(configurations)) {
-    for (const node of asArray(asObject(configuration)?.nodes)) {
+/** Every node of every configuration, with the platforms its configuration requires. */
+function flattenNodes(configurations: unknown): Array<{ node: JsonObject; platforms: PlatformLimit }> {
+  const nodes: Array<{ node: JsonObject; platforms: PlatformLimit }> = [];
+  for (const entry of asArray(configurations)) {
+    const configuration = asObject(entry);
+    if (!configuration) continue;
+    const platforms = configurationPlatforms(configuration);
+    for (const node of asArray(configuration.nodes)) {
       const parsedNode = asObject(node);
-      if (parsedNode) nodes.push(parsedNode);
+      if (parsedNode) nodes.push({ node: parsedNode, platforms });
     }
   }
   return nodes;
+}
+
+/**
+ * One entry per product and range. NVD repeats a match across configurations,
+ * and it applies on every platform that any of them names.
+ */
+function mergeMatches(matches: Array<Omit<NvdCpeMatch, 'platforms'> & { platforms: PlatformLimit }>): NvdCpeMatch[] {
+  const merged = new Map<string, (typeof matches)[number]>();
+  for (const match of matches) {
+    const { startIncluding, startExcluding, endIncluding, endExcluding } = match.range;
+    const key = JSON.stringify([match.cpePrefix, startIncluding, startExcluding, endIncluding, endExcluding]);
+    const seen = merged.get(key);
+    merged.set(key, seen ? { ...seen, platforms: eitherPlatform(seen.platforms, match.platforms) } : match);
+  }
+  return [...merged.values()].map(({ platforms, ...match }) => (platforms ? { ...match, platforms } : match));
 }
 
 export interface NvdParseResult {
@@ -121,10 +155,10 @@ export function parseNvd(doc: unknown): NvdParseResult {
     const metric = selectedMetric(cve);
     const cvssData = asObject(metric?.cvssData);
     const cvssScore = asNumber(cvssData?.baseScore);
-    const cpeMatches: NvdRecord['cpeMatches'] = [];
+    const cpeMatches: Parameters<typeof mergeMatches>[0] = [];
     const nodes = flattenNodes(cve.configurations);
 
-    for (const node of nodes) {
+    for (const { node, platforms } of nodes) {
       for (const cpeMatch of asArray(node.cpeMatch)) {
         const match = asObject(cpeMatch);
         const criteria = asString(match?.criteria);
@@ -152,7 +186,11 @@ export function parseNvd(doc: unknown): NvdParseResult {
           }
         }
 
-        cpeMatches.push({ cpePrefix: cpePrefix(criteria), range });
+        cpeMatches.push({
+          cpePrefix: cpePrefix(criteria),
+          range,
+          platforms: bothPlatforms(platforms, targetSoftwarePlatforms(criteria)),
+        });
       }
     }
 
@@ -163,7 +201,7 @@ export function parseNvd(doc: unknown): NvdParseResult {
       cvssVector: asString(cvssData?.vectorString),
       // Stored lowercase: the API filter, summaries and web contract use lowercase (#11902).
       severity: (asString(metric?.baseSeverity) ?? asString(cvssData?.baseSeverity))?.toLowerCase() ?? null,
-      cpeMatches,
+      cpeMatches: mergeMatches(cpeMatches),
       hasConfigurations: nodes.length > 0,
       rejected: asString(cve.vulnStatus)?.toLowerCase() === 'rejected',
     });
