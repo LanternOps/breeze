@@ -1520,6 +1520,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} intentos de entrega",
         "empty": "Aún no hay intentos de entrega.",
+        "emptyAfterRetention": "No hay intentos de entrega para mostrar. Los intentos finalizados se eliminan después de un tiempo (90 días de forma predeterminada), por lo que los recuentos de la lista pueden incluir intentos que ya no se conservan.",
         "headers": {
           "action": "Acción",
           "event": "Evento",
@@ -1527,9 +1528,14 @@
           "timestamp": "Marca de tiempo"
         },
         "retrying": "Reintentando...",
+        "attempts_one": "{{count}} intento",
+        "attempts_other": "{{count}} intentos",
+        "nextTry": "Próximo intento: {{time}}",
+        "organizationNotListed": "Organización que no está en su lista",
         "status": {
           "failed": "Fallido",
           "pending": "Pendiente",
+          "waiting": "En espera de otro intento",
           "success": "Éxito"
         },
         "title": "Historial de entrega"
@@ -1746,7 +1752,8 @@
           "noPayloadTemplate": "Aún no se ha guardado ninguna plantilla de carga útil.",
           "payloadPreview": "Vista previa de la plantilla de carga útil",
           "testEvent": "Evento de prueba",
-          "testEventHelp": "Envía una carga útil de ejemplo del evento seleccionado a este endpoint.",
+          "testEventHelp": "Envía el mismo mensaje de prueba fijo para todos los eventos, con el nombre del evento seleccionado. Solo contiene message, timestamp y webhookId, no los datos de un evento real.",
+          "inactiveNote": "Este webhook está desactivado. Actívelo para enviar una prueba o reintentar una entrega.",
           "title": "Detalles del webhook"
         },
         "emptySelection": "Seleccione un webhook para ver el historial de entrega y las herramientas de prueba.",

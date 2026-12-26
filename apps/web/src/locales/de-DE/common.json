@@ -1520,6 +1520,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} Zustellversuche",
         "empty": "Noch keine Zustellversuche.",
+        "emptyAfterRetention": "Keine Zustellversuche vorhanden. Abgeschlossene Versuche werden nach einiger Zeit gelöscht (standardmäßig nach 90 Tagen). Die Zahlen in der Liste können daher Versuche enthalten, die nicht mehr gespeichert sind.",
         "headers": {
           "action": "Aktion",
           "event": "Ereignis",
@@ -1527,9 +1528,14 @@
           "timestamp": "Zeitstempel"
         },
         "retrying": "Erneuter Versuch...",
+        "attempts_one": "{{count}} Versuch",
+        "attempts_other": "{{count}} Versuche",
+        "nextTry": "Nächster Versuch: {{time}}",
+        "organizationNotListed": "Organisation nicht in Ihrer Liste",
         "status": {
           "failed": "Fehlgeschlagen",
           "pending": "Ausstehend",
+          "waiting": "Wartet auf erneuten Versuch",
           "success": "Erfolgreich"
         },
         "title": "Zustellverlauf"
@@ -1746,7 +1752,8 @@
           "noPayloadTemplate": "Noch keine Payload-Vorlage gespeichert.",
           "payloadPreview": "Vorschau der Nutzlastvorlage",
           "testEvent": "Testereignis",
-          "testEventHelp": "Sendet eine Beispiel-Nutzlast für das ausgewählte Ereignis an diesen Endpunkt.",
+          "testEventHelp": "Sendet für jedes Ereignis dieselbe feste Testnachricht unter dem Namen des ausgewählten Ereignisses. Sie enthält nur message, timestamp und webhookId, nicht die Daten eines echten Ereignisses.",
+          "inactiveNote": "Dieser Webhook ist deaktiviert. Aktivieren Sie ihn, um einen Test zu senden oder eine Zustellung zu wiederholen.",
           "title": "Webhook-Details"
         },
         "emptySelection": "Wählen Sie einen Webhook aus, um den Übermittlungsverlauf und die Testtools anzuzeigen.",

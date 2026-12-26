@@ -1,0 +1,161 @@
+import '../../lib/i18n';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
+}));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+import { showToast } from '../shared/Toast';
+import WebhooksPage from './WebhooksPage';
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+
+const hook = (overrides: Record<string, unknown> = {}) => ({
+  id: 'wh-1',
+  orgId: 'org-1',
+  name: 'Alert relay',
+  url: 'https://hooks.example.com/alerts',
+  events: ['alert.triggered'],
+  headers: [],
+  status: 'active',
+  hasSecret: true,
+  successCount: 0,
+  failureCount: 0,
+  ...overrides,
+});
+const failedDelivery = {
+  id: 'd-1', webhookId: 'wh-1', orgId: 'org-1', status: 'failed', event: 'alert.triggered',
+  responseStatus: 500, attempt: 5, createdAt: '2026-12-01T12:00:00.000Z',
+};
+
+let posts: Record<string, () => Promise<Response>>;
+function serve(rows: unknown[], deliveries: unknown[] = [failedDelivery]) {
+  posts = {};
+  fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return (posts[url] ?? (() => json({}, 202)))();
+    if (url.includes('/deliveries')) return json({ data: deliveries });
+    // Slow enough for the page to draw what it shows while it reads.
+    return new Promise((resolve) => setTimeout(() => resolve(json({ data: rows })), 20));
+  });
+}
+
+beforeEach(() => {
+  fetchWithAuth.mockReset();
+  vi.mocked(showToast).mockReset();
+  window.location.hash = '';
+});
+
+describe('WebhooksPage says what a test really sends', () => {
+  it('names the fixed message and does not promise the data of the event', async () => {
+    serve([hook()]);
+    render(<WebhooksPage />);
+    const help = await screen.findByTestId('webhook-test-event-help');
+    expect(help).toHaveTextContent(/same fixed test message/i);
+    expect(help).toHaveTextContent('webhookId');
+    expect(help).not.toHaveTextContent(/sample payload/i);
+  });
+});
+
+describe('WebhooksPage on a disabled webhook', () => {
+  it.each(['paused', 'failed'])('turns Test and Retry off for status %s and says why', async (status) => {
+    serve([hook({ status })]);
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    for (const name of [/^test$/i, /^test webhook$/i, /^retry$/i]) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/webhook is disabled/i));
+    }
+    expect(screen.getByTestId('webhook-inactive-note')).toHaveTextContent(/webhook is disabled/i);
+  });
+
+  it('leaves both on for an active webhook', async () => {
+    serve([hook()]);
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    for (const name of [/^test$/i, /^test webhook$/i, /^retry$/i]) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+    expect(screen.queryByTestId('webhook-inactive-note')).toBeNull();
+  });
+});
+
+describe('WebhooksPage after an action', () => {
+  it('keeps the delivery history when a retry is refused, and says so once', async () => {
+    serve([hook()]);
+    posts['/webhooks/wh-1/retry/d-1'] = () => json({ error: 'Only failed deliveries can be retried' }, 400);
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    fireEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', message: 'Only failed deliveries can be retried' })
+    ));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('HTTP 500')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+  });
+
+  it('keeps the search and the status filter when a webhook is tested', async () => {
+    serve([hook(), hook({ id: 'wh-2', name: 'Other relay' })]);
+    render(<WebhooksPage />);
+    fireEvent.change(await screen.findByPlaceholderText('Search by name or URL'), { target: { value: 'Alert relay' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'active' } });
+    // The history is read again last, after the list: both answers are in then.
+    await screen.findByText('HTTP 500');
+    const historyReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/webhooks/wh-1/deliveries').length;
+    const before = historyReads();
+    fireEvent.click(screen.getByRole('button', { name: /^test$/i }));
+    await waitFor(() => expect(historyReads()).toBeGreaterThan(before));
+    await screen.findByText('HTTP 500');
+    expect(screen.getByPlaceholderText('Search by name or URL')).toHaveValue('Alert relay');
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('active');
+    expect(screen.queryByText('Other relay')).toBeNull();
+  });
+
+  it('does not put the deliveries of a tested webhook under another one opened meanwhile', async () => {
+    serve([hook(), hook({ id: 'wh-2', name: 'Other relay' })]);
+    const base = fetchWithAuth.getMockImplementation()!;
+    let finishTest!: () => void;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/webhooks/wh-1/test') return new Promise((resolve) => { finishTest = () => resolve(json({}, 202)); });
+      if (url === '/webhooks/wh-2/deliveries') return json({ data: [{ ...failedDelivery, id: 'd-2', responseStatus: 418 }] });
+      return base(url, init);
+    });
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    const listReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/webhooks').length;
+    fireEvent.click(screen.getAllByRole('button', { name: /^test$/i })[0]!);
+    fireEvent.click(screen.getByText('Other relay'));
+    await screen.findByText('HTTP 418');
+    finishTest();
+    await waitFor(() => expect(listReads()).toBe(2));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^test$/i })[0]).toBeEnabled());
+    expect(screen.getByText('HTTP 418')).toBeInTheDocument();
+    expect(screen.queryByText('HTTP 500')).toBeNull();
+  });
+});
+
+describe('WebhooksPage with an empty history', () => {
+  it('names the retention when the row still counts deliveries', async () => {
+    serve([hook({ successCount: 12, failureCount: 1 })], []);
+    render(<WebhooksPage />);
+    const empty = await screen.findByTestId('webhook-deliveries-empty');
+    expect(within(empty).getByText(/90 days/)).toBeInTheDocument();
+    expect(screen.queryByText('No delivery attempts yet.')).toBeNull();
+  });
+
+  it('says none yet when nothing was ever delivered', async () => {
+    serve([hook()], []);
+    render(<WebhooksPage />);
+    expect(await screen.findByText('No delivery attempts yet.')).toBeInTheDocument();
+  });
+});

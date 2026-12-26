@@ -1520,6 +1520,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} teslimat denemeleri",
         "empty": "Henüz teslimat girişimi yok.",
+        "emptyAfterRetention": "Gösterilecek teslimat denemesi yok. Tamamlanan denemeler bir süre sonra silinir (varsayılan olarak 90 gün); bu nedenle listedeki sayılar artık saklanmayan denemeleri içerebilir.",
         "headers": {
           "action": "Eylem",
           "event": "Etkinlik",
@@ -1527,9 +1528,14 @@
           "timestamp": "Zaman Damgası"
         },
         "retrying": "Yeniden deneniyor...",
+        "attempts_one": "{{count}} kez denendi",
+        "attempts_other": "{{count}} kez denendi",
+        "nextTry": "Sonraki deneme: {{time}}",
+        "organizationNotListed": "Kuruluş listenizde yok",
         "status": {
           "failed": "Başarısız",
           "pending": "Beklemede",
+          "waiting": "Yeniden denenmeyi bekliyor",
           "success": "Başarılı"
         },
         "title": "Teslimat Geçmişi"
@@ -1746,7 +1752,8 @@
           "noPayloadTemplate": "Henüz kayıtlı yük şablonu yok.",
           "payloadPreview": "Yük şablonu önizlemesi",
           "testEvent": "Test etkinliği",
-          "testEventHelp": "Seçilen etkinlik için bu uç noktaya örnek bir yük gönderir.",
+          "testEventHelp": "Her etkinlik için, seçilen etkinliğin adıyla aynı sabit test mesajını gönderir. Yalnızca message, timestamp ve webhookId alanlarını içerir; gerçek bir etkinliğin verilerini içermez.",
+          "inactiveNote": "Bu web kancası devre dışı. Test göndermek veya bir teslimatı yeniden denemek için etkinleştirin.",
           "title": "Web kancası ayrıntıları"
         },
         "emptySelection": "Teslimat geçmişini ve test araçlarını görüntülemek için bir web kancası seçin.",

@@ -1520,6 +1520,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} tentatives de livraison",
         "empty": "Aucune tentative de livraison pour l’instant.",
+        "emptyAfterRetention": "Aucune tentative de livraison à afficher. Les tentatives terminées sont supprimées après un certain temps (90 jours par défaut); les totaux de la liste peuvent donc inclure des tentatives qui ne sont plus conservées.",
         "headers": {
           "action": "Action",
           "event": "Événement",
@@ -1527,9 +1528,14 @@
           "timestamp": "Horodatage"
         },
         "retrying": "Essayer à nouveau...",
+        "attempts_one": "{{count}} tentative",
+        "attempts_other": "{{count}} tentatives",
+        "nextTry": "Prochaine tentative : {{time}}",
+        "organizationNotListed": "Organisation absente de votre liste",
         "status": {
           "failed": "Échec",
           "pending": "En attente",
+          "waiting": "En attente d’une nouvelle tentative",
           "success": "Succès"
         },
         "title": "Historique des livraisons"
@@ -1746,7 +1752,8 @@
           "noPayloadTemplate": "Aucun modèle de charge utile n’a encore été enregistré.",
           "payloadPreview": "Aperçu du modèle de charge utile",
           "testEvent": "Événement test",
-          "testEventHelp": "Envoie un exemple de charge utile pour l’événement sélectionné à ce point de terminaison.",
+          "testEventHelp": "Envoie le même message de test fixe pour tous les événements, sous le nom de l’événement sélectionné. Il contient uniquement message, timestamp et webhookId, et non les données d’un événement réel.",
+          "inactiveNote": "Ce webhook est désactivé. Activez-le pour envoyer un test ou relancer une livraison.",
           "title": "Détails sur le webhook"
         },
         "emptySelection": "Sélectionnez un webhook pour consulter l’historique de livraison et les outils de test.",

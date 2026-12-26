@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '../../lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
@@ -90,9 +90,16 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const [deliveriesError, setDeliveriesError] = useState<string>();
   const [testEvent, setTestEvent] = useState<string>(defaultEventType);
 
-  const fetchWebhooks = useCallback(async () => {
+  // The newest request wins. A quiet one, after an action, keeps the list on
+  // screen with its search and status filter.
+  const listRequestRef = useRef(0);
+  const activeWebhookIdRef = useRef<string | null>(null);
+  activeWebhookIdRef.current = activeWebhookId;
+
+  const fetchWebhooks = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const request = ++listRequestRef.current;
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(undefined);
       const url = ownerScope === 'all' ? '/webhooks' : `/webhooks?ownerScope=${ownerScope}`;
       const response = await fetchWithAuth(url);
@@ -100,15 +107,21 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
       }
       const data = await response.json();
+      if (request !== listRequestRef.current) return;
       setWebhooks(data.data ?? data.webhooks ?? []);
     } catch (err) {
+      if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
     } finally {
-      setLoading(false);
+      if (request === listRequestRef.current) setLoading(false);
     }
   }, [stableT, ownerScope]);
 
   const fetchDeliveries = useCallback(async (webhookId: string) => {
+    // The history on screen belongs to the open webhook: an answer for another
+    // one, asked for before the user moved on, is dropped.
+    const isOpen = () => activeWebhookIdRef.current === webhookId;
+    if (!isOpen()) return;
     try {
       setDeliveriesLoading(true);
       setDeliveriesError(undefined);
@@ -118,12 +131,14 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       }
       const data = await response.json();
       const rows: Record<string, unknown>[] = data.data ?? data.deliveries ?? [];
+      if (!isOpen()) return;
       setDeliveries(rows.map(normalizeDelivery));
     } catch (err) {
+      if (!isOpen()) return;
       setDeliveriesError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.loadDeliveries'));
       setDeliveries([]);
     } finally {
-      setDeliveriesLoading(false);
+      if (isOpen()) setDeliveriesLoading(false);
     }
   }, [stableT]);
 
@@ -201,10 +216,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks();
-      if (activeWebhookId === webhook.id) {
-        await fetchDeliveries(webhook.id);
-      }
+      await fetchWebhooks({ quiet: true });
+      await fetchDeliveries(webhook.id);
     } catch (err) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.testFailed'));
     }
@@ -343,7 +356,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks();
+      await fetchWebhooks({ quiet: true });
       handleCloseModal();
     } catch (err) {
       // runAction toasted the failure; also keep the inline message inside the
@@ -373,7 +386,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchWebhooks();
+      await fetchWebhooks({ quiet: true });
       handleCloseModal();
     } catch (err) {
       // The page error banner is hidden while any modal is open (#3531), so
@@ -382,7 +395,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // is already gone (deleted elsewhere) — retrying can't help, so close
       // the modal and refetch instead of leaving a stale row on screen (sweep A2).
       if (err instanceof ActionError && err.status === 404) {
-        await fetchWebhooks();
+        await fetchWebhooks({ quiet: true });
         handleCloseModal();
         return;
       }
@@ -409,8 +422,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
 
       await fetchDeliveries(activeWebhookId);
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      setDeliveriesError(err instanceof Error ? err.message : t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
+      // A message only: the history that was read is still true.
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
   };
@@ -432,7 +444,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchWebhooks}
+          onClick={() => void fetchWebhooks()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('longTail.webhooks.WebhooksPage.actions.tryAgain')}
@@ -441,6 +453,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     );
   }
 
+  const inactiveNote = activeWebhook && !isWebhookActive(activeWebhook)
+    ? t('longTail.webhooks.WebhooksPage.details.inactiveNote')
+    : undefined;
   const authSummary = activeWebhook ? webhookFormAuthType(activeWebhook) : 'hmac';
 
   const authLabel = authSummary === 'bearer' ? t('longTail.webhooks.WebhooksPage.auth.bearerToken') : t('longTail.webhooks.WebhooksPage.auth.hmacSignature');
@@ -517,17 +532,23 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 >
                   {t('longTail.webhooks.WebhooksPage.actions.editWebhook')}
                 </button>
+                <span title={inactiveNote}>
                 <button
                   type="button"
                   onClick={() => handleTest(activeWebhook, testEvent)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+                  disabled={Boolean(inactiveNote)}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {t('longTail.webhooks.WebhooksPage.actions.testWebhook')}
                 </button>
+                </span>
               </div>
               )}
             </div>
+            {canManage && inactiveNote && (
+              <p className="mt-3 text-sm text-muted-foreground" data-testid="webhook-inactive-note">{inactiveNote}</p>
+            )}
 
             <div className="mt-6">
               <div className="space-y-4">
@@ -552,7 +573,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                       </option>
                     ))}
                   </select>
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid="webhook-test-event-help">
                     {t('longTail.webhooks.WebhooksPage.details.testEventHelp')}
                   </p>
                 </div>
@@ -590,7 +611,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 </button>
               </div>
             ) : (
-              <WebhookDeliveryHistory showOrganization={Boolean(activeWebhook.partnerId)} deliveries={deliveries} onRetry={canManage ? handleRetryDelivery : undefined} />
+              <WebhookDeliveryHistory
+                showOrganization={Boolean(activeWebhook.partnerId)}
+                deliveries={deliveries}
+                onRetry={canManage ? handleRetryDelivery : undefined}
+                retryDisabledReason={inactiveNote}
+                hasCountedDeliveries={(activeWebhook.successCount ?? 0) + (activeWebhook.failureCount ?? 0) > 0}
+              />
             )}
           </div>
         </div>

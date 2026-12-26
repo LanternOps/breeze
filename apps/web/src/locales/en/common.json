@@ -1520,6 +1520,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} delivery attempts",
         "empty": "No delivery attempts yet.",
+        "emptyAfterRetention": "No delivery attempts to show. Finished attempts are deleted after a while (90 days by default), so the counts in the list can include attempts that are no longer kept.",
         "headers": {
           "action": "Action",
           "event": "Event",
@@ -1527,9 +1528,14 @@
           "timestamp": "Timestamp"
         },
         "retrying": "Retrying...",
+        "attempts_one": "Tried {{count}} time",
+        "attempts_other": "Tried {{count}} times",
+        "nextTry": "Next try: {{time}}",
+        "organizationNotListed": "Organization not in your list",
         "status": {
           "failed": "Failed",
           "pending": "Pending",
+          "waiting": "Waiting to try again",
           "success": "Success"
         },
         "title": "Delivery History"
@@ -1746,7 +1752,8 @@
           "noPayloadTemplate": "No payload template saved yet.",
           "payloadPreview": "Payload template preview",
           "testEvent": "Test event",
-          "testEventHelp": "Sends a sample payload for the selected event to this endpoint.",
+          "testEventHelp": "Sends the same fixed test message for every event, under the name of the selected event. It holds only message, timestamp and webhookId, not the data of a real event.",
+          "inactiveNote": "This webhook is disabled. Turn it on to send a test or to retry a delivery.",
           "title": "Webhook details"
         },
         "emptySelection": "Select a webhook to view delivery history and testing tools.",
