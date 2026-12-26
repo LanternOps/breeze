@@ -52,7 +52,7 @@ let returning: boolean | 1 | -1 = false;
 
 // Set once the person chose Leave, so the navigation that follows does not ask
 // again. It is only good for that one navigation: if none follows (another
-// handler cancels the click, or the link is mailto:/tel:), it is cleared after
+// handler cancels the click), it is cleared after
 // LEAVING_GRACE_MS so the next real attempt to leave still asks (#12750). So it
 // is when the navigation did start, but the page is still there after it.
 let leaving = false;
@@ -139,6 +139,7 @@ function onClick(e: MouseEvent): void {
   if (leaving || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const link = e.target instanceof Element ? e.target.closest('a') : null;
   if (!link?.href || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+  if (link.protocol === 'mailto:' || link.protocol === 'tel:') return; // opens another program, the page stays
   if (link.href.includes('#') && samePage(link.href, location.href)) return; // in-page anchor
   if (confirmLeave()) return;
   e.preventDefault();

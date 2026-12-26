@@ -205,6 +205,14 @@ function StatContainer({
 }
 
 /**
+ * Whether the actor has a row in Settings, Users. An agent or a key has an id
+ * without one, and so has a customer of the portal, whom the log calls a user
+ * as well; both the portal and the staff write `contract.document.download`.
+ */
+const isStaffAction = (row: AuditLogEntry): boolean =>
+  row.user?.role === 'user' && !row.action.startsWith('portal.') && row.action !== 'contract.document.download';
+
+/**
  * The record's landing tab, in two tiers.
  *
  * Tier 1, the fleet strip, answers "is this customer OK": devices online and
@@ -699,8 +707,7 @@ export default function OrgOverviewTab({
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {actor && (
                         <>
-                          {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
-                          <UserLink id={row.user?.role === 'user' ? row.user.id : null} name={actor} />
+                          <UserLink id={isStaffAction(row) ? row.user?.id ?? null : null} name={actor} />
                           {' · '}
                         </>
                       )}

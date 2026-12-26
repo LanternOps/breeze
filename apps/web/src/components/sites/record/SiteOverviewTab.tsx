@@ -50,11 +50,9 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
     postalCode: site.address?.postalCode,
     country: site.address?.country,
   });
-  const contact = [
-    { text: site.contact?.name, scheme: null },
-    { text: site.contact?.email, scheme: 'mailto' },
-    { text: site.contact?.phone, scheme: 'tel' },
-  ].flatMap(({ text, scheme }) => (typeof text === 'string' && text.trim() !== '' ? [{ text: text.trim(), scheme }] : []));
+  const [contactName, contactEmail, contactPhone] = [site.contact?.name, site.contact?.email, site.contact?.phone].map((v) =>
+    typeof v === 'string' ? v.trim() : '',
+  );
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
 
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: 'loading' });
@@ -220,13 +218,19 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
                 label: t('siteForm.primaryContact'),
                 testId: 'site-overview-contact',
                 value:
-                  contact.length > 0 ? (
+                  contactName || contactEmail || contactPhone ? (
                     <span className="flex flex-col">
-                      {contact.map(({ text, scheme }) => (
-                        <span key={scheme ?? 'name'}>
-                          {scheme ? <a href={`${scheme}:${text}`} className="text-primary hover:underline">{text}</a> : text}
+                      {contactName && <span>{contactName}</span>}
+                      {contactEmail && (
+                        <span>
+                          <a href={`mailto:${contactEmail}`} className="text-primary hover:underline">{contactEmail}</a>
                         </span>
-                      ))}
+                      )}
+                      {contactPhone && (
+                        <span>
+                          <a href={`tel:${contactPhone}`} className="text-primary hover:underline">{contactPhone}</a>
+                        </span>
+                      )}
                     </span>
                   ) : (
                     notSet

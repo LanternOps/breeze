@@ -734,6 +734,16 @@ describe('OrgOverviewTab — recent activity names what it links', () => {
     expect(section.queryByRole('link', { name: /Dana Reed|FRONT-DESK/ })).toBeNull();
   });
 
+  it.each(['portal.ticket.create', 'contract.document.download'])(
+    'gives the person of %s no link: it can be a customer of the portal, who has no row in Settings, Users',
+    async (action) => {
+      granted.add('users:read');
+      const section = await feed(entry({ action }));
+      expect(section.getByText('Dana Reed')).toBeTruthy();
+      expect(section.queryByTestId('user-record-link')).toBeNull();
+    },
+  );
+
   it('gives an agent no link to a user, and draws nothing for a resource without a name', async () => {
     granted.add('users:read');
     const section = await feed(entry({

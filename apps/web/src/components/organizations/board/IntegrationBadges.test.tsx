@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@/lib/i18n';
 import IntegrationBadges from './IntegrationBadges';
-import { useOrgStore } from '@/stores/orgStore';
+import { useAuthStore } from '@/stores/auth';
 import type { BoardRow, IntegrationBadge, ReadinessRowState } from '@/lib/orgReadiness';
 
 const denied = vi.hoisted(() => new Set<string>());
@@ -11,12 +11,10 @@ vi.mock('@/lib/permissions', () => ({
 }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
-const applyOrgSwitch = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch }));
 beforeEach(() => {
   denied.clear();
   navigateTo.mockClear();
-  applyOrgSwitch.mockClear();
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', canManagePartnerWide: true } as never });
 });
 
 const ORG = 'org-1';
@@ -112,8 +110,6 @@ describe('IntegrationBadges', () => {
     ['xero', '/integrations#xero'],
     ['psa', '/integrations/psa'],
     ['pax8', '/integrations#pax8'],
-    ['m365', '/integrations#m365'],
-    ['dns_filter', '/dns-security#integrations'],
     ['huntress', '/integrations#huntress'],
     ['sentinelone', '/integrations#sentinelone'],
     ['edr', '/integrations#edr'],
@@ -133,24 +129,30 @@ describe('IntegrationBadges', () => {
     expect(pill('quickbooks')).toHaveTextContent('QuickBooks');
   });
 
-  it('Microsoft 365 and DNS filter follow the header, so the click switches to the organization of the row first', () => {
-    useOrgStore.setState({ currentOrgId: 'another-org' });
-    render(<IntegrationBadges row={row([badge({ system: 'm365' }), badge({ system: 'quickbooks' })])} />);
-    fireEvent.click(pill('m365'));
-    expect(applyOrgSwitch).toHaveBeenCalledWith(ORG, expect.stringContaining('Acme'), '/integrations#m365');
+  it.each(['quickbooks', 'xero', 'pax8', 'huntress', 'sentinelone'] as const)(
+    '%s is no link for a member who does not manage every organization: its page refuses them',
+    (system) => {
+      useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', canManagePartnerWide: false } as never });
+      render(<IntegrationBadges row={row([badge({ system })])} />);
+      expect(screen.queryByRole('link')).toBeNull();
+    },
+  );
+
+  it.each(['m365', 'dns_filter'] as const)(
+    '%s is no link: its page shows the organization of the header, and an address cannot name another one',
+    (system) => {
+      render(<IntegrationBadges row={row([badge({ system, state: 'error', reason: 'sync_error' })])} />);
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(pill(system)).toHaveTextContent('Last sync failed');
+    },
+  );
+
+  it('a plain click opens the page inside the app; a click for a new tab is left to the browser', () => {
+    render(<IntegrationBadges row={row([badge({ system: 'quickbooks' })])} />);
+    fireEvent.click(pill('quickbooks'), { ctrlKey: true });
     expect(navigateTo).not.toHaveBeenCalled();
-
-    fireEvent.click(pill('m365'), { ctrlKey: true });
-    expect(applyOrgSwitch).toHaveBeenCalledTimes(1);
-
-    useOrgStore.setState({ currentOrgId: ORG });
-    fireEvent.click(pill('m365'));
-    expect(navigateTo).toHaveBeenLastCalledWith('/integrations#m365');
-    // The accounting connection belongs to the partner: nothing to switch.
-    useOrgStore.setState({ currentOrgId: 'another-org' });
     fireEvent.click(pill('quickbooks'));
-    expect(applyOrgSwitch).toHaveBeenCalledTimes(1);
-    expect(navigateTo).toHaveBeenLastCalledWith('/integrations#quickbooks');
+    expect(navigateTo).toHaveBeenCalledWith('/integrations#quickbooks');
   });
 
   it('a muted badge is dimmed and explains why in its title; the card prefix changes the testids', () => {

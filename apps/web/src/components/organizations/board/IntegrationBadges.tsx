@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
-import { useOrgStore } from '@/stores/orgStore';
+import { useAuthStore } from '@/stores/auth';
 import {
   INTEGRATION_PAGES,
   PSA_PROVIDER_NAMES,
@@ -62,14 +61,14 @@ export default function IntegrationBadges({
 }) {
   const { t } = useTranslation('organizations');
   const { can } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
   const orgId = row.org.id;
   const orgName = row.org.name;
 
   const openPage = (event: MouseEvent<HTMLAnchorElement>, page: IntegrationPage) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (!page.inOrg || useOrgStore.getState().currentOrgId === orgId) void navigateTo(page.href);
-    else void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName }), page.href);
+    void navigateTo(page.href);
   };
 
   if (row.state === 'pending') {
@@ -120,8 +119,8 @@ export default function IntegrationBadges({
           ? `${testIdPrefix}-${orgId}-external-${badge.label ?? ''}`
           : `${testIdPrefix}-${orgId}-${badge.system}`;
         const text = badge.state === 'not_linked' ? t('orgBoard.integrations.notLinked', { system }) : system;
-        const page = badge.system === 'external' ? undefined : INTEGRATION_PAGES[badge.system];
-        const opens = page && can(page.permission.resource, page.permission.action) ? page : undefined;
+        const page = INTEGRATION_PAGES[badge.system];
+        const opens = page && can(page.permission.resource, page.permission.action) && (!page.partnerWide || canManagePartnerWide) ? page : undefined;
         const pill = {
           'data-testid': testId,
           'aria-label': ariaLabel,

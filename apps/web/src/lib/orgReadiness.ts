@@ -470,20 +470,23 @@ export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
 export interface IntegrationPage {
   href: string;
   permission: { resource: PermissionResource; action: PermissionAction };
-  /** The page shows the header's organization, so a link from a row switches to that one first. */
-  inOrg?: true;
+  /** The page also asks for a member who manages every organization of the partner. */
+  partnerWide?: true;
 }
 
-/** Where each badge leads. An `external` row is an identity of another system: Breeze has no page for it. */
-export const INTEGRATION_PAGES: Record<Exclude<IntegrationSystem, 'external'>, IntegrationPage> = {
-  quickbooks: { href: CONNECTOR_SETTINGS_HREF.quickbooks, permission: { resource: 'accounting', action: 'read' } },
-  xero: { href: CONNECTOR_SETTINGS_HREF.xero, permission: { resource: 'accounting', action: 'read' } },
+/**
+ * Where a badge leads. Microsoft 365 and DNS filter have no entry: their pages
+ * show the header's organization and an address cannot name another one, so a
+ * new tab would open them for another customer. An `external` row is an
+ * identity of another system, which has no page.
+ */
+export const INTEGRATION_PAGES: Partial<Record<IntegrationSystem, IntegrationPage>> = {
+  quickbooks: { href: CONNECTOR_SETTINGS_HREF.quickbooks, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  xero: { href: CONNECTOR_SETTINGS_HREF.xero, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
   psa: { href: CONNECTOR_SETTINGS_HREF.psa, permission: { resource: 'organizations', action: 'read' } },
-  pax8: { href: CONNECTOR_SETTINGS_HREF.pax8, permission: { resource: 'billing', action: 'manage' } },
-  m365: { href: '/integrations#m365', permission: { resource: 'organizations', action: 'read' }, inOrg: true },
-  dns_filter: { href: '/dns-security#integrations', permission: { resource: 'devices', action: 'read' }, inOrg: true },
-  huntress: { href: CONNECTOR_SETTINGS_HREF.huntress, permission: { resource: 'organizations', action: 'read' } },
-  sentinelone: { href: CONNECTOR_SETTINGS_HREF.sentinelone, permission: { resource: 'devices', action: 'read' } },
+  pax8: { href: CONNECTOR_SETTINGS_HREF.pax8, permission: { resource: 'billing', action: 'manage' }, partnerWide: true },
+  huntress: { href: CONNECTOR_SETTINGS_HREF.huntress, permission: { resource: 'organizations', action: 'read' }, partnerWide: true },
+  sentinelone: { href: CONNECTOR_SETTINGS_HREF.sentinelone, permission: { resource: 'devices', action: 'read' }, partnerWide: true },
   edr: { href: CONNECTOR_SETTINGS_HREF.edr, permission: { resource: 'organizations', action: 'read' } },
 };
 

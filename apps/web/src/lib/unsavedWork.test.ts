@@ -53,6 +53,16 @@ describe('a confirmed Leave', () => {
     vi.restoreAllMocks();
   });
 
+  it.each(['mailto:a@b.example', 'tel:+15550100'])('is not asked for by %s, which stays on the page', (href) => {
+    const link = document.createElement('a');
+    link.href = href;
+    document.body.append(link);
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+    link.remove();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('is good for an organization switch that first waits for the session', async () => {
     session.refresh = after(3000);
     const done = applyOrgSwitch('org-b', 'Switched');

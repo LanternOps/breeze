@@ -100,7 +100,11 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
             <div>{configTargetLevelLabel(row.level)}</div>
             {row.group && (
               <div className="text-xs text-muted-foreground">
-                <a href={devicesListHref({ orgId, cls: 'agent', filter: groupReference(row.group.id) })} className="underline underline-offset-4 decoration-border hover:decoration-current">
+                <a
+                  href={devicesListHref({ orgId, cls: 'agent', filter: groupReference(row.group.id) })}
+                  onClick={(event) => claimSamePageHashClick(event)}
+                  className="underline underline-offset-4 decoration-border hover:decoration-current"
+                >
                   {row.group.name}
                 </a>
               </div>
