@@ -128,4 +128,18 @@ describe('DiscoveredAssetList: approving and dismissing several', () => {
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.getByRole('button', { name: 'Approve selected (2)' })).toBeEnabled();
   });
+
+  it('reads the list that is shown when the answer comes, not the one it started from', async () => {
+    let answer: (response: Response) => void = () => {};
+    bulk = () => new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response;
+    const view = await show({ siteId: 's-1' });
+    fireEvent.click(screen.getByLabelText('Select all visible assets'));
+    fireEvent.click(screen.getByRole('button', { name: /Approve selected/ }));
+    view.rerender(<DiscoveredAssetList siteId={undefined} />);
+    await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)![0])).not.toContain('s-1'));
+    const reads = fetchMock.mock.calls.length;
+    answer(res({ approvedCount: 2 }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads));
+    expect(String(fetchMock.mock.calls.at(-1)![0])).not.toContain('s-1');
+  });
 });

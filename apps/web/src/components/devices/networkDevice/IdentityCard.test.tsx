@@ -9,7 +9,7 @@ import type { NetworkAssetExtras } from './types';
 import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
 
 let mayRead = true;
-vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => mayRead }) }));
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => mayRead && resource === 'devices' && action === 'read' }) }));
 
 const baseAsset: DiscoveredAsset = {
   id: 'a1',

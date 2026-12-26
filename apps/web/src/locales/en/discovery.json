@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Cancel this scan?",
-      "message": "This stops the scan of \"{{name}}\". Results that have not arrived yet are not saved. Assets that were already found stay.",
+      "message": "The scan of \"{{name}}\" is marked as cancelled, and results that have not arrived yet are not saved. An agent that is already scanning may still finish on its own. Assets that were already found stay.",
       "confirm": "Cancel scan",
       "keep": "Keep scanning"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} profile configured",
     "configuredCount_other": "{{count}} profiles configured",
     "empty": "No discovery profiles yet. Create your first profile to start scanning.",
+    "emptySite": "This site has no discovery profile. Remove the site filter to see the profiles of the other sites.",
     "lastRun": "Last run {{time}}",
     "loading": "Loading discovery profiles...",
     "nextRun": "Next: {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Hostname",
       "ipAddress": "IP address",
       "isOnline": "Seen by the scan",
+      "lastSeen": "Last seen",
       "macAddress": "MAC address",
-      "manufacturer": "Manufacturer"
+      "manufacturer": "Manufacturer",
+      "openPorts": "Open ports"
     },
+    "stateNotRecorded": "Not recorded",
     "statesTitle": "What changed",
     "status": {
       "acknowledged": "Acknowledged",

@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Diesen Scan abbrechen?",
-      "message": "Damit wird der Scan von „{{name}}“ beendet. Noch nicht eingetroffene Ergebnisse werden nicht gespeichert. Bereits gefundene Assets bleiben erhalten.",
+      "message": "Der Scan von „{{name}}“ wird als abgebrochen markiert, und noch nicht eingetroffene Ergebnisse werden nicht gespeichert. Ein Agent, der bereits scannt, führt den Scan eventuell noch zu Ende. Bereits gefundene Assets bleiben erhalten.",
       "confirm": "Scan abbrechen",
       "keep": "Weiter scannen"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} Profil konfiguriert",
     "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
+    "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
     "lastRun": "Letzter Lauf {{time}}",
     "loading": "Erkennungsprofile werden geladen...",
     "nextRun": "Weiter: {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Rechnername",
       "ipAddress": "IP-Adresse",
       "isOnline": "Vom Scan gesehen",
+      "lastSeen": "Zuletzt gesehen",
       "macAddress": "MAC-Adresse",
-      "manufacturer": "Hersteller"
+      "manufacturer": "Hersteller",
+      "openPorts": "Offene Ports"
     },
+    "stateNotRecorded": "Nicht aufgezeichnet",
     "statesTitle": "Was sich geändert hat",
     "status": {
       "acknowledged": "Anerkannt",

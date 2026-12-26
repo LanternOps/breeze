@@ -52,6 +52,19 @@ describe('DiscoveryJobList: how far a scan came', () => {
     expect(table().getByText('40%')).toBeInTheDocument();
   });
 
+  it('shows no host count the server did not send', async () => {
+    jobs = [job('j-1', { status: 'failed', hostsScanned: null, hostsDiscovered: null })];
+    await show();
+    expect(table().queryByText(/0 \/ 0/)).not.toBeInTheDocument();
+    expect(table().getAllByText('Not reported')).toHaveLength(2);
+  });
+
+  it('shows the hosts that were counted, a real 0 too', async () => {
+    jobs = [job('j-1', { hostsScanned: 254, hostsDiscovered: 0 })];
+    await show();
+    expect(table().getByText('0 / 254')).toBeInTheDocument();
+  });
+
   it('a completed scan is at 100%', async () => {
     await show();
     expect(table().getByText('100%')).toBeInTheDocument();
@@ -139,7 +152,8 @@ describe('DiscoveryJobList: cancelling a scan', () => {
     await show();
     ask();
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('This stops the scan of "HQ sweep".');
+    expect(dialog).toHaveTextContent('The scan of "HQ sweep" is marked as cancelled');
+    expect(dialog).toHaveTextContent('An agent that is already scanning may still finish on its own.');
     expect(posts()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep scanning' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

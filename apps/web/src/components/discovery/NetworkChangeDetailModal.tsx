@@ -183,7 +183,7 @@ export default function NetworkChangeDetailModal({
           <div className="space-y-4">
             <div className="rounded-md border bg-muted/30 p-4">
               <h3 className="text-sm font-semibold">{t('networkChangeDetailModal.statesTitle')}</h3>
-              <NetworkChangeStates previous={event.previousState} current={event.currentState} />
+              <NetworkChangeStates previous={event.previousState} current={event.currentState} timezone={timezone} />
             </div>
           </div>
         </div>

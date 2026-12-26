@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Annuler cette analyse ?",
-      "message": "L’analyse de « {{name}} » s’arrête. Les résultats qui ne sont pas encore arrivés ne sont pas enregistrés. Les actifs déjà trouvés sont conservés.",
+      "message": "L’analyse de « {{name}} » est marquée comme annulée, et les résultats qui ne sont pas encore arrivés ne sont pas enregistrés. Un agent qui a déjà commencé l’analyse peut encore la terminer. Les actifs déjà trouvés sont conservés.",
       "confirm": "Annuler l’analyse",
       "keep": "Poursuivre l’analyse"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} profil configuré",
     "configuredCount_other": "{{count}} profils configurés",
     "empty": "Aucun profil de découverte pour l’instant. Créez votre premier profil pour commencer à scanner.",
+    "emptySite": "Ce site n’a aucun profil de découverte. Retirez le filtre de site pour voir les profils des autres sites.",
     "lastRun": "Dernière exécution : {{time}}",
     "loading": "Chargement des profils de découverte...",
     "nextRun": "À suivre : {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Nom d’hôte",
       "ipAddress": "Adresse IP",
       "isOnline": "Vu par l’analyse",
+      "lastSeen": "Dernière détection",
       "macAddress": "Adresse MAC",
-      "manufacturer": "Fabricant"
+      "manufacturer": "Fabricant",
+      "openPorts": "Ports ouverts"
     },
+    "stateNotRecorded": "Non enregistré",
     "statesTitle": "Ce qui a changé",
     "status": {
       "acknowledged": "Acquitté",

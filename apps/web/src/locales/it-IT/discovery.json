@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Annullare questa scansione?",
-      "message": "La scansione di \"{{name}}\" viene interrotta. I risultati non ancora arrivati non vengono salvati. Gli asset già trovati restano.",
+      "message": "La scansione di \"{{name}}\" viene contrassegnata come annullata e i risultati non ancora arrivati non vengono salvati. Un agente che sta già eseguendo la scansione potrebbe comunque completarla. Gli asset già trovati restano.",
       "confirm": "Annulla scansione",
       "keep": "Continua la scansione"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} profilo configurato",
     "configuredCount_other": "{{count}} profili configurati",
     "empty": "Nessun profilo di rilevamento. Crea il primo profilo per iniziare la scansione.",
+    "emptySite": "Questo sito non ha alcun profilo di rilevamento. Rimuovi il filtro del sito per vedere i profili degli altri siti.",
     "lastRun": "Ultima esecuzione {{time}}",
     "loading": "Caricamento dei profili di rilevamento...",
     "nextRun": "Prossima: {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Nome host",
       "ipAddress": "Indirizzo IP",
       "isOnline": "Visto dalla scansione",
+      "lastSeen": "Ultimo rilevamento",
       "macAddress": "Indirizzo MAC",
-      "manufacturer": "Produttore"
+      "manufacturer": "Produttore",
+      "openPorts": "Porte aperte"
     },
+    "stateNotRecorded": "Non registrato",
     "statesTitle": "Cosa è cambiato",
     "status": {
       "acknowledged": "Confermato",

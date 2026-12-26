@@ -19,6 +19,8 @@ export type DiscoveryProfile = {
 
 type DiscoveryProfileListProps = {
   profiles: DiscoveryProfile[];
+  /** Profiles of other sites are left out: an empty list does not mean there are none. */
+  otherSites?: boolean;
   loading?: boolean;
   error?: string;
   /** The role may not read the profiles: said in place of the list, without a retry. */
@@ -40,6 +42,7 @@ const statusConfig: Record<DiscoveryProfileStatus, { color: string }> = {
 
 export default function DiscoveryProfileList({
   profiles: allProfiles,
+  otherSites = false,
   loading = false,
   error,
   denied = false,
@@ -85,7 +88,9 @@ export default function DiscoveryProfileList({
     );
   }
 
-  const emptyText = allProfiles.length === 0 ? t('discoveryProfileList.empty') : t('discoveryProfileList.profileNotListed');
+  const emptyText = allProfiles.length > 0
+    ? t('discoveryProfileList.profileNotListed')
+    : otherSites ? t('discoveryProfileList.emptySite') : t('discoveryProfileList.empty');
 
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSubnets = (profile: DiscoveryProfile) => (

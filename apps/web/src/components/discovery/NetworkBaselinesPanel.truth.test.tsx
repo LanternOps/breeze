@@ -52,6 +52,17 @@ describe('NetworkBaselinesPanel: more than one page', () => {
     expect(screen.queryByTestId('baselines-load-more')).not.toBeInTheDocument();
   });
 
+  it('waits with the next page while the list is read again', async () => {
+    await show();
+    const route = fetchMock.getMockImplementation()!;
+    let answer: () => void = () => {};
+    fetchMock.mockImplementation((url, init) => new Promise((resolve) => { answer = () => resolve(route(url, init)); }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByTestId('baselines-load-more')).toBeDisabled());
+    answer();
+    await waitFor(() => expect(screen.getByTestId('baselines-load-more')).toBeEnabled());
+  });
+
   it('a next page that fails is said, and the rows stay', async () => {
     failMore = true;
     await show();

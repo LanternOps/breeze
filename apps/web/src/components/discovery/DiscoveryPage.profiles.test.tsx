@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
@@ -20,6 +20,7 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const res = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 const profile = (id: string, over: Record<string, unknown> = {}) => ({
@@ -34,6 +35,7 @@ beforeEach(() => {
   vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
     const path = String(url);
     if (path === '/discovery/profiles') return res({ data: profiles });
+    if (path === `/orgs/sites/${SITE_1}`) return res({ id: SITE_1, name: 'HQ', orgId: 'org-1' });
     if (path === `/orgs/sites/${SITE_2}`) return res({ id: SITE_2, name: 'Branch', orgId: 'org-1' });
     return res({ data: [] });
   });
@@ -84,5 +86,35 @@ describe('DiscoveryPage: what the profile list says', () => {
     profiles = [profile('p-1'), profile('p-2', { siteId: SITE_2 })];
     await open(`profiles/site/${SITE_2}`, 'Sweep p-2');
     expect(table().queryByText('Sweep p-1')).not.toBeInTheDocument();
+  });
+
+  it('a site without a profile is not called an organization without profiles', async () => {
+    await open(`profiles/site/${SITE_2}`, 'This site has no discovery profile. Remove the site filter to see the profiles of the other sites.');
+    expect(screen.queryByText(/No discovery profiles yet/)).not.toBeInTheDocument();
+  });
+});
+
+describe('DiscoveryPage: the site of the changes', () => {
+  const BASELINE = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const before = `#changes/site/${SITE_1}&changes.ack=all&changes.baseline=${BASELINE}`;
+  const back = async () => {
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe(before));
+    expect(await screen.findByText('Only changes of one baseline are shown.')).toBeInTheDocument();
+  };
+
+  it('another site takes the baseline off, and Back brings both back', async () => {
+    await open(before.slice(1), 'Only changes of one baseline are shown.');
+    fireEvent.change(await screen.findByLabelText('Site'), { target: { value: SITE_2 } });
+    expect(window.location.hash).toBe(`#changes/site/${SITE_2}&changes.ack=all`);
+    await waitFor(() => expect(screen.queryByText('Only changes of one baseline are shown.')).not.toBeInTheDocument());
+    await back();
+  });
+
+  it('"Reset filters" takes the site and all filters off, and Back brings them back', async () => {
+    await open(before.slice(1), 'Only changes of one baseline are shown.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(window.location.hash).toBe('#changes');
+    await back();
   });
 });

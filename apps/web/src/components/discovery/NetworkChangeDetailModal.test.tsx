@@ -58,10 +58,26 @@ describe('NetworkChangeDetailModal', () => {
     expect(row('Approval')[0]).toBe('Approved');
   });
 
+  it('shows what a baseline scan recorded: ports, last seen, and what one side does not hold', () => {
+    show({
+      previousState: { hostname: 'prn-1', lastSeen: '2026-11-30T10:00:00.000Z' },
+      currentState: { hostname: 'prn-1', openPorts: [{ port: 80, service: 'http' }, { port: 9100, service: '' }] },
+    }, { timezone: 'UTC' });
+    expect(row('Open ports')).toEqual(['Not recorded', '80 (http), 9100']);
+    expect(row('Last seen')[0]).toMatch(/2026/);
+    expect(row('Last seen')[0]).not.toContain('T10:00');
+    expect(row('Last seen')[1]).toBe('Not recorded');
+    expect(screen.queryByText(/[{}"]/)).not.toBeInTheDocument();
+  });
+
+  it('says that no port was open', () => {
+    show({ previousState: null, currentState: { openPorts: [] } });
+    expect(row('Open ports')[1]).toContain('None');
+  });
+
   it('keeps a field it has no name for', () => {
-    show({ previousState: null, currentState: { openPorts: [80, 443], vlan: 12 } });
-    expect(row('openPorts')[1]).toBe('80, 443');
-    expect(row('vlan')[1]).toBe('12');
+    show({ previousState: null, currentState: { vlan: 12 } });
+    expect(row('vlan')).toEqual(['Not recorded', '12']);
   });
 
   it('says when nothing was recorded', () => {

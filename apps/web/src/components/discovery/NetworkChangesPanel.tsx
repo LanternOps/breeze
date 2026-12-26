@@ -41,7 +41,7 @@ type NetworkChangesPanelProps = {
    * the hash owns the site filter: the dropdown shows it and writes it back.
    */
   siteId?: string;
-  onSiteChange?: (siteId: string | null) => void;
+  onSiteChange?: (siteId: string | null, resetFilters?: boolean) => void;
   /** The page has not cleared reads yet (its site is still resolving): fetch nothing. */
   readsHeld?: boolean;
 };
@@ -51,6 +51,13 @@ function toLocalInput(iso: string | undefined): string {
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return '';
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** A year still being typed (0002) is no date to filter by yet. */
+function sinceFromInput(value: string): string | undefined {
+  const date = new Date(value);
+  const year = date.getFullYear();
+  return year >= 1970 && year <= 9999 ? date.toISOString() : undefined;
 }
 
 async function extractError(response: Response, fallback: string): Promise<string> {
@@ -93,6 +100,8 @@ export default function NetworkChangesPanel({
   // What still needs someone is shown first; the address names only another choice.
   const acknowledged = filters.ack === 'all' || filters.ack === 'true' ? filters.ack : 'false';
   const since = toLocalInput(filters.since) ? new Date(filters.since!).toISOString() : '';
+  // What is being typed, as typed: a half-typed year must not come back changed.
+  const [sinceDraft, setSinceDraft] = useState<string | null>(null);
   const baselineFilter = filters.baseline ?? null;
   const [ownSite, setOwnSite] = useState('all');
   const changesRequest = useRef(0);
@@ -604,9 +613,12 @@ export default function NetworkChangesPanel({
               onChange={(event) => {
                 const value = event.target.value;
                 // A baseline is one site's.
-                if (baselineFilter) setFilters({ baseline: undefined });
+                // The page takes it off with the site, in one step: Back brings both back.
                 if (onSiteChange) onSiteChange(value === 'all' ? null : value);
-                else setOwnSite(value);
+                else {
+                  if (baselineFilter) setFilters({ baseline: undefined });
+                  setOwnSite(value);
+                }
               }}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
@@ -673,8 +685,13 @@ export default function NetworkChangesPanel({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.since')}</label>
             <input
               type="datetime-local"
-              value={toLocalInput(filters.since)}
-              onChange={(event) => setFilters({ since: event.target.value ? new Date(event.target.value).toISOString() : undefined })}
+              max="9999-12-31T23:59"
+              value={sinceDraft ?? toLocalInput(filters.since)}
+              onChange={(event) => {
+                setSinceDraft(event.target.value);
+                setFilters({ since: sinceFromInput(event.target.value) });
+              }}
+              onBlur={() => setSinceDraft(null)}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -684,9 +701,10 @@ export default function NetworkChangesPanel({
           <button
             type="button"
             onClick={() => {
-              setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
+              setSinceDraft(null);
               setOwnSite('all');
-              if (onSiteChange && siteId) onSiteChange(null);
+              if (onSiteChange && siteId) onSiteChange(null, true);
+              else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
             }}
             className="rounded-md border px-2 py-1 hover:bg-muted"
           >

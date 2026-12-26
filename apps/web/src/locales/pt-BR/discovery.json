@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Cancelar esta varredura?",
-      "message": "Isso interrompe a varredura de \"{{name}}\". Os resultados que ainda não chegaram não são salvos. Os ativos já encontrados permanecem.",
+      "message": "A varredura de \"{{name}}\" é marcada como cancelada, e os resultados que ainda não chegaram não são salvos. Um agente que já está fazendo a varredura ainda pode concluí-la. Os ativos já encontrados permanecem.",
       "confirm": "Cancelar varredura",
       "keep": "Continuar a varredura"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} perfil configurado",
     "configuredCount_other": "{{count}} perfis configurados",
     "empty": "Ainda não há perfis de descoberta. Crie o primeiro perfil para iniciar as varreduras.",
+    "emptySite": "Este site não tem nenhum perfil de descoberta. Remova o filtro de site para ver os perfis dos outros sites.",
     "lastRun": "Última execução {{time}}",
     "loading": "Carregando perfis de descoberta...",
     "nextRun": "Próxima: {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Nome do host",
       "ipAddress": "Endereço IP",
       "isOnline": "Visto pela varredura",
+      "lastSeen": "Visto por último",
       "macAddress": "Endereço MAC",
-      "manufacturer": "Fabricante"
+      "manufacturer": "Fabricante",
+      "openPorts": "Portas abertas"
     },
+    "stateNotRecorded": "Não registrado",
     "statesTitle": "O que mudou",
     "status": {
       "acknowledged": "Reconhecido",

@@ -31,9 +31,9 @@ type ApiDiscoveryJob = {
   completedAt?: string | null;
   results?: Array<{ assetId: string; status: string; assetType: string }>;
   progress?: number;
-  hostsDiscovered?: number;
-  hostsScanned?: number;
-  hostsTargeted?: number;
+  hostsDiscovered?: number | null;
+  hostsScanned?: number | null;
+  hostsTargeted?: number | null;
   newAssets?: number | null;
   errors?: { message?: string; error?: string } | string | null;
 };
@@ -46,8 +46,9 @@ export type DiscoveryJob = {
   /** null: the scan ended without finishing, and the server does not say how far it came. */
   progress: number | null;
   isIndeterminate: boolean;
-  hostsDiscovered: number;
-  hostsTargeted: number;
+  /** Null while the server has not counted: never shown as 0. */
+  hostsDiscovered: number | null;
+  hostsTargeted: number | null;
   newAssets: number | null;
   errors: string | null;
   duration: string | null;
@@ -101,8 +102,8 @@ function formatDuration(startedAt?: string | null, completedAt?: string | null):
 function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
   const rawStatus = job.status ?? 'scheduled';
   const status: DiscoveryJobStatus = rawStatus === 'pending' ? 'pending' : rawStatus;
-  const discovered = job.hostsDiscovered ?? job.results?.length ?? 0;
-  const targeted = job.hostsTargeted ?? job.hostsScanned ?? Math.max(discovered, job.results?.length ?? 0);
+  const discovered = job.hostsDiscovered ?? job.results?.length ?? null;
+  const targeted = job.hostsTargeted ?? job.hostsScanned ?? null;
 
   let progress: number | null;
   let isIndeterminate = false;
@@ -114,7 +115,7 @@ function mapJob(job: ApiDiscoveryJob, t: TFunction): DiscoveryJob {
   } else if (status === 'running') {
     if (typeof job.progress === 'number') {
       progress = Math.min(95, job.progress);
-    } else if (targeted > 0) {
+    } else if (targeted && discovered !== null) {
       progress = Math.min(95, Math.round((discovered / targeted) * 100));
     } else {
       progress = 0;
@@ -354,6 +355,12 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
     </div>
   );
 
+  const renderHosts = (job: DiscoveryJob) => {
+    const count = (value: number | null) => value ?? <MissingValue reason="notReported" />;
+    if (job.hostsDiscovered === null && job.hostsTargeted === null) return count(null);
+    return <>{count(job.hostsDiscovered)} / {count(job.hostsTargeted)}</>;
+  };
+
   const renderActions = (job: DiscoveryJob) => (
     <div className="flex items-center gap-1">
       {(job.status === 'scheduled' || job.status === 'running') && (
@@ -367,7 +374,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
           <X className="h-4 w-4" />
         </button>
       )}
-      {job.status === 'completed' && job.hostsDiscovered > 0 && job.profileId && (
+      {job.status === 'completed' && (job.hostsDiscovered ?? 0) > 0 && job.profileId && (
         <HashLink
           hash={formatDiscoveryHash({ tab: 'assets', filters: { profile: job.profileId } })}
           title={t('discoveryJobList.actions.viewDiscoveredAssets')}
@@ -528,7 +535,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
                       <>
                         <td className="px-4 py-3 text-sm">{renderProgress(job)}</td>
                         <td className="px-4 py-3 text-sm">
-                          {job.hostsDiscovered} / {job.hostsTargeted}
+                          {renderHosts(job)}
                         </td>
                         <td className="px-4 py-3 text-sm">
                           {job.newAssets != null ? job.newAssets : '—'}
@@ -572,7 +579,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
                         <div className="mt-1">{renderProgress(job)}</div>
                       </div>
                       <CardField label={t('discoveryJobList.columns.hostsDiscovered')}>
-                        {job.hostsDiscovered} / {job.hostsTargeted}
+                        {renderHosts(job)}
                       </CardField>
                       <CardField label={t('discoveryJobList.columns.newAssets')}>
                         {job.newAssets != null ? job.newAssets : '—'}
@@ -594,7 +601,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
                 </div>
                 {job.status !== 'pending' &&
                   ((job.status === 'scheduled' || job.status === 'running') ||
-                    (job.status === 'completed' && job.hostsDiscovered > 0 && job.profileId)) && (
+                    (job.status === 'completed' && (job.hostsDiscovered ?? 0) > 0 && job.profileId)) && (
                     <CardActions>{renderActions(job)}</CardActions>
                   )}
               </DataCard>

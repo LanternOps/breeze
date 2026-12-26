@@ -447,7 +447,8 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames }: 
         }
       });
       setSelectedAssetIds(new Set());
-      await fetchAssets();
+      // The site may have changed while the server answered: read the list that is shown now.
+      await refetchAssets.current();
     } catch (err) {
       handleActionError(err, errorFallback);
     } finally {

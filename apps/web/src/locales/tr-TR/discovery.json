@@ -129,7 +129,7 @@
     },
     "confirmCancel": {
       "title": "Bu tarama iptal edilsin mi?",
-      "message": "Bu işlem \"{{name}}\" taramasını durdurur. Henüz ulaşmamış sonuçlar kaydedilmez. Zaten bulunan varlıklar kalır.",
+      "message": "\"{{name}}\" taraması iptal edildi olarak işaretlenir ve henüz ulaşmamış sonuçlar kaydedilmez. Taramaya başlamış bir ajan taramayı yine de tamamlayabilir. Zaten bulunan varlıklar kalır.",
       "confirm": "Taramayı iptal et",
       "keep": "Taramaya devam et"
     },
@@ -414,6 +414,7 @@
     "configuredCount_one": "{{count}} profil yapılandırıldı",
     "configuredCount_other": "{{count}} profil yapılandırıldı",
     "empty": "Henüz keşif profili yok. Taramaya başlamak için ilk profilinizi oluşturun.",
+    "emptySite": "Bu sitenin keşif profili yok. Diğer sitelerin profillerini görmek için site filtresini kaldırın.",
     "lastRun": "Son çalıştırma {{time}}",
     "loading": "Keşif profilleri yükleniyor...",
     "nextRun": "Sonraki: {{time}}",
@@ -563,9 +564,12 @@
       "hostname": "Ana bilgisayar adı",
       "ipAddress": "IP adresi",
       "isOnline": "Tarama tarafından görüldü",
+      "lastSeen": "Son görülme",
       "macAddress": "MAC adresi",
-      "manufacturer": "Üretici"
+      "manufacturer": "Üretici",
+      "openPorts": "Açık bağlantı noktaları"
     },
+    "stateNotRecorded": "Kaydedilmedi",
     "statesTitle": "Ne değişti",
     "status": {
       "acknowledged": "Onaylandı",

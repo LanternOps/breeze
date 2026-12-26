@@ -80,6 +80,8 @@ export default function NetworkBaselinesPanel({
   const [moreError, setMoreError] = useState<LoadError | null>(null);
   const baselines = loaded?.rows ?? NO_BASELINES;
   const baselinesRequest = useRef(0);
+  // A read of the list is running: "Load more" waits, or it would throw that answer away.
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -102,6 +104,7 @@ export default function NetworkBaselinesPanel({
 
   const fetchBaselines = useCallback(async () => {
     const request = ++baselinesRequest.current;
+    setRefreshing(true);
     setError(null);
     setLoadError(null);
 
@@ -120,11 +123,13 @@ export default function NetworkBaselinesPanel({
     } catch (fetchError) {
       if (request !== baselinesRequest.current) return;
       setLoadError(loadErrorFromThrown(fetchError));
+    } finally {
+      if (request === baselinesRequest.current) setRefreshing(false);
     }
   }, [currentOrgId, currentSiteId]);
 
   const loadMore = async () => {
-    if (!loaded || loadingMore) return;
+    if (!loaded || loadingMore || refreshing) return;
     const request = ++baselinesRequest.current;
     setLoadingMore(true);
     setMoreError(null);
@@ -559,7 +564,7 @@ export default function NetworkBaselinesPanel({
               <button
                 type="button"
                 onClick={() => void loadMore()}
-                disabled={loadingMore}
+                disabled={loadingMore || refreshing}
                 className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-50"
                 data-testid="baselines-load-more"
               >

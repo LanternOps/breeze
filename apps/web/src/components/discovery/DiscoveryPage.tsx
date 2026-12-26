@@ -588,11 +588,12 @@ export default function DiscoveryPage() {
   const handleTabClick = useCallback((tab: DiscoveryTab) => navigateToTab(tab), [navigateToTab]);
 
   // The changes dropdown writes its site into the hash (a new entry, so Back restores it).
-  const handleChangesSite = useCallback((siteId: string | null) => {
+  const handleChangesSite = useCallback((siteId: string | null, resetFilters = false) => {
     window.location.hash = formatDiscoveryHash({
       tab: 'changes',
       siteId,
-      filters: readDiscoveryFilters(window.location.hash, 'changes'),
+      // A baseline is one site's: it goes with the site, in the same history entry.
+      filters: resetFilters ? {} : { ...readDiscoveryFilters(window.location.hash, 'changes'), baseline: undefined },
     });
   }, []);
 
@@ -660,6 +661,7 @@ export default function DiscoveryPage() {
       {activeTab === 'profiles' && (
         <DiscoveryProfileList
           profiles={displayProfiles}
+          otherSites={profiles.length > displayProfiles.length}
           loading={profilesLoading}
           error={profilesError}
           denied={profilesDenied}

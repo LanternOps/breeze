@@ -94,11 +94,28 @@ describe('NetworkChangesPanel: the changes of one baseline', () => {
     expect((await screen.findAllByText('No change events match the selected filters.')).length).toBeGreaterThan(0);
   });
 
-  it('another site takes the baseline off', async () => {
+  it('leaves the baseline of the old site to the page, so Back still finds it', async () => {
     const onSiteChange = vi.fn();
     await show({ siteId: 's-1', onSiteChange });
+    const before = window.location.hash;
+    expect(before).toContain('changes.baseline=');
     fireEvent.change(screen.getByLabelText('Site'), { target: { value: 's-2' } });
     expect(onSiteChange).toHaveBeenCalledWith('s-2');
-    expect(window.location.hash).toBe('#changes/site/s-1');
+    expect(window.location.hash).toBe(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(onSiteChange).toHaveBeenLastCalledWith(null, true);
+    expect(window.location.hash).toBe(before);
+  });
+
+  it('keeps a date as it is typed, and filters only by a whole one', async () => {
+    await show();
+    const since = document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    fireEvent.change(since, { target: { value: '0002-01-05T10:00' } });
+    expect(since.value).toBe('0002-01-05T10:00');
+    expect(window.location.hash).not.toContain('since');
+    fireEvent.change(since, { target: { value: '2026-01-05T10:00' } });
+    fireEvent.blur(since);
+    expect(since.value).toBe('2026-01-05T10:00');
+    expect(decodeURIComponent(window.location.hash)).toContain(`changes.since=${new Date('2026-01-05T10:00').toISOString()}`);
   });
 });
