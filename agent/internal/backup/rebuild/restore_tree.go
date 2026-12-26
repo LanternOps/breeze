@@ -118,6 +118,8 @@ func restoreTree(ctx context.Context, r *run) error {
 		// A whole-machine rebuild restores every entry onto the volume it
 		// is rebuilding; that is the point, not an overwrite (#12638).
 		AllowOverwriteOriginals: true,
+		// A machine that misses a link may not boot: stop and name it.
+		EveryLinkRequired: true,
 	}, func(phase string, cur, total int64, msg string) {
 		r.progress(PhaseRestore, msg, cur, total)
 	})

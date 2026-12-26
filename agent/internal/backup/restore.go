@@ -121,6 +121,13 @@ type RestoreConfig struct {
 	// resolve on the machine the rebuilt volume becomes. Never set from a
 	// command payload — see junctionRestoreTarget.
 	JunctionTargetsAsCaptured bool
+
+	// EveryLinkRequired reports a link or junction as failed when content at
+	// or below its path takes its place (restore_links.go), where a file
+	// restore only notes it. Only for a whole-machine rebuild: without the
+	// link (`/lib`, say) the machine may not boot. Never set from a command
+	// payload.
+	EveryLinkRequired bool
 }
 
 // RestoreResult tracks the outcome of a restore.
@@ -630,6 +637,42 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		return ""
 	}
 
+	// A link whose content is restored too gives way to it (restore_links.go).
+	replacedLinks, err := findLinksWithContent(ctx, scratch, &contentFiles, &links, &dirs, junctions, func(j SnapshotJunction) bool {
+		return junctionLands(targetBase, j, cfg.JunctionTargetsAsCaptured)
+	}, activity)
+	if err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
+	}
+	defer replacedLinks.close()
+	if replacedLinks != nil {
+		if !cfg.EveryLinkRequired {
+			total -= replacedLinks.Certain
+		}
+		replacedLinks.Same = func(_, link, content string, folder bool) bool {
+			// Nothing is created beneath a directory that could not be restricted.
+			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, folder) {
+				return false
+			}
+			if !cfg.EveryLinkRequired {
+				total--
+			}
+			return true
+		}
+	}
+	linkLeftOut := func(recorded string) (bool, error) {
+		left, err := replacedLinks.leftOut(recorded)
+		if left && cfg.EveryLinkRequired {
+			result.FilesFailed++
+			result.FailedFiles = append(result.FailedFiles, recorded)
+			result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate the link %s: the backup also holds content at or below its path, and that content is there now", recorded))
+		}
+		return left, err
+	}
+
 	// 3. Create or reuse a deterministic staging directory so partial restores
 	// can resume on a subsequent attempt.
 	stagingDir, err := restoreStagingDir(cfg, workRoot)
@@ -729,6 +772,15 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 					progressFn("restoring", int64(result.FilesRestored+result.FilesFailed), total, "Restoring links and directories")
 				}
 				displayPath := restoreSourcePath(entry)
+				if entry.Kind == KindSymlink {
+					left, err := linkLeftOut(displayPath)
+					if err != nil {
+						return err
+					}
+					if left {
+						continue
+					}
+				}
 				relativeEntry, relErr := restoreRelativePath(displayPath)
 				if relErr != nil {
 					if errors.Is(relErr, securefs.ErrInvalidWindowsName) {
@@ -844,6 +896,19 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		return result, nil
 	}
 	trimDetails()
+	kept := make([]SnapshotJunction, 0, len(junctions))
+	for _, j := range junctions {
+		left, err := linkLeftOut(j.restorePath())
+		if err != nil {
+			return result, err
+		}
+		if left {
+			continue
+		}
+		kept = append(kept, j)
+	}
+	allJunctions := junctions
+	junctions = kept
 	priorWarnings := len(result.Warnings)
 	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
 	// restoreJunctions puts its unsupported-junction summary last.
@@ -854,6 +919,14 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		copy(result.Warnings[1:], result.Warnings[:last])
 		result.Warnings[0] = summary
 		warnings.protected++
+	}
+	if !cfg.EveryLinkRequired {
+		notes, err := replacedLinks.notes(targetBase, &links, allJunctions)
+		if err != nil {
+			return result, err
+		}
+		result.Warnings = append(notes, result.Warnings...)
+		warnings.protected += len(notes)
 	}
 	trimDetails()
 
