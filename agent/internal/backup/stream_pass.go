@@ -276,9 +276,12 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	// With overlapping roots, a visit in this window can retract the proof
 	// for a later occurrence. Plan its next window after those writes.
 	v.deferLookahead = slots > 0
+	v.readAhead = p.seed == nil
+	planned := make(taintedOrdinals, slots/64+1)
 	ahead := func(yield func(journalEntryLine) error) error {
-		return matches.each(ctx, func(_ uint64, d fileDecision) error {
+		return matches.each(ctx, func(i uint64, d fileDecision) error {
 			line := d.journal
+			line.position = i + 1
 			if line.Size != d.file.size || !line.ModTime.Equal(d.file.modTime) {
 				return nil
 			}
@@ -290,13 +293,22 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 					return err
 				}
 			}
+			// Read ahead for the first visit only. A later one finds the
+			// record that visit left, or does its own reads.
+			if d.duplicate == 0 || !planned.has(uint64(d.duplicate)) {
+				line.source = d.file.sourcePath
+			}
+			if d.duplicate != 0 {
+				planned.mark(uint64(d.duplicate))
+			}
 			return yield(*line)
 		})
 	}
 	var visiting fileDecision
 	drive := func(yield func(journalEntryLine) error) error {
-		return matches.each(ctx, func(_ uint64, d fileDecision) error {
+		return matches.each(ctx, func(i uint64, d fileDecision) error {
 			line := d.journal
+			line.position = i + 1
 			if d.duplicate != 0 {
 				if err := repeats.apply(d.duplicate-1, line, v.generation); err != nil {
 					return err

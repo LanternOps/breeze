@@ -586,7 +586,9 @@ func (r *journalRead) applyLine(line []byte) error {
 	// journal's entries become unreachable by Lookup. last-entry-wins.
 	key := journalEntryKey(entry.SnapshotFile)
 	r.entries[key] = entry.SnapshotFile
-	if entry.Verification == nil {
+	// This pass reads every object back, so it has no use for the proof of an
+	// ordinary upload and does not hold millions of them in memory.
+	if entry.Verification == nil || entry.Verification.ordinaryUpload() {
 		// A line without a record supersedes the one before it.
 		delete(r.verifications, key)
 		return nil
@@ -976,6 +978,11 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	if j == nil {
 		return nil
 	}
+	return j.recordUpload(f, f)
+}
+
+// recordUpload appends line for the uploaded file f, see Record.
+func (j *snapshotJournal) recordUpload(f SnapshotFile, line any) error {
 	if j.file == nil {
 		return errors.New("backup journal is closed")
 	}
@@ -985,7 +992,7 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		// see contentlessEntry's doc comment (snapshot.go).
 		return nil
 	}
-	if err := j.appendLine(f); err != nil {
+	if err := j.appendLine(line); err != nil {
 		return err
 	}
 	if j.appendOnly {

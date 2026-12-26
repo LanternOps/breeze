@@ -2250,12 +2250,16 @@ func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, s
 		f.putActivity(true)
 		defer f.putActivity(false)
 	}
-	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok && p.DigestsEnabled() {
+	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok {
 		receipt := new(uploadEvidence)
 		ctx = p.WithUploadEvidence(ctx, func(tier, digest string) {
 			*receipt = uploadEvidence{Tier: tier, Digest: digest}
 		})
-		stored.receipt = receipt
+		if p.DigestsEnabled() {
+			stored.receipt = receipt
+		} else {
+			stored.proof = receipt
+		}
 	}
 	d, err := uploadWithDeadline(ctx, provider, stagingDir, file.sourcePath, backupPath, file.size)
 	stored.UploadDigest = d

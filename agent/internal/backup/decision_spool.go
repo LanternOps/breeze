@@ -62,6 +62,7 @@ type decisionMetadata struct {
 	Kind                              uploadSlotKind
 	Base                              *SnapshotFile     `json:",omitempty"`
 	Journal                           *journalEntryLine `json:",omitempty"`
+	Proof                             *uploadEvidence   `json:",omitempty"`
 	Tainted, Masked, Hashed, Examined bool
 }
 
@@ -72,7 +73,7 @@ func (s *decisionSpool) add(d fileDecision) error {
 	}
 	m := decisionMetadata{Duplicate: d.duplicate, Kind: d.kind, Base: d.base, Journal: d.journal, Hashed: d.hashed, Examined: d.examined}
 	if d.journal != nil {
-		m.Tainted, m.Masked = d.journal.tainted, d.journal.maskedVerification
+		m.Tainted, m.Masked, m.Proof = d.journal.tainted, d.journal.maskedVerification, d.journal.ordinaryProof
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -103,7 +104,7 @@ func decodeDecision(b []byte) (fileDecision, error) {
 	}
 	d = fileDecision{group: group, duplicate: m.Duplicate, encodedBytes: int64(len(b)), file: f, kind: m.Kind, base: m.Base, journal: m.Journal, hashed: m.Hashed, examined: m.Examined}
 	if d.journal != nil {
-		d.journal.tainted, d.journal.maskedVerification = m.Tainted, m.Masked
+		d.journal.tainted, d.journal.maskedVerification, d.journal.ordinaryProof = m.Tainted, m.Masked, m.Proof
 	}
 	switch d.kind {
 	case slotResumed:

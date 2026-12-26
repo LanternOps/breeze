@@ -81,8 +81,9 @@ const (
 // exists only after the source hashed to the entry's checksum, so it always
 // stands for that, whatever StoredObjectCheck says.
 type journalVerification struct {
-	// Upload alone never sets VerifiedAt or BaseGeneration. In particular an
-	// older verifier must still hash the source when it sees this line.
+	// Upload alone never sets VerifiedAt. In particular an older verifier must
+	// still hash the source when it sees this line. For a seed upload it leaves
+	// BaseGeneration empty too; see ordinaryUpload for the other kind.
 	Upload            *uploadEvidence   `json:"upload,omitempty"`
 	StoredObjectCheck storedObjectCheck `json:"storedObjectCheck,omitempty"`
 	// VerifiedAt is when the record was written. Only a stored "ok" has its age
@@ -94,6 +95,25 @@ type journalVerification struct {
 	BaseGeneration string `json:"baseGeneration"`
 }
 
+// ordinaryUpload reports whether v is no record but the proof of an ordinary
+// upload: the MD5 the store answered the PUT with, which equalled that of the
+// bytes sent.
+//
+// The proof of a seed upload lets a seed resume reuse the entry without reading
+// the source file. An ordinary upload gives no such permission: its entry is
+// reused only after the source and the stored object were both checked, and the
+// proof only lets HEAD answer for the object instead of a full read. So the two
+// must stay apart, and this one carries the BaseGeneration a seed upload leaves
+// out, without a VerifiedAt.
+//
+// Because it is checked against the store when it is used, it vouches for nothing
+// that could go stale: replacing the object needs no retraction, and a torn tail
+// or an older helper in between does not void it. The first check of the entry
+// replaces it with a record like any other.
+func (v *journalVerification) ordinaryUpload() bool {
+	return v != nil && v.Upload != nil && v.VerifiedAt.IsZero() && v.BaseGeneration != "" && v.StoredObjectCheck == storedCheckNone
+}
+
 // journalEntryLine is a journal data line: an entry, with its record if it has
 // one. Journal-only: SnapshotFile itself goes into manifests.
 type journalEntryLine struct {
@@ -101,6 +121,9 @@ type journalEntryLine struct {
 	maskedVerification bool                 // proof suppressed by a torn tail, never valid for reuse
 	joinedSeq          uint64               // evidence sequence at visit start, never serialized
 	tainted            bool                 // replay only, never serialized
+	ordinaryProof      *uploadEvidence      // replay only: split from Verification, see ordinaryUpload
+	position           uint64               // resume traversal only: one-based place in the plan
+	source             string               // resume traversal only: the file to read ahead, "" for none
 	Verification       *journalVerification `json:"verification,omitempty"`
 }
 
@@ -343,6 +366,19 @@ func (j *snapshotJournal) recordDigestUpload(e SnapshotFile, tier, digest string
 	return nil
 }
 
+// recordOrdinaryUpload is Record for an upload whose bytes the store confirmed.
+// A file changed moments before is left without the proof, like every seed
+// upload, since an older helper does not tell the two apart.
+func (j *snapshotJournal) recordOrdinaryUpload(e SnapshotFile, proof uploadEvidence) error {
+	if j == nil {
+		return nil
+	}
+	if !stableDigestSource(e) || proof.Tier == "" || proof.Digest == "" {
+		return j.Record(e)
+	}
+	return j.recordUpload(e, journalEntryLine{SnapshotFile: e, Verification: &journalVerification{Upload: &proof, BaseGeneration: j.baseGeneration()}})
+}
+
 type digestChecker interface {
 	CanHead() bool
 	DigestsEnabled() bool
@@ -392,6 +428,13 @@ type resumeVerifier struct {
 	// reliedOnCachedStored is set once an entry was reused on a recorded "ok"
 	// without reading its object back, see confirmStoredBeforePublish.
 	reliedOnCachedStored bool
+	// readAhead lets the pass do the reads it owes with several workers. Not
+	// for a backup in parts: a slice asks before each entry whether its time
+	// and its share of the session allow another read.
+	readAhead bool
+	// checks reads ahead of the traversal, position is where that is.
+	checks   *resumeChecks
+	position uint64
 }
 
 func newResumeVerifier(journal *snapshotJournal, provider providers.BackupProvider, snapshotID string) *resumeVerifier {
@@ -432,6 +475,14 @@ func (v *resumeVerifier) uploadProof(key string) *uploadEvidence {
 
 func (v *resumeVerifier) clearVerification(key string) {
 	if line := v.journal.currentFor(key); line != nil {
+		if line.ordinaryProof != nil {
+			// Harmless here, but an older helper takes it for the proof of a
+			// seed upload, which spares a seed run the read of the source. A
+			// line without it is all that needs. If it cannot be written the
+			// entry is what any ordinary upload left.
+			_ = v.journal.Record(line.SnapshotFile)
+			return
+		}
 		v.journal.clearVerification(key, *line)
 		return
 	}
@@ -455,13 +506,20 @@ func (v *resumeVerifier) collides(key, path string) bool {
 // changing while uploaded, so size and modification time say nothing about it).
 func (v *resumeVerifier) standingRecord(key string, entry SnapshotFile) (journalVerification, bool) {
 	rec, ok := v.verification(key)
-	if !ok || entry.Volatile || rec.BaseGeneration != v.generation || rec.VerifiedAt.IsZero() {
+	if !ok {
+		return journalVerification{}, false
+	}
+	return v.standing(&rec, entry)
+}
+
+func (v *resumeVerifier) standing(rec *journalVerification, entry SnapshotFile) (journalVerification, bool) {
+	if rec == nil || entry.Volatile || rec.BaseGeneration != v.generation || rec.VerifiedAt.IsZero() {
 		return journalVerification{}, false
 	}
 	if rec.StoredObjectCheck != storedCheckOK && rec.StoredObjectCheck != storedCheckNone {
 		return journalVerification{}, false
 	}
-	return rec, true
+	return *rec, true
 }
 
 // storedCheckFresh reports whether rec's "ok" can still be trusted. A timestamp
@@ -498,7 +556,12 @@ func (v *resumeVerifier) visitJoinedReplay(ctx context.Context, provider provide
 			return nil
 		})
 	})
+	returned := false
 	defer func() {
+		if v.checks != nil {
+			v.checks.stop(err != nil || !returned)
+			v.checks = nil
+		}
 		stop()
 		v.nextReplay = nil
 		if f := v.prefetch; f != nil {
@@ -518,16 +581,25 @@ func (v *resumeVerifier) visitJoinedReplay(ctx context.Context, provider provide
 	if v.seed {
 		v.nextReplay = next
 	}
+	if v.readAhead && !v.seed && v.verifyStored && v.canVerifyStored {
+		v.checks = v.startChecks(ctx, provider, next)
+	}
 	// Count replay positions as well as requested objects. Files skipped
 	// on standing evidence must not advance the authorization window.
 	const maxKeys, maxBytes = 2000, 4 << 30
 	var carry *journalEntryLine
 	remaining := 0
-	return drive(func(line journalEntryLine) error {
+	err = drive(func(line journalEntryLine) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !v.seed && v.verifyStored && v.canVerifyStored && remaining == 0 {
+		if v.checks != nil {
+			if err := v.checks.visit(ctx, line.position); err != nil {
+				return err
+			}
+			v.position = line.position
+		}
+		if v.checks == nil && !v.seed && v.verifyStored && v.canVerifyStored && remaining == 0 {
 			var keys []string
 			var size int64
 			now := time.Now()
@@ -574,6 +646,8 @@ func (v *resumeVerifier) visitJoinedReplay(ctx context.Context, provider provide
 		v.journal.current = &line
 		return visit(line)
 	})
+	returned = true
+	return err
 }
 
 // prepareReadBacks lets a batching provider authorize, ahead of the pass, the
@@ -661,6 +735,14 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		standing = false
 	}
 	started := time.Now()
+	// What the workers read for this entry. A stop says nothing about it.
+	ahead, endRun := v.checks.take(ctx, v.position)
+	if errors.Is(endRun, errBackupStopped) {
+		return false, false, nil
+	}
+	if endRun != nil {
+		return false, false, endRun
+	}
 
 	// Size and modification time can match a file whose content changed.
 	// Without a standing record, reuse the entry only when the source still
@@ -671,8 +753,18 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 	// by anything but a new upload's.
 	match := entry.Checksum != ""
 	if match && !standing {
-		sum, err := sha256WithOpener(file.sourcePath, v.openSource)
-		match = sum == entry.Checksum
+		var err error
+		if ahead != nil && ahead.source != sourceNotRead {
+			started = time.Unix(0, ahead.started)
+			match = ahead.source == sourceMatches
+			if ahead.source == sourceUnreadable {
+				err = ahead.err
+			}
+		} else {
+			var sum string
+			sum, err = sha256WithOpener(file.sourcePath, v.openSource)
+			match = sum == entry.Checksum
+		}
 		if err != nil {
 			log.Warn("could not read journaled file to check it; uploading it again",
 				"path", file.sourcePath,
@@ -705,12 +797,18 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 	}
 	if !v.verifyStored && !plain {
 		if !standing {
-			v.recordEvidence(file, entry, storedCheckNone, started)
+			v.recordEvidence(file, entry, storedCheckNone, started, time.Now())
 		}
 		return true, true, nil
 	}
 	if v.checker != nil && v.uploadProof(key) != nil && !isReferenceEntry(entry, v.snapshotID) {
-		match, err := v.metadataMatch(ctx, key, entry)
+		var match bool
+		var err error
+		if ahead != nil && ahead.proof != proofNotChecked {
+			match = ahead.proof == proofHolds
+		} else {
+			match, err = v.metadataMatch(ctx, key, entry)
+		}
 		if err != nil && endsRun(err) {
 			return false, false, err
 		}
@@ -734,7 +832,17 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		v.reliedOnCachedStored = true
 		return true, true, nil
 	}
-	check, err := readBackStoredObject(ctx, v.digester, entry)
+	var check storedObjectCheck
+	var err error
+	if ahead != nil && ahead.storedRead {
+		check, err = ahead.stored, ahead.err
+	} else {
+		check, err = readBackStoredObject(ctx, v.digester, entry)
+	}
+	checkedAt := time.Now()
+	if ahead != nil && ahead.storedRead {
+		checkedAt = time.Unix(0, ahead.finished)
+	}
 	if err != nil {
 		if ctx.Err() == nil && endsRun(err) {
 			// The destination refused the run or its session died: no
@@ -754,10 +862,10 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 				"error", err.Error(),
 			)
 		}
-		v.recordEvidence(file, entry, storedCheckNone, started)
+		v.recordEvidence(file, entry, storedCheckNone, started, checkedAt)
 		return false, false, nil
 	}
-	v.recordEvidence(file, entry, check, started)
+	v.recordEvidence(file, entry, check, started, checkedAt)
 	if check != storedCheckOK {
 		log.Info("journaled object from an earlier job does not match its record; uploading it again",
 			"path", file.sourcePath,
@@ -774,9 +882,10 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 // the entry cannot hold a record (see racyModTimeMargin and standingRecord): any
 // record it has is retracted then, since the caller may upload next. checksStarted
 // is when the checks began, which is what the margin is about: a long hash must
-// not carry a file past it. The journal's own writes are best effort, as
+// not carry a file past it. checksDone is when they ended, which can be well
+// before the traversal gets here. The journal's own writes are best effort, as
 // everywhere: a lost record costs a re-verify next time.
-func (v *resumeVerifier) recordEvidence(file backupFile, entry SnapshotFile, check storedObjectCheck, checksStarted time.Time) {
+func (v *resumeVerifier) recordEvidence(file backupFile, entry SnapshotFile, check storedObjectCheck, checksStarted, checksDone time.Time) {
 	if entry.Volatile || checksStarted.Sub(file.modTime) < racyModTimeMargin {
 		v.clearVerification(journalEntryKey(entry))
 		return
@@ -788,7 +897,7 @@ func (v *resumeVerifier) recordEvidence(file backupFile, entry SnapshotFile, che
 	_ = v.journal.recordVerification(entry, journalVerification{
 		Upload:            upload,
 		StoredObjectCheck: check,
-		VerifiedAt:        time.Now().UTC(),
+		VerifiedAt:        checksDone.UTC(),
 		BaseGeneration:    v.generation,
 	})
 }
