@@ -951,9 +951,11 @@ type Heartbeat struct {
 	desktopTargets map[string]string
 
 	// desktopLeases maps remote desktop session id -> the on-demand helper
-	// leases held for it (see handlers_desktop_lease.go). Only populated in
-	// "on-demand" lifecycle mode. Guarded by h.mu.
-	desktopLeases map[string]*desktopLeaseHold
+	// leases held for it, one hold per start, oldest first (see
+	// handlers_desktop_lease.go). Only populated in "on-demand" lifecycle
+	// mode. Guarded by h.mu.
+	desktopLeases   map[string][]*desktopLeaseHold
+	desktopLeaseSeq uint64
 
 	// desktopHelperPresent reports whether the helper for a key is still
 	// connected; the lease-renewal goroutine uses it to notice a stream that
@@ -2575,6 +2577,15 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 			return
 		}
 		h.forgetDesktopOwner(notice.SessionID)
+		if target, ok := h.endDesktopLeasesOf(notice.SessionID, session.SessionID); ok {
+			// The hold of this helper is released; a newer start for the same
+			// remote session keeps its own.
+			go func() {
+				h.endConsentSession(notice.SessionID, target)
+				h.reportDesktopDisconnect(notice.SessionID, notice.Reason)
+			}()
+			return
+		}
 		go h.sendDesktopDisconnectNotification(notice.SessionID, notice.Reason)
 	case ipc.TypeDesktopClipboardSummary:
 		var notice ipc.DesktopClipboardSummaryNotice
@@ -2792,7 +2803,11 @@ func (h *Heartbeat) sendDesktopDisconnectNotification(sessionID, reason string) 
 	// fires) and the helper would be pinned forever. leaseLinger still keeps
 	// the helper warm for a prompt viewer reconnect. No-op in always-on mode.
 	h.releaseDesktopLeases(sessionID)
+	h.reportDesktopDisconnect(sessionID, reason)
+}
 
+// reportDesktopDisconnect sends the notification itself.
+func (h *Heartbeat) reportDesktopDisconnect(sessionID, reason string) {
 	if h.wsClient == nil {
 		return
 	}

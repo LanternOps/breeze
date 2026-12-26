@@ -486,7 +486,11 @@ func (h *Heartbeat) releaseFailedDesktopStart(sessionID string, fenceInput deskt
 			"sessionId", sessionID, "generation", fenceInput.Generation)
 		return
 	}
-	h.releaseDesktopLeases(sessionID)
+	if viewed, ok := h.releasePendingDesktopLeases(sessionID); ok {
+		// An earlier start of this remote session still streams.
+		h.setDesktopTarget(sessionID, viewed)
+		return
+	}
 	h.takeDesktopTarget(sessionID)
 }
 

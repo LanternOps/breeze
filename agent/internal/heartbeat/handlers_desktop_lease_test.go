@@ -36,6 +36,8 @@ type fakeLifecycle struct {
 	// blockWait makes WaitForHelperReady behave like the real manager for a
 	// helper that never comes up: it returns only when ctx ends.
 	blockWait bool
+	// holders is what the real manager keeps: the operations that hold each key.
+	holders map[sessionbroker.HelperKey]map[string]bool
 	// pamHolds records every SetPAMHelperHold call in order.
 	pamHolds []bool
 }
@@ -68,7 +70,15 @@ func (f *fakeLifecycle) AcquireLease(id uint32, role ipc.HelperRole, opID string
 	if f.acquireErr != nil {
 		return f.acquireErr
 	}
-	f.acquired = append(f.acquired, sessionbroker.HelperKey{WindowsSessionID: id, Role: role})
+	key := sessionbroker.HelperKey{WindowsSessionID: id, Role: role}
+	f.acquired = append(f.acquired, key)
+	if f.holders == nil {
+		f.holders = make(map[sessionbroker.HelperKey]map[string]bool)
+	}
+	if f.holders[key] == nil {
+		f.holders[key] = make(map[string]bool)
+	}
+	f.holders[key][opID] = true
 	f.acquiredTTLs = append(f.acquiredTTLs, ttl)
 	return nil
 }
@@ -83,7 +93,17 @@ func (f *fakeLifecycle) RenewLease(id uint32, role ipc.HelperRole, opID string, 
 func (f *fakeLifecycle) ReleaseLease(id uint32, role ipc.HelperRole, opID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.released = append(f.released, sessionbroker.HelperKey{WindowsSessionID: id, Role: role})
+	key := sessionbroker.HelperKey{WindowsSessionID: id, Role: role}
+	f.released = append(f.released, key)
+	delete(f.holders[key], opID)
+}
+
+// held reports whether any operation still holds a lease on the system helper of
+// Windows session winID.
+func (f *fakeLifecycle) held(winID uint32) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.holders[sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem}]) > 0
 }
 
 func (f *fakeLifecycle) HelperRoleAvailable(key sessionbroker.HelperKey) (bool, error) {

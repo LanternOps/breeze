@@ -566,7 +566,7 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return result
 	}
-	h.startDesktopLeaseRenewal(sessionID)
+	h.desktopLeasesLive(sessionID, winID, res.Session.SessionID)
 	return result
 }
 
