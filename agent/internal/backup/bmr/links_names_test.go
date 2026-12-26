@@ -90,7 +90,7 @@ func TestRecoveryLinks_ARestoredFileStaysWhenItsPathMoves(t *testing.T) {
 		check(t, os.Mkdir(at(dir), 0o755))
 	}
 	folderLinkOrSkip(t, at("d1"), at("alias"))
-	r := &recoveryLinks{kept: map[uint64]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
+	r := &recoveryLinks{each: noRecordedLink, kept: map[uint64]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
 	check(t, os.WriteFile(at("alias/a"), nil, 0o600))
 	r.restored(manifestFile{}, at("alias/a"))
 	check(t, r.create(&recordedLink{dest: at("alias"), target: at("d2")}))

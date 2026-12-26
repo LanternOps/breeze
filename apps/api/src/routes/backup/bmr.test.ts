@@ -3312,6 +3312,27 @@ describe('enforcePublicRateLimit — unresolved client IP (#5409)', () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers['Retry-After'])).toBeGreaterThanOrEqual(29);
   });
+
+  // The recovery helper sends its report again after a 429. Several machines
+  // behind one address must not lock each other out with their own retries.
+  it('gives the slot of a refused completion report back, and only of that action', async () => {
+    const actions = ['authenticate', 'complete', 'exchange', 'download', 'progress', 'binary-signature'] as const;
+    const prev = process.env.TRUST_PROXY_HEADERS;
+    process.env.TRUST_PROXY_HEADERS = 'false';
+    try {
+      for (const action of actions) {
+        await enforcePublicRateLimit(fakeCtx('203.0.113.7'), action, 5);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.TRUST_PROXY_HEADERS;
+      else process.env.TRUST_PROXY_HEADERS = prev;
+    }
+    const refunds = (rateLimiterMock.mock.calls as unknown[][]).map((call) =>
+      Boolean((call[5] as { refundOnReject?: boolean } | undefined)?.refundOnReject));
+    expect(refunds).toEqual(actions.map((action) => action === 'complete'));
+    const [, , limit, window, cost] = rateLimiterMock.mock.calls[1] as unknown as [unknown, string, number, number, number];
+    expect([limit, window, cost]).toEqual([5, 60, 1]);
+  });
 });
 
 function makeTokenSummary(overrides: Record<string, unknown> = {}) {

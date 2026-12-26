@@ -91,7 +91,8 @@ func (r *recoveryLinks) placeLateLinks() {
 			// No link belongs on the way, so the folder can be there early:
 			// content can come to it through a link before the late one does.
 			// An error shows when an entry is written.
-			_ = mkdirAllFn(folder, 0o750)
+			r.enter(filepath.Dir(l.dest))
+			_ = r.mkdirAll(folder)
 		}
 		info, err := os.Lstat(place)
 		c := r.carriers[r.key(longNames(place))]
@@ -147,7 +148,8 @@ func (r *recoveryLinks) uses(f manifestFile) {
 			// The link becomes a folder. The path of the entry can lead there
 			// through another link, and no folder can be created through one
 			// that leads nowhere. An error shows when the entry is written.
-			_ = mkdirAllFn(r.seenFolder, 0o750)
+			r.enter(parent)
+			_ = r.mkdirAll(r.seenFolder)
 		}
 	}
 	name := filepath.Base(dest)

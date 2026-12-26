@@ -123,7 +123,7 @@ func TestReportRecoveryCompletion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := reportRecoveryCompletion(server.URL, "brz_rec_test", &RecoveryResult{Status: "completed"})
+	err := reportRecoveryCompletion(context.Background(), server.URL, "brz_rec_test", &RecoveryResult{Status: "completed"})
 	if err != nil {
 		t.Fatalf("reportRecoveryCompletion: %v", err)
 	}

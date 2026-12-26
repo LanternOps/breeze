@@ -82,8 +82,14 @@ type recoveryLinks struct {
 	// fileLinks holds the links this recovery put in place that open no
 	// folder (Windows).
 	fileLinks []recordedLink
-	// createdFolders are the folders that links lead to and that were missing.
+	// createdFolders are the folders that links lead to and that were missing,
+	// createdKeys their keys.
 	createdFolders linkcontent.Examples
+	createdKeys    map[string]struct{}
+	// empty knows those that were empty (empty_folders.go), and files are the
+	// entries of the snapshot.
+	empty emptyFolders
+	files []manifestFile
 	// asked is the link LeftOut is asking about.
 	asked struct {
 		dest     string
@@ -115,7 +121,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if !hasLinks {
 		return nil, nil
 	}
-	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
+	r := &recoveryLinks{plan: plan, files: manifest.Files, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
 		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, seed: maphash.MakeSeed()}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range manifest.Files {
@@ -495,8 +501,12 @@ func (r *recoveryLinks) notes() []string {
 	if r.staysOutside.Count > 0 {
 		notes = append(notes, fmt.Sprintf("%d link(s) not recreated: the backup records another link at the same place, and files of this recovery lie behind that one: %s", r.staysOutside.Count, r.staysOutside))
 	}
+	wereEmpty := r.foldersBehindLinks()
 	if r.createdFolders.Count > 0 {
 		notes = append(notes, fmt.Sprintf("%d folder(s) that links lead to did not exist and were created: %s. If a volume belongs there, mount it and run the recovery again", r.createdFolders.Count, r.createdFolders))
+	}
+	if wereEmpty.Count > 0 {
+		notes = append(notes, fmt.Sprintf("%d folder(s) that links lead to were empty, and the content behind the links went into them: %s. If a volume belongs there, it was not mounted: empty the folder, mount the volume and run the recovery again", wereEmpty.Count, wereEmpty))
 	}
 	return notes
 }

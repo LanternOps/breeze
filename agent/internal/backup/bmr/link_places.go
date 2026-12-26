@@ -198,6 +198,7 @@ func (r *recoveryLinks) undecided(l *recordedLink, place string) (is, late bool)
 // linksChanged forgets what was found out about places and links.
 func (r *recoveryLinks) linksChanged() {
 	r.places.known, r.lastFolder, r.seenFolder, r.usedParent = false, "", "", ""
+	r.empty.entered = ""
 	r.followed = map[string]bool{}
 }
 

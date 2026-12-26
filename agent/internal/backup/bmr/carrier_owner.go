@@ -398,10 +398,10 @@ func (r *recoveryLinks) openWay(f manifestFile) {
 		return
 	}
 	if _, err := os.Lstat(place); os.IsNotExist(err) {
-		if mkdirAllFn(place, 0o750) != nil {
+		if r.mkdirAll(place) != nil {
 			return
 		}
-		r.createdFolders.Add(place)
+		r.createdFor(place)
 	}
 	if l.file != nil && !linkOpensFolder(l.dest) {
 		_ = l.remake()
