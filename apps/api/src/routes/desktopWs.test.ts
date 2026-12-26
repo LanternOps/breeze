@@ -99,6 +99,7 @@ vi.mock('./agentWs', () => ({
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn().mockResolvedValue({ allowed: true }),
   resolveDesktopSessionPolicy: vi.fn().mockResolvedValue({
+    audio: { hostToViewer: false },
     clipboard: 'both',
     idleTimeoutMinutes: 5,
     maxSessionDurationHours: 8,
@@ -349,6 +350,7 @@ function primeHappyPath() {
   mockViewerSelect({ session: ACTIVE_SESSION, device: DEVICE, user: USER });
   vi.mocked(checkRemoteAccess).mockResolvedValue({ allowed: true } as never);
   vi.mocked(resolveDesktopSessionPolicy).mockResolvedValue({
+    audio: { hostToViewer: false },
     clipboard: 'both',
     idleTimeoutMinutes: 5,
     maxSessionDurationHours: 8,

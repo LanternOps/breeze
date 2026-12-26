@@ -223,7 +223,7 @@ vi.mock('../../services/sentry', () => ({ captureMessage, captureException }));
 vi.mock('../../services/remoteAccessPolicy', () => ({
   checkRemoteAccess,
   resolveDesktopSessionPolicy: vi.fn(() =>
-    Promise.resolve({ clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })
+    Promise.resolve({ audio: { hostToViewer: false }, clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })
   ),
 }));
 

@@ -19,6 +19,7 @@ import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from '../agentWs';
 import { agentOnAnotherProcess, nameOwnerSlot, servedBySlot } from '../../middleware/apiSlotRouting';
 import { submitViewerIceCandidate } from '../../services/remoteDesktopIceTrickle';
 import { checkRemoteAccess, resolveDesktopSessionPolicy } from '../../services/remoteAccessPolicy';
+import { desktopSoundStart } from '../../services/desktopSoundStart';
 import { createDesktopConnectCode, createWsTicket } from '../../services/remoteSessionAuth';
 import { getTrustedClientIp, getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import {
@@ -1243,11 +1244,10 @@ sessionRoutes.post(
         payload: {
           sessionId,
           startGeneration: formatDesktopGeneration(startGeneration),
-          offer: data.offer,
           iceServers: icePlan.iceServers,
           ...(icePlan.relayOnly ? { relayOnly: true } : {}),
           clipboard: desktopPolicy.clipboard,
-          audio: desktopPolicy.audio,
+          ...desktopSoundStart(data.offer, desktopPolicy.audio, device.agentVersion),
           idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
           maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
           revocationLease: leaseResult.lease,

@@ -106,6 +106,7 @@ vi.mock('../db/schema', () => ({
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn().mockResolvedValue({ allowed: true }),
   resolveDesktopSessionPolicy: vi.fn().mockResolvedValue({
+    audio: { hostToViewer: false },
     clipboard: { hostToViewer: true, viewerToHost: true },
     idleTimeoutMinutes: 5,
     maxSessionDurationHours: 8,

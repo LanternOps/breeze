@@ -46,7 +46,7 @@ vi.mock('../../services/remoteAccessPolicy', async (importOriginal) => {
     ...actual,
     checkRemoteAccess: vi.fn(() => Promise.resolve({ allowed: true })),
     resolveDesktopSessionPolicy: vi.fn(() =>
-      Promise.resolve({ clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })
+      Promise.resolve({ audio: { hostToViewer: false }, clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })
     ),
   };
 });

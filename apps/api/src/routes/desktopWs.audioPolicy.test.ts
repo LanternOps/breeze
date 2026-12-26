@@ -169,6 +169,7 @@ vi.mock('../services/remoteDesktopStartIntent', () => ({
   formatDesktopGeneration: (value: bigint) => value.toString(),
   boundConsentUnavailableBehavior: vi.fn(),
 }));
+import { DESKTOP_SOUND_MIN_AGENT_VERSION } from '@breeze/shared';
 import { createDesktopWsRoutes } from './desktopWs';
 import { verifyViewerAccessToken } from '../services/jwt';
 import { sendCommandToAgent } from './agentWs';
@@ -178,15 +179,17 @@ const sessionId = '11111111-1111-4111-8111-111111111111';
 const deviceId = '22222222-2222-4222-8222-222222222222';
 const userId = '33333333-3333-4333-8333-333333333333';
 const session = { id: sessionId, deviceId, userId, type: 'desktop', status: 'pending' };
-const device = { id: deviceId, agentId: 'agent', orgId: '44444444-4444-4444-8444-444444444444' };
+const device = { id: deviceId, agentId: 'agent', orgId: '44444444-4444-4444-8444-444444444444', agentVersion: DESKTOP_SOUND_MIN_AGENT_VERSION };
 const user = { id: userId, email: 'tech@example.test', status: 'active' };
+
+const OFFER = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=recvonly\r\n';
 
 /** Sends an offer and returns the payload of the start_desktop the agent was really sent. */
 async function startPayload(): Promise<Record<string, unknown>> {
   const response = await createDesktopWsRoutes(vi.fn() as never).request(`/${sessionId}/viewer/offer`, {
     method: 'POST',
     headers: { Authorization: 'Bearer viewer', 'content-type': 'application/json' },
-    body: JSON.stringify({ offer: { type: 'offer', sdp: 'v=0' } }),
+    body: JSON.stringify({ offer: OFFER }),
   });
   expect(response.status).toBe(200);
   expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
@@ -214,7 +217,16 @@ describe('viewer-token desktop offer: the sound policy the agent is sent', () =>
     resolveEffectiveConfig.mockResolvedValue(policy({ audioHostToViewer: allowed, clipboardHostToViewer: !allowed }));
     const payload = await startPayload();
     expect(payload.audio).toEqual({ hostToViewer: allowed });
+    expect(payload.offer).toBe(allowed ? OFFER : OFFER.replace('recvonly', 'inactive'));
     expect(payload.clipboard).toEqual({ hostToViewer: !allowed, viewerToHost: true });
+  });
+
+  it.each(['0.133.0', null])('keeps the sound out of the offer for an agent of version %s', async (agentVersion) => {
+    authorizeLiveRemoteSessionAccessMock.mockResolvedValue({ ok: true, session, device: { ...device, agentVersion }, user });
+    resolveEffectiveConfig.mockResolvedValue(policy({ audioHostToViewer: true }));
+    const payload = await startPayload();
+    expect(payload.audio).toEqual({ hostToViewer: false });
+    expect(payload.offer).toBe(OFFER.replace('recvonly', 'inactive'));
   });
 
   it('sends not allowed when the policy cannot be resolved', async () => {

@@ -101,3 +101,4 @@ export * from './wispConcernFold';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcomes';
+export * from './desktopSound';

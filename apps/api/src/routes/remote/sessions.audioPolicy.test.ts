@@ -91,20 +91,28 @@ vi.mock('../../services/remoteSessionTeardown', () => ({
 vi.mock('../../services/agentCommandRelay', () => ({ dispatchCommandToAgent: vi.fn() }));
 vi.mock('../../services/viewerTokenRevocation', () => ({ revokeViewerSession: vi.fn() }));
 
+import { DESKTOP_SOUND_MIN_AGENT_VERSION } from '@breeze/shared';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
 import { sessionRoutes } from './sessions';
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
+const SESSION = { id: SESSION_ID, deviceId: DEVICE_ID, userId: USER_ID, type: 'desktop', status: 'pending' };
+const DEVICE = {
+  id: DEVICE_ID, agentId: 'agent-test', orgId: '44444444-4444-4444-8444-444444444444', siteId: null,
+  agentVersion: DESKTOP_SOUND_MIN_AGENT_VERSION,
+};
 const app = new Hono().route('/remote', sessionRoutes);
+
+const OFFER = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=recvonly\r\n';
 
 /** Sends an offer and returns the payload of the start_desktop the agent was really sent. */
 async function startPayload(): Promise<Record<string, unknown>> {
   const response = await app.request(`/remote/sessions/${SESSION_ID}/offer`, {
     method: 'POST',
     headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ offer: 'v=0\r\n' }),
+    body: JSON.stringify({ offer: OFFER }),
   });
   expect(response.status).toBe(200);
   expect(mocks.sendCommandToAgent).toHaveBeenCalledTimes(1);
@@ -125,8 +133,8 @@ describe('JWT desktop offer: the sound policy the agent is sent', () => {
     invalidateRemoteAccessCache();
     mocks.findUnresolvedEpisode.mockResolvedValue(null);
     mocks.getSessionWithOrgCheck.mockResolvedValue({
-      session: { id: SESSION_ID, deviceId: DEVICE_ID, userId: USER_ID, type: 'desktop', status: 'pending' },
-      device: { id: DEVICE_ID, agentId: 'agent-test', orgId: '44444444-4444-4444-8444-444444444444', siteId: null },
+      session: SESSION,
+      device: DEVICE,
     });
     mocks.hasSessionOwnership.mockReturnValue(true);
     mocks.checkTurnCredentialMintRateLimit.mockResolvedValue({ allowed: true });
@@ -140,7 +148,16 @@ describe('JWT desktop offer: the sound policy the agent is sent', () => {
     mocks.resolveEffectiveConfig.mockResolvedValue(policy({ audioHostToViewer: allowed, clipboardHostToViewer: !allowed }));
     const payload = await startPayload();
     expect(payload.audio).toEqual({ hostToViewer: allowed });
+    expect(payload.offer).toBe(allowed ? OFFER : OFFER.replace('recvonly', 'inactive'));
     expect(payload.clipboard).toEqual({ hostToViewer: !allowed, viewerToHost: true });
+  });
+
+  it.each(['0.133.0', null])('keeps the sound out of the offer for an agent of version %s', async (agentVersion) => {
+    mocks.getSessionWithOrgCheck.mockResolvedValue({ session: SESSION, device: { ...DEVICE, agentVersion } });
+    mocks.resolveEffectiveConfig.mockResolvedValue(policy({ audioHostToViewer: true }));
+    const payload = await startPayload();
+    expect(payload.audio).toEqual({ hostToViewer: false });
+    expect(payload.offer).toBe(OFFER.replace('recvonly', 'inactive'));
   });
 
   it('sends not allowed when the policy cannot be resolved', async () => {

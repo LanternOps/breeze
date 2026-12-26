@@ -59,7 +59,7 @@ vi.mock('./helpers', async (importOriginal) => ({
 }));
 vi.mock('../../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: mocks.checkRemoteAccess,
-  resolveDesktopSessionPolicy: vi.fn(async () => ({ clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })),
+  resolveDesktopSessionPolicy: vi.fn(async () => ({ audio: { hostToViewer: false }, clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0 })),
 }));
 vi.mock('../agentWs', () => ({ sendCommandToAgent: mocks.sendCommandToAgent, sendDesktopIceCandidateToAgent: vi.fn() }));
 vi.mock('../../services/remoteDesktopStartIntent', () => ({
@@ -190,7 +190,7 @@ describe.each(['ice', 'offer'] as const)('JWT desktop %s relay policy', (kind) =
     if (kind === 'ice') expect(Object.keys(plan)).toEqual(['iceServers']);
     else expect(plan).toEqual({
       sessionId: SESSION_ID, startGeneration: '1', offer: 'v=0\r\n', iceServers: plan.iceServers,
-      clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0, revocationLease: { token: 'lease' },
+      audio: { hostToViewer: false }, clipboard: 'both', idleTimeoutMinutes: 0, maxSessionDurationHours: 0, revocationLease: { token: 'lease' },
     });
   });
 

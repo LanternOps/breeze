@@ -43,6 +43,7 @@ import {
 } from '../services/remoteDesktopStartIntent';
 import { releaseDesktopStartInFlight } from '../services/desktopStartInFlight';
 import { webrtcOfferSchema } from './remote/schemas';
+import { desktopSoundStart } from '../services/desktopSoundStart';
 import { resolveDesktopIcePlan } from './remote/desktopRelayPolicy';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from './agentWs';
 import { holdsLiveAgentSocket } from './liveAgentSocket';
@@ -2354,11 +2355,10 @@ export function createDesktopWsRoutes(
           payload: {
             sessionId,
             startGeneration: formatDesktopGeneration(startGeneration),
-            offer: data.offer,
             iceServers: icePlan.iceServers,
             ...(icePlan.relayOnly ? { relayOnly: true } : {}),
             clipboard: desktopPolicy.clipboard,
-            audio: desktopPolicy.audio,
+            ...desktopSoundStart(data.offer, desktopPolicy.audio, access.device.agentVersion),
             idleTimeoutMinutes: desktopPolicy.idleTimeoutMinutes,
             maxSessionDurationHours: desktopPolicy.maxSessionDurationHours,
             revocationLease: offerLease.lease,
