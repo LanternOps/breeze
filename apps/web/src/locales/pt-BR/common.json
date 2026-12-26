@@ -1325,7 +1325,8 @@
           "username": "Usuário ou e-mail"
         },
         "help": {
-          "defaultQueue": "Opcional. Usado ao criar tickets a partir de alertas do Breeze."
+          "defaultQueue": "Opcional. Usado ao criar tickets a partir de alertas do Breeze.",
+          "providerFixed": "O provedor de uma conexão salva não pode ser alterado. Adicione uma nova conexão para outro provedor."
         },
         "keepExisting": "(deixe em branco para manter o existente)",
         "placeholders": {
@@ -1360,6 +1361,7 @@
           "credentials": "Credenciais"
         },
         "testDirtyHint": "Salve primeiro — o teste verifica as credenciais armazenadas, não suas edições não salvas.",
+        "testAfterSave": "Você pode testar a conexão em Editar depois de salvá-la.",
         "validation": {
           "nameRequired": "Nome da conexão é obrigatório",
           "validUrl": "Deve ser uma URL válida"
@@ -1441,13 +1443,18 @@
           "editTitle": "Editar conexão PSA"
         },
         "subtitle": "Teste conexões PSA e importe empresas como organizações.",
+        "success": {
+          "created": "Conexão \"{{name}}\" adicionada",
+          "updated": "Conexão \"{{name}}\" salva",
+          "paused": "Conexão \"{{name}}\" pausada",
+          "resumed": "Conexão \"{{name}}\" retomada",
+          "deleted": "Conexão \"{{name}}\" excluída"
+        },
         "test": {
           "failedMessage": "Não foi possível conectar ao provedor PSA.",
           "failedTitle": "Conexão falhou",
           "successMessage": "As credenciais PSA são válidas.",
           "successTitle": "Conexão bem-sucedida",
-          "testing": "Testando {{name}}",
-          "title": "Resultado do teste de conexão",
           "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão.",
           "ticketsNotResumed": "As credenciais funcionam, mas os tickets de alerta continuam pausados. Teste a conexão novamente para retomá-los."
         },
@@ -1472,6 +1479,9 @@
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Tickets de alertas",
         "unlinked": "Não vinculado",
+        "notCreated": "Não criado",
+        "notCreatedYet": "Ainda não criado",
+        "noTicketNumber": "Sem número de chamado",
         "loadFailed": "Não foi possível carregar os tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
@@ -1483,6 +1493,7 @@
         "actionFailed": "Não foi possível atualizar a atividade dos tickets.",
         "actionSucceeded": "Atividade dos tickets atualizada.",
         "help": "Reprocessar tenta novamente as criações com falha e os alertas sem empresa vinculada. Marcar como tratado interrompe o processamento sem alterar o ticket do PSA.",
+        "helpListedOnly": "Os chamados rejeitados e os vínculos de empresa ambíguos são listados com o motivo, mas não podem ser reprocessados nem marcados como tratados aqui.",
         "empty": "Nenhum ticket precisa de atenção.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Criar mesmo assim",

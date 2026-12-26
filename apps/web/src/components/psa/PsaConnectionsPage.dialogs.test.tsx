@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -50,6 +51,8 @@ beforeEach(() => {
     if (method === 'POST' && url === '/psa/connections/c1/test') {
       return jsonResponse({ success: true, message: 'Credentials OK' });
     }
+    if (method === 'POST' && (url === '/psa/connections' || url === '/psa/connections/c1/status')) return jsonResponse({ id: 'c9' });
+    if (method === 'PATCH' && url === '/psa/connections/c1') return jsonResponse({ id: 'c1' });
     if (method === 'DELETE' && url === '/psa/connections/c1') return jsonResponse({ success: true });
     throw new Error(`Unexpected fetchWithAuth call: ${method} ${url}`);
   });
@@ -112,14 +115,90 @@ describe('PsaConnectionsPage modals are real dialogs (Escape closes)', () => {
     expect(requests).toContainEqual({ url: '/psa/connections/c1', method: 'DELETE' });
   });
 
-  it('test result', async () => {
+});
+
+describe('PsaConnectionsPage test from the edit window', () => {
+  it('shows the result in the window and keeps unsaved changes', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    fireEvent.change(await screen.findByLabelText(/connection name/i), { target: { value: 'Renamed' } });
+    fireEvent.change(screen.getByLabelText(/default project or queue/i), { target: { value: 'OPS' } });
+    await user.click(screen.getByTestId('psa-test-connection'));
+    expect(await screen.findByTestId('psa-test-result')).toHaveTextContent('Credentials OK');
+    expect(screen.getByRole('dialog', { name: 'Edit PSA Connection' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/connection name/i)).toHaveValue('Renamed');
+    expect(screen.getByLabelText(/default project or queue/i)).toHaveValue('OPS');
+  });
+
+  it('takes the result away once the credentials are edited: it was about the stored ones', async () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
     await user.click(await screen.findByRole('button', { name: /^edit$/i }));
     await user.click(await screen.findByTestId('psa-test-connection'));
-    const dialog = await screen.findByRole('dialog', { name: 'Connection Test Result' });
-    expect(dialog).toHaveTextContent('Credentials OK');
-    await expectDialogClosesOnEscape('Connection Test Result');
+    await screen.findByTestId('psa-test-result');
+    fireEvent.change(screen.getByTestId('psa-credential-username'), { target: { value: 'other@acme.com' } });
+    await waitFor(() => expect(screen.queryByTestId('psa-test-result')).toBeNull());
+  });
+});
+
+describe('PsaConnectionsPage form says what it can do', () => {
+  it('offers no Test while adding, and says when it can be tested', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /add connection/i }));
+    await screen.findByRole('dialog', { name: 'Add PSA Connection' });
+    expect(screen.queryByTestId('psa-test-connection')).toBeNull();
+    expect(screen.getByTestId('psa-test-after-save')).toHaveTextContent(/once it is saved/i);
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toBeEnabled();
+  });
+
+  it('shows the provider as fixed while editing', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    const provider = await screen.findByRole('textbox', { name: 'Provider' });
+    expect(provider).toHaveValue('Jira');
+    expect(provider).toHaveAttribute('readonly');
+    expect(provider).toHaveAccessibleDescription(/cannot be changed/i);
+    expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
+  });
+});
+
+describe('PsaConnectionsPage says what worked', () => {
+  const toasted = (message: string) =>
+    waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message })));
+
+  it('add', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /add connection/i }));
+    fireEvent.change(screen.getByLabelText(/connection name/i), { target: { value: 'Jira Prod' } });
+    await user.click(screen.getByRole('button', { name: /create connection/i }));
+    await toasted('Connection "Jira Prod" added');
+  });
+
+  it('edit', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await toasted('Connection "Primary" saved');
+  });
+
+  it('pause', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^pause$/i }));
+    await toasted('Connection "Primary" paused');
+  });
+
+  it('delete', async () => {
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByTestId('psa-connection-delete'));
+    await user.click(await screen.findByRole('button', { name: 'Delete connection' }));
+    await toasted('Connection "Primary" deleted');
   });
 });
 
@@ -143,7 +222,7 @@ describe('PsaConnectionsPage failed test hint', () => {
     render(<PsaConnectionsPage />);
     await user.click(await screen.findByRole('button', { name: /^edit$/i }));
     await user.click(await screen.findByTestId('psa-test-connection'));
-    const dialog = await screen.findByRole('dialog', { name: 'Connection Test Result' });
+    const dialog = await screen.findByTestId('psa-test-result');
     expect(dialog).toHaveTextContent('the connection was refused');
     expect(dialog).toHaveTextContent("Check this connection's server address, credentials and API permissions.");
     expect(dialog).not.toHaveTextContent('Verify the credentials and API permissions');

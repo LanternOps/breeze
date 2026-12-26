@@ -19,6 +19,8 @@ export type PsaTicket = {
   connectionId?: string | null;
   alertId?: string | null;
   createState?: string | null;
+  /** Why the last try to create or update the ticket failed. */
+  lastError?: string | null;
   externalTicketNumber?: string | null;
   externalTicketUrl?: string | null;
   syncedAt?: string | null;
@@ -54,6 +56,26 @@ const createStateClass = (state: string | null | undefined): string => {
   }
 };
 
+/**
+ * The words for a row with no ticket in the PSA. The API's `title` is then only
+ * our own row id. States whose outcome is open do not claim "not created".
+ */
+const missingTicketKey = (state: string | null | undefined): string => {
+  switch (state) {
+    case 'failed':
+    case 'rejected':
+    case 'skipped_no_company':
+    case 'skipped_ambiguous_company':
+    case 'skipped_resolved_before_create':
+      return 'notCreated';
+    case 'never_attempted':
+    case 'create_in_flight':
+      return 'notCreatedYet';
+    default:
+      return 'noTicketNumber';
+  }
+};
+
 export default function PsaTicketList({ tickets, connections = [], timezone, loading = false }: PsaTicketListProps) {
   const { t } = useTranslation('common');
   const [query, setQuery] = useState('');
@@ -67,6 +89,9 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
 
   const createStateLabel = (state: string) =>
     t(/* i18n-dynamic */ `longTail.psa.PsaAlertTicketingActivity.states.${state}`, { defaultValue: state });
+
+  const missingTicketLabel = (state: string | null | undefined) =>
+    t(/* i18n-dynamic */ `longTail.psa.PsaTicketList.${missingTicketKey(state)}`);
 
   const providerLabelByConnection = useMemo(
     () => new Map(connections.map(connection => [connection.id, providerMeta[connection.provider]?.label ?? connection.provider])),
@@ -85,7 +110,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
       const searchable = [
         ticket.externalTicketNumber,
         ticket.raw?.externalTicketId,
-        ticket.title,
+        ticket.externalTicketNumber || ticket.raw?.externalTicketId ? ticket.title : missingTicketLabel(ticket.createState),
         ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined
       ];
       const matchesQuery = normalizedQuery.length === 0
@@ -95,7 +120,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
 
       return matchesQuery && matchesState;
     });
-  }, [tickets, query, stateFilter, providerLabelByConnection]);
+  }, [tickets, query, stateFilter, providerLabelByConnection, t]);
 
   if (loading) {
     return (
@@ -176,8 +201,7 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
               </tr>
             ) : (
               filteredTickets.map(ticket => {
-                // A row whose create never reached the PSA has no external
-                // identity yet; its title is then the only name it has.
+                // A row whose create never reached the PSA has no external identity.
                 const ticketLabel = ticket.externalTicketNumber || ticket.raw?.externalTicketId;
                 const href = secureExternalTicketUrl(ticket.externalTicketUrl);
                 const providerLabel = ticket.connectionId ? providerLabelByConnection.get(ticket.connectionId) : undefined;
@@ -196,10 +220,13 @@ export default function PsaTicketList({ tickets, connections = [], timezone, loa
                             <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           </a>
                         ) : (
-                          <span className="break-all">{ticketLabel || ticket.title || t('common:states.unknown')}</span>
+                          <span className="break-all">{ticketLabel || missingTicketLabel(ticket.createState)}</span>
                         )}
                         {ticketLabel && ticket.title && (
                           <span className="text-xs font-normal text-muted-foreground">{ticket.title}</span>
+                        )}
+                        {!ticketLabel && ticket.lastError && (
+                          <span className="break-words text-xs font-normal text-muted-foreground">{ticket.lastError}</span>
                         )}
                       </div>
                     </td>

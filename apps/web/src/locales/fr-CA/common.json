@@ -1325,7 +1325,8 @@
           "username": "Nom d’utilisateur ou adresse courriel"
         },
         "help": {
-          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze."
+          "defaultQueue": "Optionnel. Utilisé lors de la création de tickets à partir des alertes Breeze.",
+          "providerFixed": "Le fournisseur d’une connexion enregistrée ne peut pas être modifié. Ajoutez une nouvelle connexion pour un autre fournisseur."
         },
         "keepExisting": "(laisser vide pour continuer à exister)",
         "placeholders": {
@@ -1360,6 +1361,7 @@
           "credentials": "Identifiants"
         },
         "testDirtyHint": "Enregistrez d’abord — le test vérifie les identifiants stockés, et non vos modifications non enregistrées.",
+        "testAfterSave": "Vous pourrez tester la connexion depuis Modifier une fois qu’elle sera enregistrée.",
         "validation": {
           "nameRequired": "Le nom de connexion est requis",
           "validUrl": "Doit être un URL valide"
@@ -1441,13 +1443,18 @@
           "editTitle": "Modifier la connexion PSA"
         },
         "subtitle": "Testez vos connexions PSA et importez des entreprises comme organisations.",
+        "success": {
+          "created": "Connexion \"{{name}}\" ajoutée",
+          "updated": "Connexion \"{{name}}\" enregistrée",
+          "paused": "Connexion \"{{name}}\" suspendue",
+          "resumed": "Connexion \"{{name}}\" reprise",
+          "deleted": "Connexion \"{{name}}\" supprimée"
+        },
         "test": {
           "failedMessage": "Impossible de se connecter au fournisseur PSA.",
           "failedTitle": "Connexion défaillante",
           "successMessage": "Les références PSA sont valides.",
           "successTitle": "Connexion réussie",
-          "testing": "Test {{name}}",
-          "title": "Résultat du test de connexion",
           "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion.",
           "ticketsNotResumed": "Les identifiants fonctionnent, mais les tickets d’alerte sont toujours en pause. Testez à nouveau la connexion pour les reprendre."
         },
@@ -1472,6 +1479,9 @@
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Billets d’alerte",
         "unlinked": "Non lié",
+        "notCreated": "Non créé",
+        "notCreatedYet": "Pas encore créé",
+        "noTicketNumber": "Aucun numéro de billet",
         "loadFailed": "Les tickets d’alerte n’ont pas pu être chargés"
       },
       "PsaAlertTicketingActivity": {
@@ -1483,6 +1493,7 @@
         "actionFailed": "Impossible de mettre à jour l’activité des billets.",
         "actionSucceeded": "Activité des billets mise à jour.",
         "help": "Relancer reprend les créations échouées et les alertes sans entreprise liée. Marquer comme traité arrête le traitement sans modifier le billet PSA.",
+        "helpListedOnly": "Les billets refusés et les liens d’entreprise ambigus sont affichés avec leur motif, mais ne peuvent être ni relancés ni marqués comme traités ici.",
         "empty": "Aucun billet ne nécessite votre attention.",
         "viewAlert": "Voir l’alerte",
         "createAnyway": "Créer quand même",

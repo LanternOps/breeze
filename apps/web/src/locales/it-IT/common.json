@@ -1325,7 +1325,8 @@
           "username": "Nome utente o email"
         },
         "help": {
-          "defaultQueue": "Facoltativo. Utilizzato durante la creazione di ticket dagli avvisi Breeze."
+          "defaultQueue": "Facoltativo. Utilizzato durante la creazione di ticket dagli avvisi Breeze.",
+          "providerFixed": "Il fornitore di una connessione salvata non può essere modificato. Aggiungi una nuova connessione per un altro fornitore."
         },
         "keepExisting": "(lascia vuoto per continuare a esistere)",
         "placeholders": {
@@ -1360,6 +1361,7 @@
           "credentials": "Credenziali"
         },
         "testDirtyHint": "Salva prima di procedere: il test verifica le credenziali memorizzate, non le modifiche non salvate.",
+        "testAfterSave": "Puoi testare la connessione da Modifica dopo averla salvata.",
         "validation": {
           "nameRequired": "Il nome della connessione è obbligatorio",
           "validUrl": "Deve essere un URL valido"
@@ -1441,13 +1443,18 @@
           "editTitle": "Modifica la connessione PSA"
         },
         "subtitle": "Testa le connessioni PSA e importa le aziende come organizzazioni.",
+        "success": {
+          "created": "Connessione \"{{name}}\" aggiunta",
+          "updated": "Connessione \"{{name}}\" salvata",
+          "paused": "Connessione \"{{name}}\" sospesa",
+          "resumed": "Connessione \"{{name}}\" ripresa",
+          "deleted": "Connessione \"{{name}}\" eliminata"
+        },
         "test": {
           "failedMessage": "Impossibile connettersi al provider PSA.",
           "failedTitle": "Connessione non riuscita",
           "successMessage": "Le credenziali PSA sono valide.",
           "successTitle": "Connessione riuscita",
-          "testing": "Test {{name}}",
-          "title": "Risultato del test di connessione",
           "verifyHelp": "Verifica l'indirizzo del server, le credenziali e le autorizzazioni API di questa connessione.",
           "ticketsNotResumed": "Le credenziali funzionano, ma i ticket di avviso sono ancora in pausa. Prova di nuovo la connessione per riprenderli."
         },
@@ -1472,6 +1479,9 @@
         "ticketCount": "{{filtered}} di {{total}} ticket",
         "title": "Ticket degli avvisi",
         "unlinked": "Scollegato",
+        "notCreated": "Non creato",
+        "notCreatedYet": "Non ancora creato",
+        "noTicketNumber": "Nessun numero di ticket",
         "loadFailed": "Impossibile caricare i ticket di avviso"
       },
       "PsaAlertTicketingActivity": {
@@ -1483,6 +1493,7 @@
         "actionFailed": "Impossibile aggiornare l’attività dei ticket.",
         "actionSucceeded": "Attività dei ticket aggiornata.",
         "help": "Riprova ripete le creazioni non riuscite e gli avvisi senza azienda collegata. Segna come gestito interrompe l’elaborazione senza modificare il ticket PSA.",
+        "helpListedOnly": "I ticket rifiutati e i collegamenti azienda ambigui sono elencati con il relativo motivo, ma qui non possono essere riprovati né segnati come gestiti.",
         "empty": "Nessun ticket richiede attenzione.",
         "viewAlert": "Visualizza avviso",
         "createAnyway": "Crea comunque",

@@ -1325,7 +1325,8 @@
           "username": "Kullanıcı adı veya e-posta"
         },
         "help": {
-          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır."
+          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır.",
+          "providerFixed": "Kaydedilmiş bir bağlantının sağlayıcısı değiştirilemez. Başka bir sağlayıcı için yeni bir bağlantı ekleyin."
         },
         "keepExisting": "(mevcut tutmak için boş bırakın)",
         "placeholders": {
@@ -1360,6 +1361,7 @@
           "credentials": "Kimlik Bilgileri"
         },
         "testDirtyHint": "Önce kaydet — Test, kaydedilmemiş düzenlemelerinizi değil, depolanan kimlik bilgilerini kontrol eder.",
+        "testAfterSave": "Bağlantıyı kaydettikten sonra Düzenle bölümünden test edebilirsiniz.",
         "validation": {
           "nameRequired": "Bağlantı adı gerekli",
           "validUrl": "Geçerli bir URL olmalıdır"
@@ -1441,13 +1443,18 @@
           "editTitle": "PSA Bağlantısını Düzenle"
         },
         "subtitle": "PSA bağlantılarını test edin ve şirketleri kuruluş olarak içe aktarın.",
+        "success": {
+          "created": "\"{{name}}\" bağlantısı eklendi",
+          "updated": "\"{{name}}\" bağlantısı kaydedildi",
+          "paused": "\"{{name}}\" bağlantısı duraklatıldı",
+          "resumed": "\"{{name}}\" bağlantısı sürdürüldü",
+          "deleted": "\"{{name}}\" bağlantısı silindi"
+        },
         "test": {
           "failedMessage": "PSA sağlayıcısına bağlanılamıyor.",
           "failedTitle": "Bağlantı başarısız oldu",
           "successMessage": "PSA kimlik bilgileri geçerlidir.",
           "successTitle": "Bağlantı başarılı",
-          "testing": "Test ediliyor {{name}}",
-          "title": "Bağlantı Testi Sonucu",
           "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin.",
           "ticketsNotResumed": "Kimlik bilgileri çalışıyor, ancak uyarı biletleri hâlâ duraklatılmış durumda. Sürdürmek için bağlantıyı yeniden test edin."
         },
@@ -1472,6 +1479,9 @@
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "title": "Uyarı biletleri",
         "unlinked": "Bağlantı kaldırıldı",
+        "notCreated": "Oluşturulmadı",
+        "notCreatedYet": "Henüz oluşturulmadı",
+        "noTicketNumber": "Bilet numarası yok",
         "loadFailed": "Uyarı biletleri yüklenemedi"
       },
       "PsaAlertTicketingActivity": {
@@ -1483,6 +1493,7 @@
         "actionFailed": "Bilet etkinliği güncellenemedi.",
         "actionSucceeded": "Bilet etkinliği güncellendi.",
         "help": "Yeniden dene, başarısız oluşturma işlemlerini ve şirket bağlantısı olmayan uyarıları tekrar işler. İşlendi olarak işaretle, PSA biletini değiştirmeden işlemeyi durdurur.",
+        "helpListedOnly": "Reddedilen biletler ve belirsiz şirket bağlantıları nedenleriyle listelenir ancak burada yeniden denenemez veya işlendi olarak işaretlenemez.",
         "empty": "İlgilenilmesi gereken bilet yok.",
         "viewAlert": "Uyarıyı görüntüle",
         "createAnyway": "Yine de oluştur",
