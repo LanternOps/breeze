@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
-const linkedRootNote = " selected path(s) are only links to a folder. The backup holds the link, not the files behind it. To back up those files, also select the folder the link leads to: "
+const linkedRootNote = " selected path(s) are only links to a folder. The files behind them were not backed up. To back up those files, also select the folder the link leads to: "
 
 func linkTo(t *testing.T, target string, link ...string) string {
 	t.Helper()
@@ -294,4 +295,107 @@ func TestLinkedRootInParts(t *testing.T) {
 			t.Errorf("the link is missing in %q", autoNames(closed))
 		}
 	})
+}
+
+// A look can wait for a share that does not answer, while the run holds its
+// shadow copy. One look at each path is enough for all links.
+func TestLinkedRootsLookOnceAtEachPath(t *testing.T) {
+	base := t.TempDir()
+	settledFile(t, mkdirs(t, filepath.Join(base, "real")), "f", "data")
+	var paths []string
+	for i := range 4 {
+		paths = append(paths, linkTo(t, filepath.Join(base, "real"), base, fmt.Sprintf("link%d", i)))
+	}
+	share := filepath.Join(base, "no", "answer")
+	paths = append(paths, share)
+	looks := map[string]int{}
+	stubLooks(t, func(path string) { looks[path]++ })
+	runSelection(t, BackupConfig{Paths: paths}, nil, func(t *testing.T, job *BackupJob, _ *Snapshot) {
+		if !strings.HasPrefix(job.Warning, "4"+linkedRootNote) || looks[share] != 1 {
+			t.Errorf("warning %q", job.Warning)
+		}
+		for path, n := range looks {
+			if n > 1 {
+				t.Errorf("%d looks at %s", n, path)
+			}
+		}
+		clear(looks)
+	})
+}
+
+func TestLinkedRootsStopWithTheRun(t *testing.T) {
+	base := t.TempDir()
+	settledFile(t, mkdirs(t, filepath.Join(base, "real")), "f", "data")
+	paths := []string{linkTo(t, "real", base, "one"), linkTo(t, "real", base, "two"), filepath.Join(base, "three"), filepath.Join(base, "four")}
+	for _, pass := range eachFilePass {
+		t.Run(pass, func(t *testing.T) {
+			t.Setenv("BREEZE_BACKUP_FILE_PASS", pass)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			looks := 0
+			stubLooks(t, func(string) { looks++; cancel() })
+			job, err := NewBackupManager(BackupConfig{Provider: newMockProvider(), Paths: paths, StagingDir: t.TempDir(), AgentID: "agent"}).RunBackupContext(ctx, nil)
+			if !errors.Is(err, errBackupStopped) || job.Status != jobStatusStopped || looks != 1 || strings.Contains(job.Warning, linkedRootNote) {
+				t.Errorf("%v, status %s, %d looks, warning %q", err, job.Status, looks, job.Warning)
+			}
+		})
+	}
+}
+
+func stubLooks(t *testing.T, seen func(path string)) {
+	t.Helper()
+	t.Cleanup(func() { lookAt = os.Lstat })
+	lookAt = func(path string) (os.FileInfo, error) { seen(path); return os.Lstat(path) }
+}
+
+// The walk does not enter a volume that is mounted in a folder on Windows.
+// Here a link stands for the mount point: it is no folder either.
+func TestLinkedRootFolderOnAMountedVolume(t *testing.T) {
+	base, volume := t.TempDir(), t.TempDir()
+	mkdirs(t, filepath.Join(volume, "data"))
+	place := filepath.Join(linkTo(t, volume, base, "Mount"), "data")
+	looks := pathLooks{t.Context(), map[string]os.FileInfo{}}
+	for path, want := range map[string]bool{base: false, filepath.Join(base, "Mount"): false, place: true, volume: true} {
+		if got := looks.selectedAround(place, []string{path}, nil); got != want {
+			t.Errorf("%s covers the folder: %t, want %t", path, got, want)
+		}
+	}
+}
+
+func TestLinkedRootAtAReparsePoint(t *testing.T) {
+	const volume = `\\?\Volume{0a1b2c3d-0000-0000-0000-100000000000}`
+	for target, want := range map[string]bool{volume + `\`: true, volume: true, volume + `\folder`: false} {
+		if got := linkedRootAt(3, skippedReparsePoint{kind: reparseKindMountPoint, target: target}); got != (linkedRoot{3, target, want}) {
+			t.Errorf("%s: %+v", target, got)
+		}
+	}
+	if got := linkedRootAt(0, skippedReparsePoint{kind: reparseKindJunction, target: `C:\Data`}); got.mountPoint {
+		t.Errorf("junction: %+v", got)
+	}
+}
+
+const mountedRootNote = " selected path(s) are only folders where a volume is mounted. The files on the volume were not backed up. To back up those files, select the volume by its drive letter. If it has none, assign one first: "
+
+// Only Windows has mount points that the walk does not enter. The links here
+// stand for them.
+func TestMountedRootsMakeANoteOfTheirOwn(t *testing.T) {
+	base, volume := t.TempDir(), t.TempDir()
+	mount, link, covered := linkTo(t, volume, base, "Mount"), linkTo(t, volume, base, "docs"), linkTo(t, base, t.TempDir(), "Covered")
+	selected := []string{mount, link, covered, base, mount}
+	links := []linkedRoot{{index: 0, mountPoint: true}, {index: 1}, {index: 2, mountPoint: true}, {index: 4, mountPoint: true}}
+	job := &BackupJob{}
+	reportLinkedRoots(t.Context(), job, links, selected, nil)
+	want := "1" + linkedRootNote + leads(t, link) + "; 2" + mountedRootNote + mount + "; " + mount
+	if job.Warning != want || job.ErrorCount != 0 {
+		t.Errorf("warning %q\nwant    %q", job.Warning, want)
+	}
+}
+
+func TestDriveNote(t *testing.T) {
+	defer SetVolumeNameForTest(windowsVolumeName2)()
+	for place, want := range map[string]string{`D:\`: " (drive D:)", `C:\Mount`: "", `\\?\Volume{0a1b}\`: "", "": ""} {
+		if got := driveNote(place); got != want {
+			t.Errorf("%q: %q, want %q", place, got, want)
+		}
+	}
 }

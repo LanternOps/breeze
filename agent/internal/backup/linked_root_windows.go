@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -30,9 +31,10 @@ func folderBehind(path string) (string, error) {
 		if int(n) < len(buf) {
 			place := windows.UTF16ToString(buf[:n])
 			if share, ok := strings.CutPrefix(place, `\\?\UNC\`); ok {
-				return `\\` + share, nil
+				return filepath.Clean(`\\` + share), nil
 			}
-			return strings.TrimPrefix(place, `\\?\`), nil
+			// The root of a volume without a letter ends in a separator.
+			return filepath.Clean(strings.TrimPrefix(place, `\\?\`)), nil
 		}
 		buf = make([]uint16, n+1)
 	}

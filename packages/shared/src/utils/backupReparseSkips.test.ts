@@ -51,7 +51,7 @@ describe('splitReparseSkipNotice (#9543)', () => {
   it('keeps the note about a selected link, which the agent writes first', () => {
     // reportLinkedRoots (agent/internal/backup/linked_root.go)
     const note =
-      '1 selected path(s) are only links to a folder. The backup holds the link, not the files behind it. ' +
+      '1 selected path(s) are only links to a folder. The files behind them were not backed up. ' +
       'To back up those files, also select the folder the link leads to: C:\\Data\\docs (leads to D:\\Shares\\Docs)';
     const out = splitReparseSkipNotice(`${note}; ${capped}`);
     expect(out.diagnostic).toBe(note);

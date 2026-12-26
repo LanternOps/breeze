@@ -112,7 +112,7 @@ The whole list is sent to every device; a pattern for another operating system m
 
 **What a file backup preserves** (agent v0.112.0 and later): regular files, symbolic links (as links, never followed), empty and specially-permissioned directories, owner and group, and the full permission bits including setuid/setgid/sticky. Sockets, FIFOs and device nodes are skipped. Ownership and the special bits are reapplied on restore only when the restore runs as root (never on Windows); otherwise the restore prints one summary warning and keeps the files. A snapshot that records any of these extras is written in a newer manifest format that **older agents cannot restore correctly** — restore it with a v0.112.0 or later agent. Snapshots containing only plain files are unchanged.
 
-This also applies to a path you select: if it is itself a link to a folder (a symbolic link, or a junction on Windows), only the link is saved and not what is behind it. Select the folder the link leads to as well. If that folder is not in the backup, the finished job shows a warning that names the link and the folder.
+**Selecting a link or a mounted volume.** If a path you select is itself a link to a folder (a symbolic link, or a junction on Windows), the files behind it are not backed up. Select the folder the link leads to as well. On Windows the same applies to a folder where a volume is mounted: select the volume by its drive letter, and assign one first if it has none. From agent 0.134.0, the job shows a warning with these paths if their files are not in the backup another way.
 
 ### Hyper-V Backup
 
