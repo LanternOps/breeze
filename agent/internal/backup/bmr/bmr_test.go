@@ -1093,9 +1093,9 @@ func TestRestoreFiles_CapsFidelityWarningsWithoutCountingAsFailedFiles(t *testin
 	}
 	manifest := &snapshotManifest{ID: snapshotID, Files: files, Size: totalFiles}
 
-	origChmod := chmodFile
-	chmodFile = func(string, os.FileMode) error { return errors.New("injected chmod failure") }
-	defer func() { chmodFile = origChmod }()
+	origChmod := chmodRestored
+	chmodRestored = func(*os.File, string, os.FileMode) error { return errors.New("injected chmod failure") }
+	defer func() { chmodRestored = origChmod }()
 
 	filesRestored, _, warnings, failedFiles, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil {
@@ -1153,9 +1153,9 @@ func TestRestoreFiles_FidelityFailureThenSuccessBothWarnUncapped(t *testing.T) {
 		Size: int64(len(content)),
 	}
 
-	origChtimes := chtimesFile
-	chtimesFile = func(string, time.Time, time.Time) error { return errors.New("injected chtimes failure") }
-	defer func() { chtimesFile = origChtimes }()
+	origChtimes := chtimesRestored
+	chtimesRestored = func(*os.File, string, time.Time) error { return errors.New("injected chtimes failure") }
+	defer func() { chtimesRestored = origChtimes }()
 
 	filesRestored, _, warnings, failedFiles, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil {
