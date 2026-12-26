@@ -348,6 +348,14 @@ describe('runInvoiceReminderSweep', () => {
       mock.results.length = 0;
       expect(await sweep('Mars/Olympus', '2026-10-05', '2026-10-06T06:18:00Z')).toBe(1);
     });
+    it('acts for its scheduled time, so a late run neither runs ahead nor loses a step', async () => {
+      mock.settings.mockResolvedValue({ remindersEnabled: { value: true }, reminderBeforeDueDays: { value: 3 },
+        reminderRepeatDays: { value: null }, overdueReminderEveryDays: { value: 7 } });
+      // Los Angeles, due 1 December, step on 8 December: the sweep of 9 December (UTC) carries it, however late it runs.
+      expect(await sweep('America/Los_Angeles', '2026-12-01', '2026-12-08T09:00:00Z')).toBe(0);
+      mock.results.length = 0;
+      expect(await sweep('America/Los_Angeles', '2026-12-01', '2026-12-09T09:00:00Z')).toBe(1);
+    });
     it('does not lose the step of the day that the change to summer time skips', async () => {
       // Denver: this sweep runs at 23:18 on 13 March, the next one at 00:18 on 15 March.
       mock.settings.mockResolvedValue({ remindersEnabled: { value: true }, reminderBeforeDueDays: { value: 3 },

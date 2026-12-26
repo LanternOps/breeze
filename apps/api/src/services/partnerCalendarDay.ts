@@ -1,7 +1,7 @@
 import { normalizeTimezone } from '@breeze/shared';
 import { db } from '../db';
 import { partners } from '../db/schema';
-import { localDateIn } from './businessCalendars/service';
+import { localDateIn } from './businessCalendars/localDate';
 import { partnerTimezoneFrom } from './featureConfigResolver';
 
 /** The two partner columns the time zone is read from. */

@@ -13,6 +13,7 @@ import { resolveBillingPaymentSettings } from './billingPaymentSettings';
 import { renderBillingNotice } from './renderBillingNotice';
 import { enqueueBillingNotice } from './noticeOutbox';
 import { billingJobDay } from '../partnerCalendarDay';
+import { jobSchedule } from '../../jobs/scheduleRegistry';
 import { REMINDER_COVERING_SCHEDULES, STALE_REMINDER_REASON } from './reminderValidation';
 
 const DAY_MS = 86_400_000;
@@ -60,6 +61,15 @@ export function reminderDueToday(input: ReminderCadence & { lastSentSeq: number 
   return step?.onDay && step.seq > input.lastSentSeq ? { kind: step.kind, seq: step.seq } : null;
 }
 
+/** The sweep's moment: its scheduled time that UTC day, however late the job runs.
+ * A late run would otherwise see a later partner day than the runs around it and lose a step. */
+function sweepMoment(now: Date): Date {
+  const [minute, hour] = jobSchedule('invoice-reminder-sweep').split(' ').map(Number);
+  const slot = new Date(now);
+  slot.setUTCHours(hour!, minute!, 0, 0);
+  return slot < now ? slot : now;
+}
+
 const ORG_PAGE = 100;
 const INVOICE_PAGE = 250;
 
@@ -92,6 +102,7 @@ function invoiceCandidate() {
 }
 
 export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enqueued: number; skippedNoContact: number }> {
+  const moment = sweepMoment(now);
   let orgCursor: string | undefined;
   let enqueued = 0;
   let skippedNoContact = 0;
@@ -124,10 +135,10 @@ export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enque
       try {
         // Due dates are partner days: a partner behind UTC is reminded by its own day.
         const zone = { timezone: org.partnerTimezone, settings: org.partnerSettings };
-        const today = billingJobDay(zone, now);
+        const today = billingJobDay(zone, moment);
         // The sweep runs at a fixed UTC time. Near local midnight the change to summer
         // time makes it jump over one partner day, whose step is then due now.
-        const lastRun = billingJobDay(zone, new Date(now.getTime() - DAY_MS));
+        const lastRun = billingJobDay(zone, new Date(moment.getTime() - DAY_MS));
         const skipped = utcDay(today) - utcDay(lastRun) > 1 ? new Date((utcDay(today) - 1) * DAY_MS).toISOString().slice(0, 10) : null;
         const settings = await system(() => resolveBillingPaymentSettings(db, {
           partnerId: org.partnerId, orgId: org.id,
