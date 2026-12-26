@@ -114,6 +114,68 @@ describe('what a link opens', () => {
     expect(reads()).toHaveLength(1);
   });
 
+  describe('a page of 200 while the flows change', () => {
+    const ids = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `f${from + i}`);
+    const page = (names: string[], total: number) => json({ flows: names.map((id) => dto(make(id, 'draft'))), total });
+    /** Answers the reads one after another; the last answer stays. */
+    const inTurn = (...pages: Array<() => Response>) => {
+      let next = 0;
+      answer = () => pages[Math.min(next++, pages.length - 1)]!();
+    };
+
+    it('reads it once more when a flow moved to the front between the two requests', async () => {
+      const moved = ['f120', ...ids(0, 120), ...ids(121, 130)];
+      inTurn(() => page(ids(0, 100), 130), () => page(moved.slice(100), 130), () => page(moved.slice(0, 100), 130), () => page(moved.slice(100), 130));
+      open('size=200');
+      await row('f120');
+      expect(shownRows()).toEqual(moved);
+      expect(reads()).toHaveLength(4);
+    });
+
+    it('reads it once more when one of the first hundred was deleted, also when the page is full', async () => {
+      const left = ids(0, 300).filter((id) => id !== 'f5');
+      inTurn(() => page(ids(0, 100), 300), () => page(left.slice(100, 200), 299), () => page(left.slice(0, 100), 299), () => page(left.slice(100, 200), 299));
+      open('size=200');
+      await row('f100');
+      expect(shownRows()).toEqual(left.slice(0, 200));
+      expect(reads()).toHaveLength(4);
+    });
+
+    it('once only: what the second time brings is shown', async () => {
+      answer = (query) => (query.get('offset') === '0' ? page(ids(0, 100), 130) : page(ids(101, 130), 130));
+      open('size=200');
+      await row('f129');
+      expect(shownRows()).toHaveLength(129);
+      expect(reads()).toHaveLength(4);
+    });
+
+    it('a row that is in both answers is shown once', async () => {
+      inTurn(() => page(ids(0, 100), 130), () => page(ids(99, 130), 131));
+      open('size=200');
+      await row('f129');
+      expect(shownRows()).toEqual(ids(0, 130));
+      expect(reads()).toHaveLength(2);
+    });
+
+    it('a second request that fails is an error for the whole page', async () => {
+      answer = (query) => (query.get('offset') === '0' ? page(ids(0, 100), 130) : json({}, 500));
+      open('size=200');
+      await screen.findByTestId('flow-state-error');
+      expect(shownRows()).toEqual([]);
+    });
+
+    it('a filter that was left sends no second request', async () => {
+      let first!: () => void;
+      answer = (query) => (query.get('status') === 'draft' ? new Promise((resolve) => { first = () => resolve(page(ids(0, 100), 130)); }) : null);
+      open(`${link(is('draft'))}&size=200`);
+      await waitFor(() => expect(reads()).toHaveLength(1));
+      fireEvent.click(part('quick-paused'));
+      await row('paused');
+      await act(async () => first());
+      expect(reads().filter((url) => url.includes('status=draft'))).toHaveLength(1);
+    });
+  });
+
   it.each(NAMES)('"status is %s" is the first request, with its chip', async (status) => {
     open(link(is(status)));
     await row(status);
@@ -343,6 +405,21 @@ describe('after an action', () => {
     await waitFor(async () => expect(await row('b')).toContainElement(document.activeElement as HTMLElement));
   });
 
+  it('focus moves once when the question closes, not to the list and back to the row', async () => {
+    const user = userEvent.setup();
+    const { container } = open();
+    await user.click(within(await row('enabled')).getByTestId('flow-menu-enabled'));
+    await user.click(await screen.findByTestId('flow-action-disable-enabled'));
+    const confirm = await screen.findByTestId('flow-disable-confirm');
+    const list = container.querySelector('[data-testid="flow"]')!.parentElement!;
+    const taken = vi.spyOn(list, 'focus');
+    await user.click(confirm);
+    await waitFor(async () => expect(within(await row('enabled')).getByTestId('flow-status-enabled')).toHaveTextContent('Disabled'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(taken).not.toHaveBeenCalled();
+    expect(await row('enabled')).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it('a page that is empty after it goes to the last one with rows, still filtered', async () => {
     flows = Array.from({ length: 26 }, (_, i) => make(`f${i}`, 'draft'));
     open(`${link(is('draft'))}&page=2&size=25`);
@@ -376,11 +453,99 @@ describe('an open question', () => {
     expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
   };
 
+  /** The requests that change flows wait from here on, until the function it answers is called. */
+  const holdPosts = () => {
+    let done!: () => void;
+    const now = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise((resolve) => { done = () => resolve(now(url, init)); }) : now(url, init));
+    return () => act(async () => done());
+  };
+
   it('goes away when the filter changes', async () => {
     await ask();
     await go(link(is('draft')));
     expect(screen.queryByTestId('flow-disable-confirm')).toBeNull();
     expect(posts()).toEqual([]);
+  });
+
+  it.each([
+    ['delete drafts', 'draft', 'delete_draft', 'flow-delete-draft-confirm'],
+    ['enable several flows', 'paused', 'enable', 'flow-bulk-enable-confirm'],
+  ])('to %s goes away when the filter changes', async (_name, status, action, confirm) => {
+    flows = [make('a', status), make('b', status)];
+    open();
+    await row('a');
+    tick('a');
+    tick('b');
+    await press(`flow-bulk-action-${action}`);
+    expect(screen.getByTestId(confirm)).toBeInTheDocument();
+    await go(link(is('disabled')));
+    expect(screen.queryByTestId(confirm)).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+
+  describe('about a row of the filter before', () => {
+    /** Presses Paused, and Disable on the enabled row that is still there; `arrive` brings the paused rows. */
+    const askStale = async () => {
+      open();
+      await row('enabled');
+      let arrive!: () => void;
+      answer = (query) => (query.get('status') === 'paused' ? new Promise((resolve) => { arrive = () => resolve(listed(query)); }) : null);
+      fireEvent.click(part('quick-paused'));
+      await waitFor(() => expect(lastRead().status).toBe('paused'));
+      fireEvent.click(within(await row('enabled')).getByTestId('flow-menu-enabled'));
+      await press('flow-action-disable-enabled');
+      expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+      return () => act(async () => arrive());
+    };
+
+    it('names its flow', async () => {
+      await askStale();
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('Disable "Flow enabled"');
+    });
+
+    it('goes away when the new rows are shown', async () => {
+      const arrive = await askStale();
+      await arrive();
+      await row('paused');
+      expect(shownRows()).toEqual(['paused']);
+      expect(screen.queryByTestId('flow-disable-confirm')).toBeNull();
+      expect(posts()).toEqual([]);
+    });
+
+    it('goes away when the new rows could not be read', async () => {
+      await askStale();
+      answer = () => json({}, 500);
+      fireEvent.click(part('quick-draft'));
+      fireEvent.click(within(await row('enabled')).getByTestId('flow-menu-enabled'));
+      await press('flow-action-disable-enabled');
+      await screen.findByTestId('flow-state-error');
+      expect(screen.queryByTestId('flow-disable-confirm')).toBeNull();
+    });
+
+    it('stays while its request runs', async () => {
+      const arrive = await askStale();
+      const done = holdPosts();
+      await press('flow-disable-confirm');
+      await arrive();
+      await row('paused');
+      expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+      await done();
+      await waitFor(() => expect(screen.queryByTestId('flow-disable-confirm')).toBeNull());
+    });
+  });
+
+  it('about ticked rows stays while its request runs, also when the filter changes', async () => {
+    await ask();
+    const done = holdPosts();
+    await press('flow-disable-confirm');
+    await go(link(is('draft')));
+    await waitFor(() => expect(shownRows()).toEqual(['draft']));
+    expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
+    await done();
+    await waitFor(() => expect(screen.queryByTestId('flow-disable-confirm')).toBeNull());
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
   it('goes away when the organization changes', async () => {
@@ -435,6 +600,22 @@ describe('an open question', () => {
       expect(screen.queryByTestId('flow-disable-confirm')).toBeNull();
     });
 
+    it('keeps the focus when a 409 reads its flow and the list again', async () => {
+      let refuse!: () => void;
+      await pressEnable(async () => detail(), () => new Promise((resolve) => { refuse = () => resolve(json({ error: 'version_conflict' }, 409)); }));
+      await screen.findByTestId('flow-enable-dialog');
+      screen.getByTestId('flow-enable-confirm').focus();
+      await press('flow-enable-confirm');
+      // A browser takes the focus from a button that is disabled; jsdom does not.
+      act(() => screen.getByTestId('flow-enable-confirm').blur());
+      flows = flows.filter((f) => f.id !== 'draft'); // the list behind the question changes too
+      await act(async () => refuse());
+      await waitFor(() => expect(shownRows()).not.toContain('draft'));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(screen.getByTestId('flow-enable-error-version_conflict')).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+    });
+
     it('stays while its request runs, so a refusal is still read', async () => {
       let refuse!: () => void;
       await pressEnable(async () => detail(), () => new Promise((resolve) => { refuse = () => resolve(json({ error: 'webhook_secret_missing' }, 422)); }));
@@ -443,22 +624,31 @@ describe('an open question', () => {
       await go(link(is('draft')));
       await act(async () => refuse());
       expect(await screen.findByTestId('flow-enable-error-webhook_secret_missing')).toBeInTheDocument();
+      await waitFor(() => expect(shownRows()).toEqual(['draft']));
+      expect(screen.getByTestId('flow-enable-error-webhook_secret_missing')).toBeInTheDocument();
       await go(link(is('paused')));
       expect(screen.queryByTestId('flow-enable-dialog')).toBeNull();
     });
   });
 
-  it('cannot be closed while its request runs', async () => {
-    let done!: () => void;
-    const list = fetchWithAuth.getMockImplementation()!;
-    await ask();
-    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
-      init?.method === 'POST' ? new Promise((resolve) => { done = () => resolve(list(url, init)); }) : list(url, init));
-    await press('flow-disable-confirm');
+  it.each([
+    ['disable', 'enabled', 'disable', 'flow-disable-confirm'],
+    ['enable', 'paused', 'enable', 'flow-bulk-enable-confirm'],
+    ['delete drafts', 'draft', 'delete_draft', 'flow-delete-draft-confirm'],
+  ])('to %s cannot be closed while its request runs', async (_name, status, action, confirm) => {
+    flows = [make('a', status), make('b', status)];
+    open();
+    await row('a');
+    tick('a');
+    tick('b');
+    await press(`flow-bulk-action-${action}`);
+    const done = holdPosts();
+    await press(confirm);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    expect(screen.getByTestId('flow-disable-confirm')).toBeInTheDocument();
-    await act(async () => done());
-    await waitFor(() => expect(screen.queryByTestId('flow-disable-confirm')).toBeNull());
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByTestId(confirm)).toBeInTheDocument();
+    await done();
+    await waitFor(() => expect(screen.queryByTestId(confirm)).toBeNull());
   });
 
   it('is about the row as it was, also when the list was read again meanwhile', async () => {

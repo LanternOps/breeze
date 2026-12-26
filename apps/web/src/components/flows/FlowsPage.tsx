@@ -24,16 +24,32 @@ type FlowQuery = { limit: number; offset: number; status?: FlowStatus; read: num
 /** GET /flows answers this many rows at most; the list also offers 200 a page. */
 const MAX_LIMIT = 100;
 
-/** The rows of one page, in as many requests as the endpoint needs for it. */
-async function readPage({ limit, offset, status }: FlowQuery): Promise<{ flows: FlowSummaryDto[]; total: number }> {
+type FlowPage = { flows: FlowSummaryDto[]; total: number };
+
+/** The rows of one page, in as many requests as the endpoint needs for it. `torn`: the flows changed between them. */
+async function readParts({ limit, offset, status }: FlowQuery, signal: AbortSignal): Promise<FlowPage & { torn: boolean }> {
   const part = (from: number) => listFlows({ ...(status && { status }), limit: Math.min(limit, MAX_LIMIT), offset: offset + from });
   const { flows, total } = await part(0);
   const rows = new Map(flows.map((flow) => [flow.id, flow]));
+  let deleted = false;
   for (let from = MAX_LIMIT; from < limit && offset + from < total; from += MAX_LIMIT) {
+    signal.throwIfAborted(); // the list has moved on: nobody waits for the rest
+    const next = await part(from);
     // By id: a flow created between the two requests moves a row into the second one as well.
-    for (const flow of (await part(from)).flows) rows.set(flow.id, flow);
+    for (const flow of next.flows) rows.set(flow.id, flow);
+    // On a full page the rows still add up when one of the first request is gone; the total tells.
+    deleted ||= next.total < total;
   }
-  return { flows: [...rows.values()], total };
+  const torn = limit > MAX_LIMIT && (deleted || rows.size < Math.min(limit, total - offset));
+  return { flows: [...rows.values()], total, torn };
+}
+
+/** Reads a page whose parts do not fit together once more, and only once: flows that keep changing must not hold the list. */
+async function readPage(query: FlowQuery, signal: AbortSignal): Promise<FlowPage> {
+  const page = await readParts(query, signal);
+  if (!page.torn) return page;
+  signal.throwIfAborted();
+  return readParts(query, signal);
 }
 
 /**
@@ -62,12 +78,19 @@ export default function FlowsPage() {
     keepFocus();
   }, [keepFocus]);
   const rowFor = useCallback((id: string) => seen.current.get(id), []);
-  const { actions, element: dialogs, notice, dismiss } = useFlowListActions({ rowFor, refresh });
+  const { actions, element: dialogs, notice, dismiss, dismissStale } = useFlowListActions({ rowFor, refresh });
 
-  // A question asked about one list is not answered over another.
+  // A question asked about one list is not answered over another. The rows of the
+  // status before stay, with their menus, until the new ones are read: `load` closes what was asked meanwhile.
   useListSetChange(dismiss);
   useEffect(() => dismiss, [scopeKey, dismiss]);
   useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticFlowsHash(window.location.hash)), []);
+
+  const shownStatus = useRef<FlowStatus | undefined>(undefined);
+  const showStatus = useCallback((status: FlowStatus | undefined) => {
+    if (shownStatus.current !== status) dismissStale();
+    shownStatus.current = status;
+  }, [dismissStale]);
 
   const fields = useMemo(() => flowFilterFields(t), [t]);
   const quickFilters = useMemo(() => flowQuickFilters(t), [t]);
@@ -85,19 +108,24 @@ export default function FlowsPage() {
       }),
       load: async (q, signal) => {
         try {
-          const res = await readPage(q);
+          const res = await readPage(q, signal);
           // An older answer says nothing about the rows of a newer one.
-          if (!signal.aborted) for (const flow of res.flows) seen.current.set(flow.id, flow);
+          if (!signal.aborted) {
+            for (const flow of res.flows) seen.current.set(flow.id, flow);
+            showStatus(q.status);
+          }
           return { rows: res.flows, total: res.total };
         } catch (err) {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
+          // The error takes the old rows away as well.
+          if (!signal.aborted) showStatus(q.status);
           // A failed LIST is not "you have no flows", and a refusal is not a fault: say which.
           const failure = loadErrorFromThrown(err);
           throw failure && failure.kind !== 'forbidden' ? { ...failure, message: t('errors.loadFailed') } : failure;
         }
       },
     }),
-    [t, supports, read],
+    [t, supports, read, showStatus],
   );
 
   const columns = useMemo<ListColumn<FlowSummaryDto>[]>(

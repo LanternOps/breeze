@@ -406,6 +406,7 @@
   "disable": {
     "title_one": "Desactivar flujo",
     "title_other": "Desactivar {{count}} flujos",
+    "titleNamed": "Desactivar \"{{name}}\"",
     "message_one": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde.",
     "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde.",
     "leftOut_one": "Se omite {{count}} de los flujos seleccionados porque no está habilitado.",

@@ -406,6 +406,7 @@
   "disable": {
     "title_one": "Desativar fluxo",
     "title_other": "Desativar {{count}} fluxos",
+    "titleNamed": "Desativar \"{{name}}\"",
     "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
     "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois.",
     "leftOut_one": "{{count}} dos fluxos selecionados fica de fora porque não está ativado.",

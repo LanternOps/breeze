@@ -5,6 +5,8 @@ interface Props {
   open: boolean;
   /** How many flows are disabled; the record and a row disable one. */
   count?: number;
+  /** The one flow, by name, where the page does not already say which it is. */
+  name?: string;
   /** How many of the selected flows are not disabled, because they are not enabled. */
   leftOut?: number;
   isLoading: boolean;
@@ -13,14 +15,14 @@ interface Props {
 }
 
 /** The question before a disable, on the flow's record and in the list: runs in progress are cancelled. */
-export function FlowDisableDialog({ open, count = 1, leftOut = 0, isLoading, onClose, onConfirm }: Props) {
+export function FlowDisableDialog({ open, count = 1, name, leftOut = 0, isLoading, onClose, onConfirm }: Props) {
   const { t } = useTranslation('flows');
   return (
     <ConfirmDialog
       open={open}
       onClose={onClose}
       onConfirm={onConfirm}
-      title={t('disable.title', { count })}
+      title={name ? t('disable.titleNamed', { name }) : t('disable.title', { count })}
       message={
         <>
           {t('disable.message', { count })}

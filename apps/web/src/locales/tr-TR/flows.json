@@ -406,6 +406,7 @@
   "disable": {
     "title_one": "Akışı devre dışı bırak",
     "title_other": "{{count}} akışı devre dışı bırak",
+    "titleNamed": "\"{{name}}\" akışını devre dışı bırak",
     "message_one": "Devre dışı bırakmak yeni çalıştırmaları durdurur ve devam edenleri iptal eder. Akışı daha sonra yeniden etkinleştirebilirsiniz.",
     "message_other": "Devre dışı bırakmak bu akışların yeni çalıştırmalarını durdurur ve devam edenleri iptal eder. Akışları daha sonra yeniden etkinleştirebilirsiniz.",
     "leftOut_one": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",

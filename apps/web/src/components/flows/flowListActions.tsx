@@ -128,8 +128,10 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   element: ReactNode;
   /** The flows whose webhook secret an enable from here cleared; rendered above the list. */
   notice: ReactNode;
-  /** Takes an open question away: the list it was asked about has changed. One already answered stays until its request is. */
+  /** Takes an open question away: another list was asked for. One already answered stays until its request is. */
   dismiss(): void;
+  /** The same once that other list is shown, for a question asked about a row that was still on screen until then. */
+  dismissStale(): void;
 } {
   const { t } = useTranslation('flows');
   const [pendingDelete, setPendingDelete] = useState<FlowSummaryDto[] | null>(null);
@@ -145,6 +147,8 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const readSeq = useRef(0);
   // The open question whose request is under way: the flow of the enable dialog, or 'bulk'. It stays until it is answered.
   const answering = useRef<string | null>(null);
+  // That question outlived a change of the list, so it is no question about a row of the list before: a refusal in it is still to be read.
+  const outlived = useRef(false);
   // The rows as the list showed them when the question was asked, not as it reads them later.
   const rowsOf = useCallback((ids: string[]) => ids.flatMap((id) => rowFor(id) ?? []), [rowFor]);
 
@@ -167,6 +171,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const closeEnable = () => {
     readSeq.current += 1; // a read still under way must not open the dialog again
     answering.current = null;
+    outlived.current = false;
     setEnableTarget(null);
   };
 
@@ -177,12 +182,16 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
 
   const dismiss = useCallback(() => {
     readSeq.current += 1;
-    if (answering.current !== null) return;
+    outlived.current = answering.current !== null;
+    if (outlived.current) return;
     setPendingDelete(null);
     setPendingDisable(null);
     setPendingEnable(null);
     setEnableTarget(null);
   }, []);
+  const dismissStale = useCallback(() => {
+    if (!outlived.current) dismiss();
+  }, [dismiss]);
 
   const checkSecrets = useCallback(async (flows: NamedFlow[]) => {
     if (flows.length === 0) return;
@@ -213,6 +222,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         return [];
       } finally {
         answering.current = null;
+        outlived.current = false;
         refresh();
       }
     },
@@ -305,6 +315,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         <FlowDisableDialog
           open
           count={pendingDisable.rows.length}
+          name={pendingDisable.rows.length === 1 ? pendingDisable.rows[0]!.name : undefined}
           leftOut={pendingDisable.leftOut}
           isLoading={disabling}
           onClose={() => { if (!disabling) setPendingDisable(null); }}
@@ -396,5 +407,5 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
       )}
     </div>
   );
-  return { actions, element, notice, dismiss };
+  return { actions, element, notice, dismiss, dismissStale };
 }
