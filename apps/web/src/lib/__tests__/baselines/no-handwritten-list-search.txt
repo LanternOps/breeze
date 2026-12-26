@@ -34,7 +34,6 @@ components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
 components/scripts/ExecutionHistory.tsx
-components/scripts/ScriptList.tsx
 components/security/AdminAuditPage.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx

@@ -1084,6 +1084,14 @@
       "docsLink": "Custom fields docs"
     }
   },
+  "scriptFilters": {
+    "category": "Script",
+    "search": "Search scripts",
+    "builtIn": "Built-in scripts",
+    "unknownOrganization": "Unknown organization",
+    "includesNeverRun": "Includes scripts that never ran",
+    "notHere": "The scripts list cannot be filtered by this"
+  },
   "scriptList": {
     "never": "Never",
     "relativeTime": {
@@ -1092,11 +1100,9 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "searchPlaceholder": "Search scripts...",
     "filters": {
       "allCategories": "All Categories",
-      "allLanguages": "All Languages",
-      "allOs": "All OS"
+      "allLanguages": "All Languages"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1121,6 @@
       "os": "OS",
       "lastRun": "Last Run"
     },
-    "empty": "No scripts found. Try adjusting your search or filters.",
     "actions": {
       "duplicateTitle": "Duplicate script"
     },
@@ -1387,8 +1392,7 @@
     "provenanceTitle": "Provenance",
     "reviewSummary": "Review summary",
     "approvedBy": "Approved by",
-    "evidenceErased": "Review evidence erased",
-    "allOrigins": "All origins"
+    "evidenceErased": "Review evidence erased"
   },
   "scriptProposalDetail": {
     "loading": "Loading…",

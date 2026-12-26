@@ -1084,6 +1084,14 @@
       "docsLink": "Documentación de campos personalizados"
     }
   },
+  "scriptFilters": {
+    "category": "Script",
+    "search": "Buscar scripts",
+    "builtIn": "Scripts integrados",
+    "unknownOrganization": "Organización desconocida",
+    "includesNeverRun": "Incluye los scripts que nunca se ejecutaron",
+    "notHere": "La lista de scripts no se puede filtrar por esto"
+  },
   "scriptList": {
     "never": "Nunca",
     "relativeTime": {
@@ -1092,11 +1100,9 @@
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
-    "searchPlaceholder": "Buscar scripts...",
     "filters": {
       "allCategories": "Todas las categorías",
-      "allLanguages": "Todos los idiomas",
-      "allOs": "Todo OS"
+      "allLanguages": "Todos los idiomas"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1121,6 @@
       "os": "OS",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron scripts. Intente ajustar su búsqueda o filtros.",
     "actions": {
       "duplicateTitle": "Duplicar script"
     },
@@ -1387,8 +1392,7 @@
     "provenanceTitle": "Procedencia",
     "reviewSummary": "Resumen de la revisión",
     "approvedBy": "Aprobado por",
-    "evidenceErased": "Evidencia de revisión eliminada",
-    "allOrigins": "Todos los orígenes"
+    "evidenceErased": "Evidencia de revisión eliminada"
   },
   "scriptProposalDetail": {
     "loading": "Cargando…",

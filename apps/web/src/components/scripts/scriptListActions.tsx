@@ -9,6 +9,8 @@ import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
 import type { Script } from './ScriptList';
 
 type BulkBody =
@@ -64,19 +66,20 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
 
   const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
-  const close = () => {
-    setPending(null);
-    setCategory('');
-  };
+  const close = () => setPending(null);
+  // The question is about rows ticked in the list as it was.
+  useListSetChange(close, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const send = async (body: BulkBody) => {
+    const asked = pending;
     setBusy(true);
     try {
       const result = await runAction<BulkItemsResult<string, ScriptBulkCode>>({
         request: () => fetchWithAuth('/scripts/bulk', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('scripts:scriptList.bulk.failed'),
       });
-      close();
+      // Only the question that was answered: a change of the list closed it, and another can be open.
+      setPending((open) => (open === asked ? null : open));
       showBulkResult(result, labels, {
         action: body.action === 'delete' ? 'deleted' : 'moved',
         nameOf: (id) => byId.get(id)?.name,
@@ -123,7 +126,10 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       surfaces: ['bulk'],
-      run: async (targets) => setPending({ kind: 'category', ids: tickedIds(targets) }),
+      run: async (targets) => {
+        setCategory('');
+        setPending({ kind: 'category', ids: tickedIds(targets) });
+      },
     });
     list.push({
       id: 'bulkDelete',

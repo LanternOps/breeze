@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
@@ -14,6 +14,11 @@ import { usePermissions } from '@/lib/permissions';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { replaceUrl } from '../../lib/replaceUrl';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -54,6 +59,7 @@ type SystemScript = {
 };
 
 const NO_SCRIPTS: SystemScript[] = [];
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 async function loadLibrary(url: string): Promise<SystemScript[]> {
   const { data } = await readBody<{ data?: SystemScript[] }>(await fetchWithAuth(url));
@@ -131,19 +137,23 @@ export default function ScriptsPage() {
     fetchScripts();
   }, [fetchScripts]);
 
+  // The press that came last: a late answer to Run opens nothing over a later question.
+  const runSeq = useRef(0);
   const handleRun = async (script: Script) => {
+    const mine = ++runSeq.current;
     // Fetch full script details including parameters
+    let details: ScriptWithDetails = script;
     try {
       const response = await fetchWithAuth(`/scripts/${script.id}`);
       if (response.ok) {
         const data = await response.json();
-        setSelectedScript(data.script ?? data);
-      } else {
-        setSelectedScript(script);
+        details = data.script ?? data;
       }
     } catch {
-      setSelectedScript(script);
+      // The dialog opens with what the list knows.
     }
+    if (mine !== runSeq.current) return;
+    setSelectedScript(details);
     setModalMode('execute');
   };
 
@@ -173,6 +183,7 @@ export default function ScriptsPage() {
   };
 
   const handleDelete = (script: Script) => {
+    runSeq.current++;
     setSelectedScript(script);
     setModalMode('delete');
   };
@@ -182,6 +193,8 @@ export default function ScriptsPage() {
     setSelectedScript(null);
     setSelectedExecution(null);
   };
+  // The question is about a row of the list as it was.
+  useListSetChange(() => { if (modalMode === 'delete') handleCloseModal(); }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
     scriptId: string,
@@ -258,6 +271,31 @@ export default function ScriptsPage() {
     setLibraryQuery('');
     setLibraryCategoryFilter('all');
   };
+
+  useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
+
+  // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
+  const [libraryAsked, setLibraryAsked] = useState(false);
+  useIsomorphicLayoutEffect(() => {
+    const take = () => {
+      const rest = withoutLibraryLink(window.location.hash);
+      if (rest === null) return;
+      replaceUrl(window.location.pathname + window.location.search + rest);
+      setLibraryAsked(true);
+    };
+    take();
+    // In the capture phase: before the list reads the hash.
+    window.addEventListener('hashchange', take, true);
+    return () => window.removeEventListener('hashchange', take, true);
+  }, []);
+  // The library opens on the target to import into, so it waits until that is known, and for an open dialog.
+  const orgScopeStatus = useOrgScope().status;
+  const targetKnown = claims.status === 'resolved' && orgScopeStatus !== 'loading';
+  useEffect(() => {
+    if (!libraryAsked || !targetKnown || modalMode !== 'closed') return;
+    setLibraryAsked(false);
+    handleOpenLibrary();
+  }, [libraryAsked, targetKnown, modalMode]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;

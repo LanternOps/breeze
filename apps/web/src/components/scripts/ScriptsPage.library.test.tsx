@@ -62,12 +62,11 @@ describe('ScriptsPage built-in provenance', () => {
       });
     });
     render(<ScriptsPage />);
-    const filter = await screen.findByTestId('script-origin-filter');
-    fireEvent.change(filter, { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/system-library'));
     expect(screen.getByTestId('scripts-library-dialog')).toHaveTextContent('Built-in cleanup');
     expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
-    expect(filter).toHaveValue('all');
+    expect(window.location.hash).not.toMatch(/origin|filters/);
     fireEvent.click(screen.getByTestId('scripts-library-close'));
     expect(screen.queryByTestId('scripts-library-dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
@@ -90,7 +89,7 @@ describe('system library import target', () => {
 
   async function openLibrary() {
     render(<ScriptsPage />);
-    fireEvent.change(await screen.findByTestId('script-origin-filter'), { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     return screen.findByTestId('scripts-library-import-built-in');
   }
 
@@ -158,7 +157,7 @@ describe('system library that could not be read', () => {
       ? library()
       : new Response(JSON.stringify({ data: String(input).startsWith('/scripts?') ? [script] : [] }), { status: 200 })));
     render(<ScriptsPage />);
-    fireEvent.change(await screen.findByTestId('script-origin-filter'), { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     return screen.findByTestId('scripts-library-dialog');
   };
 
