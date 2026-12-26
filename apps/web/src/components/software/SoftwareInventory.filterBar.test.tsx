@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { softwareRemovalTitleKey, type FilterConditionGroup, type SoftwareRemovalTitleSummary } from '@breeze/shared';
 import '@/lib/i18n';
 import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -31,6 +31,7 @@ import { titleRowId, type PolicyStatus } from './titles/types';
 
 const ORG = '11111111-2222-4333-8444-555566667777';
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const RUN = '00000000-0000-4000-8000-0000000000aa';
 const KEYS = 'sort=deviceCount.desc&size=50';
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
@@ -213,6 +214,17 @@ describe('the bar', () => {
     expect(part('chip-policyStatus')).toHaveTextContent('Policy Status is any of Blocked, Audit');
   });
 
+  it('adding the field changes nothing before a status is chosen', async () => {
+    open('#inventory');
+    await row('Zoom');
+    const before = window.location.hash;
+    fireEvent.click(part('add'));
+    fireEvent.click(within(part('fields')).getByRole('button', { name: 'Policy Status' }));
+    await pause(350);
+    expect(window.location.hash).toBe(before);
+    expect(listUrls()).toHaveLength(1);
+  });
+
   it('Clear keeps the site, the open drawer, the sort and a key it does not know', async () => {
     open(`#inventory&site=${SITE}&app=Edge&vendor=Maker&devices.q=pc&x=1&${statuses('blocked')}&q=zoom&sort=name.asc&size=25`);
     await row('Zoom');
@@ -316,6 +328,18 @@ describe('links and the open drawer', () => {
   });
 });
 
+/** Answers the removal summary with `over` for Zoom, and nothing for the other titles. */
+function serveZoomRemoval(over: Partial<SoftwareRemovalTitleSummary>) {
+  const base = fetchMock.getMockImplementation()!;
+  const summary: SoftwareRemovalTitleSummary = {
+    activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+  };
+  fetchMock.mockImplementation((url: string, init?: unknown) =>
+    String(url) === '/software-inventory/removals/summary'
+      ? Promise.resolve(json({ data: { [softwareRemovalTitleKey('Zoom', 'Vendor')]: summary }, keepRemovingAllowed: true }))
+      : base(url, init));
+}
+
 describe('nothing acts on rows of another filter', () => {
   const stale = async (change: () => void) => {
     open('#inventory');
@@ -332,7 +356,7 @@ describe('nothing acts on rows of another filter', () => {
     await stale(change);
     expect(screen.queryByTestId('software-titles-bulk')).toBeNull();
     openMenu('Zoom');
-    for (const id of ['approve', 'deny', 'clear', 'software-remove', 'keep-removing']) {
+    for (const id of ['approve', 'deny', 'clear', 'software-remove', 'keep-removing', 'createPolicy']) {
       expect(menuItem(id, 'Zoom')).toHaveAttribute('aria-disabled', 'true');
     }
     fireEvent.click(menuItem('approve', 'Zoom'));
@@ -377,13 +401,43 @@ describe('nothing acts on rows of another filter', () => {
     expect(posts('/software-inventory/keep-removing')).toEqual([]);
   });
 
-  it('the question of Remove from devices goes away with another search', async () => {
+  it('Stop removal waits as well while the rows are those of the filter before', async () => {
+    serveZoomRemoval({ activeRunIds: [RUN], counts: { queued: 2 } });
+    open('#inventory');
+    await row('Zoom');
+    const stop = () => within(screen.getByTestId('software-titles-table')).getByTestId('software-title-removal-stop');
+    await waitFor(() => expect(stop()).not.toHaveAttribute('aria-disabled'));
+    list = never;
+    fireEvent.click(quick('blocked'));
+    expect(stop()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('the question before Clear status goes away with another site', async () => {
+    // Zoom is kept removed: Clear asks first.
+    serveZoomRemoval({ keepRemoving: true });
+    open('#inventory');
+    await row('Zoom');
+    await pause(50);
+    openMenu('Zoom');
+    fireEvent.click(menuItem('clear', 'Zoom'));
+    expect(await screen.findByTestId('software-clear-keep-removing-confirm')).toBeInTheDocument();
+    go(`#inventory&site=${SITE}`);
+    await row('Zoom');
+    expect(screen.queryByTestId('software-clear-keep-removing-confirm')).toBeNull();
+    expect(posts('/software-inventory/clear')).toEqual([]);
+  });
+
+  it.each([
+    ['another search', () => go('#inventory&q=zoom')],
+    ['another site', () => go(`#inventory&site=${SITE}`)],
+  ])('the question of Remove from devices goes away with %s', async (_name, change) => {
     open('#inventory');
     await row('Zoom');
     openMenu('Zoom');
     fireEvent.click(menuItem('software-remove', 'Zoom'));
     expect(await screen.findByTestId('software-removal-dialog')).toBeInTheDocument();
-    go('#inventory&q=zoom');
+    change();
+    await row('Zoom');
     await waitFor(() => expect(screen.queryByTestId('software-removal-dialog')).toBeNull());
   });
 });

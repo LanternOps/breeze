@@ -3027,8 +3027,8 @@
     "rowsLoading": "Non disponible tant que la liste n’est pas chargée.",
     "refused": {
       "notHere": "La liste des logiciels ne peut pas être filtrée par ceci",
-      "twice": "La liste accepte une seule condition sur le statut de la politique",
-      "value": "Le statut de la politique accepte un ou plusieurs statuts de la liste"
+      "twice": "La liste accepte une seule condition sur « Statut politique »",
+      "value": "« Statut politique » accepte un ou plusieurs statuts de la liste"
     }
   },
   "policyRecord": {

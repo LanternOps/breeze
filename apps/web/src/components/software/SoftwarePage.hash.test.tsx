@@ -11,6 +11,7 @@ vi.mock('./SoftwareInventory', () => ({
 }));
 vi.mock('./ComplianceDashboard', () => ({ default: () => <div data-testid="policies-tab" /> }));
 
+import { replaceUrl } from '@/lib/replaceUrl';
 import SoftwarePage from './SoftwarePage';
 
 describe('SoftwarePage tab from the hash', () => {
@@ -84,6 +85,29 @@ describe('SoftwarePage keeps the inventory while another tab is open', () => {
     act(() => { window.location.hash = '#inventory&q=other'; });
     expect(await screen.findByTestId('inventory-tab')).toBeInTheDocument();
     expect(window.location.hash).toBe('#inventory&q=other');
+  });
+
+  it('what was chosen after the page opened is kept, also when a link leaves', async () => {
+    open('/software#inventory');
+    act(() => replaceUrl(`/software#inventory&${LIST}`));
+    act(() => { window.location.hash = '#policies'; });
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
+  });
+
+  it('Back to the plain path of the Policies page keeps it', async () => {
+    open('/software-policies#policies', { defaultTab: 'policies' });
+    const oldURL = new URL(`/software-policies#inventory&${LIST}`, window.location.href).href;
+    act(() => { window.location.hash = `#inventory&${LIST}`; });
+    expect(await screen.findByTestId('inventory-tab')).toBeInTheDocument();
+    act(() => {
+      window.history.replaceState(null, '', '/software-policies');
+      window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
+    });
+    expect(await screen.findByTestId('policies-tab')).toBeInTheDocument();
+    tab('Inventory');
+    expect(window.location.hash).toBe(`#inventory&${LIST}`);
   });
 
   it('Create policy keeps it as well', async () => {
