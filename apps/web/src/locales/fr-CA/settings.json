@@ -195,7 +195,7 @@
       "expired": "Expiré"
     },
     "keyStatuses": {
-      "active": "Active",
+      "active": "Valide",
       "expired": "Expirée",
       "revoked": "Révoquée"
     },
