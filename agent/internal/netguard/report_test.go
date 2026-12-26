@@ -398,8 +398,15 @@ func TestReport_UncountableLinkFailsBegin(t *testing.T) {
 func TestObserver(t *testing.T) {
 	w := ethernet(t)
 	var mu sync.Mutex
-	reports, holds, onTime, late := 0, 0, 0, 0
+	reports, proofs, holds, onTime, late := 0, 0, 0, 0, 0
 	o := &Observer{
+		Proof: func(_ time.Time, ok bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			if proofs++; !ok {
+				t.Error("a proof failed")
+			}
+		},
 		Report: func(uint64, time.Time) { mu.Lock(); reports++; mu.Unlock() },
 		Hold: func(from, to time.Time, reported, ok bool) {
 			mu.Lock()
@@ -432,7 +439,7 @@ func TestObserver(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if reports != 1 || holds != 1 || onTime != 1 || late != 1 {
-		t.Fatal(reports, holds, onTime, late)
+	if reports != 1 || proofs != 2 || holds != 1 || onTime != 1 || late != 1 { // Begin's, and the one after the report
+		t.Fatal(reports, proofs, holds, onTime, late)
 	}
 }

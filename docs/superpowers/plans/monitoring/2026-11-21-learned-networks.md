@@ -217,10 +217,13 @@ wave starts.
    first.
 10. **The guard's minimum agent version starts at `999.0.0`** (nothing qualifies) and W03c sets the real
     release.
-11. **W06 uses a distinct `_guarded` command type per command** (C5), and **short probes may reuse a
-    gateway proof for up to 60 seconds** while the interface has seen no link, address or route change.
-    Discovery scans never reuse a proof. Without this a monitor checked every 30 seconds would re-prove
-    the gateway twice a minute.
+11. **W06 uses a distinct `_guarded` command type per command** (C5), and **checks that run at the same
+    time share one guarded session**, so many checks cost one proof. The ages of a proof are those of
+    the scan: 5 seconds for requests with credentials (2 for an SNMP datagram, which the system can hold
+    back), 15 seconds for every other probe, and none after a report. After the last check a session stays for 15 seconds at most, and it takes new checks for 5
+    minutes. Discovery scans never share.
+    **Known effect:** when the gateway itself is down, a guarded check says `network_changed` and not
+    `offline`, also a monitor whose target is that gateway. W06b decides how the web shows it.
 12. **Outside O7:** `snmp_devices` rows with no asset, and monitors with neither a site nor an asset
     (which includes partner-wide checks), have no site and are not gated; the topology interface poll
     is not covered. These are follow-ups, filed when W06b lands.
@@ -377,10 +380,13 @@ export const verifiedNetworkSchema: z.ZodType<VerifiedNetwork>;
   `verifiedNetwork` beside `parentJobId` and `report`. The agent sends it on guarded scans only.
 - **C5. W06 command types:** `snmp_poll_guarded`, `network_ping_guarded`, `network_tcp_check_guarded`,
   `network_http_check_guarded`, `network_dns_check_guarded`. Each is its base payload plus
-  `expectedNetwork`, and its base result plus `verifiedNetwork`. **Every result produced after the
-  binding was acquired and confirmed carries `verifiedNetwork`, a failed probe included.** Only a
-  refusal carries none: the binding could not be acquired or confirmed, or the probe could not be run
-  through it (for example no DNS server on the bound interface). The API reads a guarded result
+  `expectedNetwork`, and its base result plus `verifiedNetwork`. **Every result that counts carries
+  `verifiedNetwork`, a failed probe included.** A good answer counts while a proof stands; any other
+  outcome counts once the gateway has answered a proof that began after the probe. Only a refusal
+  carries none: the gateway could not be proven or confirmed, a change was reported during the check and
+  again during its one repeat, no DNS server answered and those that were asked belong to no interface, or the probe could not be run through the binding (for example no DNS
+  server on the bound interface, or a target with IPv6 addresses only). A refusal is never `offline`; a
+  gateway that is down is one too. The targets are IPv4. The API reads a guarded result
   with a valid `verifiedNetwork` as its base result, and any guarded result without one as not checked.
 - **C7. Where the body travels:** a completed result's body is the agent's `Stdout`: the WebSocket leg
   delivers it as `result`, the REST leg as `stdout` only, so the API parses `stdout` there. A result
@@ -446,7 +452,7 @@ with `CGO_ENABLED=0`. Candidates and the evidence required are in the W02b plan.
 func Control(ifaceIndex uint32, ipv6 bool) func(network, address string, c syscall.RawConn) error
 ```
 
-**D4. `agent/internal/netguard`** (W02c; W06a adds `Acquire`)
+**D4. `agent/internal/netguard`** (W02c; W06a adds `Acquire`, `Lease` and `Attempt`)
 
 ```go
 type ExpectedGateway struct { NetworkID, GatewayID string; Address netip.Addr; MAC net.HardwareAddr }
@@ -461,6 +467,7 @@ type Binding struct {
 	Proven               func(ctx context.Context, maxAge time.Duration) error // set by the session; use AwaitProof
 }
 const CredentialProofAge, ProbeProofAge = 5 * time.Second, 15 * time.Second
+const CredentialDatagramAge = 2 * time.Second // SNMP: Linux can hold a datagram back for 3 s
 func (b Binding) AwaitProof(ctx context.Context, maxAge time.Duration) error // call before every send; an error means: do not send
 func (b Binding) Control() func(network, address string, c syscall.RawConn) error // an incomplete binding fails the open
 func (b Binding) Dialer(timeout time.Duration) *net.Dialer                  // TCP: LocalAddr + netbind.Control
@@ -477,6 +484,17 @@ func (s *Session) Context() context.Context // cancelled with ErrNetworkChanged 
 func (s *Session) Binding() Binding
 func (s *Session) Reprove(ctx context.Context) error
 func (s *Session) Close()
+
+// W06a, for a check: a share of one session. Leases that expect its gateway share it.
+func Acquire(ctx context.Context, expected []ExpectedGateway) (*Lease, error)
+func (l *Lease) Binding() Binding                                 // under the caller's networkId and gatewayId
+func (l *Lease) Attempt() (*Attempt, error)                       // one run: its clock, and whether it was disturbed
+func (l *Lease) Confirm(ctx context.Context, answered bool) error // unanswered: a proof that began after this call
+func (l *Lease) Release()
+// Connections behind the guard: closed on a report, each write waits for a proof.
+func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error)
+func (b Binding) DialRequest(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) // with credentials
+func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort, seen *Answers) *net.Resolver
 
 type MismatchError struct{ Observed []ObservedGateway } // -> network_mismatch
 type ObservedGateway struct { InterfaceName string; Address netip.Addr; MAC net.HardwareAddr } // proven, else as cached; nil: neither
@@ -498,7 +516,8 @@ are required regardless. A missing neighbour entry is not a change, a different 
 When the guard itself fails (the watcher ended, a table was too large, a read did not end within 3 s) the
 cause wraps `ErrNetworkChanged` and its text says which. A report stops the sending until the gateway has
 answered again. Work that sends through a binding calls `AwaitProof` before each send and `MaySend`
-directly before the write; the resolver and `DialTCP` do so by themselves.
+directly before the write; the resolvers, `DialTCP` and `DialRequest` do so by themselves, for the connect
+and for each write.
 
 **D5. `agent/internal/discovery`** (W02c): `ScanConfig` gains `Bind *netguard.Binding` (or an
 equivalent local type if the import would cycle), and `Scanner` gains
@@ -512,8 +531,9 @@ in `Scanner.CredentialedPassContext`, after the first re-prove (§7.2 step 5).
 `handleNetworkDiscoveryGuarded` in `agent/internal/heartbeat/handlers_network_guarded.go`. Order:
 `Begin` → `ScanContext` → `Reprove` → credentialed pass (`CredentialedPassContext`, then
 `CollectPhysicalFor`, both with the session context) → `Reprove` → post adjacency with
-`verifiedNetwork` → return C3. W06a adds `Acquire` (proof reusable for 60 seconds) and
-`Confirm(ctx, binding, since)` for the short probes.
+`verifiedNetwork` → return C3. W06a's handlers, in
+`handlers_probe_guarded.go`: `Acquire` → `Attempt` → the probe → `End` → `Confirm`, once more when a
+report disturbed a run that did not end well (HTTP: `GET` and `HEAD` only) → C5.
 
 ### E. API services — `apps/api/src/services/learnedNetworks/`
 

@@ -27,7 +27,7 @@ type guardSession interface {
 	Close()
 }
 
-// Replaced only by tests (TestGuardedDiscoverySeamsAreSetOnlyByTests).
+// Replaced only by tests (TestGuardedSeamsAreSetOnlyByTests).
 var (
 	beginGuard = func(ctx context.Context, expected []netguard.ExpectedGateway) (guardSession, error) {
 		s, err := netguard.Begin(ctx, expected)

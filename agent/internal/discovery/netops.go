@@ -33,6 +33,7 @@ type probeOpeners struct {
 	dialTCP       func(ctx context.Context, b *netguard.Binding, address string, timeout time.Duration) (net.Conn, error)
 	listenICMP    func(ctx context.Context, b *netguard.Binding) (net.PacketConn, error)
 	newSNMPClient func(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMPClientConfig) (*snmppoll.SNMPClient, error)
+	collectSNMP   func(ctx context.Context, b *netguard.Binding, device snmppoll.SNMPDevice) ([]snmppoll.SNMPMetric, error)
 	lookupAddr    func(ctx context.Context, b *netguard.Binding, ip string) ([]string, error)
 	// neighbors is IPv4 address to MAC, from what the system already knows.
 	neighbors func(ctx context.Context, b *netguard.Binding) map[string]string
@@ -48,6 +49,7 @@ func systemOpeners() probeOpeners {
 		dialTCP:       systemDialTCP,
 		listenICMP:    systemListenICMP,
 		newSNMPClient: systemNewSNMPClient,
+		collectSNMP:   systemCollectSNMP,
 		lookupAddr:    systemLookupAddr,
 		neighbors:     systemNeighbors,
 		arpSweep:      scanARPWith,
@@ -105,13 +107,19 @@ func systemNewSNMPClient(ctx context.Context, b *netguard.Binding, cfg snmppoll.
 	return snmppoll.NewClient(boundSNMPConfig(ctx, b, cfg))
 }
 
+func systemCollectSNMP(ctx context.Context, b *netguard.Binding, device snmppoll.SNMPDevice) ([]snmppoll.SNMPMetric, error) {
+	device.Bind = func(cfg snmppoll.SNMPClientConfig) snmppoll.SNMPClientConfig { return boundSNMPConfig(ctx, b, cfg) }
+	return snmppoll.CollectMetrics(device)
+}
+
+// boundSNMPConfig is the one place that binds an SNMP client.
 func boundSNMPConfig(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMPClientConfig) snmppoll.SNMPClientConfig {
 	if b != nil {
 		cfg.LocalAddr = netip.AddrPortFrom(b.SourceAddress, 0).String()
 		cfg.Control = b.Control()
 		cfg.Context = ctx
 		cfg.NoPacketLog = true
-		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialProofAge) }
+		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialDatagramAge) }
 		cfg.MaySend = func() bool { return b.MaySend("snmp") }
 	}
 	return cfg

@@ -45,7 +45,7 @@ func loopbackBinding(t *testing.T) Binding {
 			continue
 		}
 		b := Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"),
-			Proven: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }, Reported: nothingReported}
+			Proven: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }, Reported: nothingReported, ProofAge: func() time.Duration { return 0 }}
 		lc := b.ListenConfig()
 		pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) {
@@ -281,6 +281,7 @@ func TestBinding_ReportBeforeAQuestionHoldsIt(t *testing.T) {
 			}
 			defer func() { _ = ln.Close() }()
 			b := loopbackBinding(t)
+			b.renew = func(context.Context, time.Duration) error { return nil }
 			b.Nameservers = []netip.AddrPort{ln.Addr().(*net.TCPAddr).AddrPort()}
 			held, awaited := false, 0
 			b.Reported = func() (bool, context.Context) { return held, context.Background() }
@@ -345,5 +346,41 @@ func TestDialTCP_CloseResets(t *testing.T) {
 	_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := peer.Read(make([]byte, 1)); err == nil || errors.Is(err, io.EOF) {
 		t.Fatal(err)
+	}
+}
+
+// A keep-alive would leave on a proof of any age.
+func TestDialers_SendNoKeepAlives(t *testing.T) {
+	b := loopbackBinding(t)
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	address := ln.Addr().String()
+	for name, dial := range map[string]func() (net.Conn, error){
+		"check":   func() (net.Conn, error) { return b.DialTCP(t.Context(), address, 5*time.Second) },
+		"request": func() (net.Conn, error) { return b.DialRequest(t.Context(), address, 5*time.Second) },
+		"dialer":  func() (net.Conn, error) { return b.Dialer(5*time.Second).Dial("tcp4", address) },
+		"dns": func() (net.Conn, error) {
+			return b.LookupResolver(t.Context(), []netip.AddrPort{netip.MustParseAddrPort(address)}, nil).Dial(t.Context(), "tcp", "203.0.113.20:53")
+		},
+	} {
+		conn, err := dial()
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		defer func() { _ = conn.Close() }()
+		if gated, ok := conn.(*gatedTCP); ok {
+			conn = gated.Conn
+		}
+		raw, err := conn.(*net.TCPConn).SyscallConn()
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		on, optErr := -1, error(nil)
+		if err := raw.Control(func(fd uintptr) { on, optErr = keepAlive(fd) }); err != nil || optErr != nil || on != 0 {
+			t.Errorf("%s: SO_KEEPALIVE = %d (%v, %v)", name, on, err, optErr)
+		}
 	}
 }

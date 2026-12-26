@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/breeze-rmm/agent/internal/discovery"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
@@ -39,6 +37,10 @@ func clampPingCount(count int) int {
 }
 
 func handleNetworkPing(_ *Heartbeat, cmd Command) tools.CommandResult {
+	return runNetworkPing(cmd, unguardedNet)
+}
+
+func runNetworkPing(cmd Command, n monitorNet) tools.CommandResult {
 	start := time.Now()
 	target, errResult := tools.RequirePayloadString(cmd.Payload, "target")
 	if errResult != nil {
@@ -56,7 +58,7 @@ func handleNetworkPing(_ *Heartbeat, cmd Command) tools.CommandResult {
 	ip := net.ParseIP(target)
 	if ip == nil {
 		// Resolve hostname
-		ips, err := net.LookupIP(target)
+		ips, err := n.lookupIP(target, timeout)
 		if err != nil || len(ips) == 0 {
 			return tools.NewSuccessResult(map[string]any{
 				"monitorId":  monitorId,
@@ -68,12 +70,7 @@ func handleNetworkPing(_ *Heartbeat, cmd Command) tools.CommandResult {
 		ip = ips[0]
 	}
 
-	targets := make([]net.IP, count)
-	for i := range targets {
-		targets[i] = ip
-	}
-
-	results := discovery.PingSweep(targets, timeout, 1)
+	results := n.ping(ip, count, timeout)
 
 	if len(results) > 0 {
 		// Calculate average RTT
@@ -94,11 +91,11 @@ func handleNetworkPing(_ *Heartbeat, cmd Command) tools.CommandResult {
 
 	// ICMP failed (possibly no root) — fall back to TCP connect on port 80/443
 	for _, port := range []string{"443", "80"} {
-		tcpStart := time.Now()
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(target, port), timeout)
+		tcpStart := n.now()
+		conn, err := n.dialTCP(target, port, timeout)
 		if err == nil {
 			conn.Close()
-			tcpMs := float64(time.Since(tcpStart).Microseconds()) / 1000.0
+			tcpMs := float64(n.now().Sub(tcpStart).Microseconds()) / 1000.0
 			return tools.NewSuccessResult(map[string]any{
 				"monitorId":  monitorId,
 				"status":     "online",
@@ -119,6 +116,10 @@ func handleNetworkPing(_ *Heartbeat, cmd Command) tools.CommandResult {
 }
 
 func handleNetworkTcpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
+	return runNetworkTcpCheck(cmd, unguardedNet)
+}
+
+func runNetworkTcpCheck(cmd Command, n monitorNet) tools.CommandResult {
 	start := time.Now()
 	target, errResult := tools.RequirePayloadString(cmd.Payload, "target")
 	if errResult != nil {
@@ -131,20 +132,19 @@ func handleNetworkTcpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	timeout := time.Duration(tools.GetPayloadInt(cmd.Payload, "timeout", 5)) * time.Second
 	expectBanner := tools.GetPayloadString(cmd.Payload, "expectBanner", "")
 
-	addr := net.JoinHostPort(target, fmt.Sprintf("%d", port))
-	dialStart := time.Now()
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+	dialStart := n.now()
+	conn, err := n.dialTCP(target, fmt.Sprintf("%d", port), timeout)
 	if err != nil {
 		return tools.NewSuccessResult(map[string]any{
 			"monitorId":  monitorId,
 			"status":     "offline",
-			"responseMs": float64(time.Since(dialStart).Microseconds()) / 1000.0,
+			"responseMs": float64(n.now().Sub(dialStart).Microseconds()) / 1000.0,
 			"error":      err.Error(),
 		}, time.Since(start).Milliseconds())
 	}
 	defer conn.Close()
 
-	responseMs := float64(time.Since(dialStart).Microseconds()) / 1000.0
+	responseMs := float64(n.now().Sub(dialStart).Microseconds()) / 1000.0
 
 	result := map[string]any{
 		"monitorId":  monitorId,
@@ -155,9 +155,9 @@ func handleNetworkTcpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	if expectBanner != "" {
 		conn.SetReadDeadline(time.Now().Add(timeout))
 		buf := make([]byte, 1024)
-		n, err := conn.Read(buf)
-		if n > 0 {
-			banner := string(buf[:n])
+		size, err := conn.Read(buf)
+		if size > 0 {
+			banner := string(buf[:size])
 			result["banner"] = banner
 			if !strings.Contains(banner, expectBanner) {
 				result["status"] = "degraded"
@@ -212,6 +212,10 @@ func requestErrorText(err error) string {
 }
 
 func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
+	return runNetworkHttpCheck(cmd, unguardedNet)
+}
+
+func runNetworkHttpCheck(cmd Command, n monitorNet) tools.CommandResult {
 	start := time.Now()
 	url, errResult := tools.RequirePayloadString(cmd.Payload, "url")
 	if errResult != nil {
@@ -227,16 +231,8 @@ func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	followRedirects := tools.GetPayloadBool(cmd.Payload, "followRedirects", true)
 	timeout := time.Duration(tools.GetPayloadInt(cmd.Payload, "timeout", 10)) * time.Second
 
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: !verifySsl,
-		},
-	}
-
-	client := &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
-	}
+	client, ctx, done := n.httpClient(&tls.Config{InsecureSkipVerify: !verifySsl}, timeout)
+	defer done() // after the body is closed
 
 	// The hop actually being ATTEMPTED (#5754). `client.Do` follows redirects by
 	// building a new request per hop and never mutates the caller's, so the
@@ -260,7 +256,7 @@ func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 		return nil
 	}
 
-	req, err := http.NewRequest(method, url, nil)
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return tools.NewSuccessResult(map[string]any{
 			"monitorId":  monitorId,
@@ -273,13 +269,13 @@ func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	req.Header.Set("User-Agent", "BreezeRMM-Monitor/1.0")
 	lastURL = req.URL
 
-	reqStart := time.Now()
+	reqStart := n.now()
 	resp, err := client.Do(req)
 	if err != nil {
 		errResult := map[string]any{
 			"monitorId":  monitorId,
 			"status":     "offline",
-			"responseMs": float64(time.Since(reqStart).Microseconds()) / 1000.0,
+			"responseMs": float64(n.now().Sub(reqStart).Microseconds()) / 1000.0,
 			"error":      requestErrorText(err),
 		}
 		// #4230: the server must be able to tell "the handshake failed" from
@@ -296,7 +292,7 @@ func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	defer resp.Body.Close()
 
-	responseMs := float64(time.Since(reqStart).Microseconds()) / 1000.0
+	responseMs := float64(n.now().Sub(reqStart).Microseconds()) / 1000.0
 
 	result := map[string]any{
 		"monitorId":  monitorId,
@@ -366,6 +362,10 @@ func handleNetworkHttpCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 }
 
 func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
+	return runNetworkDnsCheck(cmd, unguardedNet)
+}
+
+func runNetworkDnsCheck(cmd Command, n monitorNet) tools.CommandResult {
 	start := time.Now()
 	hostname, errResult := tools.RequirePayloadString(cmd.Payload, "hostname")
 	if errResult != nil {
@@ -379,26 +379,18 @@ func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 	nameserver := tools.GetPayloadString(cmd.Payload, "nameserver", "")
 	timeout := time.Duration(tools.GetPayloadInt(cmd.Payload, "timeout", 5)) * time.Second
 
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialDNS(ctx, &net.Dialer{}, network, address, timeout)
-		},
-	}
-
-	if nameserver != "" {
-		if !strings.Contains(nameserver, ":") {
-			nameserver = nameserver + ":53"
-		}
-		resolver.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialDNS(ctx, &net.Dialer{Timeout: timeout}, "udp", nameserver, timeout)
-		}
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	resolver, ctx, cancel, err := n.resolver(nameserver, timeout)
 	defer cancel()
+	if err != nil {
+		return tools.NewSuccessResult(map[string]any{
+			"monitorId":  monitorId,
+			"status":     "offline",
+			"responseMs": 0,
+			"error":      fmt.Sprintf("failed to resolve the name server: %s", nameserver),
+		}, time.Since(start).Milliseconds())
+	}
 
-	lookupStart := time.Now()
+	lookupStart := n.now()
 	var records []string
 	var lookupErr error
 
@@ -436,7 +428,7 @@ func handleNetworkDnsCheck(_ *Heartbeat, cmd Command) tools.CommandResult {
 		}, time.Since(start).Milliseconds())
 	}
 
-	responseMs := float64(time.Since(lookupStart).Microseconds()) / 1000.0
+	responseMs := float64(n.now().Sub(lookupStart).Microseconds()) / 1000.0
 
 	if lookupErr != nil {
 		return tools.NewSuccessResult(map[string]any{

@@ -438,12 +438,23 @@ func TestNetworkDiscoveryResultKeysUnchanged(t *testing.T) {
 }
 
 // The agent died while a scan ran: the next process reports it failed and
-// starts it neither by itself nor when the server sends it again. Both types
+// starts it neither by itself nor when the server sends it again. The guarded types
 // follow the rule every command does.
-func TestDiscoveryInterruptedByARestartIsNotRunAgain(t *testing.T) {
-	for _, typ := range []string{tools.CmdNetworkDiscovery, tools.CmdNetworkDiscoveryGuarded} {
+func TestGuardedCommandInterruptedByARestartIsNotRunAgain(t *testing.T) {
+	payloads := map[string]map[string]any{tools.CmdNetworkDiscovery: nil, tools.CmdNetworkDiscoveryGuarded: nil}
+	for _, c := range guardedChecks {
+		payloads[c.base], payloads[c.typ] = c.payload(), c.payload()
+	}
+	for typ, payload := range payloads {
 		t.Run(typ, func(t *testing.T) {
 			r := newGuardedRun(t)
+			if payload == nil {
+				payload = r.payload
+			}
+			check, unguarded := newProbeRun(t), &recordingNet{}
+			previous := unguardedNet
+			unguardedNet = unguarded
+			defer func() { unguardedNet = previous }()
 			root, id := t.TempDir(), uuid.NewString()
 			dir := filepath.Join(root, resultOutboxDirName)
 			newCommandJournal(commandJournalDir(dir)).Begin(Command{ID: id, Type: typ})
@@ -454,18 +465,19 @@ func TestDiscoveryInterruptedByARestartIsNotRunAgain(t *testing.T) {
 				t.Fatalf("results %+v", got)
 			}
 			p.wantState(t, id, cmdstore.StateFinished)
-			p.HandleCommand(websocket.Command{ID: id, Type: typ, Payload: r.payload})
+			p.HandleCommand(websocket.Command{ID: id, Type: typ, Payload: payload})
 			p.pool.StopAccepting()
 			p.pool.Drain(context.Background())
-			if len(r.trace) != 0 {
-				t.Fatalf("it ran again: %v", r.trace)
+			if len(r.trace)+len(check.trace)+len(unguarded.calls) != 0 {
+				t.Fatalf("it ran again: %v %v %v", r.trace, check.trace, unguarded.calls)
 			}
 		})
 	}
 }
 
-func TestGuardedDiscoverySeamsAreSetOnlyByTests(t *testing.T) {
-	seams := map[string]bool{"beginGuard": true, "runGuardedScan": true, "runCredentialedPass": true, "collectDiscoveryPhysical": true}
+func TestGuardedSeamsAreSetOnlyByTests(t *testing.T) {
+	seams := map[string]bool{"beginGuard": true, "runGuardedScan": true, "runCredentialedPass": true, "collectDiscoveryPhysical": true,
+		"acquireGuard": true, "newBoundNet": true, "pingBound": true, "collectSNMPBound": true, "unguardedNet": true}
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

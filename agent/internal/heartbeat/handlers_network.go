@@ -379,6 +379,10 @@ func snmpPollResultPayload(deviceID string, metrics []snmppoll.SNMPMetric) map[s
 }
 
 func handleSnmpPoll(_ *Heartbeat, cmd Command) tools.CommandResult {
+	return runSnmpPoll(cmd, unguardedNet)
+}
+
+func runSnmpPoll(cmd Command, n monitorNet) tools.CommandResult {
 	start := time.Now()
 
 	device, errResult := parseSnmpPollRequest(cmd.Payload)
@@ -387,7 +391,7 @@ func handleSnmpPoll(_ *Heartbeat, cmd Command) tools.CommandResult {
 		return *errResult
 	}
 
-	metrics, err := snmppoll.CollectMetrics(device)
+	metrics, err := n.collectSNMP(device)
 	if err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
 	}
