@@ -399,7 +399,7 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 		if info, err = statFn(place); err != nil {
 			return false
 		}
-		r.createdFolders.Add(place)
+		r.createdFor(place)
 	}
 	if !info.IsDir() {
 		c.never = true

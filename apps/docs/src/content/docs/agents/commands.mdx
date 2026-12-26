@@ -1216,7 +1216,7 @@ The API runs a **stale command reaper** every 2 minutes that cleans up commands 
 |------|----------|---------------|
 | **Short** | 5 min | Process management, service management, event logs, scheduled tasks, registry, file operations, screenshots, computer actions, security status collection |
 | **Medium** | 30 min | Security scans, patch scans, software uninstall, filesystem analysis, safe mode reboot, self-uninstall, evidence collection, containment actions, reliability metrics, CIS remediation, `backup_restore` |
-| **Restore** | 60 min | VM restore/instant-boot, BMR recovery, MSSQL restore, Hyper-V restore |
+| **Restore** | 24 hours | VM restore/instant-boot, BMR recovery, bare-metal rebuild, MSSQL restore, Hyper-V restore |
 | **Long** | 2 hours | Patch installation, backup cleanup, CIS benchmarks, sensitive data scans, file encryption/secure delete/quarantine |
 | **Scaled by snapshot size** | 2–12 hours | Backup verify (`backup_verify`) and test restore (`backup_test_restore`) |
 | **Excluded** | Never reaped | Terminal sessions (`terminal_start`, `terminal_data`, `terminal_resize`, `terminal_stop`) |

@@ -73,18 +73,20 @@ func reportRecoveryCompletion(ctx context.Context, serverURL, token string, resu
 		if !errors.As(err, &failed) || !failed.again || ctx.Err() != nil {
 			return err
 		}
-		wait := delay
-		if failed.retryAfter > 0 {
-			wait = failed.retryAfter
-		}
-		wait = sessionRetryJitter(wait)
-		if spent+wait > backupipc.BMRReportBudget {
+		left := backupipc.BMRReportBudget - spent
+		if left <= 0 {
 			return fmt.Errorf("gave up after %d attempts in %s: %w", attempt, spent.Round(time.Second), err)
 		}
 		if attempt == 1 {
 			slog.Warn(fmt.Sprintf("bmr: the recovery is finished, but the server did not take the report about it yet. Trying again for up to %d minutes; please do not stop this program", int(backupipc.BMRReportBudget.Minutes())),
 				"status", result.Status, "error", err.Error())
 		}
+		wait := delay
+		if failed.retryAfter > 0 {
+			wait = failed.retryAfter
+		}
+		// The last wait is cut, so a long Retry-After does not end the attempts early.
+		wait = min(sessionRetryJitter(wait), left)
 		if sleepErr := retrySleep(ctx, wait); sleepErr != nil {
 			return fmt.Errorf("stopped while waiting to send it again: %w", err)
 		}

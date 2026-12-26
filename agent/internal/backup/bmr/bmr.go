@@ -1334,7 +1334,13 @@ func restoreFiles(
 		// manifestFile.HasContent's doc comment and restoreContentlessEntry
 		// below).
 		if !file.HasContent() {
-			if err := restoreContentlessEntry(targetPath, file); err != nil {
+			made := ""
+			if file.Kind == "dir" {
+				made = links.firstMissing(targetPath)
+			}
+			err := restoreContentlessEntry(targetPath, file)
+			links.noteMade(made)
+			if err != nil {
 				if addLocalFailure(err, "recreate failed for %s: %s", origPath, err.Error()) {
 					breakerTripped = true
 					break

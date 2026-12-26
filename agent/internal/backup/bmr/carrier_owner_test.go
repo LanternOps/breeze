@@ -24,6 +24,7 @@ type ownedEntry struct {
 	uid                 int
 	way                 *backup.PathUsers // who can exchange the way to a link
 	mode                os.FileMode       // of a folder
+	placeholder         bool              // a folder whose content the backup left out
 }
 
 func recoverOwned(t *testing.T, attested bool, entries ...ownedEntry) *RecoveryResult {
@@ -47,7 +48,7 @@ func recoverOwnedFrom(t *testing.T, attested bool, around func(providers.BackupP
 		if e.uid >= 0 {
 			f.Owner = &backup.FileOwner{UID: e.uid, GID: e.uid}
 		}
-		f.PathUsers = e.way
+		f.PathUsers, f.Placeholder = e.way, e.placeholder
 		switch {
 		case e.link != "":
 			f.Kind = backup.KindSymlink

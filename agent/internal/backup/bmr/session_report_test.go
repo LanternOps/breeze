@@ -174,6 +174,33 @@ func TestReport_GivesUp(t *testing.T) {
 	}
 }
 
+// A long Retry-After does not end the attempts early: the last wait is cut to
+// what is left.
+func TestReport_ALongRetryAfterUsesTheWholeTime(t *testing.T) {
+	for retryAfter, want := range map[string][]time.Duration{
+		"300":  {5 * time.Minute, 5 * time.Minute},
+		"3600": {5 * time.Minute, 5 * time.Minute}, // Longer ones are not honoured.
+		"240":  {4 * time.Minute, 4 * time.Minute, 2 * time.Minute},
+	} {
+		withoutJitter(t)
+		waits := withFakeRetrySleep(t)
+		cfg, reports := reportServer(t, completedRun, func(_ int, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", retryAfter)
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+		_, err := RunRecoveryWithTokenContext(context.Background(), cfg)
+		var failed *CompletionReportError
+		if !errors.As(err, &failed) || len(*waits) != len(want) || int(reports.Load()) != len(want)+1 {
+			t.Fatalf("Retry-After %s: waits = %v, want about %v; %d reports, %v", retryAfter, *waits, want, reports.Load(), err)
+		}
+		for i, wait := range *waits {
+			if (wait - want[i]).Abs() > 5*time.Second { // The attempts take some of it.
+				t.Fatalf("Retry-After %s: waits = %v, want about %v", retryAfter, *waits, want)
+			}
+		}
+	}
+}
+
 // Cancelling the run ends the waiting.
 func TestReport_CancelEndsTheWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

@@ -279,6 +279,28 @@ func TestEmptyFolders_ContentThatFailed(t *testing.T) {
 	}
 }
 
+// Content through one link failed, but its folder was made. What comes through
+// another link finds the folder no longer empty: the first link tells how it was.
+func TestEmptyFolders_TheFirstLinkTells(t *testing.T) {
+	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+	root := t.TempDir()
+	mnt, a, b := mkdir(t, filepath.Join(root, "mnt")), filepath.Join(root, "sys", "a"), filepath.Join(root, "sys", "b")
+	fails := func(p providers.BackupProvider) providers.BackupProvider {
+		return watchedProvider{p, func(local string) error {
+			if filepath.Base(local) == "bad" {
+				return errors.New("no such object")
+			}
+			return nil
+		}}
+	}
+	res := recoverLinksFrom(t, false, nil, nil, fails,
+		linkFile{path: a, link: mnt}, linkFile{path: b, link: mnt},
+		linkFile{path: filepath.Join(a, "conf", "bad"), content: "bad"}, linkFile{path: filepath.Join(b, "y"), content: "y"})
+	if empty, created := folderNotes(res); res.FailedFiles != 1 || len(created) != 0 || len(empty) != 1 || !strings.Contains(empty[0], real(t, mnt)+". ") {
+		t.Fatalf("notes = %q %q (%+v)", empty, created, res)
+	}
+}
+
 // Every folder is read once per link, not once per file.
 func TestEmptyFolders_ReadOncePerLink(t *testing.T) {
 	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
@@ -351,5 +373,162 @@ func TestEmptyFolders_LinksAndFoldersBehindALink(t *testing.T) {
 				wantEmptyNote(t, res, at(mnt))
 			})
 		})
+	}
+}
+
+// wantCreatedNote checks that the recovery names exactly this folder as created
+// for a link, once, and none as empty before. "" stands for no folder.
+func wantCreatedNote(t *testing.T, res *RecoveryResult, folder string) {
+	t.Helper()
+	empty, created := folderNotes(res)
+	if len(empty) != 0 {
+		t.Fatalf("notes = %q, want none about an empty folder", empty)
+	}
+	if folder == "" {
+		if len(created) != 0 {
+			t.Fatalf("notes = %q, want none", created)
+		}
+		return
+	}
+	if len(created) != 1 || !strings.HasPrefix(created[0], "1 folder(s)") || !strings.Contains(created[0], string(filepath.Separator)+filepath.Base(folder)+". ") {
+		t.Fatalf("notes = %q, want one about %s", created, folder)
+	}
+}
+
+// The backup of a whole machine has an entry for a folder whose content is
+// excluded. That one is a mount folder more often than others, and its entry
+// restores nothing.
+func TestEmptyFolders_AnExcludedFolder(t *testing.T) {
+	for _, stands := range []bool{true, false} {
+		for _, c := range []struct {
+			name                  string
+			placeholder, ordinary bool // the entries of the folder
+			named                 bool
+		}{{"excluded", true, false, true}, {"restored", false, true, false}, {"both", true, true, false}} {
+			t.Run(fmt.Sprintf("%s stands=%v", c.name, stands), func(t *testing.T) {
+				inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+					symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+					root := t.TempDir()
+					ownersOnMachine(t)
+					data, link := filepath.Join(root, "data"), filepath.Join(root, "srv", "data")
+					if stands {
+						mkdir(t, data)
+					}
+					entries := []ownedEntry{
+						{path: root, mode: 0o755},
+						{path: link, link: data, way: users()},
+						{path: filepath.Join(link, "files", "x"), content: "x", uid: -1},
+					}
+					if c.placeholder {
+						entries = append(entries, ownedEntry{path: data, mode: 0o755, placeholder: true})
+					}
+					if c.ordinary {
+						entries = append(entries, ownedEntry{path: data, mode: 0o755})
+					}
+					res := recoverOwned(t, attested, order(entries)...)
+					wantFile(t, filepath.Join(data, "files", "x"), "x")
+					switch {
+					case !c.named:
+						wantEmptyNote(t, res)
+					case stands:
+						wantEmptyNote(t, res, data)
+					default:
+						wantCreatedNote(t, res, data)
+					}
+				})
+			})
+		}
+	}
+}
+
+// A link stands already, but its folder is missing. The folder of a link that
+// comes late is made first, and it is the same one. It was created for the
+// links, so the other note names it, if something went through.
+func TestEmptyFolders_TheFolderOfALateLinkIsMissing(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		entries func(at func(string) string) []ownedEntry
+		fails   bool // all content does
+		named   bool
+	}{
+		{"content", func(at func(string) string) []ownedEntry {
+			return []ownedEntry{{path: at("sys/a/x"), content: "x", uid: -1}}
+		}, false, true},
+		{"content through another link", func(at func(string) string) []ownedEntry {
+			return []ownedEntry{{path: at("sys/b"), link: at("mnt"), way: users()}, {path: at("sys/b/y"), content: "y", uid: -1}}
+		}, false, true},
+		// The late link gives way to this one, and it fails.
+		{"nothing", func(at func(string) string) []ownedEntry {
+			return []ownedEntry{{path: at("alias"), link: at("sys"), way: users()}, {path: at("alias/a/late/z"), content: "z", uid: -1}}
+		}, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+				symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+				root := t.TempDir()
+				at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+				m := ownersOnMachine(t)
+				m.folder(t, at("other/full"), systemOwner)
+				m.link(t, at("mnt"), at("sys/a"), systemOwner)
+				around := func(p providers.BackupProvider) providers.BackupProvider {
+					return watchedProvider{p, func(local string) error {
+						if c.fails && strings.Contains(local, root) {
+							return errors.New("no answer")
+						}
+						return nil
+					}}
+				}
+				res, err := recoverOwnedFrom(t, attested, around, order(append(c.entries(at),
+					ownedEntry{path: root, mode: 0o755},
+					ownedEntry{path: at("sys/a"), link: at("mnt"), way: users()},
+					ownedEntry{path: at("sys/a/late"), link: at("other"), uid: testUser, way: users()}))...)
+				check(t, err)
+				if _, err := os.Stat(at("mnt")); err != nil || res.FailedFiles > 0 != c.fails {
+					t.Fatalf("%v (%+v)", err, res)
+				}
+				want := ""
+				if c.named {
+					want = at("mnt")
+				}
+				wantCreatedNote(t, res, want)
+			})
+		})
+	}
+}
+
+// Windows asks the disk for every long name, so the names of ordinary folders
+// on the way are not asked for.
+func TestEmptyFolders_FewQuestionsToTheDisk(t *testing.T) {
+	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+	origNames, origStat := longNames, statFn
+	t.Cleanup(func() { longNames, statFn = origNames, origStat })
+	run := func(depth, folders int) (names, stats int) {
+		root := t.TempDir()
+		mnt, link := mkdir(t, filepath.Join(root, "mnt")), filepath.Join(root, "sys", "a")
+		folder := real(t, mnt)
+		entries := []linkFile{{path: link, link: mnt}, {path: filepath.Join(link, "x"), content: "x"}}
+		for i := range folders {
+			entries = append(entries, linkFile{path: filepath.Join(root, strings.Repeat("d"+string(filepath.Separator), depth), fmt.Sprint("f", i), "x"), content: "x"})
+		}
+		longNames = func(path string) string { names++; return origNames(path) }
+		statFn = func(path string) (os.FileInfo, error) {
+			if path == folder {
+				stats++
+			}
+			return origStat(path)
+		}
+		wantEmptyNote(t, recoverLinks(t, false, nil, nil, entries...), mnt)
+		longNames, statFn = origNames, origStat
+		return names, stats
+	}
+	const folders = 40
+	flat, few := run(1, folders)
+	deep, _ := run(9, folders)
+	_, many := run(1, 3*folders)
+	if deep > flat+folders {
+		t.Errorf("%d long names for flat folders, %d for deep ones", flat, deep)
+	}
+	if few == 0 || many != few {
+		t.Errorf("the empty folder was looked at %d times for %d folders, %d times for %d", few, folders, many, 3*folders)
 	}
 }
