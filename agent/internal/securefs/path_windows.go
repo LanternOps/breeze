@@ -1067,7 +1067,7 @@ func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placeme
 		_ = deleteRelativeAny(parentHandle, name)
 		return nil, fmt.Errorf("set link target: %w", err)
 	}
-	at.placed(itemOf(handle))
+	at.placed(itemAt(parentHandle, name)) // handle has no right to read attributes
 	return warnings, nil
 }
 

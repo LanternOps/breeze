@@ -172,8 +172,11 @@ func wantPlaceContent(t *testing.T, target, recorded, content string) {
 // says what to do.
 func wantClash(t *testing.T, res *RestoreResult, first, second string) {
 	t.Helper()
+	slashes := func(p string) string { return strings.ReplaceAll(p, `\`, "/") }
+	first, second = slashes(first), slashes(second)
 	var found []string
 	for _, w := range res.Warnings {
+		w = slashes(w)
 		if strings.HasPrefix(w, "could not restore "+second+": ") {
 			found = append(found, w)
 		}
@@ -276,7 +279,7 @@ func TestRestorePlaces_FoldersBecomeOne(t *testing.T) {
 		var notes []string
 		for _, w := range res.Warnings {
 			if strings.Contains(w, "folder(s)") {
-				notes = append(notes, w)
+				notes = append(notes, strings.ReplaceAll(w, `\`, "/"))
 			}
 		}
 		// /s, /s/data and /s/data/sub.
@@ -309,6 +312,21 @@ func TestRestorePlaces_OneSpellingMakesNoNote(t *testing.T) {
 			t.Errorf("warning %q", w)
 		}
 	}
+}
+
+// The case of a drive letter makes no other source.
+func TestRestorePlaces_OneDriveTwoSpellings(t *testing.T) {
+	withWindowsVolumeName(t)
+	target := t.TempDir()
+	provider := writePlaceSnapshot(t, []placeSource{{path: "C:/s/a", content: "a"}, {path: "c:/s/b", content: "b"}, {path: "c:/s", mode: 0o755}, {path: "c:/s/a", content: "later"}})
+	res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
+	wantPlaceResult(t, res, "completed", 4)
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "folder(s)") {
+			t.Errorf("warning %q", w)
+		}
+	}
+	wantPlaceContent(t, target, "C:/s/a", "later")
 }
 
 func TestRestorePlaces_Links(t *testing.T) {
@@ -465,8 +483,8 @@ func TestRestorePlaces_ResumeAfterAnOlderAgent(t *testing.T) {
 func TestRestorePlaces_CaseSensitiveTargetKeepsBoth(t *testing.T) {
 	target := caseSensitiveDir(t)
 	provider := writePlaceSnapshot(t, []placeSource{
-		{path: "/s/Data/Same.bin", content: "first"}, {path: "/s/data/Same.bin", content: "second"},
-		{path: "/s/FILE.txt", content: "upper"}, {path: "/s/file.txt", content: "lower"},
+		{path: "/Data/Same.bin", content: "first"}, {path: "/data/Same.bin", content: "second"},
+		{path: "/FILE.txt", content: "upper"}, {path: "/file.txt", content: "lower"},
 	})
 	for range 2 {
 		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
@@ -476,10 +494,10 @@ func TestRestorePlaces_CaseSensitiveTargetKeepsBoth(t *testing.T) {
 				t.Errorf("warning %q", w)
 			}
 		}
-		wantPlaceContent(t, target, "/s/Data/Same.bin", "first")
-		wantPlaceContent(t, target, "/s/data/Same.bin", "second")
-		wantPlaceContent(t, target, "/s/FILE.txt", "upper")
-		wantPlaceContent(t, target, "/s/file.txt", "lower")
+		wantPlaceContent(t, target, "/Data/Same.bin", "first")
+		wantPlaceContent(t, target, "/data/Same.bin", "second")
+		wantPlaceContent(t, target, "/FILE.txt", "upper")
+		wantPlaceContent(t, target, "/file.txt", "lower")
 	}
 }
 
@@ -508,13 +526,13 @@ func TestRestorePlaces_UnicodeForms(t *testing.T) {
 // files of their own.
 func TestRestorePlaces_BackupOfACaseSensitiveFolder(t *testing.T) {
 	source, target := caseSensitiveDir(t), foldingDir(t)
-	for _, dir := range []string{"Data", "data"} {
+	for own, dir := range map[string]string{"own-1": "Data", "own-2": "data"} {
 		sub := filepath.Join(source, dir)
 		if err := os.Mkdir(sub, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		createTempFile(t, sub, "Same.bin", "from "+dir)
-		createTempFile(t, sub, "only-"+dir, dir)
+		createTempFile(t, sub, own, dir)
 	}
 	createTempFile(t, source, "FILE.txt", "upper")
 	createTempFile(t, source, "file.txt", "lower")
@@ -534,16 +552,13 @@ func TestRestorePlaces_BackupOfACaseSensitiveFolder(t *testing.T) {
 	if res.Status != "partial" || res.FilesRestored != 6 || res.FilesFailed != 2 || len(res.FailedFiles) != 2 {
 		t.Fatalf("result = %+v", res)
 	}
-	left := map[string]string{} // content by folded path, of the files not reported
-	want := map[string]string{"Data/Same.bin": "from Data", "data/Same.bin": "from data", "FILE.txt": "upper", "file.txt": "lower",
-		"Data/only-Data": "Data", "data/only-data": "data", "Hard": "hard", "hard": "hard"}
-	for name, content := range want {
+	for name, content := range map[string]string{
+		"Data/Same.bin": "from Data", "data/Same.bin": "from data", "FILE.txt": "upper", "file.txt": "lower",
+		"Data/own-1": "Data", "data/own-2": "data", "Hard": "hard", "hard": "hard",
+	} {
 		if recorded := filepath.Join(source, filepath.FromSlash(name)); !slices.Contains(res.FailedFiles, recorded) {
-			left[recorded] = content
+			wantPlaceContent(t, target, recorded, content)
 		}
-	}
-	for recorded, content := range left {
-		wantPlaceContent(t, target, recorded, content)
 	}
 }
 

@@ -1835,12 +1835,15 @@ type restoreIndex struct {
 	end   int64
 }
 
-func newRestoreIndex(dir string) (*restoreIndex, error) {
+func newRestoreIndex(dir string) (*restoreIndex, error) { return newRestoreIndexOf(dir, 1<<20) }
+
+// newRestoreIndexOf holds eight bytes for each head in memory.
+func newRestoreIndexOf(dir string, heads int) (*restoreIndex, error) {
 	f, err := os.CreateTemp(dir, "restore-index-*")
 	if err != nil {
 		return nil, extsort.WriteError(dir, 0, err)
 	}
-	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, 1<<20)}, nil
+	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, heads)}, nil
 }
 func (x *restoreIndex) close() { closeRestoreScratchFile(x.f) }
 func (x *restoreIndex) bucket(k string) uint64 {

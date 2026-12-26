@@ -61,7 +61,8 @@ type placeTakenError struct{ by placeRecord }
 func (e *placeTakenError) Error() string { return "the place is taken by " + e.by.path }
 
 func newRestorePlaces(scratch, base string) (*restorePlaces, error) {
-	index, err := newRestoreIndex(scratch)
+	// Mostly written: a new file or folder needs no look at older records.
+	index, err := newRestoreIndexOf(scratch, 1<<19)
 	if err != nil {
 		return nil, err
 	}
@@ -170,12 +171,12 @@ func (p *restorePlaces) other(use placeUse, recorded, relative string, now secur
 		if r == nil {
 			continue
 		}
-		if r.path == recorded {
-			return nil, nil
-		}
-		theirs, err := restoreRelativePath(r.path)
-		if err != nil {
+		theirVolume, theirs, ok := linkPlace(r.path)
+		if !ok {
 			continue
+		}
+		if volume, own, _ := linkPlace(recorded); theirVolume == volume && theirs == own {
+			return nil, nil // the same source
 		}
 		if there, err := securefs.Inspect(p.base, theirs); err == nil && there == now {
 			return r, nil
@@ -211,7 +212,8 @@ func (p *restorePlaces) folders(recorded, relative string) {
 		if p.err != nil {
 			return
 		}
-		key := nameKey(placeSeen, recorded)
+		volume, own, _ := linkPlace(recorded)
+		key := nameKey(placeSeen, volume+"\x00"+own)
 		if seen, _, err := p.index.find(key); err != nil || seen != 0 {
 			_ = p.fail(err)
 			return

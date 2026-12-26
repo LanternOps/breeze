@@ -91,8 +91,9 @@ type contentFetchDone struct {
 // goroutines; EVERYTHING else runs on the caller's goroutine, in manifest
 // order, exactly as the serial loop did: the resume-journal check and
 // append, the securefs install (so of two source paths with one place in the
-// target the first one stays, restore_places.go), result counters and warnings, and progress
-// callbacks. Workers touch only their own staging file.
+// target the first one stays, restore_places.go), result counters and
+// warnings, and progress callbacks. Workers touch only their own staging
+// file.
 type contentRestorer struct {
 	provider       providers.BackupProvider
 	files          []SnapshotFile

@@ -1,6 +1,10 @@
 package securefs
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+)
 
 // FileID tells the items of a file system apart, whatever name led to them.
 // It says nothing about an item that is gone: its FileID may be used again.
@@ -47,8 +51,11 @@ func (p *Placement) check(look func() (Item, error)) error {
 		return nil
 	}
 	item, err := look()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return nil // nothing there, or the install itself reports why
+		return fmt.Errorf("look at what is there: %w", err)
 	}
 	return p.Check(item)
 }
