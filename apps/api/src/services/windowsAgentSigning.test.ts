@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getBinarySource, getGithubAgentUrl } = vi.hoisted(() => ({
+const { getBinarySource, getGithubAgentUrl, getGithubQuickSupportUrl } = vi.hoisted(() => ({
   getBinarySource: vi.fn((): 'github' | 'local' => 'github'),
   getGithubAgentUrl: vi.fn((os: string, arch: string) => `https://gh.test/breeze-agent-${os}-${arch}.exe`),
+  getGithubQuickSupportUrl: vi.fn((os: string, arch: string) => `https://gh.test/breeze-quick-support-${os}-${arch}.exe`),
 }));
-vi.mock('./binarySource', () => ({ getBinarySource, getGithubAgentUrl }));
+vi.mock('./binarySource', () => ({ getBinarySource, getGithubAgentUrl, getGithubQuickSupportUrl }));
 
 const { isS3Configured, getPresignedUrl, isS3NotFound } = vi.hoisted(() => ({
   isS3Configured: vi.fn(() => false),
-  getPresignedUrl: vi.fn(() => Promise.resolve('https://s3.test/breeze-agent-windows-amd64.exe')),
+  getPresignedUrl: vi.fn((key: string) => Promise.resolve(`https://s3.test/${key}`)),
   isS3NotFound: vi.fn(() => false),
 }));
 vi.mock('./s3Storage', () => ({ isS3Configured, getPresignedUrl, isS3NotFound }));
@@ -109,22 +110,36 @@ function partialResponse(body: Buffer): Response {
   return new Response(new Uint8Array(body), { status: 206 });
 }
 
+function enoent(): never {
+  const err = new Error('ENOENT: no such file or directory') as NodeJS.ErrnoException;
+  err.code = 'ENOENT';
+  throw err;
+}
+
 describe('isWindowsAgentSigned', () => {
+  // fetchMock answers for the full agent; quickSupportFetch for the Quick
+  // Support build (#14466), which by default is absent (404), as in every
+  // release before it shipped.
   const fetchMock = vi.fn();
+  const quickSupportFetch = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
     _resetWindowsAgentSigningCacheForTests();
     getBinarySource.mockReturnValue('github');
     getGithubAgentUrl.mockImplementation((os: string, arch: string) => `https://gh.test/breeze-agent-${os}-${arch}.exe`);
+    getGithubQuickSupportUrl.mockImplementation((os: string, arch: string) => `https://gh.test/breeze-quick-support-${os}-${arch}.exe`);
     isS3Configured.mockReturnValue(false);
     isS3NotFound.mockReturnValue(false);
-    getPresignedUrl.mockResolvedValue('https://s3.test/breeze-agent-windows-amd64.exe');
-    openSync.mockReturnValue(1);
+    getPresignedUrl.mockImplementation((key: string) => Promise.resolve(`https://s3.test/${key}`));
+    openSync.mockImplementation(((path: string) => (String(path).includes('breeze-quick-support-') ? enoent() : 1)) as never);
     closeSync.mockReturnValue(undefined);
     statSync.mockReturnValue({ size: 0 } as unknown as ReturnType<typeof import('node:fs').statSync>);
     readSync.mockReturnValue(0);
-    vi.stubGlobal('fetch', fetchMock);
+    quickSupportFetch.mockResolvedValue(new Response('Not Found', { status: 404 }));
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (
+      String(url).includes('breeze-quick-support-') ? quickSupportFetch(url, init) : fetchMock(url, init)
+    ));
   });
 
   afterEach(() => {
@@ -174,7 +189,7 @@ describe('isWindowsAgentSigned', () => {
     getBinarySource.mockReturnValue('local');
     isS3Configured.mockReturnValue(true);
     isS3NotFound.mockReturnValue(true);
-    getPresignedUrl.mockRejectedValue(new Error('NoSuchKey'));
+    getPresignedUrl.mockRejectedValue(new Error('NoSuchKey') as never);
     const localHeader = buildPeHeader(0x10b, 4096);
     statSync.mockReturnValue({ size: localHeader.length } as unknown as ReturnType<typeof import('node:fs').statSync>);
     readSync.mockImplementation((_fd: number, buffer: Buffer) => {
@@ -196,5 +211,98 @@ describe('isWindowsAgentSigned', () => {
     });
 
     await expect(isWindowsAgentSigned()).resolves.toBe(false);
+  });
+  describe('follows the binary Quick Support actually serves (#14466)', () => {
+    it('reads the Quick Support build when the release has it', async () => {
+      quickSupportFetch.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 4096)));
+      fetchMock.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 0)));
+      await expect(isWindowsAgentSigned()).resolves.toBe(true);
+      expect(quickSupportFetch).toHaveBeenCalledWith(
+        'https://gh.test/breeze-quick-support-windows-amd64.exe',
+        expect.objectContaining({ headers: expect.objectContaining({ Range: expect.stringMatching(/^bytes=0-/) }) }),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reports unsigned when the Quick Support build is unsigned, even if the full agent is signed', async () => {
+      quickSupportFetch.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 0)));
+      fetchMock.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 4096)));
+      await expect(isWindowsAgentSigned()).resolves.toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reads the full agent when the release has no Quick Support build (404)', async () => {
+      fetchMock.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 4096)));
+      await expect(isWindowsAgentSigned()).resolves.toBe(true);
+      expect(quickSupportFetch).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed, without reading the full agent, when the Quick Support fetch fails for any reason but absence', async () => {
+      quickSupportFetch.mockResolvedValue(new Response('upstream error', { status: 502 }));
+      fetchMock.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 4096)));
+      await expect(isWindowsAgentSigned()).resolves.toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reports unsigned when neither binary is published', async () => {
+      fetchMock.mockResolvedValue(new Response('Not Found', { status: 404 }));
+      await expect(isWindowsAgentSigned()).resolves.toBe(false);
+      expect(quickSupportFetch).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('local mode with S3: a store error on the Quick Support object and no disk copy reads the full agent, as the download serves it', async () => {
+      getBinarySource.mockReturnValue('local');
+      isS3Configured.mockReturnValue(true);
+      quickSupportFetch.mockResolvedValue(new Response('upstream error', { status: 502 }));
+      fetchMock.mockResolvedValue(partialResponse(buildPeHeader(0x20b, 4096)));
+
+      await expect(isWindowsAgentSigned()).resolves.toBe(true);
+      expect(getPresignedUrl.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+        'agent/breeze-quick-support-windows-amd64.exe',
+        'agent/breeze-agent-windows-amd64.exe',
+      ]);
+    });
+
+    it('local mode: stops, unsigned, when the Quick Support file cannot be opened for a reason other than absence', async () => {
+      getBinarySource.mockReturnValue('local');
+      openSync.mockImplementation(((path: string) => {
+        if (String(path).includes('breeze-quick-support-')) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return 1;
+      }) as never);
+
+      await expect(isWindowsAgentSigned()).resolves.toBe(false);
+      expect(openSync).toHaveBeenCalledTimes(1);
+    });
+
+    it('local mode: reads the Quick Support build on disk when it is there', async () => {
+      getBinarySource.mockReturnValue('local');
+      const signed = buildPeHeader(0x20b, 4096);
+      const unsigned = buildPeHeader(0x20b, 0);
+      const fds: Record<number, Buffer> = { 7: signed, 8: unsigned };
+      openSync.mockImplementation(((path: string) => (String(path).includes('breeze-quick-support-') ? 7 : 8)) as never);
+      statSync.mockReturnValue({ size: signed.length } as unknown as ReturnType<typeof import('node:fs').statSync>);
+      readSync.mockImplementation(((fd: number, buffer: Buffer) => fds[fd]!.copy(buffer)) as never);
+
+      await expect(isWindowsAgentSigned()).resolves.toBe(true);
+      expect(openSync).toHaveBeenCalledTimes(1);
+      expect(String((openSync.mock.calls[0] as unknown[])[0])).toContain('breeze-quick-support-windows-amd64.exe');
+    });
+
+    it('local mode: reads the full agent on disk when no Quick Support build is there', async () => {
+      getBinarySource.mockReturnValue('local');
+      const signed = buildPeHeader(0x20b, 4096);
+      statSync.mockReturnValue({ size: signed.length } as unknown as ReturnType<typeof import('node:fs').statSync>);
+      readSync.mockImplementation(((_fd: number, buffer: Buffer) => signed.copy(buffer)) as never);
+
+      await expect(isWindowsAgentSigned()).resolves.toBe(true);
+      expect(openSync.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual([
+        expect.stringContaining('breeze-quick-support-windows-amd64.exe'),
+        expect.stringContaining('breeze-agent-windows-amd64.exe'),
+      ]);
+    });
   });
 });

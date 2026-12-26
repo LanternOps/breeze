@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * Public Quick Support endpoints. The code IS the auth, so the tests that
@@ -95,16 +98,24 @@ function createFakeRedis() {
 let fakeRedis: ReturnType<typeof createFakeRedis>;
 
 // Binary resolution is stubbed so the download tests never touch the network.
-const { getBinarySource, getGithubAgentUrl, isS3Configured, getPresignedUrl, isS3NotFound } =
+const {
+  getBinarySource,
+  getGithubAgentUrl,
+  getGithubQuickSupportUrl,
+  isS3Configured,
+  getPresignedUrl,
+  isS3NotFound,
+} =
   vi.hoisted(() => ({
     getBinarySource: vi.fn((): 'github' | 'local' => 'github'),
     getGithubAgentUrl: vi.fn((os: string, arch: string) => `https://gh.test/breeze-agent-${os}-${arch}.exe`),
+    getGithubQuickSupportUrl: vi.fn((os: string, arch: string) => `https://gh.test/breeze-quick-support-${os}-${arch}.exe`),
     isS3Configured: vi.fn(() => false),
-    getPresignedUrl: vi.fn(() => Promise.resolve('https://s3.test/agent.exe')),
+    getPresignedUrl: vi.fn((key: string, _expires?: unknown, _signal?: AbortSignal) => Promise.resolve(`https://s3.test/${key}`)),
     isS3NotFound: vi.fn(() => false),
   }));
 
-vi.mock('../services/binarySource', () => ({ getBinarySource, getGithubAgentUrl }));
+vi.mock('../services/binarySource', () => ({ getBinarySource, getGithubAgentUrl, getGithubQuickSupportUrl }));
 vi.mock('../services/s3Storage', () => ({ isS3Configured, getPresignedUrl, isS3NotFound }));
 
 // The Windows-signing check is exercised for real in windowsAgentSigning.test.ts
@@ -254,12 +265,39 @@ function collectSqlLeafStrings(node: unknown, seen = new Set<unknown>(), acc: st
 }
 
 /** Stands in for the ~60 MB agent asset — a real body, three bytes long. */
-const fetchMock = vi.fn(() => Promise.resolve(
+const fetchMock = vi.fn((_url?: string, _init?: RequestInit) => Promise.resolve(
   new Response(new Uint8Array([0x4d, 0x5a, 0x90]), {
     status: 200,
     headers: { 'content-length': '3' },
   }),
 ));
+
+/** Stands in for the Quick Support build (#14466): a different three bytes. */
+const QUICK_SUPPORT_BYTES = new Uint8Array([0x4d, 0x5a, 0x51]);
+
+/**
+ * Default upstream: the full agent is published, the Quick Support build is
+ * not (a release from before #14466). Tests that want it present say so.
+ */
+function upstreamWithoutQuickSupport(url?: string): Promise<Response> {
+  if (String(url).includes('breeze-quick-support-')) {
+    return Promise.resolve(new Response('Not Found', { status: 404 }));
+  }
+  return Promise.resolve(new Response(new Uint8Array([0x4d, 0x5a, 0x90]), {
+    status: 200,
+    headers: { 'content-length': '3' },
+  }));
+}
+
+function upstreamWithQuickSupport(url?: string): Promise<Response> {
+  if (String(url).includes('breeze-quick-support-')) {
+    return Promise.resolve(new Response(QUICK_SUPPORT_BYTES, {
+      status: 200,
+      headers: { 'content-length': '3' },
+    }));
+  }
+  return upstreamWithoutQuickSupport(url);
+}
 
 beforeEach(() => {
   selectResults.length = 0;
@@ -278,12 +316,10 @@ beforeEach(() => {
   partnerTrustMode.mockReturnValue('off');
   evaluateCapability.mockResolvedValue({ allow: true });
   getGithubAgentUrl.mockImplementation((os: string, arch: string) => `https://gh.test/breeze-agent-${os}-${arch}.exe`);
+  getGithubQuickSupportUrl.mockImplementation((os: string, arch: string) => `https://gh.test/breeze-quick-support-${os}-${arch}.exe`);
   isS3Configured.mockReturnValue(false);
   isWindowsAgentSigned.mockResolvedValue(false);
-  fetchMock.mockResolvedValue(new Response(new Uint8Array([0x4d, 0x5a, 0x90]), {
-    status: 200,
-    headers: { 'content-length': '3' },
-  }));
+  fetchMock.mockImplementation(upstreamWithoutQuickSupport);
   vi.stubGlobal('fetch', fetchMock);
   process.env.PUBLIC_API_URL = 'https://us.2breeze.app';
 });
@@ -975,6 +1011,173 @@ describe('GET /download/:platform', () => {
     expect(selectBuilders).toHaveLength(1);
   });
 
+  describe('Quick Support build (#14466)', () => {
+    it('serves the Quick Support build when the pinned release has it, under the same filename', async () => {
+      fetchMock.mockImplementation(upstreamWithQuickSupport);
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+      const res = await download();
+
+      expect(res.status).toBe(200);
+      expect(getGithubQuickSupportUrl).toHaveBeenCalledWith('windows', 'amd64');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith('https://gh.test/breeze-quick-support-windows-amd64.exe', { signal: expect.any(AbortSignal) });
+      expect(res.headers.get('Content-Disposition'))
+        .toBe('attachment; filename="breeze-support-234567892-us.2breeze.app.exe"');
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(QUICK_SUPPORT_BYTES);
+    });
+
+    it('falls back to the full agent when the pinned release has no Quick Support build', async () => {
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+      const res = await download();
+
+      expect(res.status).toBe(200);
+      expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+        'https://gh.test/breeze-quick-support-windows-amd64.exe',
+        'https://gh.test/breeze-agent-windows-amd64.exe',
+      ]);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x4d, 0x5a, 0x90]));
+    });
+
+    it('503s, and does not switch to the full agent, when the Quick Support fetch fails for any reason but absence', async () => {
+      fetchMock.mockImplementation(async (url?: string) => (String(url).includes('breeze-quick-support-')
+        ? new Response('upstream error', { status: 502 })
+        : upstreamWithoutQuickSupport(url)));
+      selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+      const res = await download();
+
+      expect(res.status).toBe(503);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    describe('local mode', () => {
+      let dir: string;
+      const savedDir = process.env.AGENT_BINARY_DIR;
+
+      beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), 'qs-download-'));
+        process.env.AGENT_BINARY_DIR = dir;
+        getBinarySource.mockReturnValue('local');
+        getPresignedUrl.mockImplementation((key: string) => Promise.resolve(`https://s3.test/${key}`));
+      });
+
+      afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+        if (savedDir === undefined) delete process.env.AGENT_BINARY_DIR;
+        else process.env.AGENT_BINARY_DIR = savedDir;
+      });
+
+      it('serves the Quick Support build from disk when it is there', async () => {
+        writeFileSync(join(dir, 'breeze-agent-windows-amd64.exe'), Buffer.from([0x4d, 0x5a, 0x90]));
+        writeFileSync(join(dir, 'breeze-quick-support-windows-amd64.exe'), Buffer.from(QUICK_SUPPORT_BYTES));
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Content-Disposition'))
+          .toBe('attachment; filename="breeze-support-234567892-us.2breeze.app.exe"');
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(QUICK_SUPPORT_BYTES);
+      });
+
+      it('serves the full agent from disk when no Quick Support build is there', async () => {
+        writeFileSync(join(dir, 'breeze-agent-windows-amd64.exe'), Buffer.from([0x4d, 0x5a, 0x90]));
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x4d, 0x5a, 0x90]));
+      });
+
+      it('503s when neither binary is there', async () => {
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+        const res = await download();
+        expect(res.status).toBe(503);
+      });
+
+      it('with S3: looks for the Quick Support object first, then serves the full agent object', async () => {
+        isS3Configured.mockReturnValue(true);
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(getPresignedUrl.mock.calls.map((call) => call[0])).toEqual([
+          'agent/breeze-quick-support-windows-amd64.exe',
+          'agent/breeze-agent-windows-amd64.exe',
+        ]);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x4d, 0x5a, 0x90]));
+      });
+
+      it('with S3: a store error on the Quick Support object and no disk copy serves the full agent, as before #14466', async () => {
+        // A store whose credentials cannot list the bucket answers a missing
+        // object with 403 (AccessDenied), not NotFound.
+        isS3Configured.mockReturnValue(true);
+        getPresignedUrl.mockImplementation(async (key: string) => {
+          if (key.includes('breeze-quick-support-')) throw Object.assign(new Error('Forbidden'), { name: 'AccessDenied' });
+          return `https://s3.test/${key}`;
+        });
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+          'https://s3.test/agent/breeze-agent-windows-amd64.exe',
+        ]);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x4d, 0x5a, 0x90]));
+      });
+
+      it('with S3: a failed Quick Support fetch uses its disk copy, never a different binary, when one is there', async () => {
+        isS3Configured.mockReturnValue(true);
+        fetchMock.mockImplementation(async (url?: string) => (String(url).includes('breeze-quick-support-')
+          ? new Response('upstream error', { status: 502 })
+          : upstreamWithoutQuickSupport(url)));
+        writeFileSync(join(dir, 'breeze-quick-support-windows-amd64.exe'), Buffer.from(QUICK_SUPPORT_BYTES));
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(QUICK_SUPPORT_BYTES);
+        expect(getPresignedUrl.mock.calls.map((call) => call[0])).toEqual([
+          'agent/breeze-quick-support-windows-amd64.exe',
+        ]);
+      });
+
+      it('503s, and does not switch to the full agent, when the Quick Support file cannot be read for a reason other than absence', async () => {
+        // A symlink to itself: stat fails with ELOOP, an error rather than
+        // absence, so the route must not move on to the readable full agent.
+        const quickSupportPath = join(dir, 'breeze-quick-support-windows-amd64.exe');
+        symlinkSync(quickSupportPath, quickSupportPath);
+        writeFileSync(join(dir, 'breeze-agent-windows-amd64.exe'), Buffer.from([0x4d, 0x5a, 0x90]));
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(503);
+      });
+
+      it('with S3: serves the Quick Support object when it is there', async () => {
+        isS3Configured.mockReturnValue(true);
+        fetchMock.mockImplementation(upstreamWithQuickSupport);
+        selectResults.push([{ status: 'pending', codeExpiresAt: FUTURE }]);
+
+        const res = await download();
+
+        expect(res.status).toBe(200);
+        expect(getPresignedUrl.mock.calls.map((call) => call[0])).toEqual([
+          'agent/breeze-quick-support-windows-amd64.exe',
+        ]);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(QUICK_SUPPORT_BYTES);
+      });
+    });
+  });
+
   it('server-only image: proxies the support client from the paired binaries release', async () => {
     // Real URL builder (the suite's stub hides the release tag): a server-only
     // image's own version has no agent assets, so the proxy must fetch the
@@ -983,6 +1186,7 @@ describe('GET /download/:platform', () => {
       '../services/binarySource',
     );
     getGithubAgentUrl.mockImplementation((os: string, arch: string) => actual.getGithubAgentUrl(os, arch));
+    getGithubQuickSupportUrl.mockImplementation((os: string, arch: string) => actual.getGithubQuickSupportUrl(os, arch));
     const saved = { ...process.env };
     try {
       process.env.BREEZE_VERSION = '0.118.2';
@@ -995,8 +1199,12 @@ describe('GET /download/:platform', () => {
       const res = await download();
 
       expect(res.status).toBe(200);
-      const proxied = String((fetchMock.mock.calls[0] as unknown[] | undefined)?.[0]);
-      expect(proxied).toContain('/releases/download/v0.118.0/breeze-agent-windows-amd64.exe');
+      const proxied = fetchMock.mock.calls.map((call) => String(call[0]));
+      // The Quick Support build is looked for in the same pinned release
+      // first (#14466); this release has none, so the full agent is served.
+      expect(proxied).toHaveLength(2);
+      expect(proxied[0]).toContain('/releases/download/v0.118.0/breeze-quick-support-windows-amd64.exe');
+      expect(proxied[1]).toContain('/releases/download/v0.118.0/breeze-agent-windows-amd64.exe');
     } finally {
       process.env = saved;
     }
@@ -1095,7 +1303,7 @@ describe('GET /download/:platform', () => {
     const res = await download();
     expect(res.status).toBe(200);
     expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe', undefined, expect.any(AbortSignal));
-    expect(fetchMock).toHaveBeenCalledWith('https://s3.test/agent.exe', { signal: expect.any(AbortSignal) });
+    expect(fetchMock).toHaveBeenCalledWith('https://s3.test/agent/breeze-agent-windows-amd64.exe', { signal: expect.any(AbortSignal) });
     expect(res.headers.get('Content-Disposition'))
       .toBe('attachment; filename="breeze-support-234567892-us.2breeze.app.exe"');
   });

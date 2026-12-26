@@ -158,6 +158,18 @@ export function getGithubAgentUrl(os: string, arch: string, version?: string): s
   return githubAssetDownloadUrl(filename, version);
 }
 
+// breeze-quick-support-windows-amd64.exe — the Windows Quick Support client
+// (#14466): cmd/breeze-agent built with the `quicksupport` tag, which runs only
+// `support` and leaves out network isolation and management posture detection.
+// Served by routes/supportPublic.ts in place of the full agent when the pinned
+// release carries it. Never an agent upgrade target: binarySync only registers
+// breeze-agent-* names.
+export function getGithubQuickSupportUrl(os: string, arch: string, version?: string): string {
+  const extension = os === 'windows' ? '.exe' : '';
+  const filename = `breeze-quick-support-${os}-${arch}${extension}`;
+  return githubAssetDownloadUrl(filename, version);
+}
+
 export function getGithubBackupUrl(os: string, arch: string, version?: string): string {
   const extension = os === 'windows' ? '.exe' : '';
   const filename = `breeze-backup-${os}-${arch}${extension}`;

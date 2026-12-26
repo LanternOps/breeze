@@ -173,13 +173,23 @@ describe('isReservedIngestPath', () => {
 // exist, and `registry-state`/`config-state`/`warranty-info` being dropped from
 // the same 15-minute batch whose five siblings were reserved.
 describe('reserved ingest lane tracks the agent source', () => {
-  const AGENT_HEARTBEAT_SOURCE = resolve(
-    __dirname,
-    '../../../../agent/internal/heartbeat/heartbeat.go',
-  );
+  // heartbeat.go holds most upload call sites. The management posture send
+  // lives in posture_send.go, which the normal agent builds and the Quick
+  // Support build (`-tags quicksupport`) replaces with a no-send stub (#14466).
+  // Full relative literals so the CI cross-area scan (ci-area-gating.test.mjs)
+  // sees each agent file this test reads.
+  const AGENT_HEARTBEAT_SOURCES = [
+    resolve(__dirname, '../../../../agent/internal/heartbeat/heartbeat.go'),
+    resolve(__dirname, '../../../../agent/internal/heartbeat/posture_send.go'),
+  ];
+
+  // A file's `//go:build` line, or '' when it has none.
+  function goBuildConstraint(source: string): string {
+    return source.match(/^\/\/go:build (.+)$/m)?.[1]?.trim() ?? '';
+  }
 
   function agentUploadEndpoints(): string[] {
-    const source = readFileSync(AGENT_HEARTBEAT_SOURCE, 'utf8');
+    const source = AGENT_HEARTBEAT_SOURCES.map((file) => readFileSync(file, 'utf8')).join('\n');
     // Matches both single-line and wrapped calls:
     //   h.sendInventoryData("hardware", ...)
     //   h.sendInventoryData(\n  "config-state",\n ...)
@@ -195,6 +205,15 @@ describe('reserved ingest lane tracks the agent source', () => {
       .filter((e): e is string => typeof e === 'string');
     return [...new Set(endpoints)].sort();
   }
+
+  it('scans only files the normal (untagged) agent build compiles', () => {
+    // If a scanned file became Quick Support only, the endpoints found in it
+    // would no longer prove that the normal agent uploads to them.
+    for (const file of AGENT_HEARTBEAT_SOURCES) {
+      const constraint = goBuildConstraint(readFileSync(file, 'utf8'));
+      expect(['', '!quicksupport'], `${file} has build constraint "${constraint}"`).toContain(constraint);
+    }
+  });
 
   it('finds the agent upload call sites (guards the parser itself)', () => {
     const endpoints = agentUploadEndpoints();

@@ -1,3 +1,9 @@
+//go:build !quicksupport
+
+// Left out of the Quick Support build (#14466) so that build does not link
+// isolation/wfp. Its only non-test caller, isolator_windows.go, is left out
+// too, and the shared Baseline types live in baseline.go.
+
 package isolation
 
 import (
@@ -11,20 +17,6 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/isolation/wfp"
 )
-
-// Baseline is a snapshot of the host's configured resolvers. An empty list
-// permits no off-host DNS; it never substitutes a public fallback resolver.
-type Baseline struct {
-	Resolvers       []netip.Addr
-	ScopedResolvers []ScopedResolver
-}
-
-// ScopedResolver binds a resolver address to its Windows interface LUID. A
-// link-local IPv6 address alone could permit a different peer on each link.
-type ScopedResolver struct {
-	Address   netip.Addr
-	Interface uint64
-}
 
 const (
 	windowsPermitWeight uint64 = 100

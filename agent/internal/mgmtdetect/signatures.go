@@ -1,3 +1,9 @@
+//go:build !quicksupport
+
+// The signature list is left out of the Windows Quick Support build (#14466),
+// together with runner.go, the only code that reads it. That build has no
+// CollectPosture at all, so nothing can report an empty scan as a clean one.
+
 package mgmtdetect
 
 // AllSignatures returns the complete built-in signature database for management
