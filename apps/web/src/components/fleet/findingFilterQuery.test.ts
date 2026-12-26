@@ -26,7 +26,8 @@ describe('what the findings list is asked for', () => {
     ['severity', is('severity', 'warning'), { severity: 'warning', statuses: ['open', 'acknowledged'] }],
     ['status dismissed', is('status', 'dismissed'), { statuses: ['dismissed'] }],
     ['status resolved', is('status', 'resolved'), { statuses: ['resolved'] }],
-    ['several statuses', is('status', ['open', 'resolved'], 'in'), { statuses: ['open', 'resolved'] }],
+    ['several statuses', is('status', ['open', 'dismissed'], 'in'), { statuses: ['open', 'dismissed'] }],
+    ['resolved as a list of one', is('status', ['resolved'], 'in'), { statuses: ['resolved'] }],
     ['organization', is('organization', ORG), { orgId: ORG, statuses: ['open', 'acknowledged'] }],
   ])('%s maps to its parameter', (_name, condition, query) => {
     expect(supports(and(condition))).toEqual({ ok: true });
@@ -57,6 +58,10 @@ describe('what the findings list cannot be asked for', () => {
     ['an organization that is no id', is('organization', 'Acme')],
   ])('%s', (_name, condition) => {
     expect(refused(and(condition))).toEqual([{ path: [0], reason: key('notHere') }]);
+  });
+
+  it.each([['resolved', 'dismissed'], ['open', 'resolved'], ['open', 'acknowledged', 'dismissed', 'resolved']])('resolved together with another status (%s, %s)', (...statuses) => {
+    expect(refused(and(is('status', statuses, 'in')))).toEqual([{ path: [0], reason: key('resolvedAlone') }]);
   });
 
   it('a second condition on one field', () => {

@@ -3522,13 +3522,16 @@
     "kind": "Tipo de hallazgo",
     "severity": "Severidad",
     "object": "hallazgos",
+    "organization": "Organización",
     "organizationNotKnown": "Organización: nombre desconocido",
     "selectLoaded": "Seleccionar todos los hallazgos cargados",
+    "newestOnly": "Solo se muestran los {{formatted}} hallazgos resueltos más recientes.",
     "refused": {
       "nested": "Las condiciones sobre los hallazgos solo se pueden unir con Y, fuera de un grupo",
       "twice": "La lista admite una sola condición en este campo",
       "notHere": "La lista de hallazgos no se puede filtrar por esto",
-      "organization": "Hay una organización elegida en la parte superior de la página. Elija allí Todas las organizaciones para filtrar por otra"
+      "organization": "Hay una organización elegida en la parte superior de la página. Elija allí Todas las organizaciones para filtrar por otra",
+      "resolvedAlone": "Los hallazgos resueltos solo se pueden listar por separado, sin otro estado"
     },
     "dismiss": {
       "action": "Descartar",
@@ -3536,6 +3539,8 @@
       "title_other": "¿Descartar {{formatted}} hallazgos?",
       "message": "Los hallazgos descartados salen de la lista de abiertos y reconocidos. Cada uno se puede reabrir más tarde.",
       "note": "Nota (opcional)",
+      "noteOnEach": "La nota se guarda en cada hallazgo que se descarta.",
+      "noteOneOrganization": "Los hallazgos seleccionados pertenecen a varias organizaciones. Se puede agregar una nota para los hallazgos de una sola organización.",
       "onlyActive": "Solo se pueden descartar los hallazgos abiertos y reconocidos",
       "done_one": "{{formatted}} hallazgo descartado",
       "done_other": "{{formatted}} hallazgos descartados",

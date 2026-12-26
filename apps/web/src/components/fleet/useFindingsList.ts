@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { listFindings, type FleetFinding, type FleetFindingFilters, type FleetFindingListResult, type FleetFindingStatus } from '@/services/fleetFindings';
+import { requestTurn } from './findingRequests';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 const PAGE_SIZE = 50;
@@ -37,6 +38,8 @@ export interface FindingsListState {
   applyChanges(updated: readonly FleetFinding[], opts?: { reread?: boolean }): void;
 }
 
+const NOTHING: FleetFindingListResult = { findings: [], total: 0 };
+
 interface Loaded extends FleetFindingListResult { view: string }
 
 async function requestList(query: FleetFindingFilters, offset: number, limit: number): Promise<FleetFindingListResult> {
@@ -46,10 +49,23 @@ async function requestList(query: FleetFindingFilters, offset: number, limit: nu
   return answer;
 }
 
-/** The first `count` findings, in as many requests as that takes. */
-async function requestFromTop(query: FleetFindingFilters, count: number): Promise<FleetFindingListResult> {
+/** The first `count` findings, in as many requests as that takes; the rest is not sent once nobody waits for it. */
+async function requestFromTop(query: FleetFindingFilters, count: number, isCurrent: () => boolean): Promise<FleetFindingListResult> {
   const offsets = Array.from({ length: Math.ceil(count / MAX_LIMIT) }, (_, i) => i * MAX_LIMIT);
-  const answers = await Promise.all(offsets.map((offset) => requestList(query, offset, Math.min(MAX_LIMIT, count - offset))));
+  let failed = false;
+  const answers = await Promise.all(offsets.map(async (offset) => {
+    const release = await requestTurn('read');
+    try {
+      // The caller drops this answer: it asks the same question.
+      if (failed || !isCurrent()) return NOTHING;
+      return await requestList(query, offset, Math.min(MAX_LIMIT, count - offset));
+    } catch (err) {
+      failed = true;
+      throw err;
+    } finally {
+      release();
+    }
+  }));
   const byId = new Map(answers.flatMap((a) => a.findings).map((f) => [f.id, f]));
   return { findings: [...byId.values()], total: answers[0]!.total };
 }
@@ -87,7 +103,7 @@ export function useFindingsList({ view, query, canRead }: FindingsListArgs): Fin
     if (!canRead) return;
     if (wanted.current.view !== view) wanted.current = { view, count: PAGE_SIZE };
     try {
-      const answer = await requestFromTop(query, wanted.current.count);
+      const answer = await requestFromTop(query, wanted.current.count, () => seq === requestSeq.current);
       if (seq !== requestSeq.current) return;
       setLoaded({ view, ...answer });
     } catch (err) {

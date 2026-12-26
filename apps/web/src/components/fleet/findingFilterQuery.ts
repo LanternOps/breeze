@@ -22,6 +22,9 @@ type Translate = (key: string) => string;
 /** What the list shows without a condition on the status; the API's own default. */
 export const ACTIVE_STATUSES: readonly FleetFindingStatus[] = ['open', 'acknowledged'];
 
+/** How many findings the API reads for a list of resolved ones (`RESOLVED_HISTORY_FETCH_CAP`). */
+export const RESOLVED_WINDOW = 500;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const among = (known: readonly string[], value: unknown): boolean => (known as readonly unknown[]).includes(value);
 
@@ -36,6 +39,14 @@ function isSendable({ field, operator, value }: FilterCondition): boolean {
   if (field === 'severity') return among(FINDING_SEVERITIES, value);
   return field === 'organization' && typeof value === 'string' && UUID.test(value);
 }
+
+/**
+ * Of a request that names `resolved`, the API reads only the newest findings
+ * (`RESOLVED_WINDOW`), whatever their status: beside resolved ones, others would
+ * be left out without a word.
+ */
+const mixesResolved = ({ field, value }: FilterCondition): boolean =>
+  field === 'status' && Array.isArray(value) && (value as unknown[]).includes('resolved') && (value as unknown[]).some((v) => v !== 'resolved');
 
 /**
  * Whether the list can be asked for the whole filter; one rule for what the bar
@@ -54,6 +65,7 @@ export function findingFilterSupports(t: Translate, { byOrganization }: { byOrga
       else {
         seen.add(entry.field);
         if (!isSendable(entry)) refuse(path, t('common:fleetFindingFilters.refused.notHere'));
+        else if (mixesResolved(entry)) refuse(path, t('common:fleetFindingFilters.refused.resolvedAlone'));
         else if (entry.field === 'organization' && !byOrganization) refuse(path, t('common:fleetFindingFilters.refused.organization'));
       }
     };

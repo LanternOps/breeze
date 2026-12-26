@@ -2434,7 +2434,7 @@
           "info": "Bilgilendirici"
         },
         "statuses": {
-          "open": "Aç",
+          "open": "Açık",
           "acknowledged": "Onaylandı",
           "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
@@ -3522,13 +3522,16 @@
     "kind": "Bulgu türü",
     "severity": "Önem derecesi",
     "object": "bulgu",
-    "organizationNotKnown": "Organizasyon: ad bilinmiyor",
+    "organization": "Kuruluş",
+    "organizationNotKnown": "Kuruluş: ad bilinmiyor",
     "selectLoaded": "Yüklenen tüm bulguları seç",
+    "newestOnly": "Yalnızca en yeni {{formatted}} çözülen bulgu gösteriliyor.",
     "refused": {
       "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
       "notHere": "Bulgu listesi buna göre filtrelenemez",
-      "organization": "Sayfanın üst kısmında bir organizasyon seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin"
+      "organization": "Sayfanın üst kısmında bir kuruluş seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin",
+      "resolvedAlone": "Çözülen bulgular yalnızca tek başına, başka bir durum olmadan listelenebilir"
     },
     "dismiss": {
       "action": "Reddet",
@@ -3536,6 +3539,8 @@
       "title_other": "{{formatted}} bulgu reddedilsin mi?",
       "message": "Reddedilen bulgular, açık ve onaylanmış bulgular listesinden çıkar. Her biri daha sonra yeniden açılabilir.",
       "note": "Not (isteğe bağlı)",
+      "noteOnEach": "Not, reddedilen her bulguya kaydedilir.",
+      "noteOneOrganization": "Seçilen bulgular birden fazla kuruluşa ait. Yalnızca tek bir kuruluşun bulguları için not eklenebilir.",
       "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
       "done_one": "{{formatted}} bulgu reddedildi",
       "done_other": "{{formatted}} bulgu reddedildi",

@@ -19,7 +19,7 @@ const SOME_ID = '00000000-0000-4000-8000-000000000000';
 /** What a finding can be filtered by. The bar gives the organizations their names (`FindingFilterBar`). */
 export function fleetFindingFilterFields(t: T): FilterFieldDefinition[] {
   const own = { category: 'finding', categoryLabel: t('common:longTail.fleet.FindingsFeed.title') };
-  const organization = t('common:labels.organization');
+  const organization = t('common:fleetFindingFilters.organization');
   return [
     {
       ...own, key: 'kind', label: t('common:fleetFindingFilters.kind'), type: 'enum', operators: ['equals'],

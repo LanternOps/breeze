@@ -3522,13 +3522,16 @@
     "kind": "Finding type",
     "severity": "Severity",
     "object": "findings",
+    "organization": "Organization",
     "organizationNotKnown": "Organization: name not known",
     "selectLoaded": "Select all loaded findings",
+    "newestOnly": "Only the newest {{formatted}} resolved findings are shown.",
     "refused": {
       "nested": "Conditions on findings can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",
       "notHere": "The findings list cannot be filtered by this",
-      "organization": "One organization is chosen at the top of the page. Choose All organizations there to filter by another"
+      "organization": "One organization is chosen at the top of the page. Choose All organizations there to filter by another",
+      "resolvedAlone": "Resolved findings can only be listed on their own, without another status"
     },
     "dismiss": {
       "action": "Dismiss",
@@ -3536,6 +3539,8 @@
       "title_other": "Dismiss {{formatted}} findings?",
       "message": "Dismissed findings leave the list of open and acknowledged ones. Each can be reopened later.",
       "note": "Note (optional)",
+      "noteOnEach": "The note is stored on every finding that is dismissed.",
+      "noteOneOrganization": "The selected findings belong to several organizations. A note can be given for the findings of one organization.",
       "onlyActive": "Only open and acknowledged findings can be dismissed",
       "done_one": "{{formatted}} finding dismissed",
       "done_other": "{{formatted}} findings dismissed",

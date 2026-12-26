@@ -17,7 +17,7 @@ import FindingFilterBar from './FindingFilterBar';
 import DismissFindingsDialog from './DismissFindingsDialog';
 import { dismissFindings, showDismissOutcome } from './dismissFindings';
 import {
-  ACTIVE_STATUSES, findingFilterSupports, findingHashAcrossOrgSwitch, findingIdFromHash, findingListQuery,
+  ACTIVE_STATUSES, RESOLVED_WINDOW, findingFilterSupports, findingHashAcrossOrgSwitch, findingIdFromHash, findingListQuery,
   hashWithFinding, hashWithoutFinding, withoutOrganization,
 } from './findingFilterQuery';
 import { useFindingsList } from './useFindingsList';
@@ -265,6 +265,11 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
               shown: formatNumber(findings.length),
               total: formatNumber(list.total),
             })}
+            {query.statuses.every((s) => s === 'resolved') && list.total >= RESOLVED_WINDOW && (
+              <span className="block" data-testid="findings-newest-only">
+                {t('fleetFindingFilters.newestOnly', { formatted: formatNumber(RESOLVED_WINDOW) })}
+              </span>
+            )}
           </span>
           {findings.length < list.total && (
             <button
@@ -343,6 +348,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
       {asked && (
         <DismissFindingsDialog
           count={asked.findings.length}
+          canNote={new Set(asked.findings.map((f) => f.orgId)).size === 1}
           running={dismissing}
           onConfirm={(note) => void dismissAsked(note)}
           onClose={() => setQuestion(null)}
