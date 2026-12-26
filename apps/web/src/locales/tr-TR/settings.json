@@ -7720,6 +7720,11 @@
     "title": "Siteler",
     "count": "{{filtered}} / {{total}} site",
     "searchPlaceholder": "Sitelerde ara",
+    "removedDevices_one": "{{count}} çıkarılan",
+    "removedDevices_other": "{{count}} çıkarılan",
+    "viewRemovedDevicesAt": "{{name}} sitesindeki çıkarılan cihazları göster",
+    "deleteBlockedByRemoved_one": "{{count}} çıkarılan cihaz hâlâ bu siteye ait. Önce onu kalıcı olarak silin.",
+    "deleteBlockedByRemoved_other": "{{count}} çıkarılan cihaz hâlâ bu siteye ait. Önce onları kalıcı olarak silin.",
     "actions": {
       "add": "Site ekle",
       "open": "Aç",

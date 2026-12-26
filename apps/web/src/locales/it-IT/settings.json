@@ -7710,6 +7710,11 @@
     "title": "Siti",
     "count": "{{filtered}} di {{total}} siti",
     "searchPlaceholder": "Cerca siti",
+    "removedDevices_one": "{{count}} rimosso",
+    "removedDevices_other": "{{count}} rimossi",
+    "viewRemovedDevicesAt": "mostra i dispositivi rimossi di {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} dispositivo rimosso appartiene ancora a questo sito. Eliminalo prima definitivamente.",
+    "deleteBlockedByRemoved_other": "{{count}} dispositivi rimossi appartengono ancora a questo sito. Eliminali prima definitivamente.",
     "actions": {
       "add": "Aggiungi sito",
       "open": "Apri",

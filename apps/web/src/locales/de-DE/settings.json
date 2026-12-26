@@ -7657,6 +7657,11 @@
     "title": "Standorte",
     "count": "{{filtered}} von {{total}} Standorte",
     "searchPlaceholder": "Standorte suchen",
+    "removedDevices_one": "{{count}} entferntes",
+    "removedDevices_other": "{{count}} entfernte",
+    "viewRemovedDevicesAt": "entfernte Geräte an {{name}} anzeigen",
+    "deleteBlockedByRemoved_one": "{{count}} entferntes Gerät gehört noch zu diesem Standort. Löschen Sie es zuerst endgültig.",
+    "deleteBlockedByRemoved_other": "{{count}} entfernte Geräte gehören noch zu diesem Standort. Löschen Sie sie zuerst endgültig.",
     "actions": {
       "add": "Standort hinzufügen",
       "open": "Öffnen",

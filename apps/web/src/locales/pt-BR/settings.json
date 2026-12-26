@@ -7720,6 +7720,11 @@
     "title": "Sites",
     "count": "{{filtered}} de sites {{total}}",
     "searchPlaceholder": "Pesquisar sites",
+    "removedDevices_one": "{{count}} removido",
+    "removedDevices_other": "{{count}} removidos",
+    "viewRemovedDevicesAt": "ver os dispositivos removidos em {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} dispositivo removido ainda pertence a este site. Exclua-o permanentemente primeiro.",
+    "deleteBlockedByRemoved_other": "{{count}} dispositivos removidos ainda pertencem a este site. Exclua-os permanentemente primeiro.",
     "actions": {
       "add": "Adicionar site",
       "open": "Abrir",

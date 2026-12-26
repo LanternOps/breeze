@@ -7715,6 +7715,11 @@
     "title": "Sites",
     "count": "{{filtered}} of {{total}} sites",
     "searchPlaceholder": "Search sites",
+    "removedDevices_one": "{{count}} removed",
+    "removedDevices_other": "{{count}} removed",
+    "viewRemovedDevicesAt": "view removed devices at {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} removed device still belongs to this site. Delete it permanently first.",
+    "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
       "open": "Open",

@@ -7657,6 +7657,11 @@
     "title": "Sites",
     "count": "{{filtered}} de {{total}} sites",
     "searchPlaceholder": "Rechercher des sites",
+    "removedDevices_one": "{{count}} retiré",
+    "removedDevices_other": "{{count}} retirés",
+    "viewRemovedDevicesAt": "voir les appareils retirés de {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} appareil retiré appartient encore à ce site. Supprimez-le d'abord définitivement.",
+    "deleteBlockedByRemoved_other": "{{count}} appareils retirés appartiennent encore à ce site. Supprimez-les d'abord définitivement.",
     "actions": {
       "add": "Ajouter le site",
       "open": "Ouvrir",
