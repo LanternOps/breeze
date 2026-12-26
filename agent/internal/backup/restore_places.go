@@ -36,6 +36,8 @@ type restorePlaces struct {
 
 	lastFolder string
 	merged     linkcontent.Examples // folders that went into another one
+	clashed    int                  // entries refused because another one holds their place
+	compared   int                  // names read to tell folders apart
 }
 
 // placeRecord is an entry this restore put in the target.
@@ -43,6 +45,7 @@ type placeRecord struct {
 	kind    securefs.ItemKind
 	content string // equal for entries that are no loss to each other, "" if unknown
 	path    string // as recorded in the snapshot
+	fresh   bool   // nothing stood there before
 }
 
 // placeUse is what a record says about an item: the entry there, or, for a
@@ -53,12 +56,24 @@ const (
 	placeEntry    placeUse = 'e'
 	placeMetadata placeUse = 'm'
 	placeSeen     placeUse = 's' // folder paths already looked at
+	placeListed   placeUse = 'l' // folders whose names are in the index
+	placeName     placeUse = 'f' // a name in such a folder
+	placePair     placeUse = 'p' // two folder names already compared
 )
+
+// maxComparedNames bounds the reading for a note about folders.
+const maxComparedNames = 1 << 22
 
 // placeTakenError says that the place of an entry holds another one.
 type placeTakenError struct{ by placeRecord }
 
 func (e *placeTakenError) Error() string { return "the place is taken by " + e.by.path }
+
+// Seams for tests.
+var (
+	openRestorePlaces = newRestorePlaces
+	listTargetNames   = securefs.ListNames
+)
 
 func newRestorePlaces(scratch, base string) (*restorePlaces, error) {
 	// Mostly written: a new file or folder needs no look at older records.
@@ -103,7 +118,11 @@ func (p *restorePlaces) put(use placeUse, relative string, id securefs.FileID, r
 	if p == nil || p.err != nil {
 		return
 	}
-	value := append([]byte{byte(r.kind)}, binary.AppendUvarint(nil, uint64(len(r.content)))...)
+	kind := byte(r.kind)
+	if r.fresh {
+		kind |= placeFresh
+	}
+	value := append([]byte{kind}, binary.AppendUvarint(nil, uint64(len(r.content)))...)
 	value = append(append(value, r.content...), r.path...)
 	at := p.index.end + 1
 	err := p.index.put(nameKey(use, foldObjectKey(relative)), string(value))
@@ -112,6 +131,8 @@ func (p *restorePlaces) put(use placeUse, relative string, id securefs.FileID, r
 	}
 	_ = p.fail(err)
 }
+
+const placeFresh = 0x80 // beside the kind
 
 func parsePlaceRecord(value string) (placeRecord, error) {
 	if value == "" {
@@ -123,7 +144,7 @@ func parsePlaceRecord(value string) (placeRecord, error) {
 		return placeRecord{}, errors.New("incomplete record of a restored item")
 	}
 	data = data[n:]
-	return placeRecord{kind: securefs.ItemKind(value[0]), content: string(data[:size]), path: string(data[size:])}, nil
+	return placeRecord{kind: securefs.ItemKind(value[0] &^ placeFresh), fresh: value[0]&placeFresh != 0, content: string(data[:size]), path: string(data[size:])}, nil
 }
 
 // other returns the entry with another source path that holds the item now
@@ -135,7 +156,9 @@ func (p *restorePlaces) other(use placeUse, recorded, relative string, now secur
 	if p.err != nil {
 		return nil, p.err
 	}
+	var written int64
 	candidate := func(at int64, value string, err error) (*placeRecord, error) {
+		written = at
 		if err != nil || at == 0 {
 			return nil, p.fail(err)
 		}
@@ -163,7 +186,7 @@ func (p *restorePlaces) other(use placeUse, recorded, relative string, now secur
 	byName := func() (*placeRecord, error) {
 		return candidate(p.index.find(nameKey(use, foldObjectKey(relative))))
 	}
-	for _, look := range []func() (*placeRecord, error){byID, byName} {
+	for i, look := range []func() (*placeRecord, error){byID, byName} {
 		r, err := look()
 		if err != nil {
 			return nil, err
@@ -178,11 +201,127 @@ func (p *restorePlaces) other(use placeUse, recorded, relative string, now secur
 		if volume, own, _ := linkPlace(recorded); theirVolume == volume && theirs == own {
 			return nil, nil // the same source
 		}
-		if there, err := securefs.Inspect(p.base, theirs); err == nil && there.Same(now) {
+		there, err := securefs.Inspect(p.base, theirs)
+		if err != nil {
+			continue
+		}
+		if there.Same(now) {
+			return r, nil
+		}
+		if i == 0 || there.Kind != now.Kind {
+			continue
+		}
+		// Shares and FUSE mounts can give one item another identity for each
+		// spelling.
+		if two, err := p.twoPlaces(relative, theirs, now.Kind, r.fresh, written); err != nil {
+			return nil, err
+		} else if !two {
 			return r, nil
 		}
 	}
 	return nil, nil
+}
+
+// twoPlaces reports whether own and theirs, which differ in spelling only, are
+// two items. They are if a folder lists both names where they part. Each
+// folder is listed once in a run, so many such pairs stay cheap. written is
+// when the record of theirs was made, fresh whether its place was empty.
+func (p *restorePlaces) twoPlaces(own, theirs string, kind securefs.ItemKind, fresh bool, written int64) (bool, error) {
+	a, b := strings.Split(own, string(filepath.Separator)), strings.Split(theirs, string(filepath.Separator))
+	if len(a) != len(b) {
+		return true, nil
+	}
+	for i := range a {
+		if a[i] == b[i] {
+			continue
+		}
+		folder := filepath.Join(append([]string{"."}, a[:i]...)...)
+		listed, err := p.list(folder)
+		var hasOwn, hasTheirs bool
+		if err == nil {
+			hasOwn, err = p.listedName(folder, a[i])
+		}
+		if err == nil {
+			hasTheirs, err = p.listedName(folder, b[i])
+		}
+		file := i == len(a)-1 && kind != securefs.ItemDir
+		switch {
+		case err == nil && hasOwn && hasTheirs:
+			return true, nil
+		case err != nil:
+		case file:
+			// This run did not write own. So if it is not in the list, it is
+			// the item of theirs under another name. If only theirs is
+			// missing, that name is new since, or another spelling of own.
+			if hasOwn && fresh && written > listed {
+				return true, nil
+			}
+			continue
+		default: // folders can be new under both names
+			var two bool
+			if two, err = p.twoFolders(folder, a[i], b[i], i == len(a)-1); two {
+				return true, nil
+			}
+		}
+		if err != nil {
+			if kind == securefs.ItemDir && p.err == nil {
+				return true, nil // only a note is at stake
+			}
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// list puts the names in a folder in the index, once, and returns when.
+func (p *restorePlaces) list(folder string) (int64, error) {
+	key := nameKey(placeListed, folder)
+	if at, _, err := p.index.find(key); err != nil || at != 0 {
+		return at, p.fail(err)
+	}
+	if err := p.names(folder, func(name string) error {
+		return p.fail(p.index.put(nameKey(placeName, folder+"\x00"+name), ""))
+	}); err != nil {
+		return 0, err
+	}
+	at := p.index.end + 1
+	return at, p.fail(p.index.put(key, ""))
+}
+
+func (p *restorePlaces) names(folder string, visit func(string) error) error {
+	if err := listTargetNames(p.base, folder, visit); err != nil && p.err == nil {
+		return fmt.Errorf("list the names in the target folder: %w", err)
+	}
+	return p.err
+}
+
+func (p *restorePlaces) listedName(folder, name string) (bool, error) {
+	at, _, err := p.index.find(nameKey(placeName, folder+"\x00"+name))
+	return at != 0, p.fail(err)
+}
+
+// twoFolders reads the folder as it is now. forNote ends the comparing when it
+// has cost too much.
+func (p *restorePlaces) twoFolders(folder, a, b string, forNote bool) (bool, error) {
+	key := nameKey(placePair, folder+"\x00"+a+"\x00"+b)
+	at, value, err := p.index.find(key)
+	if err != nil || at != 0 {
+		return value == "2", p.fail(err)
+	}
+	if forNote && p.compared > maxComparedNames {
+		return true, nil
+	}
+	seen := 0
+	if err := p.names(folder, func(name string) error {
+		p.compared++
+		if name == a || name == b {
+			seen++
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	return seen == 2, p.fail(p.index.put(key, fmt.Sprint(seen)))
 }
 
 // check is a securefs.Placement's Check for an entry: it refuses a place that
@@ -324,6 +463,7 @@ func (p *restorePlaces) explain(recorded, relative string, kind securefs.ItemKin
 		return ""
 	}
 	if taken, ok := errors.AsType[*placeTakenError](failure); ok {
+		p.clashed++
 		return placeTakenWarning(recorded, recorded, taken.by.path)
 	}
 	for place := recorded; relative != "."; place, relative = filepath.Dir(place), filepath.Dir(relative) {
@@ -335,6 +475,7 @@ func (p *restorePlaces) explain(recorded, relative string, kind securefs.ItemKin
 			return "" // a folder in the place of a folder is in nobody's way
 		}
 		if r, err := p.other(placeEntry, place, relative, now); err == nil && r != nil {
+			p.clashed++
 			return placeTakenWarning(recorded, place, r.path)
 		}
 		return ""
@@ -347,16 +488,17 @@ func (p *restorePlaces) explain(recorded, relative string, kind securefs.ItemKin
 func placeTakenWarning(entry, place, kept string) string {
 	volume, relative, _ := linkPlace(place)
 	keptVolume, keptRelative, _ := linkPlace(kept)
-	why := "the target folder takes the two names for one"
+	why, or := "the target folder takes the two names for one", ""
 	switch {
 	case relative == keptRelative && volume != keptVolume:
 		why = "files from all drives go into the same target folder"
 	case relative != keptRelative && strings.EqualFold(relative, keptRelative):
 		why = "the target folder does not tell upper and lower case apart"
+		or = ", or restore everything to a folder that does"
 	}
 	where := "its place"
 	if place != entry {
 		where = "the place of its folder " + place
 	}
-	return fmt.Sprintf("could not restore %s: %s is already in %s, and %s. Breeze kept what it restored first. To get %s too, restore it on its own to another folder", entry, kept, where, why, entry)
+	return fmt.Sprintf("could not restore %s: %s is already in %s, and %s. Breeze kept what it restored first. To get %s too, restore it on its own to another folder%s", entry, kept, where, why, entry, or)
 }

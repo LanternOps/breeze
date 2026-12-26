@@ -2,8 +2,11 @@ package securefs
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -125,5 +128,74 @@ func TestPlacement(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// Only "nothing there" lets an install go on without a look.
+func TestPlacementLookFails(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{{fs.ErrNotExist, true}, {fs.ErrPermission, false}, {errors.New("read failure"), false}} {
+		at := &Placement{Check: func(Item) error { t.Error("checked"); return nil }}
+		if err := at.check(func() (Item, error) { return Item{}, tc.err }); (err == nil) != tc.want || at.Found {
+			t.Errorf("%v: err = %v, found = %v", tc.err, err, at.Found)
+		}
+	}
+}
+
+// A link that was right already is not the install's own.
+func TestPlacementOfALinkLeftInPlace(t *testing.T) {
+	base := t.TempDir()
+	for i, own := range []bool{true, false} {
+		var at Placement
+		if _, err := InstallSymlinkAt(base, "link", "target", nil, &at); err != nil {
+			t.Fatal(err)
+		}
+		if at.Item.ID.Known() != own {
+			t.Errorf("run %d: item = %+v", i, at.Item)
+		}
+	}
+}
+
+func TestListNames(t *testing.T) {
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{}
+	for i := range 1500 { // more than one page
+		name := fmt.Sprintf("Name%04d", i)
+		want = append(want, name)
+		if err := os.WriteFile(filepath.Join(base, "sub", name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	list := func(relative string) error {
+		got = nil
+		return ListNames(base, relative, func(name string) error { got = append(got, name); return nil })
+	}
+	if err := list("sub"); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("%d names, want %d", len(got), len(want))
+	}
+	if err := list("."); err != nil || !slices.Equal(got, []string{"sub"}) {
+		t.Fatalf("base = %q %v", got, err)
+	}
+	if err := os.Symlink("sub", filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, relative := range []string{"missing", "link", "../x", "sub/Name0000"} {
+		if err := list(relative); err == nil {
+			t.Errorf("%s: no error", relative)
+		}
+	}
+	stop := errors.New("stop")
+	if err := ListNames(base, "sub", func(string) error { return stop }); !errors.Is(err, stop) {
+		t.Fatalf("err = %v", err)
 	}
 }

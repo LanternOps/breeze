@@ -350,7 +350,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 			id = there.ID
 		}
 		if resumedFileIntact(ctx, c.targetBase, s.relativeTarget, file, c.integrity) {
-			c.placed(s, id)
+			c.placed(s, id, false)
 			c.result.FilesRestored++
 			c.result.BytesRestored += file.Size
 			if c.progressFn != nil {
@@ -405,7 +405,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 		c.notInstalled(current, s, err)
 		return
 	}
-	c.placed(s, at.Item.ID)
+	c.placed(s, at.Item.ID, !at.Found)
 	for _, warning := range installWarnings {
 		c.result.Warnings = append(c.result.Warnings, fmt.Sprintf("restored %s with reduced fidelity: %v", s.displayPath, warning))
 	}
@@ -425,8 +425,10 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 }
 
 // placed records the file at its place in the target.
-func (c *contentRestorer) placed(s *contentSlot, id securefs.FileID) {
-	c.places.put(placeEntry, s.relativeTarget, id, fileRecord(s.displayPath, s.file))
+func (c *contentRestorer) placed(s *contentSlot, id securefs.FileID, fresh bool) {
+	record := fileRecord(s.displayPath, s.file)
+	record.fresh = fresh
+	c.places.put(placeEntry, s.relativeTarget, id, record)
 	c.places.folders(filepath.Dir(s.displayPath), filepath.Dir(s.relativeTarget))
 }
 

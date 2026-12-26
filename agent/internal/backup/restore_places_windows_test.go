@@ -29,15 +29,15 @@ func makeCaseSensitiveDir(t *testing.T) string {
 func TestRestorePlaces_ShortNameOnWindows(t *testing.T) {
 	target := t.TempDir()
 	const long, short = `C:\s\long file name.txt`, `C:\s\LONGFI~1.TXT`
-	folds := foldsNames(t, target, filepath.Base(long), filepath.Base(short))
+	if !foldsNames(t, target, filepath.Base(long), filepath.Base(short)) {
+		if os.Getenv("CI") != "" {
+			t.Fatal("the volume makes no short names: switch them on with fsutil 8dot3name")
+		}
+		t.Skip("the volume makes no short names")
+	}
 	provider := writePlaceSnapshot(t, []placeSource{{path: long, content: "long"}, {path: short, content: "short"}})
 	res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
 	wantPlaceContent(t, target, long, "long")
-	if !folds {
-		wantPlaceResult(t, res, "completed", 2)
-		wantPlaceContent(t, target, short, "short")
-		return
-	}
 	wantPlaceResult(t, res, "partial", 1, short)
 	if n := len(res.Warnings); n == 0 || !strings.Contains(res.Warnings[n-1], "the target folder takes the two names for one") {
 		t.Fatalf("warnings = %q", res.Warnings)

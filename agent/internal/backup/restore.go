@@ -144,9 +144,13 @@ type RestoreResult struct {
 	// its storage session ended (Code storage_session_lost): neither
 	// restored nor failed. The resume state is kept, so running the same
 	// restore again picks them up.
-	FilesNotAttempted int      `json:"filesNotAttempted,omitempty"`
-	Warnings          []string `json:"warnings,omitempty"`
-	StagingDir        string   `json:"stagingDir,omitempty"`
+	FilesNotAttempted int `json:"filesNotAttempted,omitempty"`
+	// FilesClashed counts the failed entries whose place in the target holds
+	// another entry of the snapshot (restore_places.go). Restoring again to
+	// the same target cannot help them.
+	FilesClashed int      `json:"filesClashed,omitempty"`
+	Warnings     []string `json:"warnings,omitempty"`
+	StagingDir   string   `json:"stagingDir,omitempty"`
 	// RestoredTo is the absolute folder the files were written under, each
 	// keeping its full original path beneath it (#12736): the TargetPath as
 	// given (the volume root for an in-place restore), or, with no
@@ -563,11 +567,14 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		plans[entry.SDIndex] = plan
 		return plan
 	}
-	places, err := newRestorePlaces(scratch, targetBase)
+	places, err := openRestorePlaces(scratch, targetBase)
 	if err != nil {
 		return result, err
 	}
-	defer places.close()
+	defer func() {
+		result.FilesClashed = places.clashed
+		places.close()
+	}()
 	var blocked *restoreIndex
 	if secDescs.active() {
 		if err := dirs.replay(func(batch []SnapshotFile) error {
@@ -671,8 +678,19 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		}
 	}
 	linkLeftOut := func(recorded string) (bool, error) {
+		sameName := false
+		if replacedLinks != nil && cfg.EveryLinkRequired {
+			volume, relative, _ := linkPlace(recorded)
+			var err error
+			if sameName, _, err = replacedLinks.Lookup(volume, relative); err != nil {
+				return false, err
+			}
+		}
 		left, err := replacedLinks.leftOut(recorded)
 		if left && cfg.EveryLinkRequired {
+			if !sameName {
+				places.clashed++ // content of another spelling
+			}
 			result.FilesFailed++
 			result.FailedFiles = append(result.FailedFiles, recorded)
 			result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate the link %s: the backup also holds content at or below its path, and that content is there now", recorded))
@@ -835,6 +853,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 					if taken, ok := errors.AsType[*placeTakenError](entryErr); ok && taken.by.sameContent(record) {
 						entryErr = nil // the link that is there is the same
 					} else if entryErr == nil {
+						record.fresh = !at.Found
 						places.put(placeEntry, relativeEntry, at.Item.ID, record)
 					}
 					if entryErr == nil {
@@ -1051,8 +1070,9 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Status = "partial"
 	}
 
-	// 7. Clean up staging on success
-	if result.Status == "completed" {
+	// 7. Clean up staging on success, or if only names that clash are left:
+	// another run would skip the restored files and fail the others again.
+	if result.Status == "completed" || places.clashed > 0 && result.FilesFailed == places.clashed {
 		// Nothing left to resume. Release the journal handle first: an open
 		// handle would block removing the staging dir on Windows.
 		resume.discard()

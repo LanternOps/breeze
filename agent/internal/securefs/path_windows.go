@@ -1032,7 +1032,6 @@ func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placeme
 	switch existing, err := inspectRelative(parentHandle, name); {
 	case err == nil && existing.kind == entryReparse && existing.tag == windows.IO_REPARSE_TAG_SYMLINK:
 		if existing.linkTarget == linkTarget {
-			at.placed(itemAt(parentHandle, name))
 			return nil, nil
 		}
 		if err := deleteRelativeAny(parentHandle, name); err != nil {

@@ -4,6 +4,7 @@ package securefs
 
 import (
 	"encoding/binary"
+	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -56,4 +57,17 @@ func itemOf(stat *unix.Stat_t) Item {
 		item.Kind = ItemLink
 	}
 	return item
+}
+
+func openFolder(base, relative string) (*os.File, error) {
+	baseFD, err := openAbsoluteDir(base, false, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unix.Close(baseFD) }()
+	fd, err := openRelativeDir(baseFD, relative, false, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), relative), nil
 }

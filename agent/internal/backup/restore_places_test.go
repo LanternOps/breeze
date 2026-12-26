@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ type placeSource struct {
 	path, content, link string
 	mode                os.FileMode
 	lost                bool // the file is in the manifest, its object is not stored
+	volatile            bool
 }
 
 // writePlaceSnapshot stores a snapshot with checksums. Entry i keeps its
@@ -45,7 +47,7 @@ func writePlaceSnapshot(t *testing.T, entries []placeSource, junctions ...Snapsh
 	}
 	snap := Snapshot{ID: placeSnapshotID, Timestamp: time.Now().UTC(), FormatVersion: manifestFormatFidelity, Junctions: junctions}
 	for i, e := range entries {
-		f := SnapshotFile{SourcePath: e.path, ModTime: time.Now().UTC(), LinkTarget: e.link}
+		f := SnapshotFile{SourcePath: e.path, ModTime: time.Now().UTC(), LinkTarget: e.link, Volatile: e.volatile}
 		switch {
 		case e.link != "":
 			f.Kind = KindSymlink
@@ -181,7 +183,7 @@ func wantClash(t *testing.T, res *RestoreResult, first, second string) {
 			found = append(found, w)
 		}
 	}
-	reason := "the target folder does not tell upper and lower case apart"
+	reason := "the target folder does not tell upper and lower case apart. Breeze kept what it restored first. To get " + second + " too, restore it on its own to another folder, or restore everything to a folder that does"
 	if first[:1] != second[:1] {
 		reason = "files from all drives go into the same target folder"
 	}
@@ -204,6 +206,9 @@ func TestRestorePlaces_SecondFileFails(t *testing.T) {
 		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
 		wantPlaceResult(t, res, "partial", 2, second(a))
 		wantClash(t, res, a, second(a))
+		if res.FilesClashed != 1 {
+			t.Errorf("files clashed = %d", res.FilesClashed)
+		}
 		wantPlaceContent(t, target, a, "first")
 		if res.BytesRestored != int64(len("first")+len("other")) {
 			t.Errorf("bytes restored = %d", res.BytesRestored)
@@ -283,7 +288,9 @@ func TestRestorePlaces_FoldersBecomeOne(t *testing.T) {
 			}
 		}
 		// /s, /s/data and /s/data/sub.
-		if len(notes) != 1 || !strings.HasPrefix(notes[0], "3 folder(s) ") || !strings.Contains(notes[0], b+" (with C:/s/data/sub)") {
+		// The server and the console know the note by this beginning
+		// (isAdvisoryRestoreWarning).
+		if len(notes) != 1 || !strings.HasPrefix(notes[0], "3 folder(s) have the same place in the target folder as another folder of the backup") || !strings.Contains(notes[0], b+" (with C:/s/data/sub)") {
 			t.Fatalf("notes = %q", notes)
 		}
 		for name, content := range map[string]string{"/a": "a", "/b": "b", "/c": "c"} {
@@ -408,14 +415,15 @@ func TestRestorePlaces_Resume(t *testing.T) {
 		if err != nil || res.FilesRestored != 1 {
 			t.Fatalf("first run = %+v %v", res, err)
 		}
-		for range 2 {
+		// The second run has nothing left to do for the third to go on with.
+		for _, want := range []int{1, 0} {
 			skipped := 0
 			res, err = RestoreFromSnapshot(provider, cfg, func(_ string, _, _ int64, message string) {
 				if message == "skipped (resumed): "+a {
 					skipped++
 				}
 			})
-			if err != nil || skipped != 1 {
+			if err != nil || skipped != want {
 				t.Fatalf("resumed run = %+v %v, skipped %d", res, err, skipped)
 			}
 			wantPlaceResult(t, res, "partial", 2, second(a))
@@ -707,17 +715,18 @@ func TestRestorePlaces_ByIdentity(t *testing.T) {
 	}
 	defer places.close()
 	createTempFile(t, target, "long file name", "x")
-	if err := os.Link(filepath.Join(target, "long file name"), filepath.Join(target, "LONGFI~1")); err != nil {
+	// Not LONGFI~1: Windows may have given the file that name already.
+	if err := os.Link(filepath.Join(target, "long file name"), filepath.Join(target, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	there, err := securefs.Inspect(target, "LONGFI~1")
+	there, err := securefs.Inspect(target, "alias")
 	if err != nil {
 		t.Fatal(err)
 	}
 	places.put(placeEntry, "long file name", there.ID, placeRecord{kind: securefs.ItemFile, path: "/long file name"})
-	err = places.check(placeEntry, "/LONGFI~1", "LONGFI~1")(there)
-	if want := "could not restore /LONGFI~1: /long file name is already in its place, and the target folder takes the two names for one."; !strings.HasPrefix(places.explain("/LONGFI~1", "LONGFI~1", securefs.ItemFile, err), want) {
-		t.Fatalf("err = %v, warning = %q", err, places.explain("/LONGFI~1", "LONGFI~1", securefs.ItemFile, err))
+	err = places.check(placeEntry, "/alias", "alias")(there)
+	if want := "could not restore /alias: /long file name is already in its place, and the target folder takes the two names for one."; !strings.HasPrefix(places.explain("/alias", "alias", securefs.ItemFile, err), want) {
+		t.Fatalf("err = %v, warning = %q", err, places.explain("/alias", "alias", securefs.ItemFile, err))
 	}
 }
 
@@ -759,5 +768,273 @@ func TestRestorePlaces_FolderFailureIsNoClash(t *testing.T) {
 	}
 	if w := places.explain("D:/data", "data", securefs.ItemLink, os.ErrPermission); w == "" {
 		t.Fatal("no warning for a link in the place of a folder")
+	}
+}
+
+// A restore whose only failures are names that clash is over. The next one
+// starts afresh and repairs a file that was changed since.
+func TestRestorePlaces_NextRestoreStartsAfresh(t *testing.T) {
+	samePlaceNames(t, func(t *testing.T, target string, second func(string) string) {
+		a := "C:/s/same.bin"
+		provider := writePlaceSnapshot(t, []placeSource{{path: a, content: "first"}, {path: "C:/s/data.db", content: "good"}, {path: second(a), content: "second"}})
+		cfg := RestoreConfig{TargetPath: target, WorkRoot: t.TempDir()}
+		for range 2 {
+			res := restorePlaceSnapshot(t, provider, cfg)
+			wantPlaceResult(t, res, "partial", 2, second(a))
+			wantPlaceContent(t, target, "C:/s/data.db", "good")
+			if res.StagingDir != "" {
+				t.Errorf("staging folder left: %s", res.StagingDir)
+			}
+			if err := os.WriteFile(resolveTargetPath(target, "C:/s/data.db"), []byte("bad!"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+// With another failure there is something left to try again.
+func TestRestorePlaces_OtherFailuresKeepTheProgress(t *testing.T) {
+	samePlaceNames(t, func(t *testing.T, target string, second func(string) string) {
+		a := "C:/s/same.bin"
+		provider := writePlaceSnapshot(t, []placeSource{{path: a, content: "first"}, {path: "C:/s/lost", content: "x", lost: true}, {path: second(a), content: "second"}})
+		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
+		wantPlaceResult(t, res, "partial", 1, "C:/s/lost", second(a))
+		if res.FilesClashed != 1 || res.StagingDir == "" {
+			t.Fatalf("clashed %d, staging folder %q", res.FilesClashed, res.StagingDir)
+		}
+	})
+}
+
+// The hash of a file that changed while it was backed up may not be that of
+// the stored bytes.
+func TestRestorePlaces_HashOfAVolatileFileProvesNothing(t *testing.T) {
+	samePlaceNames(t, func(t *testing.T, target string, second func(string) string) {
+		a := "C:/s/app.log"
+		provider := writePlaceSnapshot(t, []placeSource{{path: a, content: "line"}, {path: second(a), content: "line", volatile: true}})
+		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
+		wantPlaceResult(t, res, "partial", 1, second(a))
+		wantClash(t, res, a, second(a))
+	})
+}
+
+func TestRestorePlaces_IndexFailureEndsTheWholeRestore(t *testing.T) {
+	target := t.TempDir()
+	createTempFile(t, target, "b", "old")
+	openRestorePlaces = func(scratch, base string) (*restorePlaces, error) {
+		p, err := newRestorePlaces(scratch, base)
+		if err == nil {
+			err = p.index.f.Close()
+		}
+		return p, err
+	}
+	t.Cleanup(func() { openRestorePlaces = newRestorePlaces })
+	provider := writePlaceSnapshot(t, []placeSource{{path: "/a", content: "a"}, {path: "/b", content: "new"}})
+	res, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: placeSnapshotID, TargetPath: target, WorkRoot: t.TempDir()}, nil)
+	if err == nil || !strings.Contains(err.Error(), "could not keep the list of restored files") || res.Status == "completed" {
+		t.Fatalf("restore = %+v %v", res, err)
+	}
+	wantPlaceContent(t, target, "/b", "old")
+}
+
+// Two links in the target can be one item. One that was right already is
+// left alone, and the other one is no clash.
+func TestRestorePlaces_HardLinkedLinksInTheTarget(t *testing.T) {
+	target := t.TempDir()
+	if err := os.Symlink("one", filepath.Join(target, "l1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(target, "l1"), filepath.Join(target, "l2")); err != nil {
+		if runtime.GOOS == "darwin" {
+			t.Skip("os.Link follows the link here")
+		}
+		t.Fatal(err)
+	}
+	provider := writePlaceSnapshot(t, []placeSource{{path: "/l1", link: "one"}, {path: "/l2", link: "two"}})
+	wantPlaceResult(t, restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target}), "completed", 2)
+	for name, want := range map[string]string{"l1": "one", "l2": "two"} {
+		if got, err := os.Readlink(filepath.Join(target, name)); err != nil || got != want {
+			t.Errorf("%s = %q %v", name, got, err)
+		}
+	}
+}
+
+// A rebuild needs every link. One whose place holds content of another
+// spelling clashes like any other entry.
+func TestRestorePlaces_RequiredLinkClashes(t *testing.T) {
+	withWindowsVolumeName(t)
+	for spelling, clashed := range map[string]int{"C:/s/ITEM": 1, "C:/s/item": 0} {
+		target := foldingDir(t)
+		provider := writePlaceSnapshot(t, []placeSource{{path: spelling, link: "elsewhere"}, {path: "C:/s/item", content: "file"}})
+		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target, EveryLinkRequired: true})
+		wantPlaceResult(t, res, "partial", 1, spelling)
+		if res.FilesClashed != clashed {
+			t.Errorf("%s: clashed %d, want %d", spelling, res.FilesClashed, clashed)
+		}
+	}
+}
+
+// spelledItem is what a share shows for name: the item, with an identity that
+// belongs to the spelling.
+func spelledItem(t *testing.T, target, name string) securefs.Item {
+	t.Helper()
+	item, err := securefs.Inspect(target, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.ID.Index[15] ^= 0xff
+	return item
+}
+
+// Some shares give one item another identity for each spelling. Then the
+// names in the folder decide.
+func TestRestorePlaces_IdentityOfASpelling(t *testing.T) {
+	file := func(p string) placeRecord { return placeRecord{kind: securefs.ItemFile, path: p, fresh: true} }
+	open := func(t *testing.T, target string) *restorePlaces {
+		places, err := newRestorePlaces(t.TempDir(), target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(places.close)
+		return places
+	}
+	taken := func(t *testing.T, places *restorePlaces, target, own, item string) bool {
+		t.Helper()
+		r, err := places.other(placeEntry, "/"+own, filepath.FromSlash(own), spelledItem(t, target, item))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r != nil
+	}
+	t.Run("one item", func(t *testing.T) {
+		target := t.TempDir()
+		places := open(t, target)
+		createTempFile(t, target, "Same", "x")
+		places.put(placeEntry, "Same", securefs.FileID{}, file("/Same"))
+		if !taken(t, places, target, "same", "Same") {
+			t.Fatal("not taken for one place")
+		}
+		// The list is older than the next file, which is one item too.
+		createTempFile(t, target, "Later", "x")
+		places.put(placeEntry, "Later", securefs.FileID{}, file("/Later"))
+		if !taken(t, places, target, "later", "Later") {
+			t.Fatal("not taken for one place in a list from before")
+		}
+		// An item of another spelling was replaced, and the folder may still
+		// list that one.
+		createTempFile(t, target, "Old", "x")
+		places = open(t, target)
+		if _, err := places.list("."); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(target, "Old"), filepath.Join(target, "OLD")); err != nil {
+			t.Fatal(err)
+		}
+		replaced := file("/OLD")
+		replaced.fresh = false
+		places.put(placeEntry, "OLD", securefs.FileID{}, replaced)
+		if !taken(t, places, target, "Old", "OLD") {
+			t.Fatal("not taken for one place after it was replaced")
+		}
+	})
+	t.Run("one folder", func(t *testing.T) {
+		target := t.TempDir()
+		places := open(t, target)
+		if err := os.MkdirAll(filepath.Join(target, "x", "Data"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		createTempFile(t, filepath.Join(target, "x", "Data"), "f", "x")
+		places.put(placeEntry, filepath.FromSlash("x/Data/f"), securefs.FileID{}, file("/x/Data/f"))
+		if !taken(t, places, target, "x/data/f", "x/Data/f") {
+			t.Fatal("not taken for one place")
+		}
+	})
+	t.Run("two items", func(t *testing.T) {
+		target := caseSensitiveDir(t)
+		places := open(t, target)
+		createTempFile(t, target, "same", "x")
+		createTempFile(t, target, "Same", "x")
+		places.put(placeEntry, "Same", securefs.FileID{}, file("/Same"))
+		if taken(t, places, target, "same", "same") {
+			t.Fatal("taken for one place")
+		}
+		// Written after the folder was listed.
+		createTempFile(t, target, "later", "x")
+		places = open(t, target)
+		if _, err := places.list("."); err != nil {
+			t.Fatal(err)
+		}
+		createTempFile(t, target, "Later", "x")
+		places.put(placeEntry, "Later", securefs.FileID{}, file("/Later"))
+		if taken(t, places, target, "later", "later") {
+			t.Fatal("taken for one place with a new name")
+		}
+		for _, dir := range []string{"Data", "data"} {
+			if err := os.Mkdir(filepath.Join(target, dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			createTempFile(t, filepath.Join(target, dir), "f", "x")
+		}
+		places.put(placeEntry, filepath.FromSlash("Data/f"), securefs.FileID{}, file("/Data/f"))
+		if taken(t, places, target, "data/f", "data/f") {
+			t.Fatal("folders taken for one place")
+		}
+	})
+	t.Run("a list with other spellings", func(t *testing.T) { // older FAT and some servers
+		target := t.TempDir()
+		places := open(t, target)
+		listTargetNames = func(_, _ string, visit func(string) error) error { return visit("SAME") }
+		t.Cleanup(func() { listTargetNames = securefs.ListNames })
+		createTempFile(t, target, "Same", "x")
+		places.put(placeEntry, "Same", securefs.FileID{}, file("/Same"))
+		if !taken(t, places, target, "SAME", "Same") {
+			t.Fatal("not taken for one place")
+		}
+	})
+	t.Run("no list", func(t *testing.T) {
+		target := t.TempDir()
+		places := open(t, target)
+		listTargetNames = func(string, string, func(string) error) error { return os.ErrPermission }
+		t.Cleanup(func() { listTargetNames = securefs.ListNames })
+		createTempFile(t, target, "Same", "x")
+		places.put(placeEntry, "Same", securefs.FileID{}, file("/Same"))
+		if err := places.check(placeEntry, "/same", "same")(spelledItem(t, target, "Same")); err == nil || !strings.Contains(err.Error(), "list the names in the target folder") {
+			t.Fatalf("err = %v", err)
+		}
+		if places.failure() != nil {
+			t.Fatal("the whole restore ends")
+		}
+	})
+}
+
+// Each folder is listed once, however many names in it differ in case only.
+func TestRestorePlaces_ManyTwinsInOneFolder(t *testing.T) {
+	target := caseSensitiveDir(t)
+	const n = 200
+	var entries []placeSource
+	for i := range n {
+		for _, name := range []string{"F", "f"} {
+			p := fmt.Sprintf("/%s%d", name, i)
+			entries = append(entries, placeSource{path: p, content: p})
+			if name == "f" {
+				createTempFile(t, target, p[1:], "old")
+			}
+		}
+	}
+	lists := 0
+	listTargetNames = func(base, relative string, visit func(string) error) error {
+		lists++
+		return securefs.ListNames(base, relative, visit)
+	}
+	t.Cleanup(func() { listTargetNames = securefs.ListNames })
+	provider := writePlaceSnapshot(t, entries)
+	for range 2 { // half of the names are there, then all
+		lists = 0
+		wantPlaceResult(t, restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target}), "completed", 2*n)
+		if lists > 1 {
+			t.Fatalf("listed %d times", lists)
+		}
+	}
+	for _, e := range entries {
+		wantPlaceContent(t, target, e.path, e.content)
 	}
 }

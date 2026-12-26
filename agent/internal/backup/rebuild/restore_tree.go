@@ -197,12 +197,20 @@ func restoreWorkRoot(stateDir string) string { return filepath.Join(stateDir, "w
 
 // recordRestoreFailures copies a file restore's counts and warnings into the
 // result and, when files failed, records them for validate and in the
-// result; without AllowPartialRestore any failure is the phase's error.
+// result; without AllowPartialRestore any failure is the phase's error,
+// unless all of them are names that clash.
 // Shared by the Linux restoreTree and the Windows winRestoreTree.
 func (r *run) recordRestoreFailures(res *backup.RestoreResult) error {
 	r.result.FilesRestored, r.result.BytesRestored = res.FilesRestored, res.BytesRestored
 	r.appendRestoreWarnings(res.Warnings)
 	if res.FilesFailed == 0 {
+		return nil
+	}
+	if res.FilesFailed == res.FilesClashed {
+		if r.state != nil {
+			r.state.Clashed = res.FailedFiles
+		}
+		r.leaveOutClashed(res.FailedFiles)
 		return nil
 	}
 	// The internal failedFiles map is never truncated — validate.go
@@ -213,6 +221,31 @@ func (r *run) recordRestoreFailures(res *backup.RestoreResult) error {
 		r.failedFiles[f] = true
 	}
 
+	msg := r.reportFailedFiles()
+	if !r.opts.AllowPartialRestore {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// leaveOutClashed goes on without the files that have the same place as
+// another one of the backup. The volume cannot hold them, so stopping would
+// make this machine impossible to rebuild.
+func (r *run) leaveOutClashed(files []string) {
+	if len(files) == 0 {
+		return
+	}
+	r.failedFiles = make(map[string]bool, len(files))
+	for _, f := range files {
+		r.failedFiles[f] = true
+	}
+	r.reportFailedFiles()
+	r.warn("the rebuild goes on without these files: each has the same place on the rebuilt volume as another file of the backup, which is there. Restore them on their own to another folder")
+}
+
+// reportFailedFiles puts the number and the first names of r.failedFiles in
+// the result, and in a warning, which it returns.
+func (r *run) reportFailedFiles() string {
 	const maxFailedFilesSample = 50
 	sample := make([]string, 0, len(r.failedFiles))
 	for f := range r.failedFiles {
@@ -229,10 +262,7 @@ func (r *run) recordRestoreFailures(res *backup.RestoreResult) error {
 
 	msg := fmt.Sprintf("%d file(s) failed to restore (first %d shown): %s", len(sample), len(r.result.FailedFilesSample), strings.Join(r.result.FailedFilesSample, ", "))
 	r.warn("%s", msg)
-	if !r.opts.AllowPartialRestore {
-		return errors.New(msg)
-	}
-	return nil
+	return msg
 }
 
 // restoreSnapshotFiles is backup.RestoreFromSnapshotContext; a var so tests

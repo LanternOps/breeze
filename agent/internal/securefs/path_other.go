@@ -255,7 +255,6 @@ func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placeme
 			return nil, fmt.Errorf("%s exists and is not a symlink", destination)
 		}
 		if current, rerr := os.Readlink(destination); rerr == nil && current == linkTarget {
-			at.placed(itemAt(destination))
 			return nil, nil
 		}
 		if err := os.Remove(destination); err != nil {

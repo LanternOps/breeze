@@ -188,6 +188,11 @@ describe('restore result persistence', () => {
     });
   });
 
+  it('keeps how many failed files had the place of another one', () => {
+    const metadata = buildRestoreResultMetadata('backup_restore', { status: 'failed' }, { status: 'partial', filesFailed: 2, filesClashed: 1 });
+    expect(metadata).toMatchObject({ filesFailed: 2, filesClashed: 1 });
+  });
+
   it('omits the new fields for a result that does not carry them', () => {
     const metadata = buildRestoreResultMetadata('backup_restore', { status: 'completed' }, { status: 'completed' });
     expect(metadata).not.toHaveProperty('securityDescriptorQuarantined');

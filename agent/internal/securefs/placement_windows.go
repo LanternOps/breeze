@@ -5,6 +5,7 @@ package securefs
 import (
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"unsafe"
 
@@ -105,4 +106,15 @@ func isLinkTag(handle windows.Handle) bool {
 		return false
 	}
 	return info.ReparseTag == windows.IO_REPARSE_TAG_SYMLINK || info.ReparseTag == windows.IO_REPARSE_TAG_MOUNT_POINT
+}
+
+func openFolder(base, relative string) (*os.File, error) {
+	chain, err := openVerifiedDir(filepath.Join(base, relative), false, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	folder := os.NewFile(uintptr(chain.leaf()), relative)
+	chain.handles = chain.handles[:len(chain.handles)-1] // folder closes it
+	chain.close()
+	return folder, nil
 }

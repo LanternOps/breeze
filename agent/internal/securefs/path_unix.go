@@ -497,7 +497,6 @@ func installSymlink(base, relative, linkTarget string, owner *Owner, at *Placeme
 		}
 		buf := make([]byte, unix.PathMax)
 		if n, rerr := unix.Readlinkat(parentFD, name, buf); rerr == nil && n > 0 && string(buf[:n]) == linkTarget {
-			at.placed(itemAt(parentFD, name))
 			return nil, applyOwnerAt(parentFD, name, owner)
 		}
 		if err := unix.Unlinkat(parentFD, name, 0); err != nil {

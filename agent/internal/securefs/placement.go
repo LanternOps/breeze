@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 )
@@ -58,8 +59,11 @@ type Placement struct {
 	// changed. InstallDir also calls it for a folder it has just created. An
 	// error ends the install and comes back wrapped.
 	Check func(Item) error
+	// Found is set when something stood there before.
+	Found bool
 	// Item is what stands there after a successful install. It is zero when
-	// that could not be read.
+	// that could not be read, and for a link that was there already: the
+	// install did not make that one.
 	Item Item
 }
 
@@ -74,6 +78,7 @@ func (p *Placement) check(look func() (Item, error)) error {
 	if err != nil {
 		return fmt.Errorf("look at what is there: %w", err)
 	}
+	p.Found = true
 	return p.Check(item)
 }
 
@@ -94,4 +99,36 @@ func Inspect(base, relative string) (Item, error) {
 		return Item{}, errors.New("base is required")
 	}
 	return inspect(base, clean)
+}
+
+// ListNames calls visit with the name of each item in the folder
+// base/relative, "." for base itself, until visit returns an error. It walks
+// there as StatFile does and lists the folder it holds open.
+func ListNames(base, relative string, visit func(string) error) error {
+	clean := "."
+	if relative != "." {
+		var err error
+		if clean, err = CleanRelative(relative); err != nil {
+			return err
+		}
+	}
+	folder, err := openFolder(base, clean)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = folder.Close() }() // Read only.
+	for {
+		names, err := folder.Readdirnames(1024)
+		for _, name := range names {
+			if err := visit(name); err != nil {
+				return err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

@@ -33,3 +33,10 @@ func itemAt(path string) func() (Item, error) {
 		return item, nil
 	}
 }
+
+func openFolder(base, relative string) (*os.File, error) {
+	if err := rejectLinkedPath(base, relative, false); err != nil {
+		return nil, err
+	}
+	return os.Open(filepath.Join(base, relative))
+}
