@@ -72,6 +72,28 @@ const addField = (key: string) => {
 };
 const tick = (id: string) => fireEvent.click(screen.getByTestId(`monitors-list-table-select-${id}`));
 
+/** `afterEach` takes it away. */
+const onPhone = () =>
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
+/** Holds the requests that `which` picks; each is answered by hand, in the order asked. */
+const hold = (which: (url: string, init?: RequestInit) => boolean) => {
+  const waiting: Array<{ url: string; init?: RequestInit; answer(response: Response): Promise<void>; fail(): Promise<void> }> = [];
+  const others = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url, init) => {
+    if (!which(String(url), init)) return others(url, init);
+    return new Promise<Response>((resolve, reject) => {
+      waiting.push({
+        url: String(url), init,
+        answer: (response) => act(async () => resolve(response)),
+        fail: () => act(async () => reject(new Error('offline'))),
+      });
+    });
+  });
+  return waiting;
+};
+const isPatch = (_url: string, init?: RequestInit) => init?.method === 'PATCH';
+const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url, init]) => [url, init?.body]);
+
 const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
 beforeEach(() => {
   // The strip measures itself; without a width it folds all but one view into More.
@@ -83,7 +105,7 @@ beforeEach(() => {
   auth.permissions = EDITOR;
   auth.partnerWide = true;
   rows = [DISK, OFFLINE, LOAD];
-  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: ORGS as never, organizationsLoaded: true });
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: ORGS as never, organizationsLoaded: true, organizationsFailure: null });
   fetchMock.mockImplementation(async (url, init) => {
     if (isRead(String(url), init)) return json({ data: rows });
     const id = String(url).split('/')[2];
@@ -93,6 +115,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   if (width) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
 });
@@ -147,14 +170,15 @@ describe('links open the rows they name', () => {
   });
 
   it.each([
-    ['an unknown severity', where('severity', 'equals', 'urgent')],
-    ['an unknown field', where('hostname', 'equals', 'a')],
-    ['a condition with no value', where('kind', 'in', [])],
-  ])('%s holds the list and keeps its chip, also beside a good condition', async (_name, bad) => {
+    ['an unknown severity', where('severity', 'equals', 'urgent'), 'The Monitors list cannot be filtered by this'],
+    ['an unknown field', where('hostname', 'equals', 'a'), 'The Monitors list cannot be filtered by this'],
+    ['a condition with no value', where('kind', 'in', []), 'This condition has no value'],
+  ])('%s holds the list, keeps its chip and says why, also beside a good condition', async (_name, bad, reason) => {
     await open(`#${filters(HIGH, bad)}`);
     expect(await screen.findByTestId('monitors-list-state-unreadable')).toBeInTheDocument();
     expect(shown()).toEqual([]);
     expect(screen.getAllByTestId(`monitors-filter-chip-${bad.field}`).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('monitors-filter-reasons')).toHaveTextContent(reason);
     expect(screen.queryByTestId('monitors-list-bulk')).toBeNull();
   });
 });
@@ -285,14 +309,10 @@ describe('what the bar offers', () => {
   });
 
   it('is one Filters button on a phone', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
-    try {
-      await open(`#${filters(HIGH)}`);
-      expect(screen.getByTestId('monitors-filter-filters')).toHaveTextContent('1');
-      expect(screen.queryByTestId('monitors-filter-add')).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    onPhone();
+    await open(`#${filters(HIGH)}`);
+    expect(screen.getByTestId('monitors-filter-filters')).toHaveTextContent('1');
+    expect(screen.queryByTestId('monitors-filter-add')).toBeNull();
   });
 });
 
@@ -310,6 +330,51 @@ describe('the search', () => {
     search(text);
     expect(shown()).toEqual(ids);
     expect(inHash().search).toBe(text);
+  });
+
+  describe('by organization, before its name is known', () => {
+    const noNames = () => useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: null });
+    const cold = async (hash: string) => {
+      noNames();
+      window.location.hash = hash;
+      render(<MonitorsListPage />);
+      await waitFor(() => expect(reads()).toBe(1));
+      await act(async () => {});
+    };
+
+    it('waits for the names, then shows the rows', async () => {
+      const names = hold((url) => url.startsWith('/orgs/organizations'));
+      await cold('#q=contoso');
+      expect(screen.queryByTestId('monitors-list-state-no-match')).toBeNull();
+      expect(await screen.findByTestId('monitors-list-state-loading')).toBeInTheDocument();
+      act(() => { void useOrgStore.getState().fetchOrganizations(); });
+      expect(screen.queryByTestId('monitors-list-state-no-match')).toBeNull();
+      await names[0]!.answer(json({ data: ORGS, pagination: { page: 1, limit: 100, total: 3 } }));
+      await waitFor(() => expect(shown()).toEqual(['load']));
+      expect(screen.queryByTestId('monitors-list-no-org-names')).toBeNull();
+    });
+
+    it('says when the names cannot be read, and searches the rest', async () => {
+      const names = hold((url) => url.startsWith('/orgs/organizations'));
+      await cold('#q=volume');
+      act(() => { void useOrgStore.getState().fetchOrganizations(); });
+      await names[0]!.answer(json({ error: 'x' }, 500));
+      await waitFor(() => expect(shown()).toEqual(['disk']));
+      expect(screen.getByTestId('monitors-list-no-org-names')).toHaveTextContent('Organization names are not available');
+      search('');
+      expect(screen.queryByTestId('monitors-list-no-org-names')).toBeNull();
+      expect(shown()).toEqual(['disk', 'offline', 'load']);
+    });
+
+    it('waits also for text typed meanwhile, and not at all without a search', async () => {
+      await cold('');
+      await waitFor(() => expect(shown()).toEqual(['disk', 'offline', 'load']));
+      search('contoso');
+      expect(screen.queryByTestId('monitors-list-state-no-match')).toBeNull();
+      expect(shown()).toEqual([]);
+      act(() => useOrgStore.setState({ organizations: ORGS as never, organizationsLoaded: true }));
+      expect(shown()).toEqual(['load']);
+    });
   });
 
   it('that finds nothing offers Clear, also alone', async () => {
@@ -420,13 +485,14 @@ describe('a switch that takes its row out of the filter', () => {
     expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
   });
 
-  it('on the phone cards: the only row of the last page leaves focus in the bar', async () => {
+  it('on the phone cards: the only row of the last page leaves focus on the Filters button', async () => {
+    onPhone();
     rows = Array.from({ length: 26 }, (_, i) => ({ ...DISK, id: `r${i}` }));
     await open(`#${filters(ENABLED)}&page=2&size=25`);
     expect(shown()).toEqual(['r25']);
     pressCard('r25');
     await waitFor(() => expect(shown()).toHaveLength(25));
-    expect(screen.getByTestId('monitors-filter')).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByTestId('monitors-filter-filters')).toHaveFocus();
   });
 
   it('leaves focus where the user put it meanwhile', async () => {
@@ -448,6 +514,92 @@ describe('a switch that takes its row out of the filter', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(shown()).toContain('load');
+  });
+
+  it('the read after the write fails: focus goes to Retry', async () => {
+    await open(`#${filters(ENABLED)}`);
+    const next = hold(isRead);
+    press('disk');
+    await waitFor(() => expect(next).toHaveLength(1));
+    await next[0]!.answer(json({ error: 'x' }, 500));
+    expect(screen.getByTestId('monitors-list-state-retry')).toHaveFocus();
+  });
+
+  it('the read after the write is refused: focus goes to the open view', async () => {
+    await open(`#${filters(ENABLED)}`);
+    const next = hold(isRead);
+    press('disk');
+    await waitFor(() => expect(next).toHaveLength(1));
+    await next[0]!.answer(json({ error: 'x' }, 403));
+    expect(screen.getByTestId('monitors-list-state-forbidden')).toBeInTheDocument();
+    expect(screen.getByTestId('monitors-list-view-all')).toHaveFocus();
+  });
+
+  it('takes one press at a time, until the row shows what was written', async () => {
+    await open();
+    const writes = hold(isPatch);
+    const next = hold(isRead);
+    const el = table().getByTestId('monitors-list-enabled-disk');
+    press('disk');
+    expect(el).toBeDisabled();
+    fireEvent.click(el);
+    expect(table().getByTestId('monitors-list-enabled-offline')).toBeEnabled();
+    await writes[0]!.answer(json({ data: {} }));
+    // Written, but the row still shows the old value.
+    expect(el).toBeDisabled();
+    fireEvent.click(el);
+    await next[0]!.answer(json({ data: [{ ...DISK, enabled: false }, OFFLINE, LOAD] }));
+    expect(el).toBeEnabled();
+    expect(el).toHaveAttribute('aria-checked', 'false');
+    expect(patches()).toEqual([['/monitor-definitions/disk', '{"enabled":false}']]);
+    fireEvent.click(el);
+    expect(patches()[1]).toEqual(['/monitor-definitions/disk', '{"enabled":true}']);
+  });
+
+  it('takes a press again after a refused write, with focus where it was', async () => {
+    await open();
+    const writes = hold(isPatch);
+    press('disk');
+    const el = table().getByTestId('monitors-list-enabled-disk');
+    // What a browser does to a focused control that becomes disabled.
+    el.blur();
+    await writes[0]!.answer(json({ error: 'no' }, 403));
+    expect(el).toBeEnabled();
+    expect(el).toHaveFocus();
+  });
+
+  it('two switches pressed quickly on the phone cards: both are written, and focus goes to the row that is left', async () => {
+    rows = [DISK, OFFLINE, { ...LOAD, enabled: true }];
+    await open(`#${filters(ENABLED)}`);
+    const writes = hold(isPatch);
+    pressCard('disk');
+    pressCard('offline');
+    rows = [{ ...DISK, enabled: false }, OFFLINE, { ...LOAD, enabled: true }];
+    const next = hold(isRead);
+    await writes[0]!.answer(json({ data: {} }));
+    await writes[1]!.answer(json({ data: {} }));
+    // The first read began before the second write: it is not what the list shows.
+    await next[0]!.answer(json({ data: rows }));
+    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-offline')).toBeDisabled();
+    await next[1]!.answer(json({ data: rows.map((row) => (row.id === 'offline' ? { ...row, enabled: false } : row)) }));
+    expect(shown()).toEqual(['load']);
+    expect(patches().map(([url]) => url)).toEqual(['/monitor-definitions/disk', '/monitor-definitions/offline']);
+    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+  });
+
+  it('an answer that comes after the filter changed is told by the filter of now', async () => {
+    await open(`#${filters(ENABLED)}`);
+    const writes = hold(isPatch);
+    press('disk');
+    openHash(`#${filters(HIGH)}`);
+    await writes[0]!.answer(json({ data: {} }));
+    // The row stays under this filter.
+    expect(showToast).not.toHaveBeenCalled();
+    openHash('');
+    press('offline');
+    openHash(`#${filters(ENABLED)}`);
+    await writes[1]!.answer(json({ data: {} }));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: 'Not reachable is now disabled and no longer matches the filter' });
   });
 
   it('writes to the row pressed, also when a read has moved the rows', async () => {
@@ -510,6 +662,39 @@ describe('ticked rows and open questions', () => {
 });
 
 describe('another organization', () => {
+  const inOrg = (id: string) => useOrgStore.setState({ currentOrgId: id, allOrgs: false });
+  const byOrg = () => {
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (!isRead(String(url), init)) return others(url, init);
+      return json({ data: rows.filter((row) => row.orgId === null || String(url).endsWith(row.orgId)) });
+    });
+  };
+
+  it.each([
+    ['a switch', () => fireEvent.click(table().getByTestId('monitors-list-enabled-disk')), 'PATCH'],
+    ['a bulk action', () => { tick('disk'); fireEvent.click(screen.getByTestId('monitors-list-bulk-action-enable')); }, 'POST'],
+  ])('the answer to %s pressed before does not bring the old rows back', async (_name, act1, method) => {
+    inOrg(ORG_A);
+    byOrg();
+    await open(`#${filters(ENABLED)}`);
+    const writes = hold((_url, init) => init?.method === method);
+    act1();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    act(() => inOrg(ORG_B));
+    openHash('');
+    await waitFor(() => expect(shown()).toEqual(['offline', 'load']));
+    const before = reads();
+    vi.mocked(showToast).mockClear();
+    openHash(`#${filters(ENABLED)}`);
+    await writes[0]!.answer(json({ data: {}, total: 1, succeeded: 1, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [] }));
+    await act(async () => {});
+    expect(reads()).toBe(before);
+    expect(shown()).toEqual(['offline']);
+    // The monitor is of a list that is not on screen, so no filter is named.
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/no longer matches/) }));
+  });
+
   it('keeps what means the same there', async () => {
     await open(`#${filters(HIGH, where('owner', 'equals', ORG_A))}&q=volume&sort=name.asc&size=25`);
     expect(parseListHash(orgSwitchKeptHash()!)).toMatchObject({ filter: group('AND', HIGH), search: 'volume', sort: { key: 'name', dir: 'asc' }, page: 1, pageSize: 25 });
@@ -532,5 +717,49 @@ describe('a read under a filter', () => {
     fireEvent.click(within(screen.getByTestId('monitors-list-state-error')).getByRole('button'));
     await waitFor(() => expect(shown()).toEqual(['disk']));
     expect(screen.queryByTestId('monitors-list-state-error')).toBeNull();
+  });
+
+  it.each([
+    ['no list', { data: null }], ['nothing', null], ['another shape', { data: { items: [] } }],
+  ])('answered with %s is an error, not an empty list', async (_name, body) => {
+    fetchMock.mockImplementation(async () => json(body));
+    await open();
+    expect(await screen.findByTestId('monitors-list-state-error')).toHaveTextContent('Failed to load monitors');
+    expect(screen.queryByTestId('monitors-list-empty')).toBeNull();
+  });
+
+  it('that fails after the rows were there: Retry keeps the error until an answer comes', async () => {
+    await open();
+    const next = hold(isRead);
+    fireEvent.click(table().getByTestId('monitors-list-enabled-disk'));
+    await waitFor(() => expect(next).toHaveLength(1));
+    await next[0]!.answer(json({ error: 'x' }, 500));
+    fireEvent.click(screen.getByTestId('monitors-list-state-retry'));
+    expect(next).toHaveLength(2);
+    expect(screen.getByTestId('monitors-list-state-error')).toBeInTheDocument();
+    expect(shown()).toEqual([]);
+    await next[1]!.answer(json({ data: rows }));
+    expect(shown()).toEqual(['disk', 'offline', 'load']);
+  });
+
+  it('that failed for one organization is not shown for the next', async () => {
+    fetchMock.mockImplementation(async () => json({ error: 'x' }, 500));
+    await open();
+    await screen.findByTestId('monitors-list-state-error');
+    const next = hold(isRead);
+    act(() => useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false }));
+    expect(screen.queryByTestId('monitors-list-state-error')).toBeNull();
+    await next[0]!.answer(json({ data: rows }));
+    expect(shown()).toEqual(['disk', 'offline', 'load']);
+  });
+
+  it('that is refused says so, shows no row, and keeps the filter in the address', async () => {
+    fetchMock.mockImplementation(async () => json({ error: 'x' }, 403));
+    window.location.hash = `#${filters(HIGH)}&q=volume`;
+    render(<MonitorsListPage />);
+    expect(await screen.findByTestId('monitors-list-state-forbidden')).toBeInTheDocument();
+    expect(shown()).toEqual([]);
+    expect(screen.queryByTestId('monitors-list-state-no-match')).toBeNull();
+    expect(inHash()).toMatchObject({ filter: group('AND', HIGH), search: 'volume' });
   });
 });

@@ -70,7 +70,14 @@
     "notHere": "Die Monitorliste kann hiernach nicht gefiltert werden",
     "ownerNotKnown": "Organisation nicht bekannt",
     "leftEnabled": "{{name}} ist jetzt aktiviert und entspricht nicht mehr dem Filter",
-    "leftDisabled": "{{name}} ist jetzt deaktiviert und entspricht nicht mehr dem Filter"
+    "leftDisabled": "{{name}} ist jetzt deaktiviert und entspricht nicht mehr dem Filter",
+    "noOrgNames": "Organisationsnamen sind nicht verfügbar, daher findet die Suche keinen Monitor über seine Organisation.",
+    "attachesHidden_one": "Hängt {{formatted}} Monitor an, den der Filter ausblendet.",
+    "attachesHidden_other": "Hängt {{formatted}} Monitore an, die der Filter alle ausblendet.",
+    "attachesHidden": "Hängt {{formatted}} Monitore an, die der Filter alle ausblendet.",
+    "attachesSomeHidden_one": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet.",
+    "attachesSomeHidden_other": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet.",
+    "attachesSomeHidden": "Hängt {{total}} Monitore an, von denen der Filter {{formatted}} ausblendet."
   },
   "lifecycle": {
     "autoResolveOn": "Ein",

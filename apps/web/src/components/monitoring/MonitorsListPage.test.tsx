@@ -180,6 +180,20 @@ describe('MonitorsListPage (#5289)', () => {
     expect(await screen.findByTestId('library-recommended')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a search', '#q=disk', true],
+    ['a filter that cannot be read', '#filters=garbage', true],
+    ['a search that finds it', '#q=offline', false],
+  ])('the Recommended strip stays under %s and says what is hidden', async (_name, hash, hidden) => {
+    window.location.hash = hash;
+    fetchMock.mockImplementation(async (input: string) =>
+      json({ data: isList(input) ? [rows[0], { ...rows[1], builtinKey: 'shipped-key', attachmentCount: 0 }] : [] }));
+    render(<MonitorsListPage />);
+    expect(await screen.findByTestId('library-recommended')).toBeInTheDocument();
+    if (hidden) expect(screen.getByTestId('recommended-hidden')).toHaveTextContent('Attaches 1 monitor');
+    else expect(screen.queryByTestId('recommended-hidden')).toBeNull();
+  });
+
   it('hides the Recommended strip when every built-in is deployed or no row is a built-in', async () => {
     render(<MonitorsListPage />);
     expect((await screen.findAllByText('Disk usage')).length).toBeGreaterThan(0);
@@ -396,8 +410,8 @@ vi.mock('./LegacyRulesTable', () => ({
 }));
 const ORGS = [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }];
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (sel: (s: { currentOrgId: string | null; organizations: typeof ORGS }) => unknown) =>
-    sel({ currentOrgId: org.currentOrgId, organizations: ORGS }),
+  useOrgStore: (sel: (s: { currentOrgId: string | null; organizations: typeof ORGS; organizationsLoaded: boolean; organizationsFailure: null }) => unknown) =>
+    sel({ currentOrgId: org.currentOrgId, organizations: ORGS, organizationsLoaded: true, organizationsFailure: null }),
 }));
 
 describe('MonitorsListPage — Needs-conversion view (W05c2)', () => {

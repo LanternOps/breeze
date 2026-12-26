@@ -70,7 +70,14 @@
     "notHere": "La lista de monitores no se puede filtrar por esto",
     "ownerNotKnown": "Organización desconocida",
     "leftEnabled": "{{name}} ahora está habilitado y ya no coincide con el filtro",
-    "leftDisabled": "{{name}} ahora está deshabilitado y ya no coincide con el filtro"
+    "leftDisabled": "{{name}} ahora está deshabilitado y ya no coincide con el filtro",
+    "noOrgNames": "Los nombres de las organizaciones no están disponibles, por lo que la búsqueda no encuentra monitores por su organización.",
+    "attachesHidden_one": "Adjunta {{formatted}} monitor, oculto por el filtro.",
+    "attachesHidden_other": "Adjunta {{formatted}} monitores, todos ocultos por el filtro.",
+    "attachesHidden": "Adjunta {{formatted}} monitores, todos ocultos por el filtro.",
+    "attachesSomeHidden_one": "Adjunta {{total}} monitores, {{formatted}} de ellos oculto por el filtro.",
+    "attachesSomeHidden_other": "Adjunta {{total}} monitores, {{formatted}} de ellos ocultos por el filtro.",
+    "attachesSomeHidden": "Adjunta {{total}} monitores, {{formatted}} de ellos ocultos por el filtro."
   },
   "lifecycle": {
     "autoResolveOn": "Activado",

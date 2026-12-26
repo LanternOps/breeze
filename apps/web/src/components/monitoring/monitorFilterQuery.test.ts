@@ -141,6 +141,17 @@ describe('hashAcrossOrgSwitch', () => {
     expect(kept(`#${filtersOf(or(high, partner))}`).filter).toEqual(or(high, partner));
   });
 
+  it('goes into an AND group, and drops only an "any of" as a whole', () => {
+    const cpu = where('kind', 'in', ['cpu']);
+    const nested = (inner: FilterConditionGroup) => kept(`#${filtersOf(and(cpu, inner))}`).filter;
+    expect(nested(and(orgA, high))).toEqual(and(cpu, and(high)));
+    expect(nested(and(orgA, and(high, orgA)))).toEqual(and(cpu, and(and(high))));
+    expect(nested(and(orgA))).toEqual(and(cpu));
+    expect(nested(or(and(orgA, high), partner))).toEqual(and(cpu));
+    // An OR of one entry is that entry.
+    expect(kept(`#${filtersOf(or(and(orgA, high)))}`).filter).toEqual(or(and(high)));
+  });
+
   it('keeps a filter that cannot be read or used as it is, so the list goes on holding', () => {
     expect(hashAcrossOrgSwitch('#filters=garbage')).toBe('#filters=garbage');
     const refused = and(where('severity', 'equals', 'urgent'), orgA);

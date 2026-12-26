@@ -30,7 +30,10 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const WRITE = 'alerts:write';
 const DONE: Record<BulkAction, BulkResultAction> = { enable: 'enabled', disable: 'disabled', delete: 'deleted' };
 
-const idsOf = <Q,>(targets: ActionTargets<Q>): string[] => (targets.mode === 'ids' ? targets.ids : []);
+const idsOf = <Q,>(targets: ActionTargets<Q>): string[] => (targets.mode === 'ids' ? [...targets.ids] : []);
+
+/** Clears a question, and leaves one that was asked since. Each question is an array of its own. */
+const unless = (asked: string[]) => (now: string[] | null) => (now === asked ? null : now);
 
 /**
  * Enable and Disable (ticked rows, one bulk request) and Delete (row menu and
@@ -49,9 +52,10 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 } {
   const { t } = useTranslation(['monitoring', 'common']);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  // Which question has its request under way: an answer that comes late is of a question closed by then.
+  const [deleting, setDeleting] = useState<string[] | null>(null);
   const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
-  const [disabling, setDisabling] = useState(false);
+  const [disabling, setDisabling] = useState<string[] | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
   const dropQuestions = () => {
     setPendingDelete(null);
@@ -81,11 +85,12 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   };
 
   const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    const [first] = pendingDelete;
-    setDeleting(true);
+    const asked = pendingDelete;
+    if (!asked) return;
+    const [first] = asked;
+    setDeleting(asked);
     try {
-      if (pendingDelete.length === 1) {
+      if (asked.length === 1) {
         await runAction({
           request: () => fetchWithAuth(`/monitor-definitions/${first}`, { method: 'DELETE' }),
           errorFallback: fallbackFor('delete'),
@@ -93,13 +98,13 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         });
         refresh();
       } else {
-        await writeBulk('delete', pendingDelete);
+        await writeBulk('delete', asked);
       }
-      setPendingDelete(null);
+      setPendingDelete(unless(asked));
     } catch (err) {
       handleActionError(err, fallbackFor('delete'));
     } finally {
-      setDeleting(false);
+      setDeleting(unless(asked));
     }
   };
 
@@ -112,11 +117,12 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   };
 
   const confirmDisable = async () => {
-    if (!pendingDisable) return;
-    setDisabling(true);
-    await switchBulk('disable', pendingDisable);
-    setDisabling(false);
-    setPendingDisable(null);
+    const asked = pendingDisable;
+    if (!asked) return;
+    setDisabling(asked);
+    await switchBulk('disable', asked);
+    setDisabling(unless(asked));
+    setPendingDisable(unless(asked));
   };
 
   const toggle = (
@@ -172,7 +178,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         title={t('monitoring:list.bulk.disableTitle', { count: disableCount, formatted: formatNumber(disableCount) })}
         message={[t('monitoring:list.bulk.disableMessage'), disableNote].filter(Boolean).join(' ')}
         confirmLabel={t('common:actions.disable')}
-        isLoading={disabling}
+        isLoading={disabling !== null && disabling === pendingDisable}
         confirmTestId="monitors-list-disable-confirm"
         dialogTestId="monitors-list-disable-dialog"
       />
@@ -193,7 +199,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
           </>
         }
         confirmLabel={t('monitoring:editor.actions.delete')}
-        isLoading={deleting}
+        isLoading={deleting !== null && deleting === pendingDelete}
         confirmTestId="monitors-list-delete-confirm"
         dialogTestId="monitors-list-delete-dialog"
       />

@@ -70,7 +70,14 @@
     "notHere": "La liste des moniteurs ne peut pas être filtrée ainsi",
     "ownerNotKnown": "Organisation inconnue",
     "leftEnabled": "{{name}} est désormais activé et ne correspond plus au filtre",
-    "leftDisabled": "{{name}} est désormais désactivé et ne correspond plus au filtre"
+    "leftDisabled": "{{name}} est désormais désactivé et ne correspond plus au filtre",
+    "noOrgNames": "Les noms des organisations ne sont pas disponibles : la recherche ne trouve donc pas un moniteur par son organisation.",
+    "attachesHidden_one": "Rattache {{formatted}} moniteur, masqué par le filtre.",
+    "attachesHidden_other": "Rattache {{formatted}} moniteurs, tous masqués par le filtre.",
+    "attachesHidden": "Rattache {{formatted}} moniteurs, tous masqués par le filtre.",
+    "attachesSomeHidden_one": "Rattache {{total}} moniteurs, dont {{formatted}} masqué par le filtre.",
+    "attachesSomeHidden_other": "Rattache {{total}} moniteurs, dont {{formatted}} masqués par le filtre.",
+    "attachesSomeHidden": "Rattache {{total}} moniteurs, dont {{formatted}} masqués par le filtre."
   },
   "lifecycle": {
     "autoResolveOn": "Activé",

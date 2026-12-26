@@ -28,6 +28,8 @@ import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 import { hashAcrossOrgSwitch, hashForView, matchesMonitor, monitorFilterSupports, viewFromHash, type MonitorsView } from './monitorFilterQuery';
+import { useMonitorQuery } from './useMonitorQuery';
+import { useRowWrites } from './useRowWrites';
 import { useSwitchFocus } from './useSwitchFocus';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -42,10 +44,11 @@ const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
 const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
 const rowId = (row: MonitorRow) => row.id;
 const rowName = (row: MonitorRow) => row.name;
+const NO_ROWS: MonitorRow[] = [];
 
 const VIEW_TAB = 'monitors-list-view-';
-/** The bar's button: Filters on a phone, Add filter elsewhere. */
-const FOCUS_FALLBACKS = ['monitors-filter-filters', 'monitors-filter-add'];
+/** The bar's button: Filters on a phone, Add filter elsewhere. A refused read takes the bar away too: then the open view. */
+const FOCUS_FALLBACKS = ['monitors-filter-filters', 'monitors-filter-add', `${VIEW_TAB}all`];
 
 export default function MonitorsListPage() {
   usePageHistory();
@@ -56,6 +59,8 @@ export default function MonitorsListPage() {
   const [view] = useHashState<MonitorsView>('all', viewFromHash);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
+  const namesLoaded = useOrgStore((s) => s.organizationsLoaded);
+  const namesFailed = useOrgStore((s) => s.organizationsFailure) !== null;
   const canWrite = can('alerts', 'write');
   // A monitor for all organizations takes partner-wide access on top.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
@@ -69,16 +74,23 @@ export default function MonitorsListPage() {
   // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
   const readSeq = useRef(0);
   const listedOrg = useRef(currentOrgId);
+  // For what was asked under one organization and ends under another.
+  const orgNow = useRef(currentOrgId);
+  orgNow.current = currentOrgId;
+  const { busy, begin, written, end, settle } = useRowWrites();
   const fetchMonitors = useCallback(async () => {
+    // Asked for by a write of the organization chosen before: its rows are not of this list.
+    if (orgNow.current !== currentOrgId) return;
     const seq = ++readSeq.current;
     if (listedOrg.current !== currentOrgId) {
       // The rows of the organization chosen before are gone at once, and their ticks with them.
       listedOrg.current = currentOrgId;
       setRows([]);
+      setError(null);
     }
     try {
+      // An error stays until an answer comes: the rows under it are old.
       setLoading(true);
-      setError(null);
       // The organization at the top goes with the request; with all of them chosen, none does.
       const response = await fetchWithAuth(
         currentOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(currentOrgId)}` : '/monitor-definitions',
@@ -93,15 +105,23 @@ export default function MonitorsListPage() {
       }
       const data = await response.json();
       if (seq !== readSeq.current) return;
-      setRows(Array.isArray(data?.data) ? data.data : []);
+      if (!Array.isArray(data?.data)) {
+        setError({ kind: 'network', message: stableT('monitoring:list.errors.fetch') });
+        return;
+      }
+      setRows(data.data);
+      setError(null);
       setLedgerRevision((n) => n + 1);
     } catch (err) {
       if (seq !== readSeq.current) return;
       setError({ kind: 'network', message: err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch') });
     } finally {
-      if (seq === readSeq.current) setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        settle();
+      }
     }
-  }, [stableT, currentOrgId]);
+  }, [stableT, currentOrgId, settle]);
 
   useEffect(() => {
     void fetchMonitors();
@@ -138,9 +158,24 @@ export default function MonitorsListPage() {
     [rows, orgNames],
   );
 
+  const query = useMonitorQuery();
+  // Which of the rows the list shows, or undefined when nothing narrows it.
+  const isShown = useMemo(() => {
+    const { filter, search, unreadableFilter } = query;
+    if (unreadableFilter !== undefined || (filter && !supports(filter).ok)) return () => false;
+    return filter || search ? (row: MonitorRow) => matches(row, { filter, search }) : undefined;
+  }, [query, supports, matches]);
+  // A search looks in the owner too, so it waits for the names: without them it would say that nothing matches.
+  const lacksNames = useMemo(
+    () => query.search !== '' && rows.some((row) => row.orgId !== null && !orgNames.has(row.orgId)),
+    [query.search, rows, orgNames],
+  );
+  const awaitsNames = lacksNames && !namesLoaded && !namesFailed;
+
   const pageRef = useRef<HTMLDivElement>(null);
-  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', rows, FOCUS_FALLBACKS);
+  const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', [rows, error, busy], FOCUS_FALLBACKS);
   const handleToggleEnabled = async (row: MonitorRow) => {
+    if (!begin(row.id)) return;
     holdSwitchFocus(row.id);
     try {
       await runAction({
@@ -152,6 +187,8 @@ export default function MonitorsListPage() {
         errorFallback: t('monitoring:list.errors.toggle'),
         onUnauthorized: UNAUTHORIZED,
       });
+      if (orgNow.current !== currentOrgId) return end(row.id);
+      written(row.id);
       // The row goes with the next read: say which one, and why.
       const state = parseListHash(window.location.hash);
       if (matches(row, state) && !matches({ ...row, enabled: !row.enabled }, state)) {
@@ -164,6 +201,7 @@ export default function MonitorsListPage() {
       }
       void fetchMonitors();
     } catch (err) {
+      end(row.id);
       handleActionError(err, t('monitoring:list.errors.toggle'));
     }
   };
@@ -184,7 +222,7 @@ export default function MonitorsListPage() {
       onToggle={() => void handleToggleEnabled(row)}
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
-      disabled={!canWrite || (row.partnerId !== null && !canManagePartnerWide)}
+      disabled={busy.has(row.id) || !canWrite || (row.partnerId !== null && !canManagePartnerWide)}
       title={!canWrite
         ? t('monitoring:list.readOnly')
         : row.partnerId !== null && !canManagePartnerWide ? t('monitoring:lifecycleDefaults.readOnly') : undefined}
@@ -244,12 +282,12 @@ export default function MonitorsListPage() {
       },
       { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
     ],
-    // The cells close over `fetchMonitors`, which follows the organization, and the translator.
-    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide],
+    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows.
+    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy],
   );
   const source = useMemo<ListSource<MonitorRow, never>>(
-    () => ({ kind: 'static', rows, loading, error, onRetry: refresh, supports, matches }),
-    [rows, loading, error, refresh, supports, matches],
+    () => ({ kind: 'static', rows: awaitsNames ? NO_ROWS : rows, loading: loading || awaitsNames, error, onRetry: refresh, supports, matches }),
+    [rows, loading, awaitsNames, error, refresh, supports, matches],
   );
 
   const panel = { role: 'tabpanel', id: overflowPanelId(view, VIEW_TAB), 'aria-labelledby': overflowTabId(view, VIEW_TAB) };
@@ -302,7 +340,7 @@ export default function MonitorsListPage() {
       ) : (
         <div {...panel} className="space-y-6">
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
-          {!loading && !error && can('devices', 'write') && <RecommendedMonitors rows={rows} onAttached={() => void fetchMonitors()} />}
+          {!loading && !error && can('devices', 'write') && <RecommendedMonitors rows={rows} isShown={isShown} onAttached={() => void fetchMonitors()} />}
 
           <ObjectList<MonitorRow, never>
             listId="monitors"
@@ -315,7 +353,14 @@ export default function MonitorsListPage() {
             actions={actions}
             rowSelection={canWrite}
             toolbar={(list) => (
-              <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} orgNames={orgNames} />
+              <div className="space-y-2">
+                <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} orgNames={orgNames} />
+                {lacksNames && namesFailed && (
+                  <p role="status" className="text-xs text-muted-foreground" data-testid="monitors-list-no-org-names">
+                    {t('monitoring:monitorFilters.noOrgNames')}
+                  </p>
+                )}
+              </div>
             )}
             states={{
               empty: (

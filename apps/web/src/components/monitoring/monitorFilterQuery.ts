@@ -107,6 +107,20 @@ const namesOrganization = (entry: Entry): boolean =>
     ? entry.conditions.some(namesOrganization)
     : entry.field === 'owner' && [entry.value].flat().some((v) => v !== PARTNER_OWNER);
 
+/**
+ * The conditions that name no organization. An "any of" is one condition:
+ * without one of its entries it would leave other rows out, so it goes whole.
+ */
+const withoutOrganizations = (group: FilterConditionGroup): Entry[] =>
+  isAnyOf(group) && namesOrganization(group)
+    ? []
+    : group.conditions.flatMap((entry): Entry[] => {
+        if (!namesOrganization(entry)) return [entry];
+        if (!isGroup(entry)) return [];
+        const conditions = withoutOrganizations(entry);
+        return conditions.length > 0 ? [{ ...entry, conditions }] : [];
+      });
+
 const refuses = monitorFilterSupports((key) => key);
 
 /**
@@ -118,9 +132,7 @@ export function hashAcrossOrgSwitch(hash: string): string | null {
   const { filter, unreadableFilter } = parseListHash(hash);
   let kept = unreadableFilter ?? encodeListFilter(filter);
   if (filter && refuses(filter).ok) {
-    // An "any of" is one condition: without one of its entries it would leave other rows out.
-    const conditions = isAnyOf(filter) && namesOrganization(filter) ? [] : filter.conditions.filter((c) => !namesOrganization(c));
-    kept = encodeListFilter({ ...filter, conditions });
+    kept = encodeListFilter({ ...filter, conditions: withoutOrganizations(filter) });
   }
   return writeHashKeys(hashForView(hash, viewFromHash(hash)), { filters: kept ? [kept] : null, page: null }, ['needs-conversion']) || null;
 }
