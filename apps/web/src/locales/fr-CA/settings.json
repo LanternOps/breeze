@@ -241,7 +241,7 @@
     "unknownOwner": "Utilisateur inconnu",
     "ownerOnlyTooltip": "Seul {{owner}} peut émettre ou renouveler des clés",
     "principalExpiredTooltip": "Ce principal de service a expiré. Il lui faut d’abord une date d’expiration ultérieure.",
-    "keyExpiredTooltip": "Cette clé a expiré. Émettez-en une nouvelle à la place.",
+    "keyExpiredTooltip": "Une clé expirée ne peut pas être renouvelée.",
     "ownerOnlyScopeTooltip": "Seul {{owner}} peut ajouter des portées",
     "ownerOnlyEditNotice": "Vous pouvez renommer, restreindre ou raccourcir ce principal. Seul {{owner}} peut ajouter des portées, prolonger son expiration ou assouplir ses IP sources.",
     "ownerOnlyWidening": "Seul {{owner}} peut prolonger l'expiration ou assouplir les IP sources. Annulez ces modifications pour enregistrer.",

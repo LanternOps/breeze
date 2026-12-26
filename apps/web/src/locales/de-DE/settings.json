@@ -241,7 +241,7 @@
     "unknownOwner": "Unbekannter Benutzer",
     "ownerOnlyTooltip": "Nur {{owner}} kann Schlüssel ausstellen oder rotieren",
     "principalExpiredTooltip": "Dieser Dienstprinzipal ist abgelaufen. Er braucht zuerst ein späteres Ablaufdatum.",
-    "keyExpiredTooltip": "Dieser Schlüssel ist abgelaufen. Stellen Sie stattdessen einen neuen aus.",
+    "keyExpiredTooltip": "Ein abgelaufener Schlüssel kann nicht rotiert werden.",
     "ownerOnlyScopeTooltip": "Nur {{owner}} kann Bereiche hinzufügen",
     "ownerOnlyEditNotice": "Sie können diesen Principal umbenennen, einschränken oder seine Laufzeit verkürzen. Nur {{owner}} kann Bereiche hinzufügen, das Ablaufdatum verlängern oder die Quell-IPs lockern.",
     "ownerOnlyWidening": "Nur {{owner}} kann das Ablaufdatum verlängern oder die Quell-IPs lockern. Machen Sie diese Änderungen rückgängig, um zu speichern.",

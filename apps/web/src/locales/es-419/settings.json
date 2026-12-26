@@ -241,7 +241,7 @@
     "unknownOwner": "Usuario desconocido",
     "ownerOnlyTooltip": "Solo {{owner}} puede emitir o rotar claves",
     "principalExpiredTooltip": "Este principal de servicio ha vencido. Primero necesita una fecha de vencimiento posterior.",
-    "keyExpiredTooltip": "Esta clave ha vencido. Emita una nueva en su lugar.",
+    "keyExpiredTooltip": "Una clave vencida no se puede rotar.",
     "ownerOnlyScopeTooltip": "Solo {{owner}} puede agregar alcances",
     "ownerOnlyEditNotice": "Puedes cambiar el nombre, reducir o acortar este principal. Solo {{owner}} puede agregar alcances, extender su vencimiento o ampliar sus IP de origen.",
     "ownerOnlyWidening": "Solo {{owner}} puede extender el vencimiento o ampliar las IP de origen. Deshaz esos cambios para guardar.",

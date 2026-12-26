@@ -192,6 +192,7 @@ export default function AccessReviewPage() {
   openReviewRef.current = selectedReview;
   // The newest read of details wins, and closing a window ends the ones before.
   const detailRequestRef = useRef(0);
+  const openingReviewIdRef = useRef<string>(undefined);
   const [expandedItemIds, setExpandedItemIds] = useState<string[]>([]);
   const [notifying, setNotifying] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -199,8 +200,11 @@ export default function AccessReviewPage() {
   // A quiet read keeps the page, and an open review, on screen.
   const fetchReviews = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      if (!quiet) setLoading(true);
-      setError(undefined);
+      // A quiet read follows something else, whose message stays.
+      if (!quiet) {
+        setLoading(true);
+        setError(undefined);
+      }
       setLoadError(null);
       const response = await fetchWithAuth('/access-reviews');
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
@@ -242,6 +246,7 @@ export default function AccessReviewPage() {
 
   const fetchReviewDetail = useCallback(async (reviewId: string) => {
     const request = ++detailRequestRef.current;
+    openingReviewIdRef.current = reviewId;
     try {
       setError(undefined);
       const response = await fetchWithAuth(`/access-reviews/${reviewId}`);
@@ -263,6 +268,8 @@ export default function AccessReviewPage() {
     } catch (err) {
       if (request !== detailRequestRef.current) return;
       setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+    } finally {
+      if (request === detailRequestRef.current) openingReviewIdRef.current = undefined;
     }
   }, []);
 
@@ -271,6 +278,11 @@ export default function AccessReviewPage() {
    * other admins decide too. False when the rows could not be read.
    */
   const refreshOpenReview = useCallback(async (reviewId: string): Promise<boolean> => {
+    // Opened again while the decision was being saved: that read may be older than it.
+    if (openingReviewIdRef.current === reviewId) {
+      await fetchReviewDetail(reviewId);
+      return true;
+    }
     if (openReviewRef.current?.id !== reviewId) return true;
     const request = ++detailRequestRef.current;
     let fresh: AccessReviewDetail;
@@ -303,7 +315,7 @@ export default function AccessReviewPage() {
       )
     }));
     return true;
-  }, []);
+  }, [fetchReviewDetail]);
 
   useEffect(() => {
     fetchReviews();
@@ -312,6 +324,7 @@ export default function AccessReviewPage() {
 
   const handleCreateNew = () => {
     detailRequestRef.current++;
+    openingReviewIdRef.current = undefined;
     setModalMode('create');
   };
 
@@ -321,6 +334,7 @@ export default function AccessReviewPage() {
 
   const handleCloseModal = () => {
     detailRequestRef.current++;
+    openingReviewIdRef.current = undefined;
     setError(undefined);
     setModalMode('closed');
     setSelectedReview(null);
@@ -599,6 +613,7 @@ export default function AccessReviewPage() {
       : t('accessReviewPage.completeConfirm');
 
     if (!confirm(confirmMessage)) return;
+    const reviewId = selectedReview.id;
 
     setSubmitting(true);
     try {
@@ -608,8 +623,9 @@ export default function AccessReviewPage() {
         successMessage: t('accessReviewPage.reviewCompleted')
       });
 
-      await fetchReviews();
-      handleCloseModal();
+      await fetchReviews({ quiet: true });
+      // Another review may be open, or opening, by now.
+      if (openReviewRef.current?.id === reviewId) handleCloseModal();
     } catch (err) {
       // The reason is in a toast, above the window, which stays open.
       handleActionError(err, t('accessReviewPage.failedToCompleteReview'));

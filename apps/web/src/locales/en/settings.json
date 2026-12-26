@@ -241,7 +241,7 @@
     "unknownOwner": "Unknown user",
     "ownerOnlyTooltip": "Only {{owner}} can issue or rotate keys",
     "principalExpiredTooltip": "This service principal has expired. It needs a later expiry first.",
-    "keyExpiredTooltip": "This key has expired. Issue a new key instead.",
+    "keyExpiredTooltip": "An expired key cannot be rotated.",
     "ownerOnlyScopeTooltip": "Only {{owner}} can add scopes",
     "ownerOnlyEditNotice": "You can rename, narrow or shorten this principal. Only {{owner}} can add scopes, extend its expiry or loosen its source IPs.",
     "ownerOnlyWidening": "Only {{owner}} can extend the expiry or loosen the source IPs. Undo those changes to save.",

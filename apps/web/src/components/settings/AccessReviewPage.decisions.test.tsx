@@ -61,7 +61,7 @@ const listReads = () => mocks.fetchWithAuth.mock.calls.filter(([url]) => url ===
 
 async function open(button = 'Review') {
   render(<AccessReviewPage />);
-  fireEvent.click(await screen.findByRole('button', { name: button }));
+  fireEvent.click((await screen.findAllByRole('button', { name: button }))[0]!);
   await screen.findByText('ada@example.test');
 }
 
@@ -222,6 +222,84 @@ describe('a refused decision', () => {
     expect(screen.getAllByText('Not this one')).toHaveLength(1);
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
     expect(screen.queryByText('Not this one')).toBeNull();
+  });
+});
+
+describe('a window that is closed while an answer is awaited', () => {
+  const second = { id: 'rev-2', name: 'Q5 Review', status: 'pending', createdAt: '2026-10-01T00:00:00Z' };
+  const view = (name: string) =>
+    fireEvent.click(within(screen.getAllByText(name)[0]!.closest('tr')!).getByRole('button', { name: 'Review' }));
+  const close = () => fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+  /** Answers for `held` (method and address) wait for release(). */
+  const hold = (held: string, rev2: () => Response = () => json({ ...second, items: [person('dee')] })) => {
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const before = url === '/access-reviews/rev-1' && !init?.method ? await base(url, init) : null;
+      if (`${init?.method ?? 'GET'} ${url}` === held) await gate;
+      if (url === '/access-reviews') return json({ data: [review, second] });
+      if (url === '/access-reviews/rev-2') return rev2();
+      if (url.endsWith('/complete')) return json({ success: true });
+      return before ?? base(url, init);
+    });
+    return () => release();
+  };
+
+  it('does not open by itself when its details arrive late', async () => {
+    const release = hold('GET /access-reviews/rev-1');
+    render(<AccessReviewPage />);
+    await screen.findByText('Q4 Review');
+    view('Q4 Review');
+    fireEvent.click(screen.getByRole('button', { name: /(create|new).*review/i }));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.queryByText('ada@example.test')).toBeNull();
+  });
+
+  it('leaves the review opened after it alone when the first one is completed', async () => {
+    items = [person('ada', { decision: 'approved' })];
+    const release = hold('POST /access-reviews/rev-1/complete');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Review' }));
+    close();
+    view('Q5 Review');
+    await screen.findByText('dee@example.test');
+    release();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.getByText('dee@example.test')).toBeInTheDocument();
+  });
+
+  it('keeps the reason why another review did not open', async () => {
+    const release = hold('PATCH /access-reviews/rev-1/items/ada', () => json({ error: 'x' }, 500));
+    await open();
+    fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+    close();
+    view('Q5 Review');
+    await screen.findByText('Failed to fetch review details');
+    const before = listReads();
+    release();
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.getByText('Failed to fetch review details')).toBeInTheDocument();
+  });
+
+  it('shows the saved decision when the same review is opened again meanwhile', async () => {
+    await open();
+    const releaseDetail = hold('GET /access-reviews/rev-1');
+    const releasePatch = hold('PATCH /access-reviews/rev-1/items/ada');
+    fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+    close();
+    view('Q4 Review');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const before = listReads();
+    releasePatch();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    releaseDetail();
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    await waitFor(() => expect(within(row('ada')).getByText('Approved')).toBeInTheDocument());
   });
 });
 
