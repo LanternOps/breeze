@@ -1599,6 +1599,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
+	// Before the longer notes, which can be cut at the end.
+	liveRoots, _ := walkRoots(m.config.Paths, nil)
+	reportLinkedRoots(job, reparseSkipped.linkedRoots, liveRoots, excludes)
 	reportSkippedReparsePoints(job, reparseSkipped)
 	if n := len(reparseSkipped.junctions); n > 0 {
 		log.Info("backup scan captured junctions as links", "jobId", job.ID, "junctions", n)
@@ -3166,6 +3169,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return unknown(path)
 				}
+				if path == cleanRoot { // A selected link to a file does not get here.
+					skips.linkedRoots = append(skips.linkedRoots, linkedRoot{idx, target})
+				}
 				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), pathUsers: linkPath.users(path, info, target), winAttrs: winFileAttrs(info),
@@ -3183,6 +3189,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 						// A folder replaced by a drive-path junction is now a link.
 						// Reconcile drops its old entries just as an ordinary run does.
 						skips.junctions = append(skips.junctions, j)
+						if path == cleanRoot {
+							skips.linkedRoots = append(skips.linkedRoots, linkedRoot{idx, j.Target})
+						}
 						return nil
 					} else {
 						skips.add(sp)
