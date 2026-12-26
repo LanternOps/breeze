@@ -37,7 +37,7 @@ name says, and the preview fills some of their columns with invented values (bui
 ### 2.1 What each report really has
 
 The builder's five tiles make these five types (builder `:210-216`). The registry marks all five uncapped
-(`services/reportRegistry.ts:146`, `:152-204`). Only the software report has size limits
+(`services/reportRegistry.ts:146`, `:151-211`). Only the software report has size limits
 (`packages/shared/src/reportLimits.ts`): above 300,000 rows it is refused before a row is read, and above 4,000 rows no
 PDF is made and the CSV takes its place.
 
@@ -78,7 +78,7 @@ Its PDF limit of 4,000 looks at the rows of the finished report, so a filter can
 - **The Alert Summary template loses its filter.** The template sets severity critical and high
   (`components/reports/ReportTemplates.tsx:509-516`). The builder writes it under `legacyFilters`, and under `filters`
   only for a type with a device group scope (builder `:1675-1676`), which alerts does not have
-  (`services/reportRegistry.ts:176-186`). The report then holds every severity.
+  (`services/reportRegistry.ts:178-188`). The report then holds every severity.
 - **The software report reads the right table (done).** Since #15011 it reads `software_inventory`, one row per title,
   version and device (generators `:561-577`, `services/installedSoftwareRows.ts`), and so does
   `GET /reports/data/software-inventory`. That was D8 of this spec.
@@ -130,7 +130,7 @@ config.selection = { version: 1, filter?: FilterConditionGroup, columns?: string
 
 ### 3.2 One field list per type
 
-Each of the five registry entries gains `rowFields`: key, type, operators and, for a closed set, its values. The keys are
+Each of the five types gets a list `rowFields`: key, type, operators and, for a closed set, its values. The keys are
 exactly the keys of the row in §2.1. The list lives in `packages/shared`, because the API checks against it and the web
 draws it.
 
@@ -144,7 +144,7 @@ draws it.
 
 ### 3.3 One evaluator
 
-`applyReportSelection(rows, selection, fields, now)`, on the server only. `dispatchReportGeneration` calls it after the
+`applyReportSelection(result, type, selection, now)`, on the server only. `dispatchReportGeneration` calls it after the
 generator returns and before anyone sees the result. It evaluates the filter on the made rows, then keeps the chosen
 columns, in the chosen order.
 
@@ -225,8 +225,8 @@ Nothing happens to such a report until a person decides (D1).
 - **Saving without either** keeps the old rules, still unapplied, and the notice stays. A technician who only changes a
   recipient or a column cannot lose them or change the rows by accident.
 - **A limit.** The old edit page overwrites `legacyFilters` with the report's empty `filters`
-  (`ReportEditPage.tsx:376`, builder `:1675`). An Alert Summary made from the template and saved again since has lost its severity and cannot be marked. The
-  release note names that template. Wave W2 stops the overwriting.
+  (`ReportEditPage.tsx:376`, builder `:1675`). An Alert Summary made from the template and saved again since has lost its
+  severity and cannot be marked. The release note names that template. Wave W1 stops the overwriting.
 - **A series** shows the same mark and notice on the series. Its reports are locked for editing, so there is one decision
   for all of them. The text adds: "This applies to every organization in the series."
 
@@ -255,7 +255,7 @@ template "Device Health Report" promises "uptime trends with device health scori
 | PDF made in the browser | Prints the stored words. `exportReport` already names the device groups in every format (`components/reports/reportExport.ts:88-138`); the filter line goes beside them. |
 | Series | Children copy the config. None of the new filter fields holds an id, so none names one organization's object; hostnames and titles are plain text and allowed. The series check (`services/reportSeries/validation.ts:112-118`) keeps its list, also walks `selection.filter`, and so refuses a later id field. The web copy changes with it. |
 | Combine | `selection` is part of the comparison, and `selection.columns` joins the paths where order counts (`services/reportSeries/combineKey.ts:45`). The dead old keys leave the comparison, otherwise reports saved before and after wave W1 would never match. A report with an unapplied rule is not offered for Combine until someone decides, so no rule is lost. `COMBINE_KEY_VERSION` goes up (`:24`). |
-| Customer portal | Nothing. It generates three other types from its own fixed definitions (`services/portal/reportsSelfService.ts:40-71`; generators `:1125-1134`). Finished runs show as stored; the CSV that a customer downloads carries the filter line beside the device groups (`:864-876`). |
+| Customer portal | Nothing. It generates three other types from its own fixed definitions (`services/portal/reportsSelfService.ts:40-71`; generators `:1125-1134`) and shows only runs of self-service definitions (`:443-456`), none of them of the five types. |
 | Assistant `generate_report` | **To build:** `create` and `update` run the route's `parseStoredReportConfig` before they store a config (today they store it as sent, `services/aiToolsFleet.ts:3715-3721`, `:3755-3761`). `update` replaces the config and `list` does not show it, so an update that names no `selection` keeps the stored one, as it does for recipients. An explicit `null` removes it. `generate` passes the report type to the preflight. `data` runs its own small queries (`services/aiToolsFleet.ts:3572-3604`) and does not take one: it refuses a `selection` with a clear message. The tool text lists the field keys. |
 | Service deliverables | Run the saved definition by the same path (`services/deliverableAutoEvidence.ts:352`), so evidence has the filter that the report has. |
 | Partner API | It has no report routes (**verified** by search in `routes/partnerApi/`). Nothing to do. |
@@ -280,8 +280,8 @@ No table, column or migration is added, so there is nothing to register for casc
 
 ## 5. Tests
 
-- **Shared:** the evaluator for every operator and type, missing values, nested groups, an empty group, `now` at the edge
-  of a window. One table of cases runs against both this evaluator and the Devices list's SQL, to prove the meaning is equal.
+- **Evaluator (API), over a table of cases in `packages/shared`:** the evaluator for every operator and type,
+  missing values, nested groups, an empty group, `now` at the edge of a window. One table of cases runs against both this evaluator and the Devices list's SQL, to prove the meaning is equal.
 - **Contract:** `rowFields` equals the generator's row keys, for each type. A snapshot of published keys that only grows.
 - **API unit:** `selection` refused on every other type; a bad field, operator or `matches` is a 400; a damaged stored one
   fails the scheduled run with `selection_invalid` and sends nothing; the summary equals the filtered rows.
@@ -311,7 +311,8 @@ The plan names the waves, their files and their tests. In short:
 
 - Release 2 ships **after** release 1: an API or worker from before release 1 ignores `selection` and would send every row.
   For the same reason, a rollback goes at most to release 1; there, runs stay right and only editing such a report is
-  refused. No `selection` can be stored before release 2, so the old preview never meets one.
+  refused. The builder stores no `selection` before release 2. One that a script stored earlier did nothing until then; from
+  release 1 on it is applied if it is valid, and fails the run if not. The release notes name the key as reserved.
 - A browser tab from before release 2 keeps a stored `selection` when it saves (builder `:1662`).
 - Between the releases the builder has no filter rules.
 - No flag and no new environment variable. No setting is added (settings rule 9).
