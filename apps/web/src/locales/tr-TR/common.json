@@ -2422,15 +2422,6 @@
       "FindingsFeed": {
         "title": "Filo Bulguları",
         "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
-        "filters": {
-          "orgLabel": "Kuruluşa göre filtrele",
-          "kindLabel": "Türü bularak filtreleyin",
-          "severityLabel": "Önem derecesine göre filtrele",
-          "statusLabel": "Duruma göre filtrele",
-          "allOrgs": "Tüm kuruluşlar",
-          "allKinds": "Tüm bulma türleri",
-          "allSeverities": "Tüm önem dereceleri"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik anormallik",
           "logCorrelation": "Günlük korelasyonu",
@@ -2449,7 +2440,6 @@
           "resolved": "Çözüldü"
         },
         "status": {
-          "active": "Açık ve onaylandı",
           "dismissed": "Görevden alındı",
           "resolved": "Çözüldü"
         },
@@ -2460,8 +2450,6 @@
         "loadMore": "Daha fazlasını yükle",
         "empty": {
           "title": "Filo temiz",
-          "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
           "orgTitle": "{{name}} için bulgu yok",
           "orgTitleNameless": "Bu kuruluşun bulgusu yok",
           "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
@@ -3528,6 +3516,32 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Bulgu türü",
+    "severity": "Önem derecesi",
+    "object": "bulgu",
+    "organizationNotKnown": "Organizasyon: ad bilinmiyor",
+    "selectLoaded": "Yüklenen tüm bulguları seç",
+    "refused": {
+      "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bulgu listesi buna göre filtrelenemez",
+      "organization": "Sayfanın üst kısmında bir organizasyon seçili. Başka birine göre filtrelemek için orada tüm organizasyonları seçin"
+    },
+    "dismiss": {
+      "action": "Reddet",
+      "title_one": "{{formatted}} bulgu reddedilsin mi?",
+      "title_other": "{{formatted}} bulgu reddedilsin mi?",
+      "message": "Reddedilen bulgular, açık ve onaylanmış bulgular listesinden çıkar. Her biri daha sonra yeniden açılabilir.",
+      "note": "Not (isteğe bağlı)",
+      "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
+      "done_one": "{{formatted}} bulgu reddedildi",
+      "done_other": "{{formatted}} bulgu reddedildi",
+      "partial": "{{total}} bulgudan {{dismissed}} tanesi reddedildi",
+      "noAnswer": "yanıt gelmedi, bu yüzden reddedilip reddedilmediği bilinmiyor",
+      "failed": "reddedilemedi"
     }
   },
   "recordPage": {

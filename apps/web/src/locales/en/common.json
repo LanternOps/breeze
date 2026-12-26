@@ -2422,15 +2422,6 @@
       "FindingsFeed": {
         "title": "Fleet Findings",
         "description": "Cross-device patterns worth one action instead of many",
-        "filters": {
-          "orgLabel": "Filter by organization",
-          "kindLabel": "Filter by finding type",
-          "severityLabel": "Filter by severity",
-          "statusLabel": "Filter by status",
-          "allOrgs": "All organizations",
-          "allKinds": "All finding types",
-          "allSeverities": "All severities"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metric anomaly",
           "logCorrelation": "Log correlation",
@@ -2449,7 +2440,6 @@
           "resolved": "Resolved"
         },
         "status": {
-          "active": "Open & acknowledged",
           "dismissed": "Dismissed",
           "resolved": "Resolved"
         },
@@ -2460,8 +2450,6 @@
         "loadMore": "Load more",
         "empty": {
           "title": "Fleet is clean",
-          "noMatchesTitle": "No matching findings",
-          "body": "No findings match these filters right now.",
           "orgTitle": "{{name}} has no findings",
           "orgTitleNameless": "This organization has no findings",
           "bodyClean": "No open or acknowledged findings right now."
@@ -3528,6 +3516,32 @@
       "missing": "Could not be read:",
       "condition": "A condition",
       "group": "A group of conditions"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Finding type",
+    "severity": "Severity",
+    "object": "findings",
+    "organizationNotKnown": "Organization: name not known",
+    "selectLoaded": "Select all loaded findings",
+    "refused": {
+      "nested": "Conditions on findings can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "notHere": "The findings list cannot be filtered by this",
+      "organization": "One organization is chosen at the top of the page. Choose All organizations there to filter by another"
+    },
+    "dismiss": {
+      "action": "Dismiss",
+      "title_one": "Dismiss {{formatted}} finding?",
+      "title_other": "Dismiss {{formatted}} findings?",
+      "message": "Dismissed findings leave the list of open and acknowledged ones. Each can be reopened later.",
+      "note": "Note (optional)",
+      "onlyActive": "Only open and acknowledged findings can be dismissed",
+      "done_one": "{{formatted}} finding dismissed",
+      "done_other": "{{formatted}} findings dismissed",
+      "partial": "{{dismissed}} of {{total}} findings dismissed",
+      "noAnswer": "no answer came, so it is not known whether it was dismissed",
+      "failed": "it could not be dismissed"
     }
   },
   "recordPage": {

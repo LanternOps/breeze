@@ -14,6 +14,7 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
+import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
@@ -48,6 +49,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
+  fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },

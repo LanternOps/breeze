@@ -2422,15 +2422,6 @@
       "FindingsFeed": {
         "title": "Constats du parc",
         "description": "Des tendances communes à plusieurs appareils qui méritent une seule action",
-        "filters": {
-          "orgLabel": "Filtrer par organisation",
-          "kindLabel": "Filtrer par type de constat",
-          "severityLabel": "Filtrer par gravité",
-          "statusLabel": "Filtrer par statut",
-          "allOrgs": "Toutes les organisations",
-          "allKinds": "Tous les types de constat",
-          "allSeverities": "Toutes les gravités"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",
@@ -2449,7 +2440,6 @@
           "resolved": "Résolu"
         },
         "status": {
-          "active": "Ouverts et pris en charge",
           "dismissed": "Rejetés",
           "resolved": "Résolus"
         },
@@ -2460,8 +2450,6 @@
         "loadMore": "Charger plus",
         "empty": {
           "title": "Le parc est sain",
-          "noMatchesTitle": "Aucun constat correspondant",
-          "body": "Aucun constat ne correspond à ces filtres pour l'instant.",
           "orgTitle": "{{name}} n'a aucun constat",
           "orgTitleNameless": "Cette organisation n'a aucun constat",
           "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
@@ -3528,6 +3516,32 @@
       "missing": "Impossible à lire :",
       "condition": "Une condition",
       "group": "Un groupe de conditions"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Type de constat",
+    "severity": "Gravité",
+    "object": "constats",
+    "organizationNotKnown": "Organisation : nom inconnu",
+    "selectLoaded": "Sélectionner tous les constats chargés",
+    "refused": {
+      "nested": "Les conditions sur les constats ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des constats ne peut pas être filtrée par ceci",
+      "organization": "Une organisation est choisie en haut de la page. Choisissez-y Toutes les organisations pour filtrer par une autre"
+    },
+    "dismiss": {
+      "action": "Rejeter",
+      "title_one": "Rejeter {{formatted}} constat?",
+      "title_other": "Rejeter {{formatted}} constats?",
+      "message": "Les constats rejetés quittent la liste des constats ouverts et pris en charge. Chacun peut être rouvert plus tard.",
+      "note": "Note (facultative)",
+      "onlyActive": "Seuls les constats ouverts et pris en charge peuvent être rejetés",
+      "done_one": "{{formatted}} constat rejeté",
+      "done_other": "{{formatted}} constats rejetés",
+      "partial": "{{dismissed}} constats rejetés sur {{total}}",
+      "noAnswer": "aucune réponse reçue, on ne sait donc pas s’il a été rejeté",
+      "failed": "il n’a pas pu être rejeté"
     }
   },
   "recordPage": {

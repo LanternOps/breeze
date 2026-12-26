@@ -2422,15 +2422,6 @@
       "FindingsFeed": {
         "title": "Flotten-Befunde",
         "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
-        "filters": {
-          "orgLabel": "Nach Organisation filtern",
-          "kindLabel": "Nach Befundtyp filtern",
-          "severityLabel": "Nach Schweregrad filtern",
-          "statusLabel": "Nach Status filtern",
-          "allOrgs": "Alle Organisationen",
-          "allKinds": "Alle Befundtypen",
-          "allSeverities": "Alle Schweregrade"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik-Anomalie",
           "logCorrelation": "Log-Korrelation",
@@ -2449,7 +2440,6 @@
           "resolved": "Behoben"
         },
         "status": {
-          "active": "Offen und bestätigt",
           "dismissed": "Verworfen",
           "resolved": "Behoben"
         },
@@ -2460,8 +2450,6 @@
         "loadMore": "Weitere laden",
         "empty": {
           "title": "Die Flotte ist sauber",
-          "noMatchesTitle": "Keine passenden Befunde",
-          "body": "Derzeit passt kein Befund zu diesen Filtern.",
           "orgTitle": "{{name}} hat keine Befunde",
           "orgTitleNameless": "Diese Organisation hat keine Befunde",
           "bodyClean": "Derzeit keine offenen oder bestätigten Befunde."
@@ -3528,6 +3516,32 @@
       "missing": "Nicht lesbar:",
       "condition": "Eine Bedingung",
       "group": "Eine Gruppe von Bedingungen"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Befundtyp",
+    "severity": "Schweregrad",
+    "object": "Befunde",
+    "organizationNotKnown": "Organisation: Name nicht bekannt",
+    "selectLoaded": "Alle geladenen Befunde auswählen",
+    "refused": {
+      "nested": "Bedingungen für Befunde können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "notHere": "Die Befundliste kann hiernach nicht gefiltert werden",
+      "organization": "Oben auf der Seite ist eine Organisation ausgewählt. Wählen Sie dort „Alle Organisationen“, um nach einer anderen zu filtern"
+    },
+    "dismiss": {
+      "action": "Verwerfen",
+      "title_one": "{{formatted}} Befund verwerfen?",
+      "title_other": "{{formatted}} Befunde verwerfen?",
+      "message": "Verworfene Befunde verschwinden aus der Liste der offenen und bestätigten Befunde. Jeder kann später wieder geöffnet werden.",
+      "note": "Notiz (optional)",
+      "onlyActive": "Nur offene und bestätigte Befunde können verworfen werden",
+      "done_one": "{{formatted}} Befund verworfen",
+      "done_other": "{{formatted}} Befunde verworfen",
+      "partial": "{{dismissed}} von {{total}} Befunden verworfen",
+      "noAnswer": "keine Antwort erhalten, daher ist unklar, ob er verworfen wurde",
+      "failed": "konnte nicht verworfen werden"
     }
   },
   "recordPage": {

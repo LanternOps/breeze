@@ -2422,15 +2422,6 @@
       "FindingsFeed": {
         "title": "Descobertas da frota",
         "description": "Padrões entre dispositivos que valem uma ação em vez de várias",
-        "filters": {
-          "orgLabel": "Filtrar por organização",
-          "kindLabel": "Filtrar por tipo de descoberta",
-          "severityLabel": "Filtrar por gravidade",
-          "statusLabel": "Filtrar por situação",
-          "allOrgs": "Todas as organizações",
-          "allKinds": "Todos os tipos de descoberta",
-          "allSeverities": "Todas as gravidades"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalia de métrica",
           "logCorrelation": "Correlação de logs",
@@ -2449,7 +2440,6 @@
           "resolved": "Resolvido"
         },
         "status": {
-          "active": "Abertos e reconhecidos",
           "dismissed": "Descartados",
           "resolved": "Resolvidos"
         },
@@ -2460,8 +2450,6 @@
         "loadMore": "Carregar mais",
         "empty": {
           "title": "A frota está limpa",
-          "noMatchesTitle": "Nenhuma descoberta correspondente",
-          "body": "Nenhuma descoberta corresponde a estes filtros no momento.",
           "orgTitle": "{{name}} não tem achados",
           "orgTitleNameless": "Esta organização não tem achados",
           "bodyClean": "Nenhum achado aberto ou reconhecido no momento."
@@ -3528,6 +3516,32 @@
       "missing": "Não foi possível ler:",
       "condition": "Uma condição",
       "group": "Um grupo de condições"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Tipo de descoberta",
+    "severity": "Gravidade",
+    "object": "descobertas",
+    "organizationNotKnown": "Organização: nome desconhecido",
+    "selectLoaded": "Selecionar todas as descobertas carregadas",
+    "refused": {
+      "nested": "As condições sobre as descobertas só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "notHere": "A lista de descobertas não pode ser filtrada por isto",
+      "organization": "Há uma organização escolhida no topo da página. Escolha lá Todas as organizações para filtrar por outra"
+    },
+    "dismiss": {
+      "action": "Descartar",
+      "title_one": "Descartar {{formatted}} descoberta?",
+      "title_other": "Descartar {{formatted}} descobertas?",
+      "message": "As descobertas descartadas saem da lista das abertas e reconhecidas. Cada uma pode ser reaberta depois.",
+      "note": "Observação (opcional)",
+      "onlyActive": "Só é possível descartar descobertas abertas e reconhecidas",
+      "done_one": "{{formatted}} descoberta descartada",
+      "done_other": "{{formatted}} descobertas descartadas",
+      "partial": "{{dismissed}} de {{total}} descobertas descartadas",
+      "noAnswer": "não houve resposta, então não se sabe se foi descartada",
+      "failed": "não foi possível descartar"
     }
   },
   "recordPage": {
