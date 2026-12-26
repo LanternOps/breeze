@@ -101,3 +101,49 @@ None.
 ## Private
 
 One private note for the orchestrator: look at `apps/web/src/components/fleet/FindingDrawer.tsx`.
+
+# Round 2
+
+Reviewed head: `cf3f776f9e`. New head: `a9dc35fe46`. `origin/main` had not moved, so there was nothing to merge. All seven points held in the code.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Resolved with another status | `findingFilterSupports` refuses it (`refused.resolvedAlone`): the list is held, and the bar's reason is in words. The status editor does not offer the combination. With `resolved` alone and a total of 500 or more, the footer says that only the newest 500 are shown | Yes, 6 tests |
+| 2. A 200 without a body | An answer without an `id` counts as an outcome that is not known; the list is read again and the ticks stay | Yes, 2 tests |
+| 3. Refresh after "load more" | At most five requests at a time (`findingRequests.ts`, used by the reads and by the batch, each with its own five). The rest is not sent after a failure or for another filter | Yes, 3 tests |
+| 4. Reasons cut off | Reason first. At most three names in all: three for one reason, one for each of two or three reasons; from the fourth reason on only the number. Titles are cut at 40 characters | Yes, 1 new test for one reason, 1 for several, 2 adapted |
+| 5. The note | "The note is stored on every finding that is dismissed." beside the field. Findings of several organizations: no field, and the reason | Yes, 2 tests |
+| 6. Turkish | "Kuruluş" in the whole block of this page, the field label included; `statuses.open` is "Açık" | No: the test was written after the change, and seen red with each old word put back |
+| 7. Missing tests | One or more for each of the four changes | Not red on the code as it was, which was right. Each was seen red with the named change made: repeated rows kept, 401 branch out, reset of `wanted` out, check of the asked findings out |
+
+The docs page `fleet-hygiene.mdx` says the same about resolved findings and the note.
+
+**Tests that changed with point 1:** those that used "open and resolved" as an example of several statuses now use "open and dismissed".
+
+## Results after the last code change
+
+| Check | Result |
+|---|---|
+| `src/components/fleet`, `src/components/devices/pageFilterFieldLabels` | 400 passed, 22 files |
+| `src/components/shared` (two shards) | 643 + 812 passed, 98 files |
+| `src/locales`, `src/lib/i18n` | 989 passed, 52 files |
+| `src/lib/__tests__` | 863 passed, 1 todo, 54 files |
+| `apps/api`: `npx vitest run contract` | 9511 passed, 3 skipped, 287 files |
+| `pnpm pre-pr` (eslint, `astro check`, contract checks) | 58 passed, 0 failed, 0 skipped |
+
+Refused calls: none.
+
+## Not verified in round 2
+
+- No browser this time: the new sentence in the footer, the question without a note and the longer message were only tested in jsdom.
+- A real API, Playwright (no spec uses this page's bar), the whole web suite, the whole API unit suite and the integration suites (CI).
+- Translations were not read by native speakers.
+
+## For the owner
+
+1. The field label on this page has its own key now (`fleetFindingFilters.organization`), because the shared `labels.organization` is "Organizasyon" in Turkish and is used by many other pages. Changing the shared word would settle it everywhere.
+2. Two older Turkish texts in the drawer look wrong and were left alone: `FindingDrawer.actions.acknowledge` reads "Thank you", and `FindingDrawer.heading` reads "Finding the details".
+3. A dismissal in the drawer that is answered with a 200 without a body still ends in the drawer's own error message after the success message. The point named the bulk dismissal, so the drawer was left.
+4. The text for an outcome that is not known says "no answer came", also for an answer without a finding in it and for a 5xx.
+
+One private note for the orchestrator: look at `apps/api/src/services/fleetFindings/query.ts`.
