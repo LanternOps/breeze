@@ -1431,6 +1431,18 @@ it.each(['charging_disabled','stripe_unavailable'] as const)('resumes a real due
  await runAutopayCollection(new Date(now.getTime()+86_400_000));
  expect((await attempts(f.invoice.id))[0]?.state).toBe('processing');expect(provider.create).toHaveBeenCalledOnce();
 });
+it.each([
+ ['America/Los_Angeles',0],['UTC',1],['Pacific/Auckland',1],['Mars/Olympus',1],
+] as const)('charges on the announced day of the partner, never the evening before: %s',async(timezone,early)=>{
+ const f=await fixture();const day=f.schedule.collectOn!;
+ await withSystemDbAccessContext(()=>db.update(partners).set({timezone}).where(eq(partners.id,f.partner.id)));
+ // 01:26 UTC is still the evening before in Los Angeles; 08:26 UTC is that day there too.
+ expect(await runAutopayCollection(new Date(`${day}T01:26:00Z`))).toMatchObject({attempted:early});
+ expect(await attempts(f.invoice.id)).toHaveLength(early);
+ await runAutopayCollection(new Date(`${day}T08:26:00Z`));
+ expect(await attempts(f.invoice.id)).toHaveLength(1);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
 it('requires a fresh notice when terms changed during a charging deferral',async()=>{
  const f=await fixture();const now=new Date();
  await withSystemDbAccessContext(()=>db.update(partners).set({autopayEnabled:false}).where(eq(partners.id,f.partner.id)));

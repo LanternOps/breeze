@@ -12,6 +12,7 @@ import { getOrMintInvoiceLink, buildPublicInvoiceUrl } from '../invoiceLinkToken
 import { resolveBillingPaymentSettings } from './billingPaymentSettings';
 import { renderBillingNotice } from './renderBillingNotice';
 import { enqueueBillingNotice } from './noticeOutbox';
+import { billingJobDay } from '../partnerCalendarDay';
 import { REMINDER_COVERING_SCHEDULES, STALE_REMINDER_REASON } from './reminderValidation';
 
 const DAY_MS = 86_400_000;
@@ -91,8 +92,6 @@ function invoiceCandidate() {
 }
 
 export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enqueued: number; skippedNoContact: number }> {
-  const today = now.toISOString().slice(0, 10);
-  utcDay(today);
   let orgCursor: string | undefined;
   let enqueued = 0;
   let skippedNoContact = 0;
@@ -111,7 +110,7 @@ export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enque
     const orgs = await system(() => db.select({
       id: organizations.id, partnerId: organizations.partnerId, name: organizations.name,
       billingContact: organizations.billingContact,
-      partnerName: partners.name, partnerSettings: partners.settings,
+      partnerName: partners.name, partnerSettings: partners.settings, partnerTimezone: partners.timezone,
     }).from(organizations).innerJoin(partners, eq(partners.id, organizations.partnerId))
       .where(and(
         orgCursor ? gt(organizations.id, orgCursor) : undefined,
@@ -123,6 +122,13 @@ export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enque
     for (const org of orgs) {
       orgCursor = org.id;
       try {
+        // Due dates are partner days: a partner behind UTC is reminded by its own day.
+        const zone = { timezone: org.partnerTimezone, settings: org.partnerSettings };
+        const today = billingJobDay(zone, now);
+        // The sweep runs at a fixed UTC time. Near local midnight the change to summer
+        // time makes it jump over one partner day, whose step is then due now.
+        const lastRun = billingJobDay(zone, new Date(now.getTime() - DAY_MS));
+        const skipped = utcDay(today) - utcDay(lastRun) > 1 ? new Date((utcDay(today) - 1) * DAY_MS).toISOString().slice(0, 10) : null;
         const settings = await system(() => resolveBillingPaymentSettings(db, {
           partnerId: org.partnerId, orgId: org.id,
         }));
@@ -148,12 +154,17 @@ export async function runInvoiceReminderSweep(now = new Date()): Promise<{ enque
                   eq(invoices.partnerId, org.partnerId), invoiceCandidate(),
                 )).limit(1).for('update');
                 if (!invoice?.dueDate || !invoice.invoiceNumber) return false;
-                const due = reminderStep({
-                  dueDate: invoice.dueDate, today,
+                const cadence = {
+                  dueDate: invoice.dueDate,
                   beforeDueDays: settings.reminderBeforeDueDays.value,
                   repeatDays: settings.reminderRepeatDays.value,
                   overdueEveryDays: settings.overdueReminderEveryDays.value,
-                });
+                };
+                let due = reminderStep({ ...cadence, today });
+                if (skipped && !due?.onDay) {
+                  const missed = reminderStep({ ...cadence, today: skipped });
+                  if (missed?.onDay) due = missed;
+                }
                 if (!due) return false;
                 const stepKey = `invoice:${id}:${due.kind}:${due.seq}`;
                 if (!due.onDay) {
