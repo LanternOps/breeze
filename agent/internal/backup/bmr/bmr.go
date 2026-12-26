@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -43,6 +44,8 @@ const (
 // applyArtifactMetadata (system-state artifacts) — see its doc comment for
 // why ownership is best-effort (EPERM is common when not running as root).
 var (
+	mkdirAllFn  = os.MkdirAll
+	statFn      = os.Stat
 	chmodFile   = os.Chmod
 	chtimesFile = os.Chtimes
 	// applyWinAttrsFile reapplies the manifest's captured Windows file
@@ -209,6 +212,13 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// goes, what it points at, and which are skipped or refused. They are
 	// created after the files (step 3b).
 	junctions := planJunctions(manifest.Junctions, targetPlan, recoverHostGOOS)
+	// A link whose content is recovered too gives way to it (links.go).
+	links, linksErr := planLinks(manifest, targetPlan, junctions)
+	if linksErr != nil {
+		result.Error = linksErr.Error()
+		return result, linksErr
+	}
+	junctions.links = links
 	// A run that stops before the junction pass (cancellation) still says
 	// how many recorded junctions it never recreated.
 	junctionPassRan := false
@@ -261,7 +271,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	if checkCancelled() {
 		return result, ctx.Err()
 	}
-	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, targetPlan, cfg, provider)
+	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, targetPlan, links, cfg, provider)
 	result.FilesRestored = filesRestored
 	result.BytesRestored = bytesRestored
 	result.FailedFiles = failedFiles
@@ -278,9 +288,11 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// partial, like a failed file.
 	junctionResult := junctions.install(ctx)
 	junctionPassRan = true
+	links.openFolders()
 	result.FilesRestored += junctionResult.restored
 	result.FailedFiles += junctionResult.failed
 	result.Warnings = append(result.Warnings, junctionResult.warnings...)
+	result.Warnings = append(result.Warnings, links.notes()...)
 	junctionErr := junctionResult.err(len(manifest.Junctions))
 	if junctionErr != nil {
 		appendRecoveryError(result, junctionErr.Error())
@@ -1146,6 +1158,7 @@ func restoreFiles(
 	ctx context.Context,
 	manifest *snapshotManifest,
 	plan *targetPathPlan,
+	links *recoveryLinks,
 	cfg RecoveryConfig,
 	provider providers.BackupProvider,
 ) (filesRestored int, bytesRestored int64, warnings []string, failedFiles int, err error) {
@@ -1167,6 +1180,25 @@ func restoreFiles(
 		}
 	}
 
+	// addRefusal records an entry that failed for a local reason: a place
+	// that may not or cannot be written. It counts as a failed file, but the
+	// circuit breaker is for a server that no longer answers, or a full disk.
+	addRefusal := func(format string, args ...any) {
+		inARow := consecutiveFailures
+		addFailure(format, args...)
+		consecutiveFailures = inARow
+	}
+	// addLocalFailure records why nothing could be created for an entry, and
+	// reports whether the recovery stops: a full disk will not take the rest.
+	addLocalFailure := func(err error, format string, args ...any) (stop bool) {
+		if !extsort.IsFull(err) {
+			addRefusal(format, args...)
+			return false
+		}
+		addFailure(format, args...)
+		return consecutiveFailures >= maxConsecutiveDownloadFailures
+	}
+
 	// addFidelityFailure records a post-restore metadata (chmod/chtimes)
 	// failure. Unlike addFailure, it does NOT increment failedFiles or
 	// consecutiveFailures: the file's bytes were already downloaded and
@@ -1184,14 +1216,19 @@ func restoreFiles(
 		}
 	}
 
-	var stager *attestedStager
-	if cfg.Integrity.Attested() {
-		stager = newAttestedStager(provider, cfg.Integrity)
+	attested := cfg.Integrity.Attested()
+	stager := newAttestedStager(provider, cfg.Integrity)
+	places := newSharedPlaces(links)
+	restored := func(file manifestFile, targetPath string, mapped bool) {
+		links.restored(file, targetPath)
+		if !mapped {
+			places.restored(&file, targetPath)
+		}
 	}
 
 	breakerTripped := false
 	var sessionLostErr error
-	for _, file := range manifest.Files {
+	for file := range links.entries(manifest.Files) {
 		if ctx != nil && ctx.Err() != nil {
 			if filesRestored > 0 {
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
@@ -1208,11 +1245,7 @@ func restoreFiles(
 		origPath := restoreSourcePath(file)
 		dest, resolveErr := plan.resolve(origPath)
 		if resolveErr != nil {
-			addFailure("restore refused for %s: %s", origPath, resolveErr.Error())
-			if consecutiveFailures >= maxConsecutiveDownloadFailures {
-				breakerTripped = true
-				break
-			}
+			addRefusal("restore refused for %s: %s", origPath, resolveErr.Error())
 			continue
 		}
 		targetPath := dest.path
@@ -1223,11 +1256,7 @@ func restoreFiles(
 		// or a name Win32 silently shortens): refuse it before any write.
 		if recoverHostGOOS == "windows" {
 			if err := windowsRestorePathError(targetPath); err != nil {
-				addFailure("restore refused for %s: %s", origPath, err.Error())
-				if consecutiveFailures >= maxConsecutiveDownloadFailures {
-					breakerTripped = true
-					break
-				}
+				addRefusal("restore refused for %s: %s", origPath, err.Error())
 				continue
 			}
 		}
@@ -1261,47 +1290,34 @@ func restoreFiles(
 			// changed since).
 			if ft, ok := plan.requiredDirectory(dest, file.Kind); ok {
 				if err := checkFolderTarget(ft.target, ft.source, os.Lstat); err != nil {
-					addFailure("refusing to write %s: %s", targetPath, err.Error())
-					if consecutiveFailures >= maxConsecutiveDownloadFailures {
-						breakerTripped = true
-						break
-					}
+					addRefusal("refusing to write %s: %s", targetPath, err.Error())
 					continue
 				}
 			}
-			base := symlinkAncestorBase(origPath, targetPath)
-			if dest.folderRoot != "" {
-				base = dest.folderRoot
-			}
-			// Below a folder mapping's target every existing component
-			// must be a real directory, the same rule as for the target
-			// itself (so a Windows junction is refused there too).
-			if err := ensureNoLinkAncestor(base, targetPath, dest.folderRoot != ""); err != nil {
-				addFailure("%s", err.Error())
-				if consecutiveFailures >= maxConsecutiveDownloadFailures {
-					breakerTripped = true
-					break
-				}
+			if err := checkAncestors(dest, origPath); err != nil {
+				addRefusal("%s", err.Error())
 				continue
 			}
 			if link, through := plan.throughPlannedLink(targetPath, file.Kind == "symlink"); through {
-				addFailure("refusing to write %s: %s is a symlink or junction restored by this recovery", targetPath, link)
-				if consecutiveFailures >= maxConsecutiveDownloadFailures {
-					breakerTripped = true
-					break
-				}
+				addRefusal("refusing to write %s: %s is a symlink or junction restored by this recovery", targetPath, link)
 				continue
 			}
 			if dest.folderRoot != "" && file.Kind != "symlink" {
 				if info, lerr := os.Lstat(targetPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
-					addFailure("refusing to write %s: it is a symlink", targetPath)
-					if consecutiveFailures >= maxConsecutiveDownloadFailures {
-						breakerTripped = true
-						break
-					}
+					addRefusal("refusing to write %s: it is a symlink", targetPath)
 					continue
 				}
 			}
+		}
+
+		if link, wrong := links.wrongLink(targetPath, file.Kind, overridden); wrong {
+			addRefusal("refusing to write %s: %s is a link that leads to another place than the backed-up one", targetPath, link)
+			continue
+		}
+
+		if why := links.blocked(targetPath, overridden); why != "" {
+			addRefusal("refusing to write %s: %s", targetPath, why)
+			continue
 		}
 
 		// W02: a content-less entry (symlink/directory) is recreated
@@ -1310,29 +1326,40 @@ func restoreFiles(
 		// below).
 		if !file.HasContent() {
 			if err := restoreContentlessEntry(targetPath, file); err != nil {
-				addFailure("recreate failed for %s: %s", origPath, err.Error())
-				if consecutiveFailures >= maxConsecutiveDownloadFailures {
+				if addLocalFailure(err, "recreate failed for %s: %s", origPath, err.Error()) {
 					breakerTripped = true
 					break
 				}
 				continue
 			}
 			consecutiveFailures = 0
+			links.restored(file, targetPath)
 			filesRestored++
 			continue
 		}
 
 		dir := filepath.Dir(targetPath)
-		if mkErr := os.MkdirAll(dir, 0o750); mkErr != nil {
-			addFailure("mkdir failed for %s: %s", dir, mkErr.Error())
-			if consecutiveFailures >= maxConsecutiveDownloadFailures {
+		if mkErr := mkdirAllFn(dir, 0o750); mkErr != nil {
+			if addLocalFailure(mkErr, "mkdir failed for %s: %s", dir, mkErr.Error()) {
 				breakerTripped = true
 				break
 			}
 			continue
 		}
 
-		if stager != nil {
+		links.makeRoom(targetPath, overridden)
+		info, statErr := os.Lstat(targetPath)
+		if statErr == nil && info.IsDir() {
+			addRefusal("restore failed for %s: a folder stands at %s", origPath, targetPath)
+			continue
+		}
+		replacesLink := links.replacesLink(targetPath)
+		noteReplacedLink := func() {
+			if replacesLink && len(warnings) < maxRecoveryWarnings {
+				warnings = append(warnings, fmt.Sprintf("%s was a link. It is now the file from the backup, and the place it led to was not changed", targetPath))
+			}
+		}
+		if attested {
 			// Attested: stage beside the target in a private file this
 			// helper creates, check the staged bytes exactly against the
 			// (attested) manifest entry, give it the target's ownership and
@@ -1345,6 +1372,10 @@ func restoreFiles(
 				}
 			}
 			if stageErr != nil {
+				addFailure := addFailure
+				if isLocalFailure(stageErr, targetPath) {
+					addFailure = addRefusal
+				}
 				if code := integrity.FailureCode(stageErr); code != "" {
 					addFailure("restore failed for %s: %s (%s)", origPath, stageErr.Error(), code)
 				} else {
@@ -1367,12 +1398,24 @@ func restoreFiles(
 			if ctx != nil && ctx.Err() != nil {
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
 			}
+			noteReplacedLink()
+			restored(file, targetPath, overridden)
 			filesRestored++
 			bytesRestored += file.Size
 			continue
 		}
 
-		dlErr := provider.Download(file.BackupPath, targetPath)
+		var dlErr error
+		var written os.FileInfo
+		if statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			var fidelity []string
+			written, fidelity, dlErr = stager.replaceLink(file, targetPath)
+			for _, msg := range fidelity {
+				addFidelityFailure("%s for %s", msg, origPath)
+			}
+		} else {
+			written, dlErr = downloadTo(provider, file.BackupPath, targetPath)
+		}
 		if dlErr != nil && !errors.Is(dlErr, ErrRecoverySessionLost) {
 			// D19b: a destination that already exists with the owner-write
 			// bit cleared (the Windows ReadOnly attribute, or a backup
@@ -1387,10 +1430,14 @@ func restoreFiles(
 			// here and retry the whole download once.
 			if restored, clearErr := clearReadOnly(targetPath); clearErr == nil && restored {
 				slog.Debug("bmr: cleared read-only attribute on restore target before retrying download", "target", targetPath)
-				dlErr = provider.Download(file.BackupPath, targetPath)
+				written, dlErr = downloadTo(provider, file.BackupPath, targetPath)
 			}
 		}
 		if dlErr != nil {
+			addFailure := addFailure
+			if isLocalFailure(dlErr, targetPath) {
+				addFailure = addRefusal
+			}
 			addFailure("restore failed for %s: %s", origPath, dlErr.Error())
 			if errors.Is(dlErr, ErrRecoverySessionLost) {
 				// Run-level (#5635): every remaining file would fail the
@@ -1410,14 +1457,21 @@ func restoreFiles(
 			return filesRestored, bytesRestored, warnings, failedFiles, nil
 		}
 
-		applyRestoredFileMetadata(targetPath, origPath, file, addFidelityFailure)
+		if err := applyRestoredFileMetadata(targetPath, origPath, file, written, addFidelityFailure); err != nil {
+			addRefusal("restore failed for %s: %s", origPath, err.Error())
+			continue
+		}
+		noteReplacedLink()
+		restored(file, targetPath, overridden)
 
 		filesRestored++
 		bytesRestored += file.Size
 	}
 
+	warnings = append(warnings, places.notes(manifest.Files, plan)...)
+	expected := links.expected(len(manifest.Files))
 	if sessionLostErr != nil {
-		skipped := len(manifest.Files) - filesRestored - failedFiles
+		skipped := expected - filesRestored - failedFiles
 		if len(warnings) < maxRecoveryWarnings {
 			warnings = append(warnings, fmt.Sprintf(
 				"aborting: recovery download session lost; %d files not attempted; %s", skipped, recoverySessionLostResumeHint))
@@ -1425,7 +1479,7 @@ func restoreFiles(
 	}
 
 	if breakerTripped {
-		skipped := len(manifest.Files) - filesRestored - failedFiles
+		skipped := expected - filesRestored - failedFiles
 		if len(warnings) < maxRecoveryWarnings {
 			warnings = append(warnings, fmt.Sprintf(
 				"aborting after %d consecutive file failures; %d files not attempted",
@@ -1445,22 +1499,37 @@ func restoreFiles(
 	if sessionLostErr != nil {
 		return filesRestored, bytesRestored, warnings, failedFiles,
 			fmt.Errorf("bmr: aborted file restore (%d of %d files restored; %s): %w",
-				filesRestored, len(manifest.Files), recoverySessionLostResumeHint, sessionLostErr)
+				filesRestored, expected, recoverySessionLostResumeHint, sessionLostErr)
 	}
 	if breakerTripped {
 		return filesRestored, bytesRestored, warnings, failedFiles,
 			fmt.Errorf("bmr: aborted after %d consecutive file failures (%d of %d files restored)",
-				maxConsecutiveDownloadFailures, filesRestored, len(manifest.Files))
+				maxConsecutiveDownloadFailures, filesRestored, expected)
 	}
 
-	if filesRestored == 0 && len(manifest.Files) > 0 {
-		return 0, 0, warnings, failedFiles, fmt.Errorf("bmr: all %d files failed to restore", len(manifest.Files))
+	if filesRestored == 0 && expected > 0 {
+		return 0, 0, warnings, failedFiles, fmt.Errorf("bmr: all %d files failed to restore", expected)
 	}
-	if filesRestored < len(manifest.Files) {
+	if filesRestored < expected {
 		return filesRestored, bytesRestored, warnings, failedFiles,
-			fmt.Errorf("bmr: %d of %d files failed to restore", len(manifest.Files)-filesRestored, len(manifest.Files))
+			fmt.Errorf("bmr: %d of %d files failed to restore", expected-filesRestored, expected)
 	}
 	return filesRestored, bytesRestored, warnings, failedFiles, nil
+}
+
+// isLocalFailure reports whether err says that the file at targetPath, or its
+// staging file, could not be opened or put in place: a file in use or a
+// missing permission, not a server that no longer answers, nor a full disk.
+func isLocalFailure(err error, targetPath string) bool {
+	if extsort.IsFull(err) {
+		return false
+	}
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok && (pathErr.Op == "open" || pathErr.Op == "create" || pathErr.Op == "truncate") {
+		return pathErr.Path == targetPath ||
+			filepath.Dir(pathErr.Path) == filepath.Dir(targetPath) && strings.HasPrefix(filepath.Base(pathErr.Path), integrity.StagingPrefix)
+	}
+	linkErr, ok := errors.AsType[*os.LinkError](err)
+	return ok && linkErr.New == targetPath
 }
 
 // applyRestoredFileMetadata reapplies the manifest's captured mode + mtime
@@ -1469,16 +1538,30 @@ func restoreFiles(
 // fail an otherwise-good restore, but IS surfaced (addFidelityFailure) so
 // the caller knows fidelity was partial. Mode==0 / a zero ModTime means
 // "unknown" (pre-fidelity manifest) → leave the OS default (O20).
-func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, addFidelityFailure func(format string, args ...any)) {
+//
+// They go to the file that was written (written, if known). An error means
+// that something else stands at targetPath now.
+func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, written os.FileInfo, addFidelityFailure func(format string, args ...any)) error {
+	if file.Mode == 0 && file.ModTime.IsZero() && file.WinAttrs == 0 {
+		return nil
+	}
+	f, err := pinRestored(targetPath, written)
+	if errors.Is(err, errTargetReplaced) {
+		return err
+	} else if err != nil {
+		addFidelityFailure("could not reapply mode and times to %s: %s", origPath, err.Error())
+		return nil
+	}
+	defer func() { _ = f.Close() }() // Read-only.
 	if file.Mode != 0 {
-		if chmodErr := chmodFile(targetPath, os.FileMode(file.Mode).Perm()); chmodErr != nil {
+		if chmodErr := chmodRestored(f, targetPath, os.FileMode(file.Mode).Perm()); chmodErr != nil {
 			addFidelityFailure("could not reapply mode %o to %s: %s", os.FileMode(file.Mode).Perm(), origPath, chmodErr.Error())
 			slog.Warn("bmr: failed to reapply file mode on restore",
 				"target", targetPath, "mode", file.Mode, "error", chmodErr.Error())
 		}
 	}
 	if !file.ModTime.IsZero() {
-		if chtimesErr := chtimesFile(targetPath, file.ModTime, file.ModTime); chtimesErr != nil {
+		if chtimesErr := chtimesRestored(f, targetPath, file.ModTime); chtimesErr != nil {
 			addFidelityFailure("could not reapply mtime to %s: %s", origPath, chtimesErr.Error())
 			slog.Warn("bmr: failed to reapply mtime on restore",
 				"target", targetPath, "error", chtimesErr.Error())
@@ -1493,6 +1576,18 @@ func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, a
 		slog.Warn("bmr: failed to reapply windows file attributes on restore",
 			"target", targetPath, "winAttrs", file.WinAttrs, "error", winErr.Error())
 	}
+	return nil
+}
+
+// downloadTo downloads an object to targetPath. written is the file it went
+// to, nil if the provider does not tell.
+func downloadTo(provider providers.BackupProvider, backupPath, targetPath string) (written os.FileInfo, err error) {
+	if p, ok := provider.(interface {
+		downloadFile(remotePath, localPath string) (os.FileInfo, error)
+	}); ok {
+		return p.downloadFile(backupPath, targetPath)
+	}
+	return nil, provider.Download(backupPath, targetPath)
 }
 
 // ensureNoSymlinkAncestor walks every path component strictly below base up
@@ -1611,20 +1706,7 @@ func symlinkAncestorBase(origPath, targetPath string) string {
 func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	switch file.Kind {
 	case "symlink":
-		if mkErr := os.MkdirAll(filepath.Dir(targetPath), 0o750); mkErr != nil {
-			return mkErr
-		}
-		if existing, statErr := os.Lstat(targetPath); statErr == nil {
-			if existing.Mode()&os.ModeSymlink != 0 {
-				if cur, readErr := os.Readlink(targetPath); readErr == nil && cur == file.LinkTarget {
-					return nil // already correct (resume / idempotent replay)
-				}
-			}
-			if rmErr := os.Remove(targetPath); rmErr != nil {
-				return rmErr
-			}
-		}
-		return symlinkFile(file.LinkTarget, targetPath)
+		return recreateSymlink(file.LinkTarget, targetPath)
 	case "dir":
 		// Placeholder (review fix, #5493): mirrors backup.RestoreContentlessEntry's
 		// KindDir case (agent/internal/backup/restore.go) — an already-existing
@@ -1636,11 +1718,22 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 				return nil
 			}
 		}
-		if mkErr := os.MkdirAll(targetPath, 0o750); mkErr != nil {
+		if mkErr := mkdirAllFn(targetPath, 0o750); mkErr != nil {
 			return mkErr
 		}
+		f, err := openNoLink(targetPath, os.O_RDONLY|noBlock)
+		if errors.Is(err, errTargetReplaced) {
+			return nil // The folder behind a link keeps its mode.
+		}
+		// A folder in use, or without the right to read it, does not open.
+		// Its mode is set by name.
+		chmod := func(mode os.FileMode) error { return chmodFile(targetPath, mode) }
+		if err == nil {
+			defer func() { _ = f.Close() }() // Read-only.
+			chmod = func(mode os.FileMode) error { return chmodRestored(f, targetPath, mode) }
+		}
 		if file.ModeBits != 0 {
-			if err := chmodFile(targetPath, os.FileMode(file.ModeBits)&^os.ModeSetuid); err != nil {
+			if err := chmod(os.FileMode(file.ModeBits) &^ os.ModeSetuid); err != nil {
 				return err
 			}
 		}
@@ -1653,6 +1746,25 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	}
 }
 
+// recreateSymlink puts a symlink at targetPath, over another link, a file or
+// an empty folder. One that is already right stays.
+func recreateSymlink(linkTarget, targetPath string) error {
+	if err := mkdirAllFn(filepath.Dir(targetPath), 0o750); err != nil {
+		return err
+	}
+	if existing, err := os.Lstat(targetPath); err == nil {
+		if existing.Mode()&os.ModeSymlink != 0 {
+			if cur, err := os.Readlink(targetPath); err == nil && cur == filepath.FromSlash(linkTarget) { // As os.Symlink writes it.
+				return nil // already correct (resume / idempotent replay)
+			}
+		}
+		if err := os.Remove(targetPath); err != nil {
+			return err
+		}
+	}
+	return symlinkFile(linkTarget, targetPath)
+}
+
 // clearReadOnly clears the owner-write bit on dst so a subsequent
 // destination-file creation can succeed (D19b). This is a local copy of
 // restore.go's clearReadOnly: that one is unexported in package backup, and
@@ -1661,10 +1773,10 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 // reachable, hence the duplicate. On Windows, Go maps the
 // FILE_ATTRIBUTE_READONLY attribute to exactly this bit (0o200), so this
 // doubles as "clear the ReadOnly attribute" there. It never touches
-// directories and never follows symlinks (Lstat), and it is a no-op — not
-// an error — when dst is already writable. restored reports whether it
-// actually changed anything, so callers only retry (and only log) when a
-// change was made.
+// directories, never follows symlinks and changes only the file it looked at
+// (pinRestored), and it is a no-op — not an error — when dst is already
+// writable. restored reports whether it actually changed anything, so callers
+// only retry (and only log) when a change was made.
 func clearReadOnly(dst string) (restored bool, err error) {
 	info, err := os.Lstat(dst)
 	if err != nil {
@@ -1677,7 +1789,13 @@ func clearReadOnly(dst string) (restored bool, err error) {
 	if perm&0o200 != 0 {
 		return false, nil
 	}
-	if err := os.Chmod(dst, perm|0o200); err != nil {
+	_ = os.SameFile(info, info) // Windows reads the identity only when asked.
+	f, err := pinRestored(dst, info)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }() // Read-only.
+	if err := chmodRestored(f, dst, perm|0o200); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -153,6 +153,13 @@ func junctionRestoreTarget(targetBase, source, target string, asCaptured bool) (
 	return resolved, true, nil
 }
 
+// junctionLands reports whether a restore to targetBase will create j, as far
+// as its recorded target decides that (see restoreJunctions).
+func junctionLands(targetBase string, j SnapshotJunction, asCaptured bool) bool {
+	_, _, err := junctionRestoreTarget(targetBase, j.restorePath(), j.Target, asCaptured)
+	return junctionsSupported && err == nil
+}
+
 // Seams over the securefs calls and the host check, so the junction pass can
 // be driven on hosts that have no junctions.
 var (
