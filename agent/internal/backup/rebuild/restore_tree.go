@@ -202,15 +202,17 @@ func restoreWorkRoot(stateDir string) string { return filepath.Join(stateDir, "w
 // Shared by the Linux restoreTree and the Windows winRestoreTree.
 func (r *run) recordRestoreFailures(res *backup.RestoreResult) error {
 	r.result.FilesRestored, r.result.BytesRestored = res.FilesRestored, res.BytesRestored
-	r.appendRestoreWarnings(res.Warnings)
-	if res.FilesFailed == 0 {
-		return nil
-	}
-	if res.FilesFailed == res.FilesClashed {
+	onlyClashed := res.FilesFailed > 0 && res.FilesFailed == res.FilesClashed
+	if onlyClashed {
 		if r.state != nil {
 			r.state.Clashed = res.FailedFiles
 		}
+		// Before the warnings of the files: a progress message carries only
+		// the first ones.
 		r.leaveOutClashed(res.FailedFiles)
+	}
+	r.appendRestoreWarnings(res.Warnings)
+	if res.FilesFailed == 0 || onlyClashed {
 		return nil
 	}
 	// The internal failedFiles map is never truncated — validate.go

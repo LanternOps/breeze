@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
 	"github.com/breeze-rmm/agent/internal/securefs"
+	"golang.org/x/text/unicode/norm"
 )
 
 // restorePlaces keeps an entry of the snapshot from replacing what the same
@@ -238,12 +239,13 @@ func (p *restorePlaces) twoPlaces(own, theirs string, kind securefs.ItemKind, fr
 		}
 		folder := filepath.Join(append([]string{"."}, a[:i]...)...)
 		listed, err := p.list(folder)
+		composed := composedDiffer(a[i], b[i])
 		var hasOwn, hasTheirs bool
 		if err == nil {
-			hasOwn, err = p.listedName(folder, a[i])
+			hasOwn, err = p.listedName(folder, a[i], composed)
 		}
 		if err == nil {
-			hasTheirs, err = p.listedName(folder, b[i])
+			hasTheirs, err = p.listedName(folder, b[i], composed)
 		}
 		file := i == len(a)-1 && kind != securefs.ItemDir
 		switch {
@@ -274,14 +276,24 @@ func (p *restorePlaces) twoPlaces(own, theirs string, kind securefs.ItemKind, fr
 	return false, nil
 }
 
-// list puts the names in a folder in the index, once, and returns when.
+// composedDiffer reports whether a and b still differ in composed form. Then
+// that form is compared with a list, because HFS+ and the SMB client of the
+// Mac list accents decomposed. Otherwise only the names as listed can tell.
+func composedDiffer(a, b string) bool { return norm.NFC.String(a) != norm.NFC.String(b) }
+
+// list puts the names in a folder in the index, once, and returns when. The
+// composed form of a name has a key of its own, as it is not a listed name.
 func (p *restorePlaces) list(folder string) (int64, error) {
 	key := nameKey(placeListed, folder)
 	if at, _, err := p.index.find(key); err != nil || at != 0 {
 		return at, p.fail(err)
 	}
 	if err := p.names(folder, func(name string) error {
-		return p.fail(p.index.put(nameKey(placeName, folder+"\x00"+name), ""))
+		err := p.index.put(nameKey(placeName, folder+"\x00"+name), "")
+		if composed := norm.NFC.String(name); err == nil && composed != name {
+			err = p.index.put(nameKey(placeName, folder+"\x00\x00"+composed), "")
+		}
+		return p.fail(err)
 	}); err != nil {
 		return 0, err
 	}
@@ -296,8 +308,14 @@ func (p *restorePlaces) names(folder string, visit func(string) error) error {
 	return p.err
 }
 
-func (p *restorePlaces) listedName(folder, name string) (bool, error) {
+func (p *restorePlaces) listedName(folder, name string, composed bool) (bool, error) {
+	if composed {
+		name = norm.NFC.String(name)
+	}
 	at, _, err := p.index.find(nameKey(placeName, folder+"\x00"+name))
+	if err == nil && at == 0 && composed {
+		at, _, err = p.index.find(nameKey(placeName, folder+"\x00\x00"+name))
+	}
 	return at != 0, p.fail(err)
 }
 
@@ -311,7 +329,7 @@ func (p *restorePlaces) twoFolders(folder, a, b string, forNote bool) (bool, err
 		return value == "2", p.fail(err)
 	}
 	if name := thirdSpelling(a, b); name != "" {
-		listed, err := p.listedName(folder, name)
+		listed, err := p.listedName(folder, name, true)
 		if err != nil {
 			return false, err
 		}
@@ -326,17 +344,23 @@ func (p *restorePlaces) twoFolders(folder, a, b string, forNote bool) (bool, err
 	if forNote && p.compared > maxComparedNames {
 		return true, nil
 	}
-	seen := 0
+	form := func(name string) string { return name }
+	if composedDiffer(a, b) {
+		form = norm.NFC.String
+	}
+	hasA, hasB := false, false
 	if err := p.names(folder, func(name string) error {
 		p.compared++
-		if name == a || name == b {
-			seen++
-		}
+		hasA, hasB = hasA || form(name) == form(a), hasB || form(name) == form(b)
 		return nil
 	}); err != nil {
 		return false, err
 	}
-	return seen == 2, p.fail(p.index.put(key, fmt.Sprint(seen)))
+	value = "1"
+	if hasA && hasB {
+		value = "2"
+	}
+	return value == "2", p.fail(p.index.put(key, value))
 }
 
 // thirdSpelling is a name that a folder takes for a and b if it ignores case:

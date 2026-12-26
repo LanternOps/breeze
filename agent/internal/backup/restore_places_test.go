@@ -17,6 +17,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/securefs"
+	"golang.org/x/text/unicode/norm"
 )
 
 const placeSnapshotID = "snap-places"
@@ -991,6 +992,17 @@ func TestRestorePlaces_IdentityOfASpelling(t *testing.T) {
 			t.Fatal("not taken for one place")
 		}
 	})
+	t.Run("a list with decomposed names", func(t *testing.T) { // one name in two Unicode forms
+		target := t.TempDir()
+		places := open(t, target)
+		listTargetNames = decomposedNames
+		t.Cleanup(func() { listTargetNames = securefs.ListNames })
+		createTempFile(t, target, "caf\u00e9", "x")
+		places.put(placeEntry, "caf\u00e9", securefs.FileID{}, file("/caf\u00e9"))
+		if !taken(t, places, target, "cafe\u0301", "caf\u00e9") {
+			t.Fatal("not taken for one place")
+		}
+	})
 	t.Run("no list", func(t *testing.T) {
 		target := t.TempDir()
 		places := open(t, target)
@@ -1005,6 +1017,41 @@ func TestRestorePlaces_IdentityOfASpelling(t *testing.T) {
 			t.Fatal("the whole restore ends")
 		}
 	})
+}
+
+// decomposedNames lists a folder as HFS+ and the SMB client of the Mac do.
+func decomposedNames(base, relative string, visit func(string) error) error {
+	return securefs.ListNames(base, relative, func(name string) error { return visit(norm.NFD.String(name)) })
+}
+
+// Two names with accents that are two places. Such a list must not make them
+// one, neither at once nor at the next restore.
+func TestRestorePlaces_AccentsInADecomposedList(t *testing.T) {
+	first, second := "Gr\u00f6\u00dfe", "Gr\u00f6sse"
+	target := t.TempDir()
+	if foldsNames(t, target, first, second) { // as APFS does
+		target = caseSensitiveDir(t)
+	}
+	listTargetNames = decomposedNames
+	t.Cleanup(func() { listTargetNames = securefs.ListNames })
+	entries := []placeSource{{path: "/" + first + ".txt", content: "first"}, {path: "/" + second + ".txt", content: "second"},
+		{path: "/" + first + "/x", content: "in the first"}, {path: "/" + second + "/x", content: "in the second"}}
+	provider := writePlaceSnapshot(t, entries)
+	for range 2 {
+		res := restorePlaceSnapshot(t, provider, RestoreConfig{TargetPath: target})
+		wantPlaceResult(t, res, "completed", len(entries))
+		for _, w := range res.Warnings {
+			if strings.Contains(w, "folder(s)") {
+				t.Errorf("warning %q", w)
+			}
+		}
+		for _, e := range entries {
+			wantPlaceContent(t, target, e.path, e.content)
+			if err := os.WriteFile(resolveTargetPath(target, e.path), []byte("changed"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 func TestRestorePlaces_ThirdSpelling(t *testing.T) {

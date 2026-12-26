@@ -63,8 +63,13 @@ func wantClashOnly(t *testing.T, platform string, opts Options, first, second st
 				t.Errorf("run %d: warnings %q do not say %q", i, warnings, want)
 			}
 		}
-		if i == 0 && !strings.Contains(warnings, "could not restore "+second+": "+first+" is already in its place") {
-			t.Errorf("warnings %q do not name both files", warnings)
+		if i > 0 {
+			continue
+		}
+		// A progress message has room for the first warnings only.
+		one := strings.Index(warnings, "could not restore "+second+": "+first+" is already in its place")
+		if one < 0 || one < strings.Index(warnings, "the rebuild goes on without these files") {
+			t.Errorf("warnings %q do not name both files after the summary", warnings)
 		}
 	}
 }
