@@ -254,13 +254,14 @@ func (h *Heartbeat) desktopOwnerSession(desktopSessionID string) *sessionbroker.
 // On macOS, it pre-checks TCC Screen Recording permission and returns a clear error
 // if the required permissions haven't been configured yet.
 func (h *Heartbeat) startDesktopViaHelper(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any) tools.CommandResult {
-	return h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, payload, "")
+	return h.startDesktopViaHelperFor(sessionID, offer, iceServers, displayIndex, policy, payload, "", nil)
 }
 
 // startDesktopViaHelperFor is startDesktopViaHelper with the Linux routing
 // decision: a non-empty linuxLogindSession sends the start to that logind
 // session's Linux desktop helper (#12117) instead of a payload-targeted one.
-func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any, linuxLogindSession string) tools.CommandResult {
+// hold is the lease of this start in on-demand mode, otherwise nil.
+func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers []desktop.ICEServerConfig, displayIndex int, policy desktop.SessionPolicy, payload map[string]any, linuxLogindSession string, hold *desktopLeaseHold) tools.CommandResult {
 	// Log TCC status for diagnostics but don't gate — the cached status may be
 	// stale (e.g. permission just granted). Let the capturer attempt and fail
 	// with the real error instead of blocking on a potentially outdated check.
@@ -340,7 +341,7 @@ func (h *Heartbeat) startDesktopViaHelperFor(sessionID, offer string, iceServers
 		// wait for the lifecycle manager to bring it up. Strict by design (#434) —
 		// no fallback to another session.
 		if h.lifecycleMode() == "on-demand" {
-			return h.startDesktopOnDemand(sessionID, targetSession, req, fenceInput)
+			return h.startDesktopOnDemand(sessionID, targetSession, req, fenceInput, hold)
 		}
 		return h.startDesktopAlwaysOn(sessionID, targetSession, req)
 	})
@@ -537,14 +538,14 @@ func (h *Heartbeat) startDesktopOnSession(session *sessionbroker.Session, sessio
 // Its failure exits release the session-keyed target and leases through
 // releaseFailedDesktopStart: if a newer start for the session was admitted
 // while this one waited on its helper, those now belong to the newer start.
-func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest, fenceInput desktopStartFenceInput) tools.CommandResult {
+func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ipc.DesktopStartRequest, fenceInput desktopStartFenceInput, hold *desktopLeaseHold) tools.CommandResult {
 	lc := h.lifecycleController()
 	if lc == nil {
 		return tools.NewErrorResult(errors.New("helper lifecycle manager is not running"), 0)
 	}
 	winID, err := resolveDesktopTargetWinID(targetSession)
 	if err != nil {
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return tools.NewErrorResult(err, 0)
 	}
 
@@ -554,7 +555,7 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	if res.Status != sessionbroker.HelperWaitReady {
 		log.Warn("on-demand desktop helper never became ready",
 			"sessionId", sessionID, "winSession", winID, "status", string(res.Status))
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return tools.NewErrorResult(errors.New(helperWaitFailureMessage(res)), 0)
 	}
 
@@ -563,10 +564,10 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 	// a different session is exactly what strict targeting forbids.
 	result, _ := h.startDesktopOnSession(res.Session, sessionID, req)
 	if result.Status == "failed" {
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
+		h.releaseFailedDesktopStart(sessionID, fenceInput, hold)
 		return result
 	}
-	h.desktopLeasesLive(sessionID, fenceInput.Generation, winID, res.Session.SessionID)
+	h.desktopLeasesLive(sessionID, hold, res.Session.SessionID)
 	return result
 }
 

@@ -2580,11 +2580,7 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		// Only what this helper held is released; a newer start for the same
 		// remote session keeps its own. Done here and not in the goroutine, so
 		// that a start which begins after the report cannot lose anything.
-		target, ok := h.endDesktopLeasesOf(notice.SessionID, session.SessionID)
-		if !ok {
-			target = h.takeDesktopTarget(notice.SessionID)
-			h.releaseDesktopLeases(notice.SessionID)
-		}
+		target := h.endDesktopLeasesOf(notice.SessionID, session)
 		go func() {
 			h.endConsentSession(notice.SessionID, target)
 			h.reportDesktopDisconnect(notice.SessionID, notice.Reason)

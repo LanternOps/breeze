@@ -20,10 +20,9 @@ import (
 const switchSessionID = "desk-switch"
 
 type leaseSwitch struct {
-	t   *testing.T
-	f   *fakeLifecycle
-	h   *Heartbeat
-	gen int64
+	t *testing.T
+	f *fakeLifecycle
+	h *Heartbeat
 }
 
 func newLeaseSwitch(t *testing.T) *leaseSwitch {
@@ -43,25 +42,21 @@ func switchHelper(id string) *sessionbroker.Session {
 	return &sessionbroker.Session{SessionID: id, HelperRole: ipc.HelperRoleSystem}
 }
 
-// begin is the part of a start before its helper answers. Each is a new generation.
-func (s *leaseSwitch) begin(winID uint32, target string) {
+// begin is the part of a start before its helper answers.
+func (s *leaseSwitch) begin(winID uint32, target string) *desktopLeaseHold {
 	s.t.Helper()
-	s.gen++
 	s.h.setDesktopTarget(switchSessionID, target)
-	if failure := s.h.acquireDesktopLeases(switchSessionID, s.gen, winID, true); failure != nil {
+	hold, failure := s.h.acquireDesktopLeases(switchSessionID, winID, true)
+	if failure != nil {
 		s.t.Fatalf("lease on session %d: %+v", winID, failure)
 	}
+	return hold
 }
 
 // answered is the part of a start after its helper answered.
-func (s *leaseSwitch) answered(winID uint32, helper string) {
-	s.t.Helper()
-	s.answeredAs(s.gen, winID, helper)
-}
-
-func (s *leaseSwitch) answeredAs(gen int64, winID uint32, helper string) {
+func (s *leaseSwitch) answered(hold *desktopLeaseHold, helper string) {
 	s.h.rememberDesktopOwner(switchSessionID, helper)
-	s.h.desktopLeasesLive(switchSessionID, gen, winID, helper)
+	s.h.desktopLeasesLive(switchSessionID, hold, helper)
 }
 
 func (s *leaseSwitch) viewerGone(helper string) {
@@ -74,8 +69,8 @@ func (s *leaseSwitch) viewerGone(helper string) {
 }
 
 // failed is the end of a start that did not come up.
-func (s *leaseSwitch) failed(gen int64) {
-	s.h.releaseFailedDesktopStart(switchSessionID, desktopStartFenceInput{Generation: gen, HasGeneration: true})
+func (s *leaseSwitch) failed(hold *desktopLeaseHold) {
+	s.h.releaseFailedDesktopStart(switchSessionID, desktopStartFenceInput{}, hold)
 }
 
 // crash ends the connection of a helper. The helper that takes its place in the
@@ -133,10 +128,9 @@ func (s *leaseSwitch) wantRenewing(when string) {
 
 func TestSwitchedSessionKeepsItsLeaseWhenTheOldHelperReportsLate(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 
-	s.begin(5, "5")
+	next := s.begin(5, "5")
 	s.viewerGone("helper-3")
 	s.wantHeld(5, true, "after the old helper's report")
 	s.wantHeld(3, false, "after the old helper's report")
@@ -144,7 +138,7 @@ func TestSwitchedSessionKeepsItsLeaseWhenTheOldHelperReportsLate(t *testing.T) {
 		t.Fatalf("target = %q, want the new session 5", got)
 	}
 
-	s.answered(5, "helper-5")
+	s.answered(next, "helper-5")
 	s.wantHeld(5, true, "after the new start")
 	s.wantRenewing("after the new start")
 
@@ -157,14 +151,13 @@ func TestSwitchedSessionKeepsItsLeaseWhenTheOldHelperReportsLate(t *testing.T) {
 
 func TestReconnectToTheSameSessionKeepsItsLease(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 
-	s.begin(3, "3")
+	next := s.begin(3, "3")
 	s.viewerGone("helper-3")
 	s.wantHeld(3, true, "after the report about the old viewer")
 
-	s.answered(3, "helper-3")
+	s.answered(next, "helper-3")
 	s.wantRenewing("after the reconnect")
 	if got := s.target(); got != "3" {
 		t.Fatalf("target = %q, want 3", got)
@@ -177,12 +170,11 @@ func TestReconnectToTheSameSessionKeepsItsLease(t *testing.T) {
 // and the report of a helper that is not the owner is dropped.
 func TestSwitchReleasesTheLeaseOfTheSessionThatWasLeft(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 
-	s.begin(5, "5")
+	next := s.begin(5, "5")
 	s.wantHeld(3, true, "while the new start is on its way")
-	s.answered(5, "helper-5")
+	s.answered(next, "helper-5")
 	s.wantHeld(3, false, "after the new start")
 	s.viewerGone("helper-3")
 	s.wantHeld(5, true, "after the late report of the old helper")
@@ -191,11 +183,10 @@ func TestSwitchReleasesTheLeaseOfTheSessionThatWasLeft(t *testing.T) {
 
 func TestFailedSwitchLeavesTheOldSessionAsItWas(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 
-	s.begin(5, "5")
-	s.failed(s.gen)
+	next := s.begin(5, "5")
+	s.failed(next)
 	s.wantHeld(5, false, "after the failed start")
 	s.wantHeld(3, true, "after the failed start")
 	s.wantRenewing("after the failed start")
@@ -210,18 +201,17 @@ func TestFailedSwitchLeavesTheOldSessionAsItWas(t *testing.T) {
 // Then nothing is left to renew.
 func TestStartWhoseHelperIsNoLongerTheOwnerHoldsNothing(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
+	next := s.begin(3, "3")
 	s.h.rememberDesktopOwner(switchSessionID, "helper-3")
 	s.viewerGone("helper-3")
-	s.h.desktopLeasesLive(switchSessionID, s.gen, 3, "helper-3")
+	s.h.desktopLeasesLive(switchSessionID, next, "helper-3")
 	s.wantHeld(3, false, "after the viewer left")
 	waitFor(t, 2*time.Second, func() bool { return s.target() == "" }, "the target stays after the viewer left")
 }
 
 func TestStopEndsEveryLeaseOfTheRemoteSession(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 	s.begin(5, "5")
 	s.h.releaseDesktopLeases(switchSessionID)
 	s.wantHeld(3, false, "after a stop")
@@ -232,19 +222,17 @@ func TestStopEndsEveryLeaseOfTheRemoteSession(t *testing.T) {
 // session. A reconnect that then fails must not keep the lease of the dead stream.
 func TestFailedReconnectAfterAHelperCrashHoldsNothing(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 	s.crash("helper-3")
 
-	s.begin(3, "3")
-	s.failed(s.gen)
+	next := s.begin(3, "3")
+	s.failed(next)
 	s.wantNothingLeft("after the failed reconnect")
 }
 
 func TestRenewalEndsWhenTheHelperThatStreamsIsGone(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 	s.wantRenewing("while the helper is connected")
 	s.crash("helper-3")
 	waitFor(t, 2*time.Second, func() bool {
@@ -259,11 +247,11 @@ func TestRenewalEndsWhenTheHelperThatStreamsIsGone(t *testing.T) {
 // newer one waits its turn. Each keeps to its own hold.
 func TestOverlappingStartsOnOneHelperKeepTheConsentHelper(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.begin(3, "3")
-	s.answeredAs(1, 3, "helper-3")
+	first := s.begin(3, "3")
+	second := s.begin(3, "3")
+	s.answered(first, "helper-3")
 	s.viewerGone("helper-3") // the helper replaced the first viewer by the second
-	s.answeredAs(2, 3, "helper-3")
+	s.answered(second, "helper-3")
 
 	s.wantHeld(3, true, "after both starts")
 	s.f.mu.Lock()
@@ -282,12 +270,11 @@ func TestOverlappingStartsOnOneHelperKeepTheConsentHelper(t *testing.T) {
 
 func TestViewerGoneBeforeAReconnectIsRecordedLeavesNothing(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
-	s.begin(3, "3")
+	s.answered(s.begin(3, "3"), "helper-3")
+	next := s.begin(3, "3")
 	s.h.rememberDesktopOwner(switchSessionID, "helper-3")
 	s.viewerGone("helper-3")
-	s.h.desktopLeasesLive(switchSessionID, s.gen, 3, "helper-3")
+	s.h.desktopLeasesLive(switchSessionID, next, "helper-3")
 	s.wantNothingLeft("after the viewer left")
 }
 
@@ -296,21 +283,16 @@ func TestViewerGoneBeforeAReconnectIsRecordedLeavesNothing(t *testing.T) {
 func TestOvertakenStartGivesBackItsOwnLease(t *testing.T) {
 	s := newLeaseSwitch(t)
 	syncTest(&s.h.desktopStartFence, switchSessionID, desktopFenceSyncInput{})
-	for gen := int64(1); gen <= 2; gen++ {
-		if d := s.h.desktopStartFence.admitStart(switchSessionID, desktopStartFenceInput{Generation: gen, HasGeneration: true, CommandID: "start"}); !d.Admitted {
-			t.Fatalf("setup: generation %d refused: %#v", gen, d)
+	inputs := make([]desktopStartFenceInput, 2)
+	for i := range inputs {
+		inputs[i] = desktopStartFenceInput{Generation: int64(i + 1), HasGeneration: true, CommandID: "start"}
+		if d := s.h.desktopStartFence.admitStart(switchSessionID, inputs[i]); !d.Admitted {
+			t.Fatalf("setup: start %d refused: %#v", i+1, d)
 		}
 	}
-	for _, start := range []struct {
-		gen   int64
-		winID uint32
-	}{{2, 5}, {1, 3}} {
-		if failure := s.h.acquireDesktopLeases(switchSessionID, start.gen, start.winID, false); failure != nil {
-			t.Fatalf("lease: %+v", failure)
-		}
-	}
-	s.h.setDesktopTarget(switchSessionID, "5")
-	s.failed(1)
+	s.begin(5, "5")
+	late := s.begin(3, "5")
+	s.h.releaseFailedDesktopStart(switchSessionID, inputs[0], late)
 	s.wantHeld(3, false, "after the overtaken start")
 	s.wantHeld(5, true, "after the overtaken start")
 	if got := s.target(); got != "5" {
@@ -318,23 +300,118 @@ func TestOvertakenStartGivesBackItsOwnLease(t *testing.T) {
 	}
 }
 
-func TestOneCommandDeliveredTwiceSharesItsLease(t *testing.T) {
+// One command can be delivered twice (#3107). The second delivery replaces the stream
+// of the first, or joins it; either way the stream that is left keeps a lease.
+func TestSecondDeliveryOfOneCommandKeepsTheStreamLeased(t *testing.T) {
+	t.Run("it replaces the stream", func(t *testing.T) {
+		s := newLeaseSwitch(t)
+		s.answered(s.begin(3, "3"), "helper-3")
+		second := s.begin(3, "3")
+		s.viewerGone("helper-3")
+		s.answered(second, "helper-3")
+		s.wantHeld(3, true, "after the second delivery")
+		s.wantRenewing("after the second delivery")
+		s.viewerGone("helper-3")
+		s.wantNothingLeft("after the end")
+	})
+	t.Run("it ends while the first is on its way", func(t *testing.T) {
+		s := newLeaseSwitch(t)
+		first, second := s.begin(3, "3"), s.begin(3, "3")
+		s.failed(second)
+		if got := s.target(); got != "3" {
+			t.Fatalf("target = %q, want 3", got)
+		}
+		s.answered(first, "helper-3")
+		s.wantRenewing("after the first delivery")
+	})
+	t.Run("it joins the first", func(t *testing.T) {
+		s := newLeaseSwitch(t)
+		first, second := s.begin(3, "3"), s.begin(3, "3")
+		s.answered(first, "helper-3")
+		s.h.releaseUnansweredDesktopLeases(switchSessionID, first)
+		s.h.releaseUnansweredDesktopLeases(switchSessionID, second)
+		s.wantRenewing("after both deliveries")
+		s.viewerGone("helper-3")
+		s.wantNothingLeft("after the end")
+	})
+}
+
+// A server that sends no generation: two starts for two sessions, the first fails.
+func TestFailedStartLeavesTheLeaseOfAnotherStart(t *testing.T) {
 	s := newLeaseSwitch(t)
-	s.begin(3, "3")
-	if failure := s.h.acquireDesktopLeases(switchSessionID, s.gen, 3, true); failure != nil {
-		t.Fatalf("lease: %+v", failure)
+	first, second := s.begin(3, "3"), s.begin(5, "5")
+	s.failed(first)
+	s.wantHeld(3, false, "after the failed start")
+	if got := s.target(); got != "5" {
+		t.Fatalf("target = %q, want 5", got)
 	}
-	s.h.mu.Lock()
-	holds := len(s.h.desktopLeases[switchSessionID])
-	s.h.mu.Unlock()
-	if holds != 1 {
-		t.Fatalf("%d holds for one command, want 1", holds)
+	s.answered(second, "helper-5")
+	s.wantRenewing("after the other start")
+}
+
+// A start that was answered loses its consent while the next one is on its way.
+func TestTornDownStartLeavesTheLeaseOfTheNextStart(t *testing.T) {
+	s := newLeaseSwitch(t)
+	first := s.begin(3, "3")
+	s.answered(first, "helper-3")
+	next := s.begin(5, "5")
+	s.h.releaseTornDownDesktop(switchSessionID, first)
+	s.wantHeld(3, false, "after the teardown")
+	if got := s.target(); got != "5" {
+		t.Fatalf("target = %q, want 5", got)
 	}
-	s.answered(3, "helper-3")
-	s.answered(3, "helper-3")
-	s.wantRenewing("after both deliveries")
+	s.answered(next, "helper-5")
+	s.wantRenewing("after the next start")
+
+	s.h.desktopStartFence.noteStop(switchSessionID, desktopStopFenceInput{})
+	s.h.releaseTornDownDesktop(switchSessionID, next)
+	s.wantNothingLeft("after a stop")
+}
+
+// The viewer of the first start leaves between the answer and its record, while the
+// next start already has its lease.
+func TestViewerGoneBeforeAStartIsRecordedLeavesTheNextStart(t *testing.T) {
+	s := newLeaseSwitch(t)
+	first := s.begin(3, "3")
+	s.h.rememberDesktopOwner(switchSessionID, "helper-3")
+	next := s.begin(5, "5")
 	s.viewerGone("helper-3")
-	s.wantNothingLeft("after the end")
+	s.h.desktopLeasesLive(switchSessionID, first, "helper-3")
+	s.wantHeld(3, false, "after the first viewer left")
+	s.wantHeld(5, true, "after the first viewer left")
+	if got := s.target(); got != "5" {
+		t.Fatalf("target = %q, want 5", got)
+	}
+	s.answered(next, "helper-5")
+	s.wantRenewing("after the next start")
+}
+
+// The command as a whole: a start that is overtaken while its consent prompt is up
+// reports that and nothing else, and its lease ends with it.
+func TestStartOvertakenDuringConsentGivesBackItsLease(t *testing.T) {
+	withConsentSeams(t, occupancyOccupied, true)
+	s := newLeaseSwitch(t)
+	s.h.isService = true
+	syncTest(&s.h.desktopStartFence, fenceSessionID, desktopFenceSyncInput{})
+	cmd := startDesktopCmd(fenceSessionID, consentModePrompt("block", 5000))
+	cmd.ID = "start-gen-1"
+	cmd.Payload["startGeneration"] = "1"
+	cmd.Payload["targetSessionId"] = float64(3)
+	heldAtPrompt := false
+	consentOccupancyFn = func(string) string {
+		heldAtPrompt = s.f.held(3)
+		if d := s.h.desktopStartFence.admitStart(fenceSessionID, desktopStartFenceInput{Generation: 2, HasGeneration: true, CommandID: "start-gen-2"}); !d.Admitted {
+			t.Errorf("setup: generation 2 should be admitted, got %#v", d)
+		}
+		return occupancyOccupied
+	}
+	if res := handleStartDesktop(s.h, cmd); res.Status != "failed" {
+		t.Fatalf("start: %+v", res)
+	}
+	if !heldAtPrompt {
+		t.Fatal("setup: the start had no lease while its prompt was up")
+	}
+	s.wantHeld(3, false, "after the overtaken start")
 }
 
 // The start itself, up to the answer of a helper: from then on its lease is renewed.
@@ -362,10 +439,8 @@ func TestAnsweredOnDemandStartIsRenewed(t *testing.T) {
 		{WindowsSessionID: 3, Role: ipc.HelperRoleSystem}: {Status: sessionbroker.HelperWaitReady, Session: helper},
 	}
 	s.h.sessionBroker = newTestBrokerWithSessions(t, helper)
-	if failure := s.h.acquireDesktopLeases(switchSessionID, 0, 3, false); failure != nil {
-		t.Fatalf("lease: %+v", failure)
-	}
-	res := s.h.startDesktopOnDemand(switchSessionID, "3", ipc.DesktopStartRequest{SessionID: switchSessionID}, desktopStartFenceInput{})
+	hold := s.begin(3, "3")
+	res := s.h.startDesktopOnDemand(switchSessionID, "3", ipc.DesktopStartRequest{SessionID: switchSessionID}, desktopStartFenceInput{}, hold)
 	if res.Status != "completed" {
 		t.Fatalf("start: %+v", res)
 	}
@@ -380,8 +455,7 @@ func TestEndNoticeAfterASwitchGoesToTheUserWhoWasViewed(t *testing.T) {
 	notices := noticeHeartbeat(t, nil, left, entered)
 	s.h.promptHost = notices.promptHost
 	s.h.sessionBroker = newTestBrokerWithSessions(t, left.session, entered.session, switchHelper("helper-3"))
-	s.begin(3, "3")
-	s.answered(3, "helper-3")
+	s.answered(s.begin(3, "3"), "helper-3")
 	rememberDesktopPrompt(switchSessionID, &ipc.DesktopPrompt{NotifyOnEnd: true})
 	s.begin(5, "5")
 	s.viewerGone("helper-3")
