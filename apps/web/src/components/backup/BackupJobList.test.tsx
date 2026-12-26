@@ -178,13 +178,13 @@ describe('BackupJobList', () => {
     });
 
     it.each([
-      ['the read failed', () => makeJsonResponse({ error: 'x' }, false, 500)],
-      ['the answer had no list', () => makeJsonResponse({ data: null })],
-    ])('does not say so when %s', async (_name, answer) => {
+      ['the read failed', () => makeJsonResponse({ error: 'The store is away' }, false, 500), 'The store is away'],
+      ['the answer had no list', () => makeJsonResponse({ data: null }), 'Failed to fetch backup jobs'],
+    ])('does not say so when %s', async (_name, answer, said) => {
       window.location.hash = 'overview&job=gone';
       fetchMock.mockImplementation(async () => answer());
       render(<BackupJobList />);
-      expect(await screen.findByText('Failed to fetch backup jobs')).toBeTruthy();
+      expect(await screen.findByText(said)).toBeTruthy();
       expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
     });
 

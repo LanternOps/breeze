@@ -23,6 +23,7 @@ const job = (id: string, over: Record<string, unknown> = {}) => ({
   errorCount: 0, errorLog: null, ...over,
 });
 const running = { status: 'running', completedAt: null };
+const queued = { status: 'queued', startedAt: null, completedAt: null };
 const JOBS = [
   job('run', running),
   job('bad', { status: 'failed', errorLog: 'boom' }),
@@ -75,7 +76,6 @@ describe('the bar', () => {
     render(<BackupJobList />);
     await settled('run', 'bad', 'ok', 'worse');
     expect(screen.getByTestId('backup-job-filter')).toBeInTheDocument();
-    expect(screen.queryByTestId('backup-job-status-filter')).toBeNull();
     expect(screen.queryByTestId('backup-job-config-filter')).toBeNull();
     for (const id of ['failed', 'partial', 'running']) expect(screen.getByTestId(`backup-job-filter-quick-${id}`)).toBeInTheDocument();
     // Drawing it changes no address of its own.
@@ -100,6 +100,7 @@ describe('the bar', () => {
     press('backup-job-filter-add');
     press('backup-job-filter-field-config');
     const select = await screen.findByTestId('backup-job-config-filter');
+    expect(select).toHaveValue('');
     expect([...select.querySelectorAll('option:not([disabled])')].map((o) => o.textContent)).toEqual(['Nightly', 'Weekly']);
     expect(linked()).toBeNull();
     expect(shown()).toHaveLength(4);
@@ -140,6 +141,14 @@ describe('the bar', () => {
     expect(screen.getByTestId('backup-job-search')).toHaveValue('');
   });
 
+  it('says that there are no jobs also when a link brings a filter or a search', async () => {
+    rows = [];
+    window.location.hash = 'class=failed&q=a';
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-jobs-state-no-match')).toBeNull();
+  });
+
   it('says that there are no jobs, not that none match, in a list without a filter', async () => {
     rows = [];
     render(<BackupJobList />);
@@ -173,6 +182,53 @@ describe('links', () => {
     expect(window.location.hash).toContain('filters=');
     press('backup-jobs-state-clear-filters');
     await waitFor(() => expect(shown()).toHaveLength(4));
+  });
+
+  it.each(['status', 'config'].flatMap((field) => [
+    [field, 'no value', {}],
+    ...[7, true, {}, 'running'].map((value) => [field, JSON.stringify(value), { value }]),
+  ] as Array<[string, string, object]>))('%s in %s holds the list', async (field, _name, value) => {
+    window.location.hash = link({ field, operator: 'in', ...value } as never);
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-unreadable')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByTestId('backup-jobs-state-unreadable')).toBeInTheDocument();
+    expect(shown()).toEqual([]);
+  });
+
+  // Chromium calls the listeners on window in the order they were added, capture
+  // or not; jsdom calls those of the capture phase first. The outcome may hang on neither.
+  it.each(['as added', 'last first'])('a job link keeps the list whatever the order of the hash listeners (%s)', async (order) => {
+    type Listener = (event: Event) => void;
+    const listeners: Listener[] = [];
+    const { addEventListener: add, removeEventListener: remove } = window;
+    const run: Listener = (event) => (order === 'as added' ? [...listeners] : [...listeners].reverse()).forEach((listener) => listener(event));
+    add.call(window, 'hashchange', run);
+    window.addEventListener = ((name: string, fn: Listener, options?: boolean) =>
+      name === 'hashchange' ? void listeners.push(fn) : add.call(window, name, fn, options)) as never;
+    window.removeEventListener = ((name: string, fn: Listener, options?: boolean) =>
+      name === 'hashchange' ? void listeners.splice(listeners.indexOf(fn), 1) : remove.call(window, name, fn, options)) as never;
+    try {
+      window.location.hash = 'overview&class=running&q=run&sort=device.desc';
+      const { unmount } = render(<BackupJobList />);
+      await settled('run');
+      expect(listeners.length).toBeGreaterThan(0);
+      await follow('overview&job=run');
+      expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Device run');
+      expect(shown()).toEqual(['run']);
+      expect(screen.getByTestId('backup-job-filter-chip-status')).toHaveTextContent('Running');
+      expect(screen.getByTestId('backup-job-search')).toHaveValue('run');
+      expect(linked()).toEqual(and(status('running')));
+      // The list and the question read one state: a job on screen can be stopped.
+      fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-run')).getByRole('button', { name: 'Stop' }));
+      expect(await screen.findByTestId('backup-jobs-stop-dialog')).toBeInTheDocument();
+      unmount();
+    } finally {
+      window.addEventListener = add;
+      window.removeEventListener = remove;
+      window.removeEventListener('hashchange', run);
+    }
   });
 
   it('names in Advanced what of a damaged filter cannot be read', async () => {
@@ -246,6 +302,75 @@ describe('links', () => {
     expect(screen.queryByText('late')).toBeNull();
   });
 
+  describe('details that are asked for twice', () => {
+    const answers: Array<(r: Response) => void> = [];
+    beforeEach(() => {
+      answers.length = 0;
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/jobs') return json({ data: rows });
+        if (url === '/backup/jobs/bad') return new Promise<Response>((resolve) => { answers.push(resolve); });
+        return json(rows.find((r) => url.endsWith(`/${r.id}`)));
+      });
+    });
+    const viewDetails = () => fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-bad')).getByRole('button', { name: 'View details' }));
+    const close = () => fireEvent.click(within(screen.getByTestId('backup-job-details')).getByRole('button', { name: /close/i }));
+    const flush = async () => { for (let i = 0; i < 5; i += 1) await act(async () => {}); };
+
+    it.each(['the button', 'links'])('ask twice, not without end, and say why both failed (%s)', async (by) => {
+      if (by === 'links') window.location.hash = 'job=bad';
+      render(<BackupJobList />);
+      await settled('run', 'bad', 'ok', 'worse');
+      if (by === 'links') {
+        await waitFor(() => expect(answers).toHaveLength(1));
+        await follow('job=ok');
+        await follow('job=bad');
+      } else {
+        viewDetails();
+        await screen.findByTestId('backup-job-details');
+        close();
+        viewDetails();
+      }
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[0]!(json({ error: 'first' }, 500)));
+      await flush();
+      expect(answers).toHaveLength(2);
+      await act(async () => answers[1]!(json({ error: 'The job is gone' }, 500)));
+      await flush();
+      expect(answers).toHaveLength(2);
+      expect(screen.queryByTestId('backup-job-details')).toBeNull();
+      expect(screen.getByText('The job is gone')).toBeInTheDocument();
+    });
+
+    it('keep what the first request brought when the second fails', async () => {
+      render(<BackupJobList />);
+      await settled('run', 'bad', 'ok', 'worse');
+      viewDetails();
+      await screen.findByTestId('backup-job-details');
+      close();
+      viewDetails();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[0]!(json(JOBS[1])));
+      await act(async () => answers[1]!(json({ error: 'late' }, 500)));
+      await flush();
+      expect(screen.getByTestId('backup-job-details')).toHaveTextContent('boom');
+      expect(screen.queryByText('late')).toBeNull();
+    });
+
+    it('show nothing when they fail after the panel was closed', async () => {
+      render(<BackupJobList />);
+      await settled('run', 'bad', 'ok', 'worse');
+      viewDetails();
+      await screen.findByTestId('backup-job-details');
+      close();
+      await act(async () => answers[0]!(json({ error: 'late' }, 500)));
+      await flush();
+      expect(answers).toHaveLength(1);
+      expect(screen.queryByText('late')).toBeNull();
+      expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    });
+  });
+
   it('details that fail late do not close the job opened since', async () => {
     let failFirst!: (r: Response) => void;
     fetchMock.mockImplementation(async (input) => {
@@ -301,6 +426,20 @@ describe('a list that is read again', () => {
     expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('Completed');
   });
 
+  it('an older read that fails after a newer one succeeded says nothing', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    rerender(<BackupJobList readAgain={2} />);
+    await act(async () => answers[1]!(json({ data: JOBS })));
+    await settled('run', 'bad', 'ok', 'worse');
+    await act(async () => answers[0]!(json({ error: 'old trouble' }, 500)));
+    await act(async () => {});
+    expect(screen.queryByText('old trouble')).toBeNull();
+    expect(screen.queryByText('Failed to fetch backup jobs')).toBeNull();
+    expect(shown()).toHaveLength(4);
+  });
+
   it('takes a slow answer while a newer one is still on its way', async () => {
     vi.useFakeTimers();
     const answers: Array<(r: Response) => void> = [];
@@ -315,12 +454,13 @@ describe('a list that is read again', () => {
 
 describe('acting on the rows', () => {
   it('a ticked job that left the filtered list is not stopped with the rest', async () => {
-    rows = [job('run', running), job('other', running), job('third', running)];
-    window.location.hash = 'class=running';
+    rows = [job('run', queued), job('other', queued), job('third', queued)];
+    window.location.hash = 'class=queued';
     const { rerender } = render(<BackupJobList readAgain={1} />);
     await settled('run', 'other', 'third');
     for (const id of ['run', 'other', 'third']) press(`backup-jobs-table-select-${id}`);
-    rows = [job('run'), job('other', running), job('third', running)];
+    // It can still be stopped, so only the list keeps it out.
+    rows = [job('run', running), job('other', queued), job('third', queued)];
     rerender(<BackupJobList readAgain={2} />);
     await settled('other', 'third');
     press('backup-jobs-bulk-action-stop');
@@ -348,13 +488,14 @@ describe('acting on the rows', () => {
     await settled('run', 'bad', 'ok', 'worse');
     fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-run')).getByRole('button', { name: 'Stop' }));
     expect(await screen.findByTestId('backup-jobs-stop-dialog')).toBeInTheDocument();
-    await follow('class=failed');
-    await settled('bad', 'worse');
+    // The job is in the new list too: the question goes because the list is another one.
+    await follow('class=running');
+    await settled('run');
     expect(screen.queryByTestId('backup-jobs-stop-dialog')).toBeNull();
   });
 
   it('an open question about a job that left the filtered list goes away', async () => {
-    rows = [job('wait', { status: 'queued', startedAt: null, completedAt: null }), job('wait2', { status: 'queued', startedAt: null, completedAt: null })];
+    rows = [job('wait', queued), job('wait2', queued)];
     window.location.hash = 'class=queued';
     const { rerender } = render(<BackupJobList readAgain={1} />);
     await settled('wait', 'wait2');
@@ -435,6 +576,53 @@ describe('a list that could not be read', () => {
     render(<BackupJobList />);
     expect(await screen.findByTestId(`backup-jobs-state-${state}`)).toBeInTheDocument();
     expect(screen.queryByTestId('backup-jobs-state-retry')).toBeNull();
+  });
+
+  it.each([[400, 'Choose one organization', false], [500, 'The store is away', true]])('%i says the reason of the server', async (code, reason, retry) => {
+    fetchMock.mockImplementation(async () => json({ error: reason }, code));
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-error')).toHaveTextContent(reason);
+    expect(screen.queryByTestId('backup-jobs-state-retry') !== null).toBe(retry);
+  });
+
+  it('a time limit of the database is a failed read with Retry, and no advice to narrow a filter that is not sent', async () => {
+    fetchMock.mockImplementation(async () => json({ error: 'The query took too long', code: 'DB_STATEMENT_TIMEOUT' }, 503));
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-error')).toHaveTextContent('The query took too long');
+    expect(screen.getByTestId('backup-jobs-state-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-jobs-state-timeout')).toBeNull();
+    expect(document.body).not.toHaveTextContent(/narrow the filter/i);
+  });
+
+  it.each([[403, null], [500, 'The store is away']] as const)('%i is shown while a filter that cannot be read holds the list', async (code, reason) => {
+    fetchMock.mockImplementation(async () => json({ error: reason ?? 'no' }, code));
+    window.location.hash = 'class=exploded';
+    render(<BackupJobList />);
+    const said = await screen.findByTestId('backup-jobs-held-error');
+    if (reason) expect(said).toHaveTextContent(reason);
+    expect(screen.getByTestId('backup-jobs-state-unreadable')).toBeInTheDocument();
+    expect(within(said).queryByRole('button') !== null).toBe(code === 500);
+    serve();
+    if (code === 500) {
+      fireEvent.click(within(said).getByRole('button'));
+      await waitFor(() => expect(screen.queryByTestId('backup-jobs-held-error')).toBeNull());
+    }
+  });
+
+  it.each(['details', 'list'])('shows both when the list and the details failed (%s first)', async (first) => {
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('run', 'bad', 'ok', 'worse');
+    fetchMock.mockImplementation(async (input) => json({ error: String(input) === '/backup/jobs' ? 'list trouble' : 'details trouble' }, 500));
+    const details = async () => {
+      fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-bad')).getByRole('button', { name: 'View details' }));
+      await screen.findByText('details trouble');
+    };
+    if (first === 'details') await details();
+    rerender(<BackupJobList readAgain={2} />);
+    await screen.findByText('list trouble');
+    if (first === 'list') await details();
+    expect(screen.getByText('list trouble')).toBeInTheDocument();
+    expect(screen.getByText('details trouble')).toBeInTheDocument();
   });
 
   it('a failed read keeps the bar and what was typed, and Retry reads it again', async () => {
