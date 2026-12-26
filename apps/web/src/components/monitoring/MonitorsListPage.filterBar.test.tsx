@@ -94,7 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   if (width) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
-  delete (HTMLElement.prototype as Partial<HTMLElement>).clientWidth;
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
 });
 
 describe('links open the rows they name', () => {
