@@ -129,10 +129,6 @@
     "tryAgain": "Try again",
     "backupJobs": "Backup Jobs",
     "trackJobExecutionStatusAndTroubleshootErrors": "Track job execution status and troubleshoot errors.",
-    "searchDevice": "Search device",
-    "searchDevice2": "Search device...",
-    "filterByStatus": "Filter by status",
-    "allStatus": "All status",
     "running": "Running",
     "failed": "Failed",
     "completed": "Completed",
@@ -140,8 +136,6 @@
     "partial": "Partial",
     "queued": "Queued",
     "cancelled": "Cancelled",
-    "filterByConfig": "Filter by config",
-    "allConfigs": "All configs",
     "device": "Device",
     "config": "Config",
     "type": "Type",
@@ -151,7 +145,6 @@
     "size": "Size",
     "errors": "Errors",
     "actions": "Actions",
-    "noBackupJobsMatchYourFilters": "No backup jobs match your filters.",
     "cancel": "Cancel",
     "stop": "Stop",
     "failedToCancelJob": "The job could not be cancelled",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} of {{total}} stopped",
     "alreadyStopped": "Already stopped",
     "linkedJobNotFound": "The backup job of this link was not found. It may have been deleted, or it belongs to another organization."
+  },
+  "backupJobFilters": {
+    "category": "Backup job",
+    "search": "Search by device or configuration",
+    "notHere": "The backup job list cannot be filtered by this"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "No provider timeline available yet.",

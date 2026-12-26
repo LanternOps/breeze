@@ -10,6 +10,8 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkResultMessage } from '../shared/list/bulkResultToast';
 import type { ObjectAction } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { BACKUP_JOBS_HASH } from './backupJobFilter';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -51,6 +53,10 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
   const { rows, onStopped, onStopFailed, onBeginStop, onBulkStopped, onViewDetails } = opts;
   const [pending, setPending] = useState<{ ids: string[]; bulk: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The question names jobs of the list as it was: with another filter or search it goes away.
+  useListSetChange(() => {
+    if (!busy) setPending(null);
+  }, BACKUP_JOBS_HASH);
 
   // One toast for a row Stop and for the bulk bar: how many stopped, then what
   // was not. A stop that was recorded but never reached the agent is a warning

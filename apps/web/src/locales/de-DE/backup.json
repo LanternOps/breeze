@@ -129,10 +129,6 @@
     "tryAgain": "Versuchen Sie es erneut",
     "backupJobs": "Backup-Jobs",
     "trackJobExecutionStatusAndTroubleshootErrors": "Verfolgen Sie den Status der Auftragsausführung und beheben Sie Fehler.",
-    "searchDevice": "Gerät suchen",
-    "searchDevice2": "Gerät suchen...",
-    "filterByStatus": "Nach Status filtern",
-    "allStatus": "Alle Status",
     "running": "Wird ausgeführt",
     "failed": "Fehlgeschlagen",
     "completed": "Abgeschlossen",
@@ -140,8 +136,6 @@
     "partial": "Teilweise",
     "queued": "In der Warteschlange",
     "cancelled": "Abgebrochen",
-    "filterByConfig": "Nach Konfiguration filtern",
-    "allConfigs": "Alle Konfigurationen",
     "device": "Gerät",
     "config": "Konfiguration",
     "type": "Typ",
@@ -151,7 +145,6 @@
     "size": "Größe",
     "errors": "Fehler",
     "actions": "Aktionen",
-    "noBackupJobsMatchYourFilters": "Keine Sicherungsjobs entsprechen Ihren Filtern.",
     "cancel": "Abbrechen",
     "stop": "Stoppen",
     "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} von {{total}} gestoppt",
     "alreadyStopped": "Bereits gestoppt",
     "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
+  },
+  "backupJobFilters": {
+    "category": "Backup-Job",
+    "search": "Nach Gerät oder Konfiguration suchen",
+    "notHere": "Die Liste der Backup-Jobs kann hiernach nicht gefiltert werden"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Noch keine Anbieter-Zeitleiste verfügbar.",

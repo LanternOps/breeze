@@ -129,10 +129,6 @@
     "tryAgain": "Tentar novamente",
     "backupJobs": "Jobs de backup",
     "trackJobExecutionStatusAndTroubleshootErrors": "Acompanhe o status de execução dos jobs e solucione erros.",
-    "searchDevice": "Pesquisar dispositivo",
-    "searchDevice2": "Pesquisar dispositivo...",
-    "filterByStatus": "Filtrar por status",
-    "allStatus": "Todos os status",
     "running": "Em execução",
     "failed": "Falhou",
     "completed": "Concluído",
@@ -140,8 +136,6 @@
     "partial": "Parcial",
     "queued": "Na fila",
     "cancelled": "Cancelado",
-    "filterByConfig": "Filtrar por configuração",
-    "allConfigs": "Todas as configurações",
     "device": "Dispositivo",
     "config": "Configuração",
     "type": "Tipo",
@@ -151,7 +145,6 @@
     "size": "Tamanho",
     "errors": "Erros",
     "actions": "Ações",
-    "noBackupJobsMatchYourFilters": "Nenhum job de backup corresponde aos seus filtros.",
     "cancel": "Cancelar",
     "stop": "Parar",
     "failedToCancelJob": "Falha ao cancelar o trabalho",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} de {{total}} interrompidos",
     "alreadyStopped": "Já interrompidos",
     "linkedJobNotFound": "O trabalho de backup deste link não foi encontrado. Ele pode ter sido excluído ou pertencer a outra organização."
+  },
+  "backupJobFilters": {
+    "category": "Job de backup",
+    "search": "Pesquisar por dispositivo ou configuração",
+    "notHere": "A lista de jobs de backup não pode ser filtrada por isto"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nenhuma linha do tempo de provedor disponível ainda.",

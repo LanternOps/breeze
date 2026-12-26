@@ -129,10 +129,6 @@
     "tryAgain": "Intentar otra vez",
     "backupJobs": "Trabajos de copia de seguridad",
     "trackJobExecutionStatusAndTroubleshootErrors": "Realice un seguimiento del estado de ejecución del trabajo y solucione errores.",
-    "searchDevice": "Buscar dispositivo",
-    "searchDevice2": "Buscar dispositivo...",
-    "filterByStatus": "Filtrar por estado",
-    "allStatus": "Todo el estado",
     "running": "En ejecución",
     "failed": "Fallido",
     "completed": "Terminado",
@@ -140,8 +136,6 @@
     "partial": "Parcial",
     "queued": "En cola",
     "cancelled": "Cancelado",
-    "filterByConfig": "Filtrar por configuración",
-    "allConfigs": "Todas las configuraciones",
     "device": "Dispositivo",
     "config": "configuración",
     "type": "Tipo",
@@ -151,7 +145,6 @@
     "size": "Tamaño",
     "errors": "Errores",
     "actions": "Acciones",
-    "noBackupJobsMatchYourFilters": "Ningún trabajo de respaldo coincide con sus filtros.",
     "cancel": "Cancelar",
     "stop": "Detener",
     "failedToCancelJob": "No se pudo cancelar el trabajo",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} de {{total}} detenidos",
     "alreadyStopped": "Ya se habían detenido",
     "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
+  },
+  "backupJobFilters": {
+    "category": "Trabajo de copia de seguridad",
+    "search": "Buscar por dispositivo o configuración",
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",

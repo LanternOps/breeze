@@ -1,0 +1,367 @@
+// The backup job list on the shared filter bar (#14892).
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FilterConditionGroup } from '@breeze/shared';
+import BackupJobList from './BackupJobList';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { parseListHash } from '../shared/list/useListHashState';
+
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const json = (payload: unknown, status = 200): Response =>
+  ({ ok: status < 400, status, statusText: '', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+const job = (id: string, over: Record<string, unknown> = {}) => ({
+  id, type: 'manual', deviceId: `device-${id}`, configId: 'c-1', deviceName: `Device ${id}`, configName: 'Nightly', status: 'completed',
+  startedAt: '2026-04-01T00:00:00.000Z', completedAt: '2026-04-01T00:05:00.000Z', createdAt: '2026-04-01T00:00:00.000Z',
+  errorCount: 0, errorLog: null, ...over,
+});
+const running = { status: 'running', completedAt: null };
+const JOBS = [
+  job('run', running),
+  job('bad', { status: 'failed', errorLog: 'boom' }),
+  job('ok', { configName: 'Weekly' }),
+  job('worse', { status: 'failed', configName: 'Weekly' }),
+];
+
+type Entry = FilterConditionGroup['conditions'][number];
+const and = (...conditions: Entry[]): FilterConditionGroup => ({ operator: 'AND', conditions });
+const status = (value: string): Entry => ({ field: 'status', operator: 'equals', value });
+const config = (value: string): Entry => ({ field: 'config', operator: 'equals', value });
+const link = (...conditions: Entry[]) => `filters=${encodeListFilter(and(...conditions))}`;
+
+let rows: Record<string, unknown>[] = JOBS;
+const serve = () =>
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === '/backup/jobs') return json({ data: rows });
+    const found = rows.find((r) => url === `/backup/jobs/${r.id}`);
+    return found ? json(found) : json({ error: 'Not found' }, 404);
+  });
+
+const shown = () => screen.queryAllByTestId(/^backup-jobs-table-row-/).map((el) => el.getAttribute('data-testid')!.replace('backup-jobs-table-row-', ''));
+const settled = (...ids: string[]) => waitFor(() => expect(shown()).toEqual(ids));
+const linked = () => parseListHash(window.location.hash).filter;
+const follow = (hash: string) => act(async () => {
+  const oldURL = window.location.href;
+  window.history.pushState({}, '', `${window.location.pathname}#${hash}`);
+  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
+});
+const press = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+const type = (text: string) => fireEvent.change(screen.getByTestId('backup-job-search'), { target: { value: text } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  rows = JOBS;
+  serve();
+  window.location.hash = '';
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: 'devices', action: 'execute' }] },
+  } as never);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  window.location.hash = '';
+});
+
+describe('the bar', () => {
+  it('is the shared one, with nothing of its own beside it', async () => {
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    expect(screen.getByTestId('backup-job-filter')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-job-status-filter')).toBeNull();
+    expect(screen.queryByTestId('backup-job-config-filter')).toBeNull();
+    for (const id of ['failed', 'partial', 'running']) expect(screen.getByTestId(`backup-job-filter-quick-${id}`)).toBeInTheDocument();
+    // Drawing it changes no address of its own.
+    expect(linked()).toBeNull();
+  });
+
+  it('narrows by a quick filter, and a reload shows the same rows', async () => {
+    const { unmount } = render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    press('backup-job-filter-quick-failed');
+    await settled('bad', 'worse');
+    expect(linked()).toEqual(and(status('failed')));
+    unmount();
+    render(<BackupJobList />);
+    await settled('bad', 'worse');
+    expect(screen.getByTestId('backup-job-filter-chip-status')).toHaveTextContent('Status is Failed');
+  });
+
+  it('waits for a choice of the configuration, and drawing its editor changes nothing', async () => {
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    press('backup-job-filter-add');
+    press('backup-job-filter-field-config');
+    const select = await screen.findByTestId('backup-job-config-filter');
+    expect([...select.querySelectorAll('option:not([disabled])')].map((o) => o.textContent)).toEqual(['Nightly', 'Weekly']);
+    expect(linked()).toBeNull();
+    expect(shown()).toHaveLength(4);
+    fireEvent.change(select, { target: { value: 'Weekly' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settled('ok', 'worse');
+    expect(linked()).toEqual(and(config('Weekly')));
+  });
+
+  it('opens the editor of a linked configuration without changing the filter, also when no job has it now', async () => {
+    window.location.hash = link(config('Retired'));
+    render(<BackupJobList />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Config is Retired/ }));
+    expect(await screen.findByTestId('backup-job-config-filter')).toHaveValue('Retired');
+    expect(linked()).toEqual(and(config('Retired')));
+    expect(await screen.findByTestId('backup-jobs-state-no-match')).toBeInTheDocument();
+  });
+
+  it('Clear empties the status, the configuration and the search, and keeps the job, the tab and the sort', async () => {
+    window.location.hash = 'overview&class=failed&config=Weekly&q=worse&job=bad&sort=device.asc';
+    render(<BackupJobList />);
+    await settled('worse');
+    press('backup-job-filter-clear');
+    await waitFor(() => expect(shown()).toHaveLength(4));
+    expect(window.location.hash).toMatch(/^#overview&/);
+    expect(window.location.hash).toContain('job=bad');
+    expect(window.location.hash).toContain('sort=device.asc');
+    expect(window.location.hash).not.toMatch(/class|config|filters|q=/);
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Device bad');
+  });
+
+  it('an empty list offers Clear for a search alone', async () => {
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    type('nobody');
+    fireEvent.click(await screen.findByTestId('backup-jobs-state-clear-filters'));
+    await waitFor(() => expect(shown()).toHaveLength(4));
+    expect(screen.getByTestId('backup-job-search')).toHaveValue('');
+  });
+
+  it('says that there are no jobs, not that none match, in a list without a filter', async () => {
+    rows = [];
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-jobs-state-no-match')).toBeNull();
+  });
+});
+
+describe('links', () => {
+  it.each([
+    ['class=failed', ['bad', 'worse'], and(status('failed'))],
+    ['config=Weekly', ['ok', 'worse'], and(config('Weekly'))],
+    ['class=failed&config=Weekly', ['worse'], and(status('failed'), config('Weekly'))],
+    ['overview&class=running&q=run', ['run'], and(status('running'))],
+    [link(status('failed'), config('Nightly')), ['bad'], and(status('failed'), config('Nightly'))],
+  ])('%s opens its rows and has one form after that', async (hash, ids, filter) => {
+    window.location.hash = hash;
+    render(<BackupJobList />);
+    await settled(...ids);
+    expect(linked()).toEqual(filter);
+    expect(window.location.hash).not.toMatch(/class=|config=/);
+  });
+
+  it.each(['class=exploded', 'filters=broken', link({ field: 'hostname', operator: 'equals', value: 'a' })])('%s holds the list and says so', async (hash) => {
+    window.location.hash = hash;
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-jobs-state-unreadable')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {});
+    expect(shown()).toEqual([]);
+    expect(window.location.hash).toContain('filters=');
+    press('backup-jobs-state-clear-filters');
+    await waitFor(() => expect(shown()).toHaveLength(4));
+  });
+
+  it('names in Advanced what of a damaged filter cannot be read', async () => {
+    const raw = encodeListFilter({ operator: 'AND', conditions: [status('failed'), { field: 'config', operator: 'nonsense', value: 'x' } as never] });
+    window.location.hash = `filters=${raw}`;
+    render(<BackupJobList />);
+    await screen.findByTestId('backup-jobs-state-unreadable');
+    press('backup-job-filter-advanced');
+    expect(await screen.findByTestId('backup-job-filter-advanced-panel')).toHaveTextContent(/Config/);
+  });
+
+  it('a link to another job over an open one keeps the filter, the search and the sort; so does the same link again', async () => {
+    window.location.hash = 'overview&job=bad&class=failed&q=device&sort=device.desc';
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Device bad');
+    for (const id of ['worse', 'bad', 'bad']) {
+      await follow(`overview&job=${id}`);
+      expect(await screen.findByTestId('backup-job-details')).toHaveTextContent(`Device ${id}`);
+      await settled('worse', 'bad');
+      expect(linked()).toEqual(and(status('failed')));
+      expect(screen.getByTestId('backup-job-search')).toHaveValue('device');
+    }
+  });
+
+  it('a link to another filter replaces the one on screen', async () => {
+    window.location.hash = 'class=failed&q=worse';
+    render(<BackupJobList />);
+    await settled('worse');
+    await follow('config=Weekly');
+    await settled('ok', 'worse');
+    expect(linked()).toEqual(and(config('Weekly')));
+  });
+
+  it('a job that is not in the list is said to be missing, over the filtered rows', async () => {
+    window.location.hash = 'job=gone&class=failed';
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-linked-job-not-found')).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    expect(shown()).toEqual(['bad', 'worse']);
+  });
+
+  it('details that fail late do not close the job opened since', async () => {
+    let failFirst!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs') return json({ data: rows });
+      if (url === '/backup/jobs/bad') return new Promise<Response>((resolve) => { failFirst = resolve; });
+      return json(rows.find((r) => url.endsWith(`/${r.id}`)));
+    });
+    window.location.hash = 'job=bad';
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Device bad');
+    await follow('job=ok');
+    await waitFor(() => expect(screen.getByTestId('backup-job-details')).toHaveTextContent('Device ok'));
+    await act(async () => failFirst(json({ error: 'late' }, 500)));
+    expect(screen.getByTestId('backup-job-details')).toHaveTextContent('Device ok');
+    expect(window.location.hash).toContain('job=ok');
+    expect(screen.queryByText('late')).toBeNull();
+  });
+});
+
+describe('a list that is read again', () => {
+  const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('keeps a running job up to date under a filter, and lets it leave when its status changes', async () => {
+    vi.useFakeTimers();
+    rows = [job('run', { ...running, totalSize: 1000, transferredSize: 250 }), job('other', running), job('bad', { status: 'failed' })];
+    window.location.hash = 'class=running';
+    render(<BackupJobList />);
+    await tick(0);
+    expect(shown()).toEqual(['run', 'other']);
+    expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('25%');
+    rows = [job('run', { ...running, totalSize: 1000, transferredSize: 500 }), job('other', running), job('bad', { status: 'failed' })];
+    await tick(5000);
+    expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('50%');
+    // One is done, and one that had failed runs again.
+    rows = [job('run'), job('other', running), job('bad', running)];
+    await tick(5000);
+    expect(shown()).toEqual(['other', 'bad']);
+  });
+
+  it('never replaces a newer answer with an older one', async () => {
+    vi.useFakeTimers();
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    render(<BackupJobList />);
+    await act(async () => answers[0]!(json({ data: [job('run', running)] })));
+    await tick(5000);
+    await tick(5000);
+    expect(answers).toHaveLength(3);
+    await act(async () => answers[2]!(json({ data: [job('run')] })));
+    expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('Completed');
+    await act(async () => answers[1]!(json({ data: [job('run', running)] })));
+    expect(screen.getByTestId('backup-jobs-table-row-run')).toHaveTextContent('Completed');
+  });
+
+  it('takes a slow answer while a newer one is still on its way', async () => {
+    vi.useFakeTimers();
+    const answers: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    render(<BackupJobList />);
+    await act(async () => answers[0]!(json({ data: [job('run', running)] })));
+    await tick(10_000);
+    await act(async () => answers[1]!(json({ data: [job('run', running), job('new', running)] })));
+    expect(shown()).toEqual(['run', 'new']);
+  });
+});
+
+describe('acting on the rows', () => {
+  it('a ticked job that left the filtered list is not stopped with the rest', async () => {
+    rows = [job('run', running), job('other', running), job('third', running)];
+    window.location.hash = 'class=running';
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('run', 'other', 'third');
+    for (const id of ['run', 'other', 'third']) press(`backup-jobs-table-select-${id}`);
+    rows = [job('run'), job('other', running), job('third', running)];
+    rerender(<BackupJobList readAgain={2} />);
+    await settled('other', 'third');
+    press('backup-jobs-bulk-action-stop');
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/backup/jobs/bulk')).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([url]) => url === '/backup/jobs/bulk')!;
+    expect(JSON.parse(String(init!.body))).toEqual({ action: 'cancel', ids: ['other', 'third'] });
+  });
+
+  it('a tick does not survive a change of the filter or the search', async () => {
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    press('backup-jobs-table-select-run');
+    expect(screen.getByTestId('backup-jobs-bulk')).toBeInTheDocument();
+    press('backup-job-filter-quick-running');
+    await settled('run');
+    expect(screen.queryByTestId('backup-jobs-bulk')).toBeNull();
+    press('backup-jobs-table-select-run');
+    type('device');
+    await waitFor(() => expect(screen.queryByTestId('backup-jobs-bulk')).toBeNull());
+  });
+
+  it('a question that is open when the list changes goes away', async () => {
+    render(<BackupJobList />);
+    await settled('run', 'bad', 'ok', 'worse');
+    fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-run')).getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByTestId('backup-jobs-stop-dialog')).toBeInTheDocument();
+    await follow('class=failed');
+    await settled('bad', 'worse');
+    expect(screen.queryByTestId('backup-jobs-stop-dialog')).toBeNull();
+  });
+
+  it('a Stop goes to the job that was pressed, also when the list was read again meanwhile', async () => {
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await settled('run', 'bad', 'ok', 'worse');
+    fireEvent.click(within(screen.getByTestId('backup-jobs-table-row-run')).getByRole('button', { name: 'Stop' }));
+    rows = [job('newest', running), ...JOBS];
+    rerender(<BackupJobList readAgain={2} />);
+    await settled('newest', 'run', 'bad', 'ok', 'worse');
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/backup/jobs/run/cancel'));
+  });
+});
+
+describe('a list that could not be read', () => {
+  it('a refusal of a later read hides the rows and the open job; the next good read brings them back', async () => {
+    window.location.hash = 'job=bad';
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    expect(await screen.findByTestId('backup-job-details')).toBeInTheDocument();
+    fetchMock.mockImplementation(async () => json({ error: 'no' }, 403));
+    rerender(<BackupJobList readAgain={2} />);
+    expect(await screen.findByTestId('backup-jobs-state-forbidden')).toBeInTheDocument();
+    expect(shown()).toEqual([]);
+    expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    serve();
+    rerender(<BackupJobList readAgain={3} />);
+    await settled('run', 'bad', 'ok', 'worse');
+  });
+
+  it.each([[403, 'forbidden'], [400, 'error']])('%i offers no Retry', async (code, state) => {
+    fetchMock.mockImplementation(async () => json({ error: 'no' }, code));
+    render(<BackupJobList />);
+    expect(await screen.findByTestId(`backup-jobs-state-${state}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('backup-jobs-state-retry')).toBeNull();
+  });
+
+  it('a failed read keeps the bar and what was typed, and Retry reads it again', async () => {
+    fetchMock.mockImplementation(async () => json({ error: 'no' }, 500));
+    render(<BackupJobList />);
+    await screen.findByTestId('backup-jobs-state-error');
+    type('worse');
+    serve();
+    press('backup-jobs-state-retry');
+    await settled('worse');
+    expect(screen.getByTestId('backup-job-search')).toHaveValue('worse');
+  });
+});

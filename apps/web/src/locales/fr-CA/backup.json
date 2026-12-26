@@ -129,10 +129,6 @@
     "tryAgain": "Réessayer",
     "backupJobs": "Tâches de sauvegarde",
     "trackJobExecutionStatusAndTroubleshootErrors": "Suivez l’état d’exécution des travaux et dépannez les erreurs.",
-    "searchDevice": "Rechercher un appareil",
-    "searchDevice2": "Rechercher un appareil...",
-    "filterByStatus": "Filtrer par statut",
-    "allStatus": "Tout statut",
     "running": "En cours",
     "failed": "Échec",
     "completed": "Terminée",
@@ -140,8 +136,6 @@
     "partial": "Partielle",
     "queued": "En file d’attente",
     "cancelled": "Annulé",
-    "filterByConfig": "Filtrer par configuration",
-    "allConfigs": "Toutes les configurations",
     "device": "Appareil",
     "config": "Configuration",
     "type": "Type",
@@ -151,7 +145,6 @@
     "size": "Taille",
     "errors": "Erreurs",
     "actions": "Actions",
-    "noBackupJobsMatchYourFilters": "Aucun job de sauvegarde ne correspond à vos filtres.",
     "cancel": "Annuler",
     "stop": "Arrêter",
     "failedToCancelJob": "Échec de l'annulation de la tâche",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} sur {{total}} arrêtées",
     "alreadyStopped": "Déjà arrêtées",
     "linkedJobNotFound": "La tâche de sauvegarde de ce lien est introuvable. Elle a peut-être été supprimée ou appartient à une autre organisation."
+  },
+  "backupJobFilters": {
+    "category": "Tâche de sauvegarde",
+    "search": "Rechercher par appareil ou configuration",
+    "notHere": "La liste des tâches de sauvegarde ne peut pas être filtrée par ceci"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aucun délai de fournisseur n’est encore disponible.",
