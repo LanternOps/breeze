@@ -252,7 +252,11 @@ func TestStartDesktopOnDemandFailureLeavesLeasesToANewerStart(t *testing.T) {
 				}
 			}
 			// The lease and target as the session currently holds them.
-			if failure := h.acquireDesktopLeases(fenceSessionID, 2, false); failure != nil {
+			holder := gen1
+			if tc.supersede {
+				holder = gen2
+			}
+			if failure := h.acquireDesktopLeases(fenceSessionID, holder.Generation, 2, false); failure != nil {
 				t.Fatalf("setup: lease: %+v", failure)
 			}
 			h.setDesktopTarget(fenceSessionID, "2")

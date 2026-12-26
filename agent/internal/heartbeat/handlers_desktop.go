@@ -234,7 +234,7 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 		winID, err := resolveDesktopTargetWinID(targetSession)
 		if err != nil {
-			h.takeDesktopTarget(sessionID)
+			h.releaseFailedDesktopStart(sessionID, fenceInput)
 			return tools.NewErrorResult(err, time.Since(start).Milliseconds())
 		}
 		wantConsentUI := prompt != nil && prompt.Mode != "off"
@@ -249,8 +249,8 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 			// decides — "block" denies at once, it never becomes an allow.
 			wantConsentUI = false
 		}
-		if failure := h.acquireDesktopLeases(sessionID, winID, wantConsentUI); failure != nil {
-			h.takeDesktopTarget(sessionID)
+		if failure := h.acquireDesktopLeases(sessionID, fenceInput.Generation, winID, wantConsentUI); failure != nil {
+			h.releaseFailedDesktopStart(sessionID, fenceInput)
 			failure.DurationMs = time.Since(start).Milliseconds()
 			return *failure
 		}
@@ -281,10 +281,11 @@ func handleStartDesktop(h *Heartbeat, cmd Command) tools.CommandResult {
 			// A newer start admitted while this prompt was up owns the
 			// session now. Report this start as superseded, not denied: a
 			// consent_denied marker would finalize the session the newer
-			// start is about to serve, and the target and leases are its.
+			// start is about to serve, and the target is its.
 			if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok && reason == desktopFenceReasonSuperseded {
 				log.Warn("dropping the consent verdict of a start superseded while its prompt was up",
 					"sessionId", sessionID, "commandId", cmd.ID, "reason", consent.reason, "outcome", consent.outcome)
+				h.releaseFailedDesktopStart(sessionID, fenceInput)
 				return tools.NewErrorResult(streamStartOvertakenError(reason), time.Since(start).Milliseconds())
 			}
 			log.Info("remote session denied by consent gate",
@@ -474,24 +475,26 @@ func (h *Heartbeat) admitDesktopStartAtFence(sessionID string, cmd Command, star
 // a start_desktop took, after that start failed or was refused before it
 // produced a live session.
 //
-// Both are keyed by the desktop session id alone, which a newer start for the
-// same session shares. When this start has been superseded, that newer start
-// has already been admitted and owns them — releasing here would pull the
-// lease out from under it and leave it streaming unleased (#8955). It then
-// releases them itself on its own failure path, or keeps them for its live
-// session. A terminal session has no newer owner, so it releases as before.
+// The target is keyed by the desktop session id alone, which a newer start for
+// the same session shares. When this start has been superseded, that newer start
+// has already been admitted and owns it; the leases belong to one start each, so
+// this one gives back its own (#8955). When an earlier start of the session still
+// streams, the target is its Windows session again. A terminal session has no
+// newer owner.
 func (h *Heartbeat) releaseFailedDesktopStart(sessionID string, fenceInput desktopStartFenceInput) {
+	viewed, newer := h.releaseFailedDesktopLeases(sessionID, fenceInput.Generation)
 	if ok, reason := h.desktopStartFence.stillCurrent(sessionID, fenceInput); !ok && reason == desktopFenceReasonSuperseded {
-		log.Info("leaving the desktop target and leases to the newer start for this session",
+		log.Info("leaving the desktop target to the newer start for this session",
 			"sessionId", sessionID, "generation", fenceInput.Generation)
 		return
 	}
-	if viewed, ok := h.releasePendingDesktopLeases(sessionID); ok {
-		// An earlier start of this remote session still streams.
+	switch {
+	case newer:
+	case viewed != "":
 		h.setDesktopTarget(sessionID, viewed)
-		return
+	default:
+		h.takeDesktopTarget(sessionID)
 	}
-	h.takeDesktopTarget(sessionID)
 }
 
 // directStartResult builds the direct-mode start result. In consent mode it

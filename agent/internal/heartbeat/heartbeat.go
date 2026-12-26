@@ -2577,16 +2577,18 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 			return
 		}
 		h.forgetDesktopOwner(notice.SessionID)
-		if target, ok := h.endDesktopLeasesOf(notice.SessionID, session.SessionID); ok {
-			// The hold of this helper is released; a newer start for the same
-			// remote session keeps its own.
-			go func() {
-				h.endConsentSession(notice.SessionID, target)
-				h.reportDesktopDisconnect(notice.SessionID, notice.Reason)
-			}()
-			return
+		// Only what this helper held is released; a newer start for the same
+		// remote session keeps its own. Done here and not in the goroutine, so
+		// that a start which begins after the report cannot lose anything.
+		target, ok := h.endDesktopLeasesOf(notice.SessionID, session.SessionID)
+		if !ok {
+			target = h.takeDesktopTarget(notice.SessionID)
+			h.releaseDesktopLeases(notice.SessionID)
 		}
-		go h.sendDesktopDisconnectNotification(notice.SessionID, notice.Reason)
+		go func() {
+			h.endConsentSession(notice.SessionID, target)
+			h.reportDesktopDisconnect(notice.SessionID, notice.Reason)
+		}()
 	case ipc.TypeDesktopClipboardSummary:
 		var notice ipc.DesktopClipboardSummaryNotice
 		if err := json.Unmarshal(env.Payload, &notice); err != nil {
