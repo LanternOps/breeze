@@ -7383,7 +7383,9 @@
       "externalId": "External ID",
       "externalSystem": "External system",
       "timezone": "Timezone",
-      "organizationRequired": "Map the organization column to continue."
+      "organizationRequired": "Map the organization column to continue.",
+      "leftOut_one": "{{count}} row without an organization name is left out.",
+      "leftOut_other": "{{count}} rows without an organization name are left out."
     },
     "mode": {
       "label": "Existing organizations",

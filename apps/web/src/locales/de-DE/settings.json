@@ -7325,7 +7325,9 @@
       "externalId": "Externe ID",
       "externalSystem": "Externes System",
       "timezone": "Zeitzone",
-      "organizationRequired": "Ordnen Sie die Organisationsspalte zu, um fortzufahren."
+      "organizationRequired": "Ordnen Sie die Organisationsspalte zu, um fortzufahren.",
+      "leftOut_one": "{{count}} Zeile ohne Organisationsnamen wird ausgelassen.",
+      "leftOut_other": "{{count}} Zeilen ohne Organisationsnamen werden ausgelassen."
     },
     "mode": {
       "label": "Bestehende Organisationen",

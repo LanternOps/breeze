@@ -7388,7 +7388,9 @@
       "externalId": "ID externo",
       "externalSystem": "Sistema externo",
       "timezone": "Fuso horário",
-      "organizationRequired": "Mapeie a coluna de organização para continuar."
+      "organizationRequired": "Mapeie a coluna de organização para continuar.",
+      "leftOut_one": "{{count}} linha sem nome da organização fica de fora.",
+      "leftOut_other": "{{count}} linhas sem nome da organização ficam de fora."
     },
     "mode": {
       "label": "Organizações existentes",

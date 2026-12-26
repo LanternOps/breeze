@@ -22,6 +22,8 @@ const store = vi.hoisted(() => ({
   organizations: [] as Array<{ id: string; name: string }>,
   serviceManagementMode: 'native' as 'native' | 'external' | 'off',
   fetchOrganizations: vi.fn().mockResolvedValue(undefined),
+  selectOrganization: vi.fn(),
+  selectAllOrgs: vi.fn(),
 }));
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: Object.assign((selector?: (s: typeof store) => unknown) => (selector ? selector(store) : undefined), {
@@ -73,6 +75,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-09-13T12:00:00.000Z'));
   fetchMock.mockReset();
   applyOrgSwitchMock.mockReset();
+  store.currentOrgId = null;
+  store.selectOrganization.mockClear();
   navigateTo.mockReset();
   store.currentOrgId = null;
   window.location.hash = '';
@@ -280,6 +284,25 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     expect(screen.queryByTestId('org-board-merge-notice-refresh')).toBeNull();
     fireEvent.click(screen.getByTestId('org-board-merge-notice-dismiss'));
     expect(screen.queryByTestId('org-board-merge-notice')).toBeNull();
+  });
+
+  it('keeps the selection while the merged organization is still in the list', async () => {
+    store.currentOrgId = ALPHA.id;
+    const { run, check } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed', failedReason: 'x' };
+    await check();
+    expect(store.selectOrganization).not.toHaveBeenCalled();
+  });
+
+  it('moves the selection to the surviving organization once the merged one has left the list', async () => {
+    store.currentOrgId = ALPHA.id;
+    const { api, run, check } = await closeWithUnknownProgress();
+    api.state.orgs = [BETA, GAMMA];
+    run.answer = { state: 'active' };
+    store.fetchOrganizations.mockClear();
+    await check();
+    expect(store.selectOrganization).toHaveBeenCalledWith(BETA.id);
+    expect(store.selectOrganization.mock.invocationCallOrder[0]).toBeLessThan(store.fetchOrganizations.mock.invocationCallOrder[0]!);
   });
 
   it('says that the merge failed, and why, instead of "goes on"', async () => {

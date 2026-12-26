@@ -7325,7 +7325,9 @@
       "externalId": "ID externo",
       "externalSystem": "Sistema externo",
       "timezone": "Zona horaria",
-      "organizationRequired": "Asigna la columna de organización para continuar."
+      "organizationRequired": "Asigna la columna de organización para continuar.",
+      "leftOut_one": "{{count}} fila sin nombre de organización queda fuera.",
+      "leftOut_other": "{{count}} filas sin nombre de organización quedan fuera."
     },
     "mode": {
       "label": "Organizaciones existentes",

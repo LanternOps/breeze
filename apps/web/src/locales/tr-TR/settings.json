@@ -7388,7 +7388,9 @@
       "externalId": "Harici Kimlik",
       "externalSystem": "Harici sistem",
       "timezone": "Saat Dilimi",
-      "organizationRequired": "Devam etmek için kuruluş sütununu eşleyin."
+      "organizationRequired": "Devam etmek için kuruluş sütununu eşleyin.",
+      "leftOut_one": "Kuruluş adı olmayan {{count}} satır dışarıda bırakılıyor.",
+      "leftOut_other": "Kuruluş adı olmayan {{count}} satır dışarıda bırakılıyor."
     },
     "mode": {
       "label": "Mevcut kuruluşlar",
