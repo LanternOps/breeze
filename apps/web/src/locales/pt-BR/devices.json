@@ -435,7 +435,17 @@
       },
       "rebootQueued": {
         "title": "Reiniciar quando estiver online",
-        "message": "{{hostname}} não está online. A reinicialização fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
+        "message": "{{hostname}} não está online. A reinicialização fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo. Se o dispositivo demorar demais para voltar, a reinicialização não é executada.",
+        "confirm": "Reiniciar quando estiver online"
+      },
+      "rebootNextCheckIn": {
+        "title": "Reiniciar dispositivo",
+        "message": "Tem certeza de que deseja reiniciar {{hostname}}? Isso desconectará temporariamente o dispositivo e todas as sessões ativas. O dispositivo está em manutenção: a reinicialização fica na fila e é executada na próxima vez que ele se conectar.",
+        "confirm": "Reiniciar"
+      },
+      "rebootQuarantined": {
+        "title": "Reiniciar quando estiver online",
+        "message": "{{hostname}} está em quarentena. A reinicialização fica na fila e só é executada depois que alguém aprovar o dispositivo e ele se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo. Se isso demorar demais, a reinicialização não é executada.",
         "confirm": "Reiniciar quando estiver online"
       },
       "rebootSafeMode": {
@@ -529,6 +539,7 @@
     "runScriptQueuedHint": "{{reason}}. O script fica na fila e é executado na próxima vez que o dispositivo se conectar.",
     "rebootQueuedLabel": "Reiniciar quando estiver online",
     "rebootQueuedHint": "{{reason}}. A reinicialização fica na fila e é executada na próxima vez que o dispositivo se conectar.",
+    "rebootQuarantinedHint": "{{reason}}. A reinicialização fica na fila e só é executada depois que alguém aprovar o dispositivo e ele se conectar novamente.",
     "remoteTools": "Ferramentas remotas",
     "reRunAgentInventoryCollectorsSo": "Coletar inventário agora",
     "refresh": "Atualizar",
@@ -3006,6 +3017,9 @@
       "agentOnlyAction": "Esta ação se aplica somente a dispositivos com agente. Os dispositivos de rede não têm agente e foram ignorados.",
       "agentOnlyActionManual": "Esta ação se aplica somente a dispositivos com agente. Ativos manuais não têm agente.",
       "alreadyPendingTail": ", {{count}} já pendentes",
+      "rebootAlreadyWaiting": "Já há uma reinicialização aguardando em {{hostname}}. Você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
+      "rebootAlreadyWaitingFor_one": "Já há uma reinicialização aguardando em {{count}} dispositivo; você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
+      "rebootAlreadyWaitingFor_other": "Já há uma reinicialização aguardando em {{count}} dispositivos; você pode cancelar cada uma em Ações na fila, na aba Visão geral do respectivo dispositivo.",
       "lockSkipped": "Bloquear ignora {{count}} dos dispositivos selecionados: {{reasons}}.",
       "lockNoneSupported": "Bloquear não pode ser executado em nenhum dos dispositivos selecionados: {{reasons}}.",
       "lockReasonMacos": "não compatível com macOS ({{count}})",
@@ -3144,8 +3158,12 @@
       "message_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}.",
       "messageSplit_one": "{{action}} será enviado a {{count}} dispositivo {{scope}}: {{online}} online agora · {{queued}} na fila para o próximo check-in.",
       "messageSplit_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}: {{online}} online agora · {{queued}} na fila para o próximo check-in.",
-      "rebootQueued_one": "{{count}} dispositivo não está online. A reinicialização dele fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
-      "rebootQueued_other": "{{count}} dispositivos não estão online. A reinicialização de cada um fica na fila e é executada quando esse dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
+      "rebootQueued_one": "{{count}} dispositivo não está online. A reinicialização dele fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo. Se um dispositivo demorar demais para voltar, a reinicialização dele não é executada.",
+      "rebootQueued_other": "{{count}} dispositivos não estão online. A reinicialização de cada um fica na fila e é executada quando esse dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo. Se um dispositivo demorar demais para voltar, a reinicialização dele não é executada.",
+      "rebootQuarantined_one": "{{count}} deles está em quarentena: a reinicialização dele só é executada depois que alguém aprovar o dispositivo.",
+      "rebootQuarantined_other": "{{count}} deles estão em quarentena: a reinicialização de cada um só é executada depois que alguém aprovar o dispositivo.",
+      "rebootNextCheckIn_one": "{{count}} dispositivo está em manutenção e recebe a reinicialização na próxima vez que se conectar.",
+      "rebootNextCheckIn_other": "{{count}} dispositivos estão em manutenção e recebem a reinicialização na próxima vez que se conectarem.",
       "messageSplitLock_one": "{{action}} será enviado a {{count}} dispositivo {{scope}}: {{online}} online agora · {{queued}} offline. Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
       "messageSplitLock_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}: {{online}} online agora · {{queued}} offline. Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado."
     },
@@ -5843,7 +5861,7 @@
       "title": "{{action}}: todos os dispositivos correspondentes",
       "included": "Incluídos: {{formatted}}",
       "lockOfflineExpiry": "Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
-      "rebootOffline": "Se um dispositivo não estiver online, a reinicialização dele fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo.",
+      "rebootOffline": "Se um dispositivo não estiver online, a reinicialização dele fica na fila e é executada quando o dispositivo se conectar novamente. Até lá, você pode cancelá-la em Ações na fila, na aba Visão geral do dispositivo. Se um dispositivo demorar demais para voltar, a reinicialização dele não é executada. Em um dispositivo em quarentena, ela só é executada depois que alguém aprovar o dispositivo.",
       "skippedHeading": "Ignorados:",
       "skipped": {
         "excluded": "Desmarcados: {{formatted}}",

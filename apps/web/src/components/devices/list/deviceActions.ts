@@ -395,7 +395,8 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       label: t('devices:deviceListV2.actions.reboot'),
       recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.rebootQueuedLabel') : undefined,
       recordHint: ({ status }) => waitsForCheckIn(status)
-        ? t('devices:deviceActions.rebootQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
+        ? t(/* i18n-dynamic */ `devices:deviceActions.${status === 'quarantined' ? 'rebootQuarantinedHint' : 'rebootQueuedHint'}`,
+          { reason: deviceLiveSessionReason(status, t) }) : undefined,
       surfaces: rowAndBulk,
       visibleFor: isAgent,
     },

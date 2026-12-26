@@ -74,9 +74,10 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
 
   // The running commands are supplementary: a failure to load them hides the
   // hold banner but must not turn the queued list itself into an error state.
-  const loadRunning = useCallback(async () => {
+  const loadRunning = useCallback(async (outdated: () => boolean) => {
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=sent&limit=50`);
+      if (outdated()) return;
       if (!res.ok) {
         if (res.status !== 401) {
           console.error(`[DeviceQueuedActions] failed to load running commands: HTTP ${res.status}`);
@@ -85,8 +86,10 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         return;
       }
       const json = await res.json();
+      if (outdated()) return;
       setRunningRows(Array.isArray(json?.data) ? json.data : []);
     } catch (err) {
+      if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load running commands', err);
       setRunningRows([]);
     }
@@ -116,7 +119,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
       setRows(data);
       if (data.some((row) => POWER_COMMAND_TYPES.has(row.type))) {
-        await loadRunning();
+        await loadRunning(outdated);
+        if (outdated()) return;
       } else {
         setRunningRows([]);
       }

@@ -153,7 +153,9 @@ Select devices and choose **Add to group** or **Remove from group** from the bul
 
 ### Rebooting a device that is not online
 
-**Reboot** can also be used while a device is not online, from the device page's **Power** menu (on a phone, in the **Actions** menu), the row menu, the grid card and the bulk actions bar. On the device page it then reads **Reboot when online**. The confirmation says that the reboot is queued and runs when the device checks in again. Until then, you can cancel it under **Queued actions** on the device's **Overview** tab; a reboot that waits too long expires (see [Queued Actions](#queued-actions)).
+**Reboot** can also be used while a device is not online, from the device page's **Power** menu (on a phone, in the **Actions** menu), the row menu, the grid card and the bulk actions bar. On the device page it then reads **Reboot when online**. The confirmation says that the reboot is queued and runs when the device checks in again. Until then, you can cancel it under **Queued actions** on the device's **Overview** tab; if the device stays away too long, the reboot expires and does not run (see [Queued Actions](#queued-actions)). The check-ins of a quarantined device are refused, so its reboot runs only after somebody approves the device. A connected device that has just been put into maintenance gets the reboot at its next check-in.
+
+Only one **Reboot** can wait for a device. If you choose it again, Breeze says that a reboot is already waiting and queues no second one; a bulk action counts these devices apart from failures.
 
 On the device page, **Shut down** and **Reboot in safe mode** stay unavailable while the device is not online, with the reason shown: a device with a waiting shutdown would turn off as soon as it returned. A removed device can't be rebooted.
 

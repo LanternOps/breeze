@@ -30,7 +30,7 @@ const device = (status: DeviceStatus, over: Partial<Device> = {}): Device => ({
 });
 
 const QUEUED = 'edge-01 is not online. The reboot is queued and runs when the device checks in again. '
-  + "Until then, you can cancel it under Queued actions on the device's Overview tab.";
+  + "Until then, you can cancel it under Queued actions on the device's Overview tab. If the device stays away too long, the reboot does not run.";
 const NORMAL = 'Are you sure you want to reboot edge-01? This will temporarily disconnect the device and any active sessions.';
 
 const item = (id: string) => document.querySelector<HTMLElement>(`[role="menuitem"][data-device-action="${id}"]`);
@@ -78,11 +78,31 @@ describe.each([['wide', false], ['phone', true]] as const)('%s screen: a device 
     expect(item('reboot')).toHaveAccessibleDescription('Device is updating. The reboot is queued and runs when the device next checks in.');
   });
 
-  it('reboots at once, with the normal question, a device in maintenance that is connected', async () => {
+  it('says of a connected device in maintenance that the reboot runs at its next check-in', async () => {
     render(<DeviceActions device={device('maintenance', { lastSeen: new Date().toISOString() })} />);
     await open();
     await userEvent.click(screen.getByRole('menuitem', { name: 'Reboot' }));
-    expect(dialog()).toHaveTextContent(NORMAL);
+    expect(dialog()).toHaveTextContent(`${NORMAL} The device is in maintenance: the reboot is queued and runs at its next check-in.`);
+    expect(within(dialog()).getByRole('button', { name: 'Reboot' })).toBeEnabled();
+  });
+
+  it('says of a quarantined device that somebody has to approve it first', async () => {
+    render(<DeviceActions device={device('quarantined')} />);
+    await open();
+    const reboot = screen.getByRole('menuitem', { name: 'Reboot when online' });
+    expect(reboot).toHaveAccessibleDescription(
+      'Device is quarantined. The reboot is queued and runs only after somebody approves the device and it checks in again.',
+    );
+    await userEvent.click(reboot);
+    expect(dialog()).toHaveTextContent('edge-01 is quarantined. The reboot is queued and runs only after somebody approves the device and it checks in again. '
+      + "Until then, you can cancel it under Queued actions on the device's Overview tab. If that takes too long, the reboot does not run.");
+  });
+
+  it('asks the waiting question for a device that has not reported yet', async () => {
+    render(<DeviceActions device={device('pending')} />);
+    await open();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Reboot when online' }));
+    expect(dialog()).toHaveTextContent(QUEUED);
   });
 });
 
@@ -152,6 +172,19 @@ describe('the status changes', () => {
     expect(within(dialog()).queryByRole('alert')).toBeNull();
     await userEvent.click(button());
     expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the Force reboot question is open: it cannot be confirmed for a device that went offline', async () => {
+    const view = render(<DeviceActions device={device('online')} />);
+    await userEvent.click(power());
+    await userEvent.click(item('force-reboot')!);
+    await userEvent.type(within(dialog()).getByRole('textbox'), 'edge-01');
+    const button = () => within(dialog()).getAllByRole('button').find((b) => /force reboot|reboot now/i.test(b.textContent ?? ''))!;
+    expect(button()).toBeEnabled();
+    expect(button()).not.toHaveAttribute('aria-disabled', 'true');
+    view.rerender(<DeviceActions device={device('offline')} />);
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Device is offline');
+    expect(button().hasAttribute('disabled') || button().getAttribute('aria-disabled') === 'true').toBe(true);
   });
 
   it('while the reboot question is open: a device that was removed cannot be confirmed', async () => {

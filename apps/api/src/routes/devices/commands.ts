@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, sql, desc, and, isNull } from 'drizzle-orm';
+import { eq, gt, sql, desc, and, isNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices } from '../../db/schema';
@@ -58,6 +58,33 @@ const COMMAND_SET_AUTO_UPDATE = 'set_auto_update';
 const LISTABLE_COMMAND_STATUSES = ['pending', 'sent', 'completed', 'failed', 'cancelled'] as const;
 type ListableCommandStatus = (typeof LISTABLE_COMMAND_STATUSES)[number];
 const COMMAND_WAKE_ON_LAN = 'wake_on_lan';
+
+/**
+ * A reboot of the device that is still waiting to be handed over (#14905).
+ * Queued reboots each run when the device checks in, so a second one would
+ * restart it twice. The conditions are those of the claim: a row past its
+ * delivery deadline, or one queued before the device came to its organization,
+ * is never handed over and does not count.
+ */
+async function findWaitingReboot(device: { id: string; orgId: string }): Promise<{ id: string } | undefined> {
+  const [waiting] = await db
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(
+      and(
+        eq(deviceCommands.deviceId, device.id),
+        eq(deviceCommands.type, 'reboot'),
+        eq(deviceCommands.status, 'pending'),
+        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
+        or(
+          eq(deviceCommands.submittedOrgId, device.orgId),
+          and(isNull(deviceCommands.submittedOrgId), isNull(deviceCommands.deliverBy)),
+        ),
+      ),
+    )
+    .limit(1);
+  return waiting;
+}
 
 // Run before schema validation too: release_containment is deliberately absent from the
 // generic schemas, but must receive the same actionable refusal as isolation starts.
@@ -216,7 +243,7 @@ commandsRoutes.post(
         | { deviceId: string; orgId: string; res: Awaited<ReturnType<typeof dispatchDeviceCommand>> }
       > = [];
       // Devices that completed successfully on a prior call and would queue
-      // a duplicate now (currently only the refresh_inventory dedup path).
+      // a duplicate now (the refresh_inventory and reboot dedup paths).
       // Surfaced separately from `failed` so the caller can say "N queued,
       // M already pending" without misreporting deduped devices as failures.
       //
@@ -286,6 +313,13 @@ commandsRoutes.post(
             .limit(1);
           if (existingPending) {
             skipped.push({ deviceId, code: 'ALREADY_PENDING', commandId: existingPending.id });
+            continue;
+          }
+        }
+        if (data.type === 'reboot') {
+          const waiting = await findWaitingReboot(device);
+          if (waiting) {
+            skipped.push({ deviceId, code: 'ALREADY_PENDING', commandId: waiting.id });
             continue;
           }
         }
@@ -652,10 +686,9 @@ commandsRoutes.post(
       // Dedup refresh_inventory: each click fans out ~12 collectors on the
       // agent, and the API returns 201 as soon as the row is inserted, so a
       // fast clicker could queue an unbounded backlog. Reject when a pending
-      // refresh_inventory already exists for this device. Other commands
-      // are self-limiting (reboot/shutdown — the device goes away) or rare
-      // (containment, evidence collection) so this guard is scoped narrowly.
-      // (#830)
+      // refresh_inventory already exists for this device. Reboot has the same
+      // guard below: it is not self-limiting while it waits for a device that
+      // is away. The other commands have none. (#830)
       if (data.type === 'refresh_inventory') {
         const [existingPending] = await db
           .select({ id: deviceCommands.id })
@@ -674,6 +707,19 @@ commandsRoutes.post(
               error: 'An inventory refresh is already pending for this device',
               code: 'ALREADY_PENDING',
               commandId: existingPending.id,
+            },
+            409,
+          );
+        }
+      }
+      if (data.type === 'reboot') {
+        const waiting = await findWaitingReboot(device);
+        if (waiting) {
+          return c.json(
+            {
+              error: 'A reboot is already waiting for this device',
+              code: 'ALREADY_PENDING',
+              commandId: waiting.id,
             },
             409,
           );

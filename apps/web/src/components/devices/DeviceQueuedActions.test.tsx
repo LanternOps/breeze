@@ -131,6 +131,35 @@ describe('DeviceQueuedActions', () => {
     expect(screen.getByTestId('queued-action-row')).toHaveTextContent('Reboot');
   });
 
+  it('keeps a good newer read when an older one fails last', async () => {
+    let failFirst!: (response: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { failFirst = resolve; }));
+    render(<DeviceQueuedActions deviceId={deviceId} />);
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      jsonResponse({ data: String(url).includes('status=pending') ? [queuedCommand({ type: 'reboot' })] : [] }));
+    await act(async () => announceCommandQueued(deviceId));
+    await screen.findByTestId('queued-action-row');
+    await act(async () => failFirst(jsonResponse({ error: 'x' }, 500)));
+    expect(screen.getByTestId('queued-action-row')).toHaveTextContent('Reboot');
+    expect(screen.queryByTestId('queued-actions-retry')).toBeNull();
+  });
+
+  it('keeps the newest read of the running commands when an older one answers last', async () => {
+    const running = jsonResponse({ data: [queuedCommand({ id: 'cmd-run', type: 'patch_install', status: 'sent', executedAt: new Date().toISOString() })] });
+    let answerFirst!: (response: Response) => void;
+    const sentReads = [new Promise<Response>((resolve) => { answerFirst = resolve; }), Promise.resolve(jsonResponse({ data: [] }))];
+    fetchWithAuthMock.mockImplementation((url) => String(url).includes('status=pending')
+      ? Promise.resolve(jsonResponse({ data: [queuedCommand({ type: 'reboot' })] }))
+      : sentReads.shift()!);
+    render(<DeviceQueuedActions deviceId={deviceId} />);
+    await waitFor(() => expect(sentReads).toHaveLength(1));
+    await act(async () => announceCommandQueued(deviceId));
+    await screen.findByTestId('queued-action-row');
+    expect(sentReads).toEqual([]);
+    await act(async () => answerFirst(running));
+    expect(screen.queryByTestId('power-hold-banner')).toBeNull();
+  });
+
   it('swallows a 401 from the list fetch — no rows, no toast (auth redirect owns it)', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
 

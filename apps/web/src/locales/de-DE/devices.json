@@ -435,7 +435,17 @@
       },
       "rebootQueued": {
         "title": "Neu starten, sobald online",
-        "message": "{{hostname}} ist nicht online. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
+        "message": "{{hostname}} ist nicht online. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen. Bleibt das Gerät zu lange weg, wird der Neustart nicht ausgeführt.",
+        "confirm": "Neu starten, sobald online"
+      },
+      "rebootNextCheckIn": {
+        "title": "Gerät neu starten",
+        "message": "Soll {{hostname}} wirklich neu gestartet werden? Dadurch werden das Gerät und alle aktiven Sitzungen vorübergehend getrennt. Das Gerät ist im Wartungsmodus: Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
+        "confirm": "Neu starten"
+      },
+      "rebootQuarantined": {
+        "title": "Neu starten, sobald online",
+        "message": "{{hostname}} befindet sich in Quarantäne. Der Neustart wird in die Warteschlange gestellt und läuft erst, wenn jemand das Gerät genehmigt hat und es sich wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen. Dauert das zu lange, wird der Neustart nicht ausgeführt.",
         "confirm": "Neu starten, sobald online"
       },
       "rebootSafeMode": {
@@ -529,6 +539,7 @@
     "runScriptQueuedHint": "{{reason}}. Das Skript wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "rebootQueuedLabel": "Neu starten, sobald online",
     "rebootQueuedHint": "{{reason}}. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
+    "rebootQuarantinedHint": "{{reason}}. Der Neustart wird in die Warteschlange gestellt und läuft erst, wenn jemand das Gerät genehmigt hat und es sich wieder meldet.",
     "remoteTools": "Remote-Tools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",
@@ -3002,6 +3013,9 @@
       "agentOnlyAction": "Diese Aktion gilt nur für Agent-Geräte. Netzwerkgeräte haben keinen Agenten und wurden übersprungen.",
       "agentOnlyActionManual": "Diese Aktion gilt nur für Agent-Geräte. Manuelle Assets haben keinen Agenten.",
       "alreadyPendingTail": ", {{count}} bereits ausstehend",
+      "rebootAlreadyWaiting": "Für {{hostname}} wartet bereits ein Neustart. Sie können ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
+      "rebootAlreadyWaitingFor_one": "Für {{count}} Gerät wartet bereits ein Neustart; Sie können ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
+      "rebootAlreadyWaitingFor_other": "Für {{count}} Geräte wartet bereits ein Neustart; Sie können ihn jeweils auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
       "lockSkipped": "Sperren überspringt {{count}} der ausgewählten Geräte: {{reasons}}.",
       "lockNoneSupported": "Sperren ist auf keinem der ausgewählten Geräte möglich: {{reasons}}.",
       "lockReasonMacos": "unter macOS nicht unterstützt ({{count}})",
@@ -3144,8 +3158,12 @@
       "message_other": "{{action}} wird an {{count}} Geräte {{scope}} gesendet.",
       "messageSplit_one": "{{action}} wird an {{count}} Gerät {{scope}} gesendet: {{online}} jetzt online · {{queued}} für den nächsten Check-in vorgemerkt.",
       "messageSplit_other": "{{action}} wird an {{count}} Geräte {{scope}} gesendet: {{online}} jetzt online · {{queued}} für den nächsten Check-in vorgemerkt.",
-      "rebootQueued_one": "{{count}} Gerät ist nicht online. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
-      "rebootQueued_other": "{{count}} Geräte sind nicht online. Der Neustart wird für jedes davon in die Warteschlange gestellt und läuft, sobald sich das jeweilige Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
+      "rebootQueued_one": "{{count}} Gerät ist nicht online. Der Neustart wird in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen. Bleibt ein Gerät zu lange weg, wird sein Neustart nicht ausgeführt.",
+      "rebootQueued_other": "{{count}} Geräte sind nicht online. Der Neustart wird für jedes davon in die Warteschlange gestellt und läuft, sobald sich das jeweilige Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen. Bleibt ein Gerät zu lange weg, wird sein Neustart nicht ausgeführt.",
+      "rebootQuarantined_one": "{{count}} davon befindet sich in Quarantäne: Der Neustart läuft erst, nachdem jemand das Gerät genehmigt hat.",
+      "rebootQuarantined_other": "{{count}} davon befinden sich in Quarantäne: Der Neustart läuft jeweils erst, nachdem jemand das Gerät genehmigt hat.",
+      "rebootNextCheckIn_one": "{{count}} Gerät ist im Wartungsmodus und erhält den Neustart, sobald es sich das nächste Mal meldet.",
+      "rebootNextCheckIn_other": "{{count}} Geräte sind im Wartungsmodus und erhalten den Neustart, sobald sie sich das nächste Mal melden.",
       "messageSplitLock_one": "{{action}} wird an {{count}} Gerät {{scope}} gesendet: {{online}} jetzt online · {{queued}} offline. Ein Offline-Gerät wird nur gesperrt, wenn es sich innerhalb von {{minutes}} Minuten wieder verbindet; danach verfällt die Sperre und wird nie ausgeführt.",
       "messageSplitLock_other": "{{action}} wird an {{count}} Geräte {{scope}} gesendet: {{online}} jetzt online · {{queued}} offline. Ein Offline-Gerät wird nur gesperrt, wenn es sich innerhalb von {{minutes}} Minuten wieder verbindet; danach verfällt die Sperre und wird nie ausgeführt."
     },
@@ -5843,7 +5861,7 @@
       "title": "{{action}}: alle passenden Geräte",
       "included": "Einbezogen: {{formatted}}",
       "lockOfflineExpiry": "Ein Offline-Gerät wird nur gesperrt, wenn es sich innerhalb von {{minutes}} Minuten wieder verbindet; danach verfällt die Sperre und wird nie ausgeführt.",
-      "rebootOffline": "Ist ein Gerät nicht online, wird sein Neustart in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen.",
+      "rebootOffline": "Ist ein Gerät nicht online, wird sein Neustart in die Warteschlange gestellt und läuft, sobald sich das Gerät wieder meldet. Bis dahin können Sie ihn auf dem Tab „Übersicht“ des Geräts unter „Aktionen in der Warteschlange“ abbrechen. Bleibt ein Gerät zu lange weg, wird sein Neustart nicht ausgeführt. Auf einem Gerät in Quarantäne läuft er erst, nachdem jemand das Gerät genehmigt hat.",
       "skippedHeading": "Übersprungen:",
       "skipped": {
         "excluded": "Abgewählt: {{formatted}}",

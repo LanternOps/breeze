@@ -435,7 +435,17 @@
       },
       "rebootQueued": {
         "title": "Çevrimiçi olunca yeniden başlat",
-        "message": "{{hostname}} çevrimiçi değil. Yeniden başlatma kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+        "message": "{{hostname}} çevrimiçi değil. Yeniden başlatma kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Cihaz çok uzun süre bağlanmazsa yeniden başlatma çalışmaz.",
+        "confirm": "Çevrimiçi olunca yeniden başlat"
+      },
+      "rebootNextCheckIn": {
+        "title": "Cihazı Yeniden Başlat",
+        "message": "{{hostname}}'yi yeniden başlatmak istediğinizden emin misiniz? Bu, cihazın ve tüm etkin oturumların bağlantısını geçici olarak kesecektir. Cihaz bakımda: yeniden başlatma kuyruğa alınır ve cihazın bir sonraki bağlantısında çalışır.",
+        "confirm": "Yeniden Başlat"
+      },
+      "rebootQuarantined": {
+        "title": "Çevrimiçi olunca yeniden başlat",
+        "message": "{{hostname}} karantinada. Yeniden başlatma kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bu çok uzun sürerse yeniden başlatma çalışmaz.",
         "confirm": "Çevrimiçi olunca yeniden başlat"
       },
       "rebootSafeMode": {
@@ -529,6 +539,7 @@
     "runScriptQueuedHint": "{{reason}}. Komut dosyası kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
     "rebootQueuedLabel": "Çevrimiçi olunca yeniden başlat",
     "rebootQueuedHint": "{{reason}}. Yeniden başlatma kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
+    "rebootQuarantinedHint": "{{reason}}. Yeniden başlatma kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır.",
     "remoteTools": "Uzaktan Araçlar",
     "reRunAgentInventoryCollectorsSo": "Envanteri şimdi topla",
     "refresh": "Yenile",
@@ -3006,6 +3017,9 @@
       "agentOnlyAction": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Ağ cihazlarının aracısı yoktur ve atlanmıştır.",
       "agentOnlyActionManual": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Manuel varlıkların aracısı yoktur.",
       "alreadyPendingTail": ", {{count}} zaten beklemede",
+      "rebootAlreadyWaiting": "{{hostname}} için zaten bekleyen bir yeniden başlatma var. Cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootAlreadyWaitingFor_one": "{{count}} cihaz için zaten bekleyen bir yeniden başlatma var; cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootAlreadyWaitingFor_other": "{{count}} cihaz için zaten bekleyen bir yeniden başlatma var; her birini ilgili cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
       "lockSkipped": "Kilitle, seçili cihazlardan {{count}} tanesini atlıyor: {{reasons}}.",
       "lockNoneSupported": "Kilitle, seçili cihazların hiçbirinde çalıştırılamaz: {{reasons}}.",
       "lockReasonMacos": "macOS’ta desteklenmiyor ({{count}})",
@@ -3144,8 +3158,12 @@
       "message_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek.",
       "messageSplit_one": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
       "messageSplit_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
-      "rebootQueued_one": "{{count}} cihaz çevrimiçi değil. Yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
-      "rebootQueued_other": "{{count}} cihaz çevrimiçi değil. Her birinin yeniden başlatması kuyruğa alınır ve o cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootQueued_one": "{{count}} cihaz çevrimiçi değil. Yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz.",
+      "rebootQueued_other": "{{count}} cihaz çevrimiçi değil. Her birinin yeniden başlatması kuyruğa alınır ve o cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz.",
+      "rebootQuarantined_one": "Bunlardan {{count}} tanesi karantinada: yeniden başlatması ancak biri cihazı onayladıktan sonra çalışır.",
+      "rebootQuarantined_other": "Bunlardan {{count}} tanesi karantinada: her birinin yeniden başlatması ancak biri cihazı onayladıktan sonra çalışır.",
+      "rebootNextCheckIn_one": "{{count}} cihaz bakımda ve yeniden başlatmayı bir sonraki bağlantısında alır.",
+      "rebootNextCheckIn_other": "{{count}} cihaz bakımda ve yeniden başlatmayı bir sonraki bağlantılarında alır.",
       "messageSplitLock_one": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
       "messageSplitLock_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz."
     },
@@ -5843,7 +5861,7 @@
       "title": "{{action}}: eşleşen tüm cihazlar",
       "included": "Dahil: {{formatted}}",
       "lockOfflineExpiry": "Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
-      "rebootOffline": "Bir cihaz çevrimiçi değilse yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootOffline": "Bir cihaz çevrimiçi değilse yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz. Karantinadaki bir cihazda ancak biri cihazı onayladıktan sonra çalışır.",
       "skippedHeading": "Atlanan:",
       "skipped": {
         "excluded": "İşareti kaldırılan: {{formatted}}",
