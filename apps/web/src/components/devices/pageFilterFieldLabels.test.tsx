@@ -23,6 +23,7 @@ import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { postureFilterFields } from './fleetPostureList';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
+import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
@@ -48,6 +49,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
+  flowFilterFields: { factory: flowFilterFields, ns: 'flows' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },

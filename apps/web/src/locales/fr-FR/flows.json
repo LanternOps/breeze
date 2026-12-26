@@ -16,6 +16,12 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La liste des flux accepte un seul statut à la fois",
+      "notHere": "La liste des flux ne peut pas être filtrée ainsi"
+    }
+  },
   "bulk": {
     "tableLabel": "Flux",
     "open": "Ouvrir",

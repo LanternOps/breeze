@@ -16,6 +16,12 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "Die Flow-Liste akzeptiert nur einen Status auf einmal",
+      "notHere": "Die Flow-Liste kann hiernach nicht gefiltert werden"
+    }
+  },
   "bulk": {
     "tableLabel": "Flow-Liste",
     "open": "Öffnen",

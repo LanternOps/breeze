@@ -16,6 +16,12 @@
     "trigger": "Gatilho",
     "updated": "Atualizado"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "A lista de fluxos aceita um único status por vez",
+      "notHere": "A lista de fluxos não pode ser filtrada por isto"
+    }
+  },
   "bulk": {
     "tableLabel": "Fluxos",
     "open": "Abrir",

@@ -16,6 +16,12 @@
     "trigger": "Tetikleyici",
     "updated": "Güncellenme"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "Akış listesi aynı anda tek bir durum kabul eder",
+      "notHere": "Akış listesi buna göre filtrelenemez"
+    }
+  },
   "bulk": {
     "tableLabel": "Akışlar",
     "open": "Aç",

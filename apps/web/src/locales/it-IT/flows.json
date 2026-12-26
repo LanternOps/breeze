@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Aggiornato"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "L’elenco dei flussi accetta un solo stato alla volta",
+      "notHere": "L’elenco dei flussi non può essere filtrato in base a questo"
+    }
+  },
   "bulk": {
     "tableLabel": "Flussi",
     "open": "Apri",

@@ -1,18 +1,25 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowSummaryDto } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
+import { useOrgScope, orgScopeKey } from '../../hooks/useOrgScope';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { FilterBar } from '../shared/filter';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import { useListSetChange } from '../shared/list/useListSetChange';
 import { loadErrorFromThrown, StateRegion } from '../shared/states';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
-import { listFlows } from './api';
+import { listFlows, type FlowStatus } from './api';
+import { flowFilterFields, flowFilterSupports, flowQuickFilters, flowStatusOf, orgAgnosticFlowsHash } from './flowFilterCatalog';
 import { useFlowListActions } from './flowListActions';
 import { FlowsUnavailable } from './FlowsUnavailable';
+import { useListFocus } from './useListFocus';
 
-type FlowQuery = { limit: number; offset: number };
+/** `read` is not sent: another number is another read of the same rows. */
+type FlowQuery = { limit: number; offset: number; status?: FlowStatus; read: number };
 
 /**
  * Flows list (#5218 W3 PR B). A flow is built in the manual editor (New
@@ -22,27 +29,50 @@ type FlowQuery = { limit: number; offset: number };
  * `automations.write` (UX only: the API re-checks). The list is the shared
  * `ObjectList` (#14661): Enable, Disable and Delete draft act on a selection
  * through `POST /flows/bulk`, each flow with the version the list showed;
- * Enable for one flow opens the enable dialog of its record.
+ * Enable for one flow opens the enable dialog of its record. It is filtered by
+ * one status (`flowFilterCatalog.ts`); the endpoint has no search.
  */
 export default function FlowsPage() {
   const { t } = useTranslation('flows');
   const { enabled } = useFlowsGate();
   const { can } = usePermissions();
-  const [reloadKey, setReloadKey] = useState(0);
+  const scopeKey = orgScopeKey(useOrgScope());
+  // The list stays mounted when it is read again, and with it the bar, the page and the focus.
+  const [read, setRead] = useState(0);
+  const { ref: listRef, keep: keepFocus } = useListFocus(t('bulk.tableLabel'));
   // Every flow the list has loaded, so a ticked row on another page still has its version.
   const seen = useRef(new Map<string, FlowSummaryDto>());
-  const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  const refresh = useCallback(() => {
+    setRead((n) => n + 1);
+    keepFocus();
+  }, [keepFocus]);
   const rowFor = useCallback((id: string) => seen.current.get(id), []);
-  const { actions, element: dialogs, notice } = useFlowListActions({ rowFor, refresh });
+  const { actions, element: dialogs, notice, dismiss } = useFlowListActions({ rowFor, refresh });
+
+  // A question asked about one list is not answered over another.
+  useListSetChange(dismiss);
+  useEffect(() => dismiss, [scopeKey, dismiss]);
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticFlowsHash(window.location.hash)), []);
+
+  const fields = useMemo(() => flowFilterFields(t), [t]);
+  const quickFilters = useMemo(() => flowQuickFilters(t), [t]);
+  const supports = useMemo(() => flowFilterSupports(t), [t]);
 
   const source = useMemo<ListSource<FlowSummaryDto, FlowQuery>>(
     () => ({
       kind: 'server',
-      toServerQuery: (state) => ({ limit: state.pageSize, offset: (state.page - 1) * state.pageSize }),
-      load: async (q) => {
+      supports,
+      toServerQuery: (state) => ({
+        limit: state.pageSize,
+        offset: (state.page - 1) * state.pageSize,
+        status: flowStatusOf(state.filter),
+        read,
+      }),
+      load: async (q, signal) => {
         try {
-          const res = await listFlows({ limit: q.limit, offset: q.offset });
-          for (const flow of res.flows) seen.current.set(flow.id, flow);
+          const res = await listFlows({ limit: q.limit, offset: q.offset, ...(q.status ? { status: q.status } : {}) });
+          // An older answer says nothing about the rows of a newer one.
+          if (!signal.aborted) for (const flow of res.flows) seen.current.set(flow.id, flow);
           return { rows: res.flows, total: res.total };
         } catch (err) {
           if (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError') throw err;
@@ -52,7 +82,7 @@ export default function FlowsPage() {
         }
       },
     }),
-    [t],
+    [t, supports, read],
   );
 
   const columns = useMemo<ListColumn<FlowSummaryDto>[]>(
@@ -151,34 +181,49 @@ export default function FlowsPage() {
 
       {notice}
 
-      <ObjectList<FlowSummaryDto, FlowQuery>
-        key={reloadKey}
-        listId="flows"
-        label={t('bulk.tableLabel')}
-        columns={columns}
-        defaultColumns={['name', 'owner', 'status', 'tier', 'trigger', 'updated']}
-        source={source}
-        getRowId={(flow) => flow.id}
-        getRowLabel={(flow) => flow.name}
-        actions={actions}
-        states={{
-          empty: (
-            <div data-testid="flow-empty" className="rounded-md border border-dashed p-8 text-center">
-              <p className="font-medium">{t('empty.title')}</p>
-              <p className="mx-auto mt-1 max-w-2xl text-sm text-muted-foreground">{t('empty.body')}</p>
-              <p className="mx-auto mt-2 max-w-2xl text-sm text-muted-foreground">{t('empty.how')}</p>
-              <a
-                href="/jobs"
-                data-testid="flow-empty-jobs-link"
-                className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
-              >
-                {t('empty.jobsLink')}
-              </a>
-            </div>
-          ),
-        }}
-        testId="flow"
-      />
+      <div ref={listRef} className="focus:outline-none">
+        <ObjectList<FlowSummaryDto, FlowQuery>
+          listId="flows"
+          label={t('bulk.tableLabel')}
+          columns={columns}
+          defaultColumns={['name', 'owner', 'status', 'tier', 'trigger', 'updated']}
+          source={source}
+          getRowId={(flow) => flow.id}
+          getRowLabel={(flow) => flow.name}
+          actions={actions}
+          // What was ticked was ticked before the action.
+          selectionKey={String(read)}
+          toolbar={(list) => (
+            <FilterBar
+              state={{ ...list, listKey: scopeKey }}
+              fields={fields}
+              quickFilters={quickFilters}
+              supports={supports}
+              search={false}
+              // The endpoint takes one condition.
+              advanced={false}
+              testId="flows-filter-bar"
+            />
+          )}
+          states={{
+            empty: (
+              <div data-testid="flow-empty" className="rounded-md border border-dashed p-8 text-center">
+                <p className="font-medium">{t('empty.title')}</p>
+                <p className="mx-auto mt-1 max-w-2xl text-sm text-muted-foreground">{t('empty.body')}</p>
+                <p className="mx-auto mt-2 max-w-2xl text-sm text-muted-foreground">{t('empty.how')}</p>
+                <a
+                  href="/jobs"
+                  data-testid="flow-empty-jobs-link"
+                  className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+                >
+                  {t('empty.jobsLink')}
+                </a>
+              </div>
+            ),
+          }}
+          testId="flow"
+        />
+      </div>
       {dialogs}
     </div>
   );

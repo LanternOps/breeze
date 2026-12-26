@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "The flow list takes one status at a time",
+      "notHere": "The flow list cannot be filtered by this"
+    }
+  },
   "bulk": {
     "tableLabel": "Flows",
     "open": "Open",

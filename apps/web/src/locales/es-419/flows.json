@@ -16,6 +16,12 @@
     "trigger": "Disparador",
     "updated": "Actualizado"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La lista de flujos admite un solo estado a la vez",
+      "notHere": "La lista de flujos no se puede filtrar por esto"
+    }
+  },
   "bulk": {
     "tableLabel": "Flujos",
     "open": "Abrir",
