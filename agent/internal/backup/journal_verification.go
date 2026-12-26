@@ -410,6 +410,8 @@ type resumeVerifier struct {
 	deferLookahead  bool
 	streamMatches   map[streamDigestRequest]digestVerdict
 	openSource      func(string) (io.ReadCloser, error)
+	sourceLiveness  sourceLivenessFn
+	unreadable      int // source files the check could not read
 	journal         *snapshotJournal
 	digester        providers.StoredObjectDigester
 	canVerifyStored bool
@@ -753,11 +755,20 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 			match = sum == entry.Checksum
 		}
 		if err != nil {
-			log.Warn("could not read journaled file to check it; uploading it again",
-				"path", file.sourcePath,
-				"snapshotId", v.snapshotID,
-				"error", err.Error(),
-			)
+			// A lost shadow copy takes every file with it. Ask before the
+			// failure is held against this one: the run ends, and the records
+			// stay for the next. The workers do not ask, so however many of
+			// them fail there is one question, one wait and one answer.
+			if gone := v.sourceLiveness.gone(file.sourcePath); gone != nil {
+				return false, false, gone
+			}
+			if v.unreadable++; v.unreadable <= unreadableLogLimit {
+				log.Warn("could not read journaled file to check it; uploading it again",
+					"path", file.sourcePath,
+					"snapshotId", v.snapshotID,
+					"error", err.Error(),
+				)
+			}
 			v.clearVerification(key)
 			return false, false, nil
 		}
@@ -863,6 +874,23 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		return false, true, nil
 	}
 	return true, true, nil
+}
+
+// unreadableLogLimit is how many files the check names in the log as unreadable
+// before it only counts them.
+const unreadableLogLimit = 20
+
+// summarizeUnreadable ends the check pass with the number of unreadable files
+// when not all of them were named.
+func (v *resumeVerifier) summarizeUnreadable() {
+	if v.unreadable > unreadableLogLimit {
+		log.Warn("more journaled files could not be read to check them; uploading them again",
+			"snapshotId", v.snapshotID,
+			"unreadable", v.unreadable,
+			"notLogged", v.unreadable-unreadableLogLimit,
+		)
+	}
+	v.unreadable = 0
 }
 
 // recordEvidence journals what the pass just established about entry, unless

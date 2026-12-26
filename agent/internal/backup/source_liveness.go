@@ -62,9 +62,32 @@ var errSourceSnapshotGone = errors.New("backup source snapshot is no longer avai
 // A nil sourceLivenessFn means "this run has no snapshot to defend" — a non-VSS
 // run reads the live filesystem, which cannot go away out from under it.
 //
-// It is only ever consulted AFTER a per-file upload has already failed, so its
-// cost is bounded by the number of failures, not the number of files.
+// It is only ever consulted AFTER a read of a source has already failed (an
+// upload, a check of a file, the scan), so its cost is bounded by the number of
+// failures, not the number of files.
 type sourceLivenessFn func(sourcePath string) error
+
+// gone is the probe's answer, nil for a run with no snapshot to defend.
+func (live sourceLivenessFn) gone(sourcePath string) error {
+	if live == nil {
+		return nil
+	}
+	return live(sourcePath)
+}
+
+// sourceGoneError logs that the run ends because its source snapshot is gone and
+// returns the error the job reports, the same wherever the loss was noticed.
+func sourceGoneError(cause error, snapshotID string, uploaded, failed, total int, resumable bool) error {
+	log.Error("backup source snapshot is gone mid-run, aborting the run",
+		"snapshotId", snapshotID,
+		"filesUploaded", uploaded,
+		"filesFailed", failed,
+		"filesTotal", total,
+		"resumable", resumable,
+		"error", cause.Error(),
+	)
+	return fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", cause, uploaded, total, failed)
+}
 
 // watchedRoot is one shadow-copy root the run is reading from.
 //

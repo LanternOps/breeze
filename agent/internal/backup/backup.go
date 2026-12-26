@@ -1580,6 +1580,20 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
+	if scanErr != nil || permissions.reads.count > 0 {
+		// Of a volume whose shadow copy went away during the scan only a part
+		// is known. If that part is unchanged nothing is uploaded, so no upload
+		// would notice, and the rest would be missing without a word.
+		for _, root := range backupPaths {
+			if gone := sourceLiveness.gone(root); gone != nil {
+				snapshotID := ""
+				if journal != nil {
+					snapshotID = journal.snapshotID
+				}
+				return failRun(sourceGoneError(gone, snapshotID, 0, 0, fileCount, journal != nil))
+			}
+		}
+	}
 	// Junctions and mount points the walk skipped (#7051). Reported right
 	// after a completed scan, so the Warning is on the job however the rest
 	// of the run ends. A run stopped mid-scan (above) produces no snapshot

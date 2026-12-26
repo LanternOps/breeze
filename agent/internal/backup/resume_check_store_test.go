@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -245,9 +246,13 @@ func (s *checkStore) control(op string, body []byte, w *httptest.ResponseRecorde
 		reply = map[string]any{"objects": objects, "denied": denied}
 	case "objects:delete":
 	case "objects:list":
+		var list struct{ Prefix string }
+		_ = json.Unmarshal(body, &list)
 		keys := []string{}
 		for k := range s.objects {
-			keys = append(keys, k)
+			if strings.HasPrefix(k, list.Prefix) {
+				keys = append(keys, k)
+			}
 		}
 		reply = map[string]any{"keys": keys}
 	default:
