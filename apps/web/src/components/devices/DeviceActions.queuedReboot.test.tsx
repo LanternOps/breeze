@@ -113,6 +113,16 @@ describe('the status changes', () => {
     expect(item('shutdown')).not.toHaveAttribute('aria-disabled');
   });
 
+  it('while the menu is open: a device that was removed can no longer be rebooted', async () => {
+    const view = render(<DeviceActions device={device('offline')} />);
+    await userEvent.click(power());
+    view.rerender(<DeviceActions device={device('decommissioned')} />);
+    expect(item('reboot')).toHaveAttribute('aria-disabled', 'true');
+    expect(item('reboot')).toHaveTextContent('Device is removed');
+    await userEvent.click(item('reboot')!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('while the reboot question is open: it becomes the normal one, and back', async () => {
     const view = render(<DeviceActions device={device('offline')} />);
     await userEvent.click(power());

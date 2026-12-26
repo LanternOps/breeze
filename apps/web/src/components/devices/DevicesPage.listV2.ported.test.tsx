@@ -2012,6 +2012,27 @@ describe('a reboot that waits for a device', () => {
     expect(dialog()).toHaveTextContent('1 online now · 1 queued for next check-in.');
   });
 
+  it('keeps a device in maintenance online for as long as nothing says that it left', async () => {
+    const readAt = Date.now();
+    const rows = [alpha({ status: 'maintenance', lastSeenAt: new Date(readAt).toISOString() } as Partial<DeviceSummary>)];
+    await mount(rows);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(readAt + 6 * 60_000);
+    try {
+      await bulk('reboot', rows);
+      expect(dialog()).toHaveTextContent('1 online now · 0 queued for next check-in.');
+      live('device.offline', DEV_1);
+      expect(dialog()).toHaveTextContent(`host-alpha ${WAITS}`);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('counts a device that was removed meanwhile neither as online nor as waiting', async () => {
+    await reboot([alpha(), beta(offline), gamma()]);
+    act(() => listView.props!.onRowsLoaded!([gamma({ status: 'decommissioned' })]));
+    expect(dialog()).toHaveTextContent('1 online now · 1 queued for next check-in.');
+  });
+
   it('follows the status while the question of the grid card is open', async () => {
     await mount([alpha(offline)], { grid: true });
     fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));

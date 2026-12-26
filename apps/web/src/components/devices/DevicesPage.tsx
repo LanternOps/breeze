@@ -30,6 +30,7 @@ import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
+import { connectionStatus } from './deviceConnection';
 import { rebootWaits } from './rebootQuestion';
 import { useLatestDeviceStatus } from './useLatestDeviceStatus';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
@@ -2463,7 +2464,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
       {pendingBulkCommand && (() => {
         const { action } = pendingBulkCommand;
-        const targets = pendingBulkCommand.devices.map(withLatest);
+        const targets = action === 'reboot' ? pendingBulkCommand.devices.map(withLatest) : pendingBulkCommand.devices;
         const orgIds = [...new Set(targets.map(d => d.orgId).filter(Boolean))];
         const orgNames = orgIds.length > 0
           ? orgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
@@ -2473,7 +2474,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           : t('devicesPage.confirmBulkCommand.scopeMulti', { count: orgNames.length, orgs: orgNames.join(', ') });
         const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
         const waiting = action === 'reboot' ? targets.filter(rebootWaits).length : 0;
-        const online = action === 'reboot' ? targets.length - waiting : targets.filter(d => d.status === 'online').length;
+        const online = targets.filter(d => (action === 'reboot' ? connectionStatus(d) : d.status) === 'online').length;
         // One device that waits is asked about as on its own page (#14905).
         const oneWaits = waiting === 1 && targets.length === 1;
         const split = QUEUEING_BULK_COMMANDS.has(action);
@@ -2514,7 +2515,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                   count: targets.length,
                   scope,
                   online,
-                  queued: targets.length - online,
+                  queued: action === 'reboot' ? waiting : targets.length - online,
                 }),
                 ...(waiting > 0 ? [t('devicesPage.confirmBulkCommand.rebootQueued', { count: waiting })] : []),
               ].join(' ')

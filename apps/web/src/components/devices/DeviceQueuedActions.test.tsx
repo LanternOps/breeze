@@ -119,6 +119,18 @@ describe('DeviceQueuedActions', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads);
   });
 
+  it('keeps the newest read when an older one answers last', async () => {
+    let answerFirst!: (response: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answerFirst = resolve; }));
+    render(<DeviceQueuedActions deviceId={deviceId} />);
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      jsonResponse({ data: String(url).includes('status=pending') ? [queuedCommand({ type: 'reboot' })] : [] }));
+    await act(async () => announceCommandQueued(deviceId));
+    await screen.findByTestId('queued-action-row');
+    await act(async () => answerFirst(jsonResponse({ data: [] })));
+    expect(screen.getByTestId('queued-action-row')).toHaveTextContent('Reboot');
+  });
+
   it('swallows a 401 from the list fetch — no rows, no toast (auth redirect owns it)', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
 

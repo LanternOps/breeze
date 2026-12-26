@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
@@ -92,10 +92,15 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
     }
   }, [deviceId]);
 
+  // The newest read wins: a command can be queued while the first one is on its way.
+  const newestRead = useRef(0);
   const load = useCallback(async () => {
+    const read = ++newestRead.current;
+    const outdated = () => read !== newestRead.current;
     setLoadError(false);
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/commands?status=pending&limit=50`);
+      if (outdated()) return;
       if (res.status === 401) {
         return;
       }
@@ -107,6 +112,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         return;
       }
       const json = await res.json();
+      if (outdated()) return;
       const data: QueuedCommand[] = Array.isArray(json?.data) ? json.data : [];
       setRows(data);
       if (data.some((row) => POWER_COMMAND_TYPES.has(row.type))) {
@@ -116,12 +122,13 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       }
       setNow(Date.now());
     } catch (err) {
+      if (outdated()) return;
       console.error('[DeviceQueuedActions] failed to load pending commands', err);
       setLoadError(true);
       setRows([]);
       setRunningRows([]);
     } finally {
-      setLoaded(true);
+      if (!outdated()) setLoaded(true);
     }
   }, [deviceId, loadRunning]);
 
