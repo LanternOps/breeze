@@ -121,3 +121,22 @@ func longPathName(path string) (string, error) {
 		buf = make([]uint16, n+1)
 	}
 }
+
+// isVolumeRoot reports whether the folder at path, no link, is the root of a
+// volume: that of a drive or share, or a folder that a volume is mounted at.
+func isVolumeRoot(path string) bool {
+	path = filepath.Clean(path)
+	if path == filepath.Dir(path) {
+		return true
+	}
+	name, err := windows.UTF16PtrFromString(longPath(path))
+	if err != nil {
+		return false
+	}
+	buf := make([]uint16, len(path)+windows.MAX_PATH)
+	if err := windows.GetVolumePathName(name, &buf[0], uint32(len(buf))); err != nil {
+		return false
+	}
+	root := strings.TrimPrefix(windows.UTF16ToString(buf), `\\?\`)
+	return strings.EqualFold(filepath.Clean(root), strings.TrimPrefix(path, `\\?\`))
+}

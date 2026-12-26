@@ -864,6 +864,9 @@ func restoredLinkMovesAPlace(t *testing.T, own func(t *testing.T, name string, u
 	}
 }
 
+// noRecordedLink is recoveryLinks.each of a backup without links.
+func noRecordedLink(func(recordedLink) error) error { return nil }
+
 // A link is put only at the place it was asked for.
 func TestRecoveryLinks_PutAtTheRightPlace(t *testing.T) {
 	root := t.TempDir()
@@ -872,7 +875,8 @@ func TestRecoveryLinks_PutAtTheRightPlace(t *testing.T) {
 		check(t, os.Mkdir(at(name), 0o755))
 	}
 	folderLinkOrSkip(t, at("disk2"), at("mid"))
-	r, l := &recoveryLinks{}, &recordedLink{dest: at("mid/a"), target: at("his")}
+	r := &recoveryLinks{each: noRecordedLink}
+	l := &recordedLink{dest: at("mid/a"), target: at("his")}
 	if err := r.putAt(l, at("disk1/a")); err == nil {
 		t.Fatal("put at another place")
 	}

@@ -1348,7 +1348,7 @@ func restoreFiles(
 		}
 
 		dir := filepath.Dir(targetPath)
-		if mkErr := mkdirAllFn(dir, 0o750); mkErr != nil {
+		if mkErr := links.mkdirAll(dir); mkErr != nil {
 			if addLocalFailure(mkErr, "mkdir failed for %s: %s", dir, mkErr.Error()) {
 				breakerTripped = true
 				break

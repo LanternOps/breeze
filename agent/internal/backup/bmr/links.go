@@ -84,6 +84,10 @@ type recoveryLinks struct {
 	fileLinks []recordedLink
 	// createdFolders are the folders that links lead to and that were missing.
 	createdFolders linkcontent.Examples
+	// empty knows those that were empty (empty_folders.go), and files are the
+	// entries of the snapshot.
+	empty emptyFolders
+	files []manifestFile
 	// asked is the link LeftOut is asking about.
 	asked struct {
 		dest     string
@@ -115,7 +119,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if !hasLinks {
 		return nil, nil
 	}
-	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
+	r := &recoveryLinks{plan: plan, files: manifest.Files, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
 		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, seed: maphash.MakeSeed()}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range manifest.Files {
@@ -497,6 +501,9 @@ func (r *recoveryLinks) notes() []string {
 	}
 	if r.createdFolders.Count > 0 {
 		notes = append(notes, fmt.Sprintf("%d folder(s) that links lead to did not exist and were created: %s. If a volume belongs there, mount it and run the recovery again", r.createdFolders.Count, r.createdFolders))
+	}
+	if note, ok := r.emptyNote(); ok {
+		notes = append(notes, note)
 	}
 	return notes
 }
