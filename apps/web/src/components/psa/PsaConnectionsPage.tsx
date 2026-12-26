@@ -90,7 +90,8 @@ const CREDENTIAL_FIELDS = [
 // Empty credential fields are omitted: on PATCH the server merges provided keys
 // over the stored blob, so omitting an untouched secret keeps it. Ticket sync
 // is not implemented (#9655), so no sync settings are sent (#9947).
-function toConnectionPayload(values: PsaConnectionFormValues) {
+// The server merges settings too, so a queue that was cleared is sent as empty.
+function toConnectionPayload(values: PsaConnectionFormValues, storedQueue?: string) {
   const credentials: Record<string, string> = {};
   for (const field of CREDENTIAL_FIELDS) {
     const value = values[field];
@@ -103,7 +104,9 @@ function toConnectionPayload(values: PsaConnectionFormValues) {
     name: values.name,
     credentials,
     settings: {
-      ...(values.defaultQueue && values.defaultQueue.trim() !== '' ? { defaultQueue: values.defaultQueue } : {})
+      ...(values.defaultQueue && values.defaultQueue.trim() !== '' 
+        ? { defaultQueue: values.defaultQueue }
+        : storedQueue ? { defaultQueue: '' } : {})
     }
   };
 }
@@ -390,7 +393,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         : '/psa/connections';
       const method = modalMode === 'edit' ? 'PATCH' : 'POST';
 
-      const base = toConnectionPayload(values);
+      const base = toConnectionPayload(
+        values,
+        modalMode === 'edit' ? selectedConnectionDetails?.settings?.defaultQueue : undefined
+      );
       // ownerScope is create-only (epic #2135) — the PATCH schema rejects it,
       // and re-homing a connection is deliberately not a supported operation.
       // Only sent when the selector was actually shown, so an org-scope user's

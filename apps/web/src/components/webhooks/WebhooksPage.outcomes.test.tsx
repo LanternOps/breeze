@@ -121,6 +121,26 @@ describe('WebhooksPage after an action', () => {
     expect(screen.queryByText('Other relay')).toBeNull();
   });
 
+  it('reads the list with the owner filter that is set now, not the one from before the test', async () => {
+    serve([hook(), hook({ id: 'wh-p', name: 'Partner relay', orgId: null, partnerId: 'p-1' })]);
+    const base = fetchWithAuth.getMockImplementation()!;
+    let finishTest!: () => void;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/webhooks/wh-1/test'
+        ? new Promise((resolve) => { finishTest = () => resolve(json({}, 202)); })
+        : base(url, init));
+    render(<WebhooksPage />);
+    await screen.findByText('HTTP 500');
+    const listReads = () => fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => /^\/webhooks(\?|$)/.test(url));
+    fireEvent.click(screen.getAllByRole('button', { name: /^test$/i })[0]!);
+    window.location.hash = 'webhooks?ownerScope=partner';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(listReads()).toHaveLength(2));
+    finishTest();
+    await waitFor(() => expect(listReads()).toHaveLength(3));
+    expect(listReads()).toEqual(['/webhooks', '/webhooks?ownerScope=partner', '/webhooks?ownerScope=partner']);
+  });
+
   it('does not put the deliveries of a tested webhook under another one opened meanwhile', async () => {
     serve([hook(), hook({ id: 'wh-2', name: 'Other relay' })]);
     const base = fetchWithAuth.getMockImplementation()!;

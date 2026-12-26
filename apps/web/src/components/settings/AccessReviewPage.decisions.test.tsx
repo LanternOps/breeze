@@ -15,6 +15,7 @@ vi.mock('@/lib/authScope', () => ({
 }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { showToast } from '@/components/shared/Toast';
 import AccessReviewPage from './AccessReviewPage';
 import AccessReviewList, { type AccessReview } from './AccessReviewList';
 
@@ -54,6 +55,7 @@ beforeEach(() => {
 });
 
 const row = (name: string) => screen.getByText(`${name}@example.test`).closest('tr') as HTMLElement;
+const reviewWindow = () => screen.getByLabelText('Filter').closest<HTMLElement>('.fixed')!;
 const reason = (name: string) => within(row(name)).getByPlaceholderText('Reason (optional)');
 const listReads = () => mocks.fetchWithAuth.mock.calls.filter(([url]) => url === '/access-reviews').length;
 
@@ -80,7 +82,7 @@ describe('deciding on one person in an access review', () => {
     expect(reason('ben')).toHaveValue('Left the team');
     expect(screen.getByText('1 of 3 reviewed')).toBeInTheDocument();
     expect(screen.getAllByText('In Progress').length).toBeGreaterThan(1);
-    expect(mocks.fetchWithAuth.mock.calls.filter(([url]) => url === '/access-reviews/rev-1')).toHaveLength(1);
+    expect(mocks.fetchWithAuth.mock.calls.filter(([url]) => url === '/access-reviews/rev-1')).toHaveLength(2);
   });
 
   it('takes the decided person out of the selection, so a later bulk decision cannot undo it', async () => {
@@ -154,6 +156,105 @@ describe('deciding on one person in an access review', () => {
     fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Not this one')).toBeInTheDocument();
     expect(screen.getByText('0 of 3 reviewed')).toBeInTheDocument();
+  });
+});
+
+describe('what another admin decided meanwhile', () => {
+  it('shows after a decision, and leaves the filter, the selection and typed reasons', async () => {
+    await open();
+    fireEvent.click(within(row('cy')).getByRole('checkbox'));
+    fireEvent.change(reason('cy'), { target: { value: 'My words' } });
+    // The other admin decides on Ben and on Cy; the server sends the rows in another order.
+    items = [items[2]!, items[0]!, items[1]!].map((item) =>
+      item.id === 'ada' ? item : { ...item, decision: 'revoked', notes: 'Their words' });
+    fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() => expect(screen.getByText('3 of 3 reviewed')).toBeInTheDocument());
+    expect(within(row('ben')).getByText('Revoked')).toBeInTheDocument();
+    // Not typed in here: their reason, so that a later decision does not wipe it.
+    expect(reason('ben')).toHaveValue('Their words');
+    expect(reason('cy')).toHaveValue('My words');
+    expect(within(row('cy')).getByRole('checkbox')).toBeChecked();
+    expect(screen.getAllByText(/@example\.test$/).map((el) => el.textContent)).toEqual(
+      ['ada', 'ben', 'cy'].map((name) => `${name}@example.test`));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Complete Review' })).toBeEnabled());
+  });
+
+  it('says so when the rows cannot be read again, and keeps the decision that was saved', async () => {
+    await open();
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/access-reviews/rev-1' ? json({ error: 'x' }, 500) : base(url, init));
+    fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+    expect(await within(reviewWindow()).findByRole('alert')).toHaveTextContent(/decision was saved.*may be missing/i);
+    expect(within(row('ada')).getByText('Approved')).toBeInTheDocument();
+  });
+});
+
+describe('a decision for several people', () => {
+  it('leaves out ticked people that the filter hides, and keeps them ticked', async () => {
+    items = [person('ada'), person('ben', { decision: 'approved' })];
+    await open();
+    for (const name of ['ada', 'ben']) fireEvent.click(within(row(name)).getByRole('checkbox'));
+    fireEvent.change(screen.getByLabelText('Filter'), { target: { value: 'pending' } });
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke selected' }));
+    await waitFor(() => expect(screen.getByText('2 of 2 reviewed')).toBeInTheDocument());
+    const patched = mocks.fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+    expect(patched).toEqual(['/access-reviews/rev-1/items/ada']);
+    fireEvent.change(screen.getByLabelText('Filter'), { target: { value: 'all' } });
+    expect(within(row('ben')).getByRole('checkbox')).toBeChecked();
+    expect(within(row('ben')).getByText('Approved')).toBeInTheDocument();
+  });
+});
+
+describe('a refused decision', () => {
+  it.each(['one person', 'several'])('is shown in the window, not on the page behind it: %s', async (kind) => {
+    await open();
+    refuse = 'ada';
+    if (kind === 'several') {
+      fireEvent.click(within(row('ada')).getByRole('checkbox'));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+    } else {
+      fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+    }
+    expect(await within(reviewWindow()).findByRole('alert')).toHaveTextContent('Not this one');
+    expect(screen.getAllByText('Not this one')).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    expect(screen.queryByText('Not this one')).toBeNull();
+  });
+});
+
+describe('late answers', () => {
+  it('of a refused decision go into a toast that names the review once its window is closed', async () => {
+    await open();
+    refuse = 'ada';
+    fireEvent.click(within(row('ada')).getByRole('button', { name: 'Approve' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', detail: 'Q4 Review: Not this one' })));
+    expect(screen.queryByText('Not this one')).toBeNull();
+  });
+
+  it('with the details of one review do not replace the one opened after it', async () => {
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/access-reviews') return json({ data: [review, { ...review, id: 'rev-2', name: 'Q5 Review' }] });
+      if (url === '/access-reviews/rev-2') return json({ ...review, id: 'rev-2', name: 'Q5 Review', items: [person('dee')] });
+      if (url === '/access-reviews/rev-1') await held;
+      return base(url, init);
+    });
+    render(<AccessReviewPage />);
+    for (const name of ['Q4 Review', 'Q5 Review']) {
+      fireEvent.click(within((await screen.findByText(name)).closest('tr')!).getByRole('button', { name: 'Review' }));
+    }
+    await screen.findByText('dee@example.test');
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.getByText('dee@example.test')).toBeInTheDocument();
+    expect(screen.queryByText('ada@example.test')).toBeNull();
   });
 });
 

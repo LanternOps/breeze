@@ -163,6 +163,31 @@ describe('PsaConnectionsPage test that is still running when the form is closed'
   });
 });
 
+describe('PsaConnectionsPage default queue', () => {
+  const save = async (stored: string | undefined, typed: string) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/psa/connections/c1' && !init?.method
+        ? jsonResponse({ data: { ...DETAILS, settings: stored ? { defaultQueue: stored } : {} } })
+        : base(input, init));
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    fireEvent.change(await screen.findByLabelText(/default project or queue/i), { target: { value: typed } });
+    await user.click(screen.getByRole('button', { name: /save|update/i }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    return JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!.body as string).settings;
+  };
+
+  it('sends a cleared queue, because the server keeps what is not sent', async () => {
+    expect(await save('OPS', '')).toEqual({ defaultQueue: '' });
+  });
+
+  it('sends none when there was none', async () => {
+    expect(await save(undefined, '')).toEqual({});
+  });
+});
+
 describe('PsaConnectionsPage form says what it can do', () => {
   it('offers no Test while adding, and says when it can be tested', async () => {
     const user = userEvent.setup();

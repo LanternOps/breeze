@@ -20,6 +20,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import ApiKeysPage from './ApiKeysPage';
+import { CreatedKeyModal } from './ApiKeyForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -100,6 +101,24 @@ describe('the window of a new key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+});
+
+describe('a new key after its window was closed', () => {
+  it('is forgotten, also that it was copied', async () => {
+    // The same value again is the only way to see from outside what was kept.
+    const onClose = vi.fn();
+    const { rerender } = render(<CreatedKeyModal isOpen apiKey={ONE_TIME} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByRole('button', { name: 'Copied' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rerender(<CreatedKeyModal isOpen={false} apiKey="" onClose={onClose} />);
+    rerender(<CreatedKeyModal isOpen apiKey={ONE_TIME} onClose={onClose} />);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
