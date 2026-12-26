@@ -64,6 +64,14 @@
     "readOnly": "You do not have permission to change monitors.",
     "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
   },
+  "monitorFilters": {
+    "searchScope": "Search monitors by name, kind, severity, deployment or owner",
+    "disabled": "Disabled",
+    "notHere": "The Monitors list cannot be filtered by this",
+    "ownerNotKnown": "Organization not known",
+    "leftEnabled": "{{name}} is now enabled and no longer matches the filter",
+    "leftDisabled": "{{name}} is now disabled and no longer matches the filter"
+  },
   "lifecycle": {
     "autoResolveOn": "On",
     "autoResolveOff": "Off",

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_BULK_MAX, type BulkItemsResult, type MonitorBulkCode, type MonitorKind } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -8,6 +8,7 @@ import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showBulkResult, type BulkResultAction } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
 import '../../lib/i18n';
 
 export type MonitorRow = {
@@ -37,7 +38,12 @@ const idsOf = <Q,>(targets: ActionTargets<Q>): string[] => (targets.mode === 'id
  * Disable asks first, and both questions say how many of the monitors are
  * attached to policies, because their alerts stop.
  */
-export function useMonitorListActions({ rows, refresh }: { rows: MonitorRow[]; refresh: () => void }): {
+export function useMonitorListActions({ rows, refresh, listKey = '' }: {
+  rows: MonitorRow[];
+  refresh: () => void;
+  /** Which list the rows are of; a question asked on one closes on the next. */
+  listKey?: string;
+}): {
   actions: ObjectAction<MonitorRow, never>[];
   element: ReactNode;
 } {
@@ -46,6 +52,13 @@ export function useMonitorListActions({ rows, refresh }: { rows: MonitorRow[]; r
   const [deleting, setDeleting] = useState(false);
   const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
   const [disabling, setDisabling] = useState(false);
+  // Another filter, search or list: the monitors a question names may not be on screen any more.
+  const dropQuestions = () => {
+    setPendingDelete(null);
+    setPendingDisable(null);
+  };
+  useListSetChange(dropQuestions);
+  useEffect(dropQuestions, [listKey]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
 
   const fallbackFor = (action: BulkAction) =>

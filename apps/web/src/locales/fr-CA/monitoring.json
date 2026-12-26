@@ -64,6 +64,14 @@
     "readOnly": "Vous n’avez pas l’autorisation de modifier les moniteurs.",
     "attachedOne": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
+  "monitorFilters": {
+    "searchScope": "Rechercher des moniteurs par nom, type, gravité, déploiement ou responsable",
+    "disabled": "Désactivé",
+    "notHere": "La liste des moniteurs ne peut pas être filtrée par ceci",
+    "ownerNotKnown": "Organisation inconnue",
+    "leftEnabled": "{{name}} est maintenant activé et ne correspond plus au filtre",
+    "leftDisabled": "{{name}} est maintenant désactivé et ne correspond plus au filtre"
+  },
   "lifecycle": {
     "autoResolveOn": "Activé",
     "autoResolveOff": "Désactivé",

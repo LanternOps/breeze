@@ -64,6 +64,14 @@
     "readOnly": "Monitörleri değiştirme izniniz yok.",
     "attachedOne": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur."
   },
+  "monitorFilters": {
+    "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "disabled": "Devre dışı",
+    "notHere": "Monitörler listesi buna göre filtrelenemez",
+    "ownerNotKnown": "Kuruluş bilinmiyor",
+    "leftEnabled": "{{name}} artık etkin ve filtreyle eşleşmiyor",
+    "leftDisabled": "{{name}} artık devre dışı ve filtreyle eşleşmiyor"
+  },
   "lifecycle": {
     "autoResolveOn": "Açık",
     "autoResolveOff": "Kapalı",

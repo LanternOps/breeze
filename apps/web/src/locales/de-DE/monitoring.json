@@ -64,6 +64,14 @@
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
     "attachedOne": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
+  "monitorFilters": {
+    "searchScope": "Monitore nach Name, Art, Schweregrad, Bereitstellung oder Verantwortlichen durchsuchen",
+    "disabled": "Deaktiviert",
+    "notHere": "Die Monitorliste kann hiernach nicht gefiltert werden",
+    "ownerNotKnown": "Organisation nicht bekannt",
+    "leftEnabled": "{{name}} ist jetzt aktiviert und entspricht nicht mehr dem Filter",
+    "leftDisabled": "{{name}} ist jetzt deaktiviert und entspricht nicht mehr dem Filter"
+  },
   "lifecycle": {
     "autoResolveOn": "Ein",
     "autoResolveOff": "Aus",

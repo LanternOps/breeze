@@ -418,9 +418,10 @@ describe('MonitorsListPage — Needs-conversion view (W05c2)', () => {
   it('the banner Review action and the view toggle both write the hash', async () => {
     render(<MonitorsListPage />);
     fireEvent.click(await screen.findByTestId('banner'));
-    expect(window.location.hash).toBe('#needs-conversion');
+    // The list's own keys stay beside the view (#14893).
+    expect(window.location.hash).toBe('#needs-conversion&size=50');
     fireEvent.click(screen.getByTestId('monitors-list-view-all'));
-    expect(window.location.hash).toBe('');
+    expect(window.location.hash).toBe('#size=50');
   });
   it('keeps the Needs-conversion view when the hash also carries list state', async () => {
     window.location.hash = '#needs-conversion&size=50';

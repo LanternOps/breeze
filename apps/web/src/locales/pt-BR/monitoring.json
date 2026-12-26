@@ -64,6 +64,14 @@
     "readOnly": "Você não tem permissão para alterar monitores.",
     "attachedOne": "Está anexado a {{formatted}} políticas: os alertas dele param nos dispositivos dessas políticas."
   },
+  "monitorFilters": {
+    "searchScope": "Pesquisar monitores por nome, tipo, gravidade, implantação ou responsável",
+    "disabled": "Desabilitado",
+    "notHere": "A lista de monitores não pode ser filtrada por isto",
+    "ownerNotKnown": "Organização desconhecida",
+    "leftEnabled": "{{name}} agora está habilitado e não corresponde mais ao filtro",
+    "leftDisabled": "{{name}} agora está desabilitado e não corresponde mais ao filtro"
+  },
   "lifecycle": {
     "autoResolveOn": "Ativado",
     "autoResolveOff": "Desativado",
