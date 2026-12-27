@@ -46,4 +46,34 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions/m-1', { method: 'DELETE' });
   });
+
+  it.each([['delete'], ['disable']])('%s: a late answer to a closed question leaves the next one alone', async (id) => {
+    const answers: Array<(ok: boolean) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => {
+      answers.push((ok) => resolve({ ok, status: ok ? 200 : 500, json: async () => ({ total: 1, succeeded: 1, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [] }) } as unknown as Response));
+    }));
+    function Host() {
+      const { actions, element } = useMonitorListActions({ rows, refresh: vi.fn() });
+      return <><button data-testid="ask" onClick={() => void actions.find((a) => a.id === id)!.run({ mode: 'ids', ids: ['m-1'], facts: [] })} />{element}</>;
+    }
+    render(<Host />);
+    const confirm = () => screen.findByTestId(`monitors-list-${id}-confirm`);
+    const close = () => act(() => { window.location.hash = `#q=${Math.random()}`; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+
+    fireEvent.click(screen.getByTestId('ask'));
+    fireEvent.click(await confirm());
+    close();
+    await waitFor(() => expect(screen.queryByTestId(`monitors-list-${id}-dialog`)).toBeNull());
+    fireEvent.click(screen.getByTestId('ask'));
+    // The next question is not busy with the first one's request.
+    expect(await confirm()).not.toHaveAttribute('aria-disabled', 'true');
+    await act(async () => answers[0]!(true));
+    expect(screen.getByTestId(`monitors-list-${id}-dialog`)).toBeInTheDocument();
+
+    fireEvent.click(await confirm());
+    expect(answers).toHaveLength(2);
+    expect(await confirm()).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => answers[1]!(true));
+    await waitFor(() => expect(screen.queryByTestId(`monitors-list-${id}-dialog`)).toBeNull());
+  });
 });

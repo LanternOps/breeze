@@ -10,10 +10,17 @@ import { useState, useCallback, useMemo } from 'react';
  * larger than one page means one select-all click per page (#3157). It
  * defaults to the page, so a single-argument caller keeps the pre-#3157
  * behaviour and `allMatchingSelected` collapses to `allPageSelected`.
- * Selection itself is a Set that persists across page changes either way.
+ * Selection itself is a Set that persists across page changes either way, and
+ * holds only rows of `matchingIds`.
  */
 export function usePatchSelection(pageIdList: string[], matchingIds: string[] = pageIdList) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // A row that is not in the list any more is ticked no more, also when it comes back.
+  const matching = useMemo(() => new Set(matchingIds), [matchingIds]);
+  if ([...selectedIds].some(id => !matching.has(id))) {
+    setSelectedIds(new Set([...selectedIds].filter(id => matching.has(id))));
+  }
 
   const pageIds = useMemo(() => new Set(pageIdList), [pageIdList]);
   const allPageSelected = pageIdList.length > 0 && pageIdList.every(id => selectedIds.has(id));

@@ -37,6 +37,7 @@ import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from '../titles/registry';
+import { useTitlesChange } from '../titles/useTitlesChange';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
 import { showKeepRemovingOn } from './keepRemovingResult';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
@@ -108,6 +109,11 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
   // The title being removed, with the organization (null = all) and site (null = none) the user saw.
   const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null; siteId: string | null } | null>(null);
   const [pendingKeep, setPendingKeep] = useState<PendingKeep | null>(null);
+  // Another filter, search or site: a question about a title of the list before goes away.
+  useTitlesChange(siteId, () => {
+    setRemoval(null);
+    setPendingKeep(null);
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const stopRemoving = useCallback(
