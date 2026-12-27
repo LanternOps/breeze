@@ -3636,5 +3636,11 @@
   },
   "stepUp": {
     "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+  },
+  "deviceConditionPicker": {
+    "search": "Search devices",
+    "none": "No devices match",
+    "failed": "Devices could not be loaded",
+    "label": "Device"
   }
 }

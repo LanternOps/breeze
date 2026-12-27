@@ -3636,5 +3636,11 @@
   },
   "stepUp": {
     "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+  },
+  "deviceConditionPicker": {
+    "search": "Cihaz ara",
+    "none": "Eşleşen cihaz yok",
+    "failed": "Cihazlar yüklenemedi",
+    "label": "Cihaz"
   }
 }

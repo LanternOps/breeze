@@ -3636,5 +3636,11 @@
   },
   "stepUp": {
     "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
+  },
+  "deviceConditionPicker": {
+    "search": "Cerca dispositivi",
+    "none": "Nessun dispositivo corrisponde",
+    "failed": "Impossibile caricare i dispositivi",
+    "label": "Dispositivo"
   }
 }

@@ -3636,5 +3636,11 @@
   },
   "stepUp": {
     "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+  },
+  "deviceConditionPicker": {
+    "search": "Geräte suchen",
+    "none": "Keine passenden Geräte",
+    "failed": "Geräte konnten nicht geladen werden",
+    "label": "Gerät"
   }
 }

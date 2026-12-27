@@ -143,7 +143,7 @@ describe('the device picker', () => {
     await screen.findByText('Disk full');
     fireEvent.click(screen.getByTestId('alert-filter-add'));
     fireEvent.click(await screen.findByTestId('alert-filter-field-deviceId'));
-    return screen.findByTestId(`alert-device-picker-option-${DEVICE}`);
+    return screen.findByTestId(`device-condition-picker-option-${DEVICE}`);
   };
 
   it('names the organization of each device when all organizations are in view', async () => {

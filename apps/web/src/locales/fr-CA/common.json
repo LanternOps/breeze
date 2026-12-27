@@ -3636,5 +3636,11 @@
   },
   "stepUp": {
     "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+  },
+  "deviceConditionPicker": {
+    "search": "Rechercher des appareils",
+    "none": "Aucun appareil ne correspond",
+    "failed": "Impossible de charger les appareils",
+    "label": "Dispositif"
   }
 }
