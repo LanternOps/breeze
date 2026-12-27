@@ -187,6 +187,51 @@ describe('SiteRecordPage', () => {
       expect(window.location.hash).toBe('#details');
     });
 
+    it('leaving with an unsaved change asks once; a change taken back, or a saved one, does not ask', async () => {
+      grant('sites:write');
+      window.location.hash = '#details';
+      serve();
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<SiteRecordPage siteId={SITE_ID} />);
+      const name = await screen.findByLabelText('Site name');
+      const leave = () => {
+        const link = document.createElement('a');
+        link.href = '/devices';
+        document.body.append(link);
+        // Nothing may navigate in this document, whatever the guard answered.
+        link.addEventListener('click', (event) => event.preventDefault());
+        fireEvent.click(link);
+        link.remove();
+      };
+      leave();
+      expect(ask).not.toHaveBeenCalled();
+
+      fireEvent.change(name, { target: { value: 'Draft name' } });
+      leave();
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledWith('You have unsaved changes. Leave this page and discard them?');
+      expect(name).toHaveValue('Draft name');
+
+      // A tab of the record is not a way out.
+      await goTo('#overview');
+      await screen.findByTestId('site-overview-facts');
+      await goTo('#details');
+      expect(ask).toHaveBeenCalledTimes(1);
+
+      const again = await screen.findByLabelText('Site name');
+      fireEvent.change(again, { target: { value: SITE.name } });
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+      leave();
+      expect(ask).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(again, { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByTestId('site-details-save'));
+      await waitFor(() => expect(screen.getByTestId('site-record-save-status')).toHaveTextContent(/Saved at/));
+      leave();
+      expect(ask).toHaveBeenCalledTimes(1);
+      ask.mockRestore();
+    });
+
     it('a successful Save clears the status and keeps the saved value across tabs', async () => {
       grant('sites:write');
       window.location.hash = '#details';

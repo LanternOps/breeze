@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
-import { runAction, ActionError, handleActionError } from '../../lib/runAction';
+import { ActionError, handleActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
@@ -45,10 +46,15 @@ interface Props {
    *  409 TICKET_MERGED, so the list stays visible and nothing that writes is
    *  offered. The host shows the reason. */
   readOnly?: boolean;
+  /** False without tickets:write: the list alone, with nothing to add or change. */
+  canWrite?: boolean;
 }
 
-export default function TicketPartsCard({ ticketId, currencyCode, readOnly = false, embedded = false, onCountChange }: Props) {
+export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
+  const readOnly = merged || !canWrite;
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   // Parts and the catalog are partner-only on the API; skip both for an
   // organization-scope token (#13578) and render nothing.
   const orgScope = useIsOrganizationScope();
@@ -238,7 +244,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
 
     sending.current = true;
     setBusy(true);
-    const outcome = watchOutcome();
+    const outcome = watchOutcome(messageText());
     // The card is reused for the next ticket: its form is not this one's to clear.
     const sameTicket = () => latestTicketId.current === ticketId;
     try {
@@ -294,7 +300,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     const part = pendingDelete;
     if (!part || readOnly) return;
     setDeletingId(part.id);
-    const outcome = watchOutcome();
+    const outcome = watchOutcome(messageText());
     try {
       await runAction({
         request: () =>
@@ -406,7 +412,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
         </ul>
       )}
 
-      <div className="mt-2">
+      {canWrite && <div className="mt-2">
         <button
           type="button"
           onClick={openAdd}
@@ -416,7 +422,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
         >
           {t('ticketPartsCard.addPart')}
         </button>
-      </div>
+      </div>}
 
       {showForm && (
         <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">

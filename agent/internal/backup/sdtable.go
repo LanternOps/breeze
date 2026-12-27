@@ -172,6 +172,7 @@ func (p permissionFailures) summarize(action string) {
 
 type permissionReport struct {
 	reads                   permissionFailures
+	folders                 int // folders listed, but gone when their own entry was due
 	missing, overflow, kept int
 	earlier                 bool
 	rejected                int

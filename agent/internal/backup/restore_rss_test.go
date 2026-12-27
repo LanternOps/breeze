@@ -79,6 +79,57 @@ func TestRestoreConcurrentVerifyRSS(t *testing.T) {
 
 func TestRestoreConcurrentVerifyRSSFast(t *testing.T) { runRestoreRSS(t, fastRSSFiles, 96) }
 
+// runForPeakRSS runs this test again in a child process and returns the most
+// memory that process held, in bytes.
+//
+// On Linux the child says so itself. The Maxrss its parent gets is no use there:
+// exec carries over the peak of the process that started the child, here the test
+// binary with everything the tests before this one used.
+func runForPeakRSS(t *testing.T, c *exec.Cmd) (int64, error) {
+	report := filepath.Join(t.TempDir(), "peak")
+	// The limit is for what a restore holds. With the usual setting half of the
+	// peak is garbage, and more of it when a busy machine collects late.
+	c.Env = append(os.Environ(), "BREEZE_RSS_CHILD="+report, "GOGC=50")
+	c.Stdout = os.Stdout
+	err := c.Run()
+	if c.ProcessState == nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "linux" {
+		return c.ProcessState.SysUsage().(*syscall.Rusage).Maxrss, err
+	}
+	data, readErr := os.ReadFile(report)
+	if readErr != nil {
+		t.Fatal(err, readErr)
+	}
+	peak, parseErr := strconv.ParseInt(string(data), 10, 64)
+	if parseErr != nil {
+		t.Fatal(err, parseErr)
+	}
+	return peak, err
+}
+
+// reportPeakRSS is the child's side of runForPeakRSS.
+func reportPeakRSS(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(status)) {
+		var kilobytes int64
+		if n, _ := fmt.Sscanf(line, "VmHWM: %d kB", &kilobytes); n == 1 {
+			if err := os.WriteFile(os.Getenv("BREEZE_RSS_CHILD"), []byte(strconv.FormatInt(kilobytes<<10, 10)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("no VmHWM in /proc/self/status")
+}
+
 func runRestoreRSS(t *testing.T, n int, limit int64) {
 	if os.Getenv("BREEZE_RSS_CHILD") == "" {
 		// Each successful install syncs a real file. A default ten-minute
@@ -87,16 +138,7 @@ func runRestoreRSS(t *testing.T, n int, limit int64) {
 			t.Skip("large filesystem test: run with -timeout 40m")
 		}
 		c := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
-		c.Env = append(os.Environ(), "BREEZE_RSS_CHILD=1")
-		c.Stdout = os.Stdout
-		err := c.Run()
-		if c.ProcessState == nil {
-			t.Fatal(err)
-		}
-		peak := c.ProcessState.SysUsage().(*syscall.Rusage).Maxrss
-		if runtime.GOOS == "linux" {
-			peak *= 1024
-		}
+		peak, err := runForPeakRSS(t, c)
 		t.Logf("peak RSS %.1f MiB", float64(peak)/(1<<20))
 		if err != nil {
 			t.Fatal(err)
@@ -114,6 +156,7 @@ func runRestoreRSS(t *testing.T, n int, limit int64) {
 		}
 		return
 	}
+	defer reportPeakRSS(t)
 	// The long run injects 60,000 expected errors. Keep their logs out of
 	// the parent test output while retaining assertion failures.
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))

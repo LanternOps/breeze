@@ -30,9 +30,18 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
+/** What `GET /invoices/totals` answers: the open balances, one entry for each currency. */
+const invoiceTotals = (outstanding: Array<{ currencyCode: string; amount: string }>, fallbackCurrencyCode: string | null = 'USD') =>
+  json({ data: { totalCount: outstanding.length, openCount: outstanding.length, overdueCount: 0, draftCount: 0, outstanding, fallbackCurrencyCode } });
+
 /** Routes by path fragment so each feed can succeed or fail independently. */
-function fetchFor(handlers: { activity?: () => Response | Promise<Response>; alerts?: () => Response | Promise<Response> }): OrgFetch {
+function fetchFor(handlers: {
+  activity?: () => Response | Promise<Response>;
+  alerts?: () => Response | Promise<Response>;
+  invoiceTotals?: () => Response | Promise<Response>;
+}): OrgFetch {
   return vi.fn(async (path: string) => {
+    if (path.startsWith('/invoices/totals')) return (handlers.invoiceTotals ?? (() => invoiceTotals([])))();
     if (path.includes('/audit-logs')) return (handlers.activity ?? (() => json({ logs: [] })))();
     if (path.includes('/alerts')) return (handlers.alerts ?? (() => json({ data: [] })))();
     return json({});
@@ -232,17 +241,122 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     );
   });
 
-  it('formats the outstanding balance in the org currency', async () => {
-    renderTab(
-      {
-        ...BASE_SUMMARY,
-        invoices: { outstanding: '1250.50', currencyCode: 'USD', nextDueAt: '2026-10-01T00:00:00.000Z', overdueCount: 0 },
-      },
-      fetchFor({}),
-    );
-    const invoices = await screen.findByTestId('org-overview-stat-invoices');
-    expect(invoices.textContent).toContain('1,250.50');
-    expect(invoices.textContent).toMatch(/\$/);
+  const invoicesSummary = (outstanding: string): OrgSummary => ({
+    ...BASE_SUMMARY,
+    invoices: { outstanding, currencyCode: 'USD', nextDueAt: null, overdueCount: 0 },
+  });
+
+  it('shows one outstanding amount for each currency, never their sum', async () => {
+    const orgFetch = fetchFor({
+      invoiceTotals: () => invoiceTotals([{ currencyCode: 'USD', amount: '1250.50' }, { currencyCode: 'EUR', amount: '75.00' }]),
+    });
+    renderTab(invoicesSummary('1325.50'), orgFetch);
+    const stat = await screen.findByTestId('org-overview-stat-invoices');
+    await waitFor(() => expect(stat.textContent).toContain('$1,250.50 + €75.00'));
+    expect(stat.textContent).not.toContain('1,325.50');
+    // The record's own fetch, so the amounts are this organization's, whichever one the header shows.
+    expect(vi.mocked(orgFetch).mock.calls.some(([path]) => path === '/invoices/totals')).toBe(true);
+  });
+
+  it('shows no amount until the amounts are there', async () => {
+    renderTab(invoicesSummary('1325.50'), fetchFor({ invoiceTotals: () => new Promise<Response>(() => undefined) }));
+    const stat = await screen.findByTestId('org-overview-stat-invoices');
+    expect(stat.textContent).not.toMatch(/\d/);
+  });
+
+  it.each([
+    ['a refused read', () => json({ error: 'boom' }, 500)],
+    ['an answer without amounts', () => json({ data: {} })],
+    ['an amount that is no number', () => invoiceTotals([{ currencyCode: 'USD', amount: 'not-a-number' }])],
+  ])('says that the amount could not be loaded after %s, not the sum and not zero', async (_name, invoiceTotalsAnswer) => {
+    renderTab(invoicesSummary('1325.50'), fetchFor({ invoiceTotals: invoiceTotalsAnswer }));
+    const stat = await screen.findByTestId('org-overview-stat-invoices');
+    await waitFor(() => expect(stat.textContent).toContain("Couldn't load the amount"));
+    expect(stat.textContent).not.toMatch(/\d|NaN/);
+  });
+
+  it.each([
+    ['org-overview-critical-alerts-failed', { alerts: () => json({}, 500) }, {}],
+    ['org-overview-activity-failed', { activity: () => json({}, 500) }, {}],
+    ['org-overview-critical-alerts-mismatch', {}, { alerts: { open: 2, critical: 2, high: 0 } }],
+  ])('Retry in %s reads an amount again that could not be loaded', async (place, handlers, summary) => {
+    let broken = true;
+    const answer = () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]));
+    renderTab({ ...invoicesSummary('75.00'), ...summary }, fetchFor({ ...handlers, invoiceTotals: answer }));
+    const stat = await screen.findByTestId('org-overview-stat-invoices');
+    await waitFor(() => expect(stat.textContent).toContain("Couldn't load the amount"));
+    broken = false;
+    fireEvent.click(within(await screen.findByTestId(place)).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(stat.textContent).toContain('$75.00'));
+  });
+
+  it('Try again stands at the amount itself when only that read failed, outside the link, and reads only the amount', async () => {
+    let broken = true;
+    const answer = () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]));
+    const orgFetch = fetchFor({ invoiceTotals: answer });
+    renderTab(invoicesSummary('75.00'), orgFetch);
+    const retry = await screen.findByTestId('org-overview-invoices-retry');
+    expect(retry).toHaveTextContent('Try again');
+    expect(retry.closest('a')).toBeNull();
+    const stat = () => screen.getByTestId('org-overview-stat-invoices');
+    expect(stat()).toHaveAttribute('href', '#billing');
+
+    vi.mocked(orgFetch).mockClear();
+    fireEvent.click(retry);
+    await waitFor(() => expect(orgFetch).toHaveBeenCalled());
+    // Still failed: the button is there for another press.
+    expect(await screen.findByTestId('org-overview-invoices-retry')).toBeInTheDocument();
+    expect(stat().textContent).toContain("Couldn't load the amount");
+
+    broken = false;
+    fireEvent.click(screen.getByTestId('org-overview-invoices-retry'));
+    await waitFor(() => expect(stat().textContent).toContain('$75.00'));
+    expect(screen.queryByTestId('org-overview-invoices-retry')).toBeNull();
+    expect(vi.mocked(orgFetch).mock.calls.map(([path]) => path)).toEqual(['/invoices/totals', '/invoices/totals']);
+  });
+
+  it('Try again leaves the focus on the section, or on the button when it fails again', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    renderTab(invoicesSummary('75.00'), fetchFor({
+      invoiceTotals: () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }])),
+    }));
+    (await screen.findByTestId('org-overview-invoices-retry')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('org-overview-invoices-retry')).toHaveFocus());
+    broken = false;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('org-overview-invoices-retry')).toBeNull());
+    const section = screen.getByTestId('org-overview-account');
+    await waitFor(() => expect(within(section).getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+
+  it('Retry keeps an amount that is there while it is read again, and asks for none without the section', async () => {
+    let reads = 0;
+    const second = new Promise<Response>(() => undefined);
+    const orgFetch = fetchFor({
+      activity: () => json({}, 500),
+      invoiceTotals: () => ((reads += 1) === 1 ? invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]) : second),
+    });
+    const { unmount } = renderTab(invoicesSummary('75.00'), orgFetch);
+    await waitFor(() => expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('$75.00'));
+    fireEvent.click(within(await screen.findByTestId('org-overview-activity-failed')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('$75.00');
+    unmount();
+
+    renderTab(BASE_SUMMARY, orgFetch);
+    fireEvent.click(within(await screen.findByTestId('org-overview-activity-failed')).getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('org-overview-activity-failed');
+    expect(reads).toBe(2);
+  });
+
+  it('asks for no amounts when there is no invoice section to fill', async () => {
+    const orgFetch = fetchFor({});
+    renderTab(BASE_SUMMARY, orgFetch);
+    await waitFor(() => expect(orgFetch).toHaveBeenCalled());
+    renderTab(invoicesSummary('5.00'), orgFetch, false, 'off');
+    expect(vi.mocked(orgFetch).mock.calls.filter(([path]) => path.startsWith('/invoices'))).toHaveLength(0);
   });
 
   it('leads with the overdue count when invoices are overdue, rather than the next due date', async () => {
@@ -265,17 +379,13 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     expect(stat.querySelector('.text-destructive')).toBeNull();
   });
 
-  it('formats a non-USD balance in its own currency', async () => {
-    renderTab(
-      {
-        ...BASE_SUMMARY,
-        invoices: { outstanding: '75.00', currencyCode: 'EUR', nextDueAt: null, overdueCount: 0 },
-      },
-      fetchFor({}),
-    );
-    const stat = await screen.findByTestId('org-overview-stat-invoices');
-    expect(stat.textContent).toContain('€');
-    expect(stat.textContent).not.toContain('$');
+  it('formats a non-USD balance in its own currency, and a zero in the currency of the last invoice', async () => {
+    const { unmount } = renderTab(invoicesSummary('75.00'), fetchFor({ invoiceTotals: () => invoiceTotals([{ currencyCode: 'EUR', amount: '75.00' }], 'EUR') }));
+    await waitFor(() => expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('€75.00'));
+    expect(screen.getByTestId('org-overview-stat-invoices').textContent).not.toContain('$');
+    unmount();
+    renderTab(invoicesSummary('0'), fetchFor({ invoiceTotals: () => invoiceTotals([], 'EUR') }));
+    await waitFor(() => expect(screen.getByTestId('org-overview-stat-invoices').textContent).toContain('€0.00'));
   });
 
   it('shows the next contract renewal, or says there is none', async () => {
@@ -301,19 +411,6 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     const tier = await screen.findByTestId('org-overview-account-tier');
     expect(within(tier).queryByTestId('org-overview-account')).toBeNull();
     expect(within(tier).getByTestId('org-key-dates')).toBeTruthy();
-  });
-
-  it('shows the raw outstanding string rather than NaN when it will not parse', async () => {
-    renderTab(
-      {
-        ...BASE_SUMMARY,
-        invoices: { outstanding: 'not-a-number', currencyCode: 'USD', nextDueAt: null, overdueCount: 0 },
-      },
-      fetchFor({}),
-    );
-    const stat = await screen.findByTestId('org-overview-stat-invoices');
-    expect(stat.textContent).toContain('not-a-number');
-    expect(stat.textContent).not.toContain('NaN');
   });
 
   it('places the key dates card inside the account tier, not orphaned after the feeds', async () => {
@@ -672,6 +769,94 @@ describe('OrgOverviewTab — device states', () => {
     expect(within(stat).getByTestId('org-overview-stat-devices-maintenance')).toBeTruthy();
     expect(within(stat).queryByTestId('org-overview-stat-devices-offline')).toBeNull();
     expect(within(stat).queryByTestId('org-overview-stat-devices-pending')).toBeNull();
+  });
+});
+
+describe('OrgOverviewTab — recent activity names what it links', () => {
+  const USER_ID = '11111111-2222-4333-8444-555555555555';
+  const DEVICE_ID = '66666666-2222-4333-8444-555555555555';
+  const entry = (over: Record<string, unknown> = {}) => ({
+    id: 'a1',
+    action: 'device.update',
+    timestamp: '2026-09-05T10:00:00.000Z',
+    user: { id: USER_ID, name: 'Dana Reed', email: 'dana@acme.test', role: 'user' },
+    resource: { type: 'device', id: DEVICE_ID, name: 'FRONT-DESK' },
+    details: {},
+    ...over,
+  });
+  const feed = async (...logs: unknown[]) => {
+    renderTab(BASE_SUMMARY, fetchFor({ activity: () => json({ data: logs }) }));
+    const section = await screen.findByTestId('org-overview-activity');
+    await within(section).findAllByRole('listitem');
+    return within(section);
+  };
+  afterEach(() => {
+    granted.delete('users:read');
+    granted.add('devices:read');
+  });
+
+  it('links the person and the resource', async () => {
+    granted.add('users:read');
+    const section = await feed(entry());
+    expect(section.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER_ID}`);
+    expect(section.getByRole('link', { name: 'FRONT-DESK' })).toHaveAttribute('href', `/devices/${DEVICE_ID}`);
+  });
+
+  it('names them without a link when the person may not open them', async () => {
+    granted.delete('devices:read');
+    const section = await feed(entry());
+    expect(section.getByText('Dana Reed')).toBeTruthy();
+    expect(section.getByText('FRONT-DESK')).toBeTruthy();
+    expect(section.queryByRole('link', { name: /Dana Reed|FRONT-DESK/ })).toBeNull();
+  });
+
+  it.each([
+    ['portal.ticket.create', {}],
+    ['contract.document.download', { principal: 'portal_user' }],
+    ['client_ai.session.create', { principalType: 'portal_user' }],
+  ])(
+    'gives the customer of %s (%o) no link: they have no row in Settings, Users',
+    async (action, details) => {
+      granted.add('users:read');
+      const section = await feed(entry({ action, details }));
+      expect(section.getByText('Dana Reed')).toBeTruthy();
+      expect(section.queryByTestId('user-record-link')).toBeNull();
+    },
+  );
+
+  it.each([
+    ['contract.document.download', { format: 'pdf' }],
+    ['office_addin.ticket.created_from_email', { principalType: 'user' }],
+  ])('links the staff member of %s (%o)', async (action, details) => {
+    granted.add('users:read');
+    const section = await feed(entry({ action, details }));
+    expect(section.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER_ID}`);
+  });
+
+  it('names an organization that the entry says was merged into this one, without a link to a page that is gone', async () => {
+    granted.add('organizations:read');
+    try {
+      const section = await feed(entry({
+        action: 'org.merge.requested',
+        resource: { type: 'organization', id: DEVICE_ID, name: 'Merged Away Ltd' },
+        details: { survivorId: ORG_ID, survivorName: 'Acme Dental' },
+      }));
+      expect(section.getByText('Merged Away Ltd')).toBeTruthy();
+      expect(section.queryByRole('link', { name: 'Merged Away Ltd' })).toBeNull();
+    } finally {
+      granted.delete('organizations:read');
+    }
+  });
+
+  it('gives an agent no link to a user, and draws nothing for a resource without a name', async () => {
+    granted.add('users:read');
+    const section = await feed(entry({
+      user: { id: USER_ID, name: 'Agent (FRONT-DESK)', email: '', role: 'agent' },
+      resource: { type: 'device', id: DEVICE_ID, name: '' },
+    }));
+    expect(section.getByText('Agent (FRONT-DESK)')).toBeTruthy();
+    expect(section.queryByTestId('user-record-link')).toBeNull();
+    expect(section.queryByTestId('device-record-link')).toBeNull();
   });
 });
 

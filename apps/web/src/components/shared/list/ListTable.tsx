@@ -217,6 +217,7 @@ export function ListTable<Row>({
             <tr
               aria-rowindex={rowIndex}
               data-row-index={i}
+              data-focus-row={id}
               data-testid={`${testId}-row-${id}`}
               className={cn('hover:bg-muted/40', selected && 'bg-primary/5', layout?.grouped && GROUP_EDGE_ROW)}
             >

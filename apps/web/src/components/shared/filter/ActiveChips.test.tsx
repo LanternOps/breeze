@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
-import type { FilterBarProps } from './types';
+import type { FilterBarProps, FilterSupports } from './types';
 
 function show(filter: FilterConditionGroup, props: Partial<FilterBarProps> = {}) {
   const seen = newSeen();
@@ -46,6 +46,29 @@ describe('ActiveChips', () => {
     expect(get('chip-subject-apply')).toBeDisabled();
     await userEvent.click(document.body);
     expect(seen.filter).toEqual(and(PRINTER));
+  });
+
+  it.each([
+    ['a chip', and(PRINTER), async () => userEvent.click(get('chip-subject'))],
+    ['a field just added', and(OPEN), async () => {
+      await userEvent.click(get('add'));
+      await userEvent.click(get('field-subject'));
+    }],
+  ])('Apply is off while supports refuses the value of %s, with the reason; nothing applies it', async (_name, filter, start) => {
+    const supports: FilterSupports = (group) => {
+      const unsupported = group.conditions.flatMap((c, i) => ('value' in c && String(c.value).includes('no') ? [{ path: [i], reason: 'Not that one' }] : []));
+      return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
+    };
+    const seen = show(filter, { supports });
+    await start();
+    const editor = within(get('chip-subject-editor'));
+    await userEvent.clear(editor.getByRole('textbox'));
+    expect(editor.queryByText('Not that one')).toBeNull();
+    await userEvent.type(editor.getByRole('textbox'), 'no');
+    expect(get('chip-subject-apply')).toBeDisabled();
+    expect(get('chip-subject-apply')).toHaveAccessibleDescription('Not that one');
+    await userEvent.click(document.body);
+    expect(seen.filter).toEqual(filter);
   });
 
   it('a nested group is one chip that opens Advanced', async () => {

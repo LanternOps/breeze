@@ -1328,7 +1328,8 @@
           "username": "Benutzername oder E-Mail-Adresse"
         },
         "help": {
-          "defaultQueue": "Optional. Wird beim Erstellen von Tickets aus Breeze-Warnmeldungen verwendet."
+          "defaultQueue": "Optional. Wird beim Erstellen von Tickets aus Breeze-Warnmeldungen verwendet.",
+          "providerFixed": "Der Anbieter einer gespeicherten Verbindung kann nicht geändert werden. Fügen Sie für einen anderen Anbieter eine neue Verbindung hinzu."
         },
         "keepExisting": "(leer lassen, um den vorhandenen Wert beizubehalten)",
         "placeholders": {
@@ -1363,6 +1364,7 @@
           "credentials": "Zugangsdaten"
         },
         "testDirtyHint": "Zuerst speichern – der Test prüft die gespeicherten Zugangsdaten, nicht Ihre ungespeicherten Änderungen.",
+        "testAfterSave": "Sie können die Verbindung nach dem Speichern unter „Bearbeiten“ testen.",
         "validation": {
           "nameRequired": "Der Verbindungsname ist erforderlich",
           "validUrl": "Es muss eine gültige URL angegeben werden"
@@ -1444,13 +1446,18 @@
           "editTitle": "PSA-Verbindung bearbeiten"
         },
         "subtitle": "Testen Sie PSA-Verbindungen und importieren Sie Unternehmen als Organisationen.",
+        "success": {
+          "created": "Verbindung \"{{name}}\" hinzugefügt",
+          "updated": "Verbindung \"{{name}}\" gespeichert",
+          "paused": "Verbindung \"{{name}}\" pausiert",
+          "resumed": "Verbindung \"{{name}}\" fortgesetzt",
+          "deleted": "Verbindung \"{{name}}\" gelöscht"
+        },
         "test": {
           "failedMessage": "Verbindung mit dem PSA-Anbieter nicht möglich.",
           "failedTitle": "Verbindung fehlgeschlagen",
           "successMessage": "Die PSA-Zugangsdaten sind gültig.",
           "successTitle": "Verbindung erfolgreich",
-          "testing": "{{name}} wird getestet",
-          "title": "Ergebnis des Verbindungstests",
           "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung.",
           "ticketsNotResumed": "Die Zugangsdaten funktionieren, aber Alarmtickets sind weiterhin pausiert. Testen Sie die Verbindung erneut, um sie fortzusetzen."
         },
@@ -1475,6 +1482,9 @@
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "title": "Alarmtickets",
         "unlinked": "Nicht verknüpft",
+        "notCreated": "Nicht erstellt",
+        "notCreatedYet": "Noch nicht erstellt",
+        "noTicketNumber": "Keine Ticketnummer",
         "loadFailed": "Die Alarmtickets konnten nicht geladen werden"
       },
       "PsaAlertTicketingActivity": {
@@ -1486,6 +1496,7 @@
         "actionFailed": "Ticketaktivität konnte nicht aktualisiert werden.",
         "actionSucceeded": "Ticketaktivität aktualisiert.",
         "help": "Erneutes Anstoßen wiederholt fehlgeschlagene Erstellungen und Alarme ohne Firmenverknüpfung. Als erledigt markieren beendet die Verarbeitung, ohne das PSA-Ticket zu ändern.",
+        "helpListedOnly": "Abgelehnte Tickets und mehrdeutige Firmenverknüpfungen werden aufgeführt, können hier aber weder erneut angestoßen noch als erledigt markiert werden.",
         "empty": "Keine Tickets erfordern Aufmerksamkeit.",
         "viewAlert": "Alarm anzeigen",
         "createAnyway": "Trotzdem erstellen",
@@ -1523,6 +1534,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} Zustellversuche",
         "empty": "Noch keine Zustellversuche.",
+        "emptyAfterRetention": "Keine Zustellversuche vorhanden. Abgeschlossene Versuche werden nach einiger Zeit gelöscht (standardmäßig nach 90 Tagen). Die Zahlen in der Liste können daher Versuche enthalten, die nicht mehr gespeichert sind.",
         "headers": {
           "action": "Aktion",
           "event": "Ereignis",
@@ -1530,9 +1542,15 @@
           "timestamp": "Zeitstempel"
         },
         "retrying": "Erneuter Versuch...",
+        "attempts_one": "{{count}} Versuch",
+        "attempts_other": "{{count}} Versuche",
+        "nextTry": "Nächster Versuch: {{time}}",
+        "organizationNotListed": "Organisation nicht in Ihrer Liste",
+        "organizationNameUnavailable": "Name der Organisation nicht verfügbar",
         "status": {
           "failed": "Fehlgeschlagen",
           "pending": "Ausstehend",
+          "waiting": "Wartet auf erneuten Versuch",
           "success": "Erfolgreich"
         },
         "title": "Zustellverlauf"
@@ -1749,7 +1767,8 @@
           "noPayloadTemplate": "Noch keine Payload-Vorlage gespeichert.",
           "payloadPreview": "Vorschau der Nutzlastvorlage",
           "testEvent": "Testereignis",
-          "testEventHelp": "Sendet eine Beispiel-Nutzlast für das ausgewählte Ereignis an diesen Endpunkt.",
+          "testEventHelp": "Sendet für jedes Ereignis dieselbe feste Testnachricht unter dem Namen des ausgewählten Ereignisses. Ihre Daten enthalten nur message, timestamp und webhookId, nicht die Daten eines echten Ereignisses.",
+          "inactiveNote": "Dieser Webhook ist deaktiviert. Aktivieren Sie ihn, um einen Test zu senden oder eine Zustellung zu wiederholen.",
           "title": "Webhook-Details"
         },
         "emptySelection": "Wählen Sie einen Webhook aus, um den Übermittlungsverlauf und die Testtools anzuzeigen.",

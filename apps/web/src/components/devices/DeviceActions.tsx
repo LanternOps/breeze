@@ -29,6 +29,7 @@ import {
 import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/deviceRecordActions";
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
+import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
 import { isInMaintenance } from "../../lib/maintenanceResource";
@@ -72,16 +73,14 @@ import "../../lib/i18n";
 // its title says the run waits for the next check-in. A decommissioned device gets it disabled,
 // with the registry's reason.
 //
-// The `!online` gates BELOW on the other queued commands — refresh, reboot,
-// reboot_safe_mode, shutdown, and the Power dropdown trigger — are still
-// stricter than the API requires. Left online-only on purpose, pending a
-// product call: a reboot or shutdown that fires hours later, when the device
-// returns, is a different outcome from the one the technician asked for.
+// Reboot follows the same rule (#14905, owner's ruling): "Reboot when online",
+// and its question says that the reboot waits for the next check-in, with the
+// text the device list uses (`rebootQuestion.ts`). The Power menu opens when at
+// least one item in it can be used, so only a removed device keeps it shut.
 //
-// Known inconsistency that follows: the device row menus and the grid card
-// offer Reboot for an offline device, while this action bar does not. When
-// aligning it, drop the `online` gate on the power items below: their label,
-// permission and `appliesTo` reason already come from the list's registry.
+// Shut down, Reboot to Safe Mode, Force reboot and Refresh stay online-only,
+// on purpose, also where the API would queue them: a device with a waiting shut
+// down turns off as soon as it returns.
 //
 // #13852 W3a3, #14030: the actions this page shares with the device list (Run
 // script, Start chat, the power commands, Wake, Deploy software, maintenance,
@@ -233,13 +232,15 @@ function getModalConfig(
 ): ModalConfigEntry {
   const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
-    case "reboot":
+    case "reboot": {
+      const question = REBOOT_QUESTION[rebootTiming(device)];
       return {
-        title: t("deviceActions.confirm.reboot.title"),
-        message: t("deviceActions.confirm.reboot.message", { hostname }),
-        confirmLabel: t("deviceActions.confirm.reboot.confirm"),
+        title: t(/* i18n-dynamic */ `deviceActions.confirm.${question}.title`),
+        message: t(/* i18n-dynamic */ `deviceActions.confirm.${question}.message`, { hostname }),
+        confirmLabel: t(/* i18n-dynamic */ `deviceActions.confirm.${question}.confirm`),
         variant: "warning",
       };
+    }
     case "reboot_safe_mode":
       return {
         title: t("deviceActions.confirm.rebootSafeMode.title"),
@@ -385,8 +386,8 @@ function DeviceRecordActions({
     .filter(({ id }) => !leftOut(id))
     // Isolation is an item only with its dialog behind it.
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
-    // See "Left online-only on purpose" above.
-    .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
+    // Reboot waits for the device; the other power commands stay online-only (see the comment at the top).
+    .map((entry) => (POWER_IDS.includes(entry.id) && entry.id !== "reboot" && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
     .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
   const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
@@ -396,10 +397,11 @@ function DeviceRecordActions({
     const entry = record.get(id);
     return entry ? entry.disabledReason : t("deviceRecord.notPossibleNow");
   };
-  // Beside another record the state may have changed under an open question.
+  // The state may have changed under an open question: beside another record for
+  // every action, on the device's own page for the power commands.
   const asked: DeviceRegistryActionId | null = forceRebootOpen ? "force-reboot"
     : modalType === "none" ? null : ASKED_ENTRY[modalType] ?? (modalType as DeviceRegistryActionId);
-  const askedRefusal = menuOnly && asked && !loading ? refusal(asked) : undefined;
+  const askedRefusal = asked && (menuOnly || POWER_IDS.includes(asked)) && !loading ? refusal(asked) : undefined;
   const askedBlocked = askedRefusal !== undefined || (asked !== null && checking);
   const askedNote = askedRefusal !== undefined ? (
     <p role="alert" className="mt-3 text-sm text-warning-ink">{askedRefusal}</p>
@@ -586,16 +588,19 @@ function DeviceRecordActions({
       : getModalConfig(modalType, device, t);
 
   // What a wide screen draws as a button or in the Power menu is left out of its
-  // More actions. Its Power menu does not open for a device that is not online,
-  // and Reboot, the one of them the list offers too, is then in More.
+  // More actions. Its Power menu opens when an item in it can be used. It does not
+  // for a removed device, and Reboot, the one of them the list offers too, is then
+  // in More with its reason.
+  const powerEntries = entries.filter(({ id }) => POWER_IDS.includes(id));
+  const powerOpens = powerEntries.some(({ disabledReason }) => disabledReason === undefined);
   const inHeader = (id: DeviceRegistryActionId): boolean => {
     if (menuOnly) return false;
     if (id === "wake") return true;
     if (isPhone) return id === "run-script" && !wake;
-    if (id === "reboot") return online;
+    if (id === "reboot") return powerOpens;
     return id === "run-script" || id === "connect-desktop" || id === "remote-tools" || POWER_IDS.includes(id);
   };
-  const powerItems = deviceMenuItems(entries.filter(({ id }) => POWER_IDS.includes(id)), choose);
+  const powerItems = deviceMenuItems(powerEntries, choose);
   const chooseIsolation = () => {
     const item = isolationMenu.item;
     // Its last answer may be as old as the page.
@@ -746,7 +751,7 @@ function DeviceRecordActions({
         {extraActions}
         {/* When the device is offline, Wake is the one action that matters —
             promote it to the primary header button instead of burying it in the
-            Power dropdown, where every other action is disabled anyway. */}
+            Power dropdown. */}
         {wakeButton}
         {runScriptButton}
         {delegateButton}
@@ -778,7 +783,7 @@ function DeviceRecordActions({
         {powerItems.length > 0 && (
           <MenuSlot
             busy={loading}
-            unavailable={offlineTitle === undefined ? undefined : { reason: offlineTitle, describedBy: offlineReasonId }}
+            unavailable={powerOpens || offlineTitle === undefined ? undefined : { reason: offlineTitle, describedBy: offlineReasonId }}
           >
             <ActionMenu
               label={t("deviceActions.power")}

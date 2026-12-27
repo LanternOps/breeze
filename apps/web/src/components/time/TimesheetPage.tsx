@@ -8,6 +8,7 @@ import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
@@ -755,8 +756,11 @@ export default function TimesheetPage() {
   // In the language of the text around the date: the server writes English, and so must the first render here.
   const weekLabel = weekName(week, i18n.language);
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('longTail.time.TimesheetPage.title'));
+
   return (
-    <div className="flex flex-col gap-4" data-testid="timesheet-page">
+    <div ref={focusRoot} className="flex flex-col gap-4" data-testid="timesheet-page">
       <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" actions={<>
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="empty:hidden">
         {usersFailed && (
@@ -956,6 +960,7 @@ export default function TimesheetPage() {
                     <div
                       key={entry.id}
                       id={`timesheet-entry-${entry.id}`}
+                      data-focus-row={entry.id}
                       tabIndex={-1}
                       data-linked={linkedEntry === entry.id || undefined}
                       data-testid={`timesheet-entry-${entry.id}`}
@@ -1107,6 +1112,7 @@ export default function TimesheetPage() {
                               onClick={() => startEdit(entry)}
                               disabled={entry.isApproved && !canApprove}
                               title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
+                              data-focus-first=""
                               data-testid={`timesheet-edit-${entry.id}`}
                               aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(entry) })}
                               className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"

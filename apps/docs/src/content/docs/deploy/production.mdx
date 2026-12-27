@@ -251,11 +251,15 @@ The customer portal is served under the `/portal` path on your main domain (for 
 
 The monitoring stack lives in a separate compose overlay file (`docker-compose.monitoring.yml`) and includes Prometheus, Grafana, Alertmanager, Loki, Alloy, and database exporters.
 
+With [several API containers](/deploy/scaling/#several-api-containers), do not run the command below: it leaves out their Compose file. Follow [Monitoring several API containers](/deploy/scaling/#monitoring-several-api-containers).
+
 To deploy with monitoring:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
+
+To keep the stack, name both files in `.env`, so that every `docker compose` command, the upgrade script and the boot service use them. See [Keep the stack across upgrades and reboots](/monitoring/stack/#keep-the-stack-across-upgrades-and-reboots).
 
 Generate a Grafana password. The command writes it into `.env`:
 
@@ -312,6 +316,8 @@ Since v0.112.0 every release publishes a **signed image inventory** — `release
 </Aside>
 
 ## Resource Tuning
+
+[Prerequisites](/getting-started/prerequisites/#measured-sizes) has the server sizes that we measured. [Scaling](/deploy/scaling/) shows when to move the background jobs to their own container, and how to run more than one API container (Beta).
 
 Override default resource limits via environment variables:
 

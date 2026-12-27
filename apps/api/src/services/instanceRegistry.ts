@@ -7,7 +7,8 @@
  * refreshed every 10 s while the relay consumer runs). The registry IS that
  * key. Its value, which used to be a bare random token, is now an
  * {@link InstanceRecord} JSON string carrying the same random token plus the
- * process's role, version, start time and slot. The value is fixed for the
+ * process's role, version, start time and slot, and that it takes relay permits
+ * (agentCommandRelayPermit.ts reads that in Redis). The value is fixed for the
  * life of the process, so the shard scripts' exact-match compares work
  * unchanged, and there is one liveness clock, not two.
  *
@@ -129,6 +130,9 @@ export function encodeInstanceRecord(token: string): string {
     version: API_VERSION,
     startedAt: PROCESS_STARTED_AT,
     slot: breezeInstanceSlot(),
+    // This process takes a relay's permit before it writes the command
+    // (services/agentCommandRelayPermit.ts, #15336). Read there, in Lua.
+    relayPermit: true,
   });
 }
 

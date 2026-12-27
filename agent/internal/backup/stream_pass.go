@@ -32,6 +32,8 @@ type streamPass struct {
 	provider     providers.BackupProvider
 	journal      *snapshotJournal
 	hash         func(string) uint64
+
+	sourceLiveness sourceLivenessFn
 }
 
 // orderedMatch advances a right-hand cursor only past smaller keys. Holding
@@ -276,9 +278,12 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	// With overlapping roots, a visit in this window can retract the proof
 	// for a later occurrence. Plan its next window after those writes.
 	v.deferLookahead = slots > 0
+	v.readAhead = p.seed == nil
+	planned := make(taintedOrdinals, slots/64+1)
 	ahead := func(yield func(journalEntryLine) error) error {
-		return matches.each(ctx, func(_ uint64, d fileDecision) error {
+		return matches.each(ctx, func(i uint64, d fileDecision) error {
 			line := d.journal
+			line.position = i + 1
 			if line.Size != d.file.size || !line.ModTime.Equal(d.file.modTime) {
 				return nil
 			}
@@ -290,13 +295,22 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 					return err
 				}
 			}
+			// Read ahead for the first visit only. A later one finds the
+			// record that visit left, or does its own reads.
+			if d.duplicate == 0 || !planned.has(uint64(d.duplicate)) {
+				line.source = d.file.sourcePath
+			}
+			if d.duplicate != 0 {
+				planned.mark(uint64(d.duplicate))
+			}
 			return yield(*line)
 		})
 	}
 	var visiting fileDecision
 	drive := func(yield func(journalEntryLine) error) error {
-		return matches.each(ctx, func(_ uint64, d fileDecision) error {
+		return matches.each(ctx, func(i uint64, d fileDecision) error {
 			line := d.journal
+			line.position = i + 1
 			if d.duplicate != 0 {
 				if err := repeats.apply(d.duplicate-1, line, v.generation); err != nil {
 					return err
@@ -337,7 +351,7 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 			checkCtx = run.work
 		}
 		reuse, checked, err := v.reusable(checkCtx, visiting.file, line.SnapshotFile)
-		if err != nil && p.seed != nil && p.seed.dispatch != nil && ctx.Err() == nil {
+		if err != nil && p.seed != nil && p.seed.dispatch != nil && ctx.Err() == nil && !errors.Is(err, errSourceSnapshotGone) {
 			run := p.seed.dispatch
 			switch {
 			case errors.Is(err, providers.ErrSeedCallsLimit):
@@ -419,8 +433,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	s.joinSpilled = w.sorted.Spilled()
 	if p.journal != nil && p.journal.replay != nil {
 		s.verifier = newResumeVerifier(p.journal, p.provider, p.id)
+		s.verifier.sourceLiveness = p.sourceLiveness
 		s.verifier.resumePlain = p.resumePlain && p.seed != nil && p.seed.reconcile != nil
-		if err := w.resume(ctx, p, s); err != nil {
+		err := w.resume(ctx, p, s)
+		s.verifier.summarizeUnreadable()
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -472,6 +489,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 			}
 			if s.planner != nil || p.seed != nil {
 				d.decide()
+				if d.base != nil && comparisonFailed(f, *d.base, d.kind == slotReference, d.hashed) {
+					if gone := p.sourceLiveness.gone(f.sourcePath); gone != nil {
+						return gone
+					}
+				}
 				if d.kind == slotUpload {
 					s.plannedBytes += max(0, f.size)
 					if p.seed.autoSlice() {

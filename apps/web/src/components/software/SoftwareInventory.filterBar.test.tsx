@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { softwareRemovalTitleKey, type FilterConditionGroup, type SoftwareRemovalTitleSummary } from '@breeze/shared';
 import '@/lib/i18n';
@@ -457,5 +458,60 @@ describe('nothing acts on rows of another filter', () => {
     change();
     await row('Zoom');
     await waitFor(() => expect(screen.queryByTestId('software-removal-dialog')).toBeNull());
+  });
+});
+
+describe('the keyboard focus', () => {
+  const press = async (user: ReturnType<typeof userEvent.setup>, el: HTMLElement) => {
+    el.focus();
+    await user.keyboard('{Enter}');
+  };
+  const inRow = (name: string) =>
+    within(screen.getByTestId('software-titles-table')).getByTestId(`software-titles-table-row-${idOf(name)}`);
+
+  it.each(['approve', 'deny', 'clear'])('stays on the row after %s, though the list is read again', async (action) => {
+    const user = userEvent.setup();
+    open('#inventory');
+    await row('Zoom');
+    await pause(50);
+    const reads = listUrls().length;
+    const menu = within(screen.getByTestId('software-titles-table')).getByTestId(`software-titles-menu-${idOf('Zoom')}`);
+    await press(user, menu);
+    await press(user, menuItem(action, 'Zoom'));
+    await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
+    await waitFor(() => expect(menu).not.toBeInTheDocument());
+    await waitFor(() => expect(inRow('Zoom')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('goes to the row that took the place of one that left the list', async () => {
+    const user = userEvent.setup();
+    open('#inventory');
+    await row('Slack');
+    await pause(50);
+    list = () => answer([ROWS[0], ROWS[2]]);
+    await press(user, within(screen.getByTestId('software-titles-table')).getByTestId(`software-titles-menu-${idOf('Slack')}`));
+    await press(user, menuItem('approve', 'Slack'));
+    await waitFor(() => expect(inRow('Teams')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('stays in the list after a bulk Deny', async () => {
+    const user = userEvent.setup();
+    open('#inventory');
+    await tick('Zoom');
+    await tick('Slack');
+    const reads = listUrls().length;
+    await press(user, await screen.findByTestId('software-titles-bulk-action-deny'));
+    await waitFor(() => expect(listUrls().length).toBeGreaterThan(reads));
+    await waitFor(() => expect(screen.queryByTestId('software-titles-bulk')).toBeNull());
+    await waitFor(() => expect(search()).toHaveFocus());
+  });
+
+  it('goes to the search after Clear filters', async () => {
+    const user = userEvent.setup();
+    list = (url) => (url.includes('search=') ? answer([]) : answer(ROWS));
+    open('#inventory&q=nothing');
+    await press(user, await screen.findByTestId('software-titles-state-clear-filters'));
+    await row('Zoom');
+    await waitFor(() => expect(search()).toHaveFocus());
   });
 });

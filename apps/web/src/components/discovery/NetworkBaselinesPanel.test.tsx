@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -49,7 +50,7 @@ async function openDeleteDialog() {
       currentOrgId="org-1"
       currentSiteId="site-1"
       siteOptions={[{ id: 'site-1', name: 'HQ' }]}
-      onViewChanges={vi.fn()}
+     
     />,
   );
   await screen.findAllByText('192.0.2.0/24');
@@ -94,7 +95,7 @@ describe('NetworkBaselinesPanel delete confirmation (#3531)', () => {
 describe('NetworkBaselinesPanel topology note (site location W2)', () => {
   it('says the subnet also identifies the site\'s networks on the topology map', async () => {
     routeFetch({ status: 200, payload: { success: true } });
-    render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId="site-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} onViewChanges={vi.fn()} />);
+    render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId="site-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} />);
     await screen.findAllByText('192.0.2.0/24');
     expect(screen.getByText("Subnets here also identify this site's networks on the topology map.")).toBeInTheDocument();
   });
@@ -102,7 +103,7 @@ describe('NetworkBaselinesPanel topology note (site location W2)', () => {
 
 describe('baselines that could not be read', () => {
   const panel = () => render(
-    <NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={null} siteOptions={[{ id: 'site-1', name: 'HQ' }]} onViewChanges={vi.fn()} />,
+    <NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={null} siteOptions={[{ id: 'site-1', name: 'HQ' }]} />,
   );
 
   it('draws the failure with Retry in place of the count and the list', async () => {
@@ -148,7 +149,7 @@ describe('baselines that could not be read', () => {
     await screen.findAllByText('192.0.2.0/24');
     vi.mocked(fetchWithAuth).mockImplementation(() => new Promise(() => {}));
     view.rerender(
-      <NetworkBaselinesPanel currentOrgId="org-2" currentSiteId={null} siteOptions={[{ id: 'site-9', name: 'Depot' }]} onViewChanges={vi.fn()} />,
+      <NetworkBaselinesPanel currentOrgId="org-2" currentSiteId={null} siteOptions={[{ id: 'site-9', name: 'Depot' }]} />,
     );
     await waitFor(() => expect(screen.queryByText('192.0.2.0/24')).toBeNull());
   });

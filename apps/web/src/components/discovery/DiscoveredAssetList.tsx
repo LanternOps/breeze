@@ -3,7 +3,7 @@ import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRow
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import AssetDetailModal, { type AssetDetail, type AssetReachability } from './AssetDetailModal';
+import AssetDetailModal, { reachabilityLine, type AssetDetail, type AssetReachability } from './AssetDetailModal';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -18,6 +18,10 @@ import {
 import { asList } from '@/lib/asList';
 import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
+import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { missingProfileName, type ProfileNamesState } from './profileNames';
 
 // Re-exported so existing consumers importing it from './DiscoveredAssetList'
 // keep working; the canonical declaration now lives in ./networkTypes.
@@ -176,7 +180,8 @@ export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {
     isOnline: asset.isOnline ?? false,
     manufacturer: asset.manufacturer ?? '—',
     reachability: asset.reachability,
-    lastSeen: asset.lastSeenAt ?? asset.updatedAt ?? asset.createdAt,
+    // Only a sighting: the time the record was changed or made is not one.
+    lastSeen: asset.lastSeenAt ?? undefined,
     openPorts: normalizeOpenPorts(asset.openPorts),
     osFingerprint: normalizeOsFingerprint(asset.osFingerprint) ?? undefined,
     snmpData: asset.snmpData ?? undefined,
@@ -210,6 +215,9 @@ export function toDetail(asset: DiscoveredAsset): AssetDetail {
   };
 }
 
+/** The most assets one bulk approve or dismiss takes; the server refuses a longer list as a whole. */
+const BULK_LIMIT = 200;
+
 const OTHER_SUBNETS = 'other';
 const NO_ADDRESS = 'none';
 
@@ -230,7 +238,7 @@ interface FilterChipGroupProps {
 }
 
 function FilterChipGroup({ label, chips, activeKey, onToggle, showIcon }: FilterChipGroupProps) {
-  const visibleChips = chips.filter(c => c.count > 0);
+  const visibleChips = chips.filter(c => c.count > 0 || c.key === activeKey);
   if (visibleChips.length === 0) return null;
 
   const inactiveStyle = 'border-transparent text-muted-foreground hover:bg-muted';
@@ -268,9 +276,12 @@ interface DiscoveredAssetListProps {
   timezone?: string;
   /** One site's assets (the page's resolved `#assets/site/<id>`); the API narrows by it. */
   siteId?: string;
+  /** Names of the organization's profiles, for a filter on a profile that none of the assets has. */
+  profileNames?: Record<string, string>;
+  profileNamesState?: ProfileNamesState;
 }
 
-export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAssetListProps) {
+export default function DiscoveredAssetList({ timezone, siteId, profileNames, profileNamesState = 'known' }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [assets, setAssets] = useState<DiscoveredAsset[]>([]);
@@ -278,12 +289,13 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
   const [error, setError] = useState<string>();
   const [denied, setDenied] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetDetail | null>(null);
-  const [approvalFilter, setApprovalFilter] = useState<string>('all');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [profileFilter, setProfileFilter] = useState<string | null>(null);
-  const [subnetFilter, setSubnetFilter] = useState<string | null>(null);
+  const [filters, setFilters] = useDiscoveryFilters('assets');
+  const approvalFilter = filters.status && Object.hasOwn(approvalStatusConfig, filters.status) ? filters.status : 'all';
+  const typeFilter = filters.type && Object.hasOwn(typeConfig, filters.type) ? filters.type : 'all';
+  const profileFilter = filters.profile ?? null;
+  const subnetFilter = filters.subnet ?? null;
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
-  const [bulkActing, setBulkActing] = useState(false);
+  const [bulkActing, setBulkActing] = useState<'approve' | 'dismiss' | null>(null);
 
   // Only the newest read answers: a row's change can end after the site changed.
   const readSeq = useRef(0);
@@ -363,20 +375,27 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
         map.set(a.profileId, { name: a.profileName ?? t('common:states.unknown'), count: 1 });
       }
     }
+    // A filter in the address stays visible, so it can be taken off, also when no asset matches it.
+    if (profileFilter && !map.has(profileFilter)) {
+      map.set(profileFilter, { name: profileNames?.[profileFilter] ?? missingProfileName(profileNamesState, t), count: 0 });
+    }
     return map;
-  }, [assets, t]);
+  }, [assets, profileFilter, profileNames, profileNamesState, t]);
 
   const subnetChips = useMemo(() => {
     const counts = new Map<string, number>();
     for (const a of subnetBase) {
       for (const key of subnetKeysOf(a, scannedSubnets)) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+    const listed = subnetFilter === null || subnetFilter === OTHER_SUBNETS || subnetFilter === NO_ADDRESS
+      || scannedSubnets.some(({ label }) => label === subnetFilter);
     return [
       ...scannedSubnets.map(({ label }) => ({ key: label, label })),
+      ...(listed ? [] : [{ key: subnetFilter, label: subnetFilter }]),
       { key: OTHER_SUBNETS, label: t('discoveredAssetList.filters.otherSubnets') },
       { key: NO_ADDRESS, label: t('discoveredAssetList.filters.noAddress') },
     ].map(chip => ({ ...chip, count: counts.get(chip.key) ?? 0, color: primaryChipColor }));
-  }, [subnetBase, scannedSubnets, t]);
+  }, [subnetBase, scannedSubnets, subnetFilter, t]);
 
   useEffect(() => {
     fetchAssets();
@@ -409,47 +428,44 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
     });
   };
 
-  const handleBulkApprove = async () => {
+  const bulkDecide = async (decision: 'approve' | 'dismiss') => {
     const ids = filteredAssets.filter(a => selectedAssetIds.has(a.id)).map(a => a.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || ids.length > BULK_LIMIT) return;
+    const approve = decision === 'approve';
+    const errorFallback = approve ? t('discoveredAssetList.errors.bulkApprove') : t('discoveredAssetList.errors.bulkDismiss');
+    setBulkActing(decision);
     try {
-      setBulkActing(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/discovery/assets/bulk-approve', {
-        method: 'POST',
-        body: JSON.stringify({ assetIds: ids })
+      await runAction<{ approvedCount?: number; dismissedCount?: number }>({
+        request: () => fetchWithAuth(approve ? '/discovery/assets/bulk-approve' : '/discovery/assets/bulk-dismiss', {
+          method: 'POST',
+          body: JSON.stringify({ assetIds: ids })
+        }),
+        errorFallback,
+        // Without a clear answer it may be done: that is said below, not "failed".
+        suppressErrorToast: (status) => status === 0 || status >= 500,
+        // The number the server changed, which can be less than the number sent.
+        successMessage: (data) => {
+          const count = (approve ? data?.approvedCount : data?.dismissedCount) ?? null;
+          if (count === null) return approve ? t('discoveredAssetList.toasts.approvedUncounted') : t('discoveredAssetList.toasts.dismissedUncounted');
+          if (count < ids.length) {
+            const some = { changed: count, total: ids.length };
+            return approve ? t('discoveredAssetList.toasts.approvedSome', some) : t('discoveredAssetList.toasts.dismissedSome', some);
+          }
+          return approve ? t('discoveredAssetList.toasts.approved', { count }) : t('discoveredAssetList.toasts.dismissed', { count });
+        }
       });
-      if (!response.ok) {
-        throw new Error(t('discoveredAssetList.errors.bulkApprove'));
-      }
       setSelectedAssetIds(new Set());
-      await fetchAssets();
+      // The site may have changed while the server answered: read the list that is shown now.
+      await refetchAssets.current();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('discoveredAssetList.errors.generic'));
-    } finally {
-      setBulkActing(false);
-    }
-  };
-
-  const handleBulkDismiss = async () => {
-    const ids = filteredAssets.filter(a => selectedAssetIds.has(a.id)).map(a => a.id);
-    if (ids.length === 0) return;
-    try {
-      setBulkActing(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/discovery/assets/bulk-dismiss', {
-        method: 'POST',
-        body: JSON.stringify({ assetIds: ids })
-      });
-      if (!response.ok) {
-        throw new Error(t('discoveredAssetList.errors.bulkDismiss'));
+      if (mayHaveHappened(err)) {
+        showToast({ type: 'warning', message: approve ? t('discoveredAssetList.errors.bulkApproveUnknown') : t('discoveredAssetList.errors.bulkDismissUnknown') });
+        await refetchAssets.current();
+      } else {
+        handleActionError(err, errorFallback);
       }
-      setSelectedAssetIds(new Set());
-      await fetchAssets();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('discoveredAssetList.errors.generic'));
     } finally {
-      setBulkActing(false);
+      setBulkActing(null);
     }
   };
 
@@ -482,9 +498,17 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
   }
 
   // Row pieces shared by the desktop table and the mobile cards.
-  const renderHostInfo = (asset: DiscoveredAsset) => (
+  const renderHostInfo = (asset: DiscoveredAsset) => {
+    // Green needs an observation that says when it was made; the scan's own online flag has no age.
+    const { state, source, observedAt } = asset.reachability ?? {};
+    const responding = state === 'responding' && Boolean(source) && Boolean(observedAt);
+    return (
     <div className="flex items-center gap-2">
-      <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${asset.isOnline ? 'bg-green-500' : 'bg-muted-foreground/40'}`} title={asset.isOnline ? t('common:states.online') : t('common:states.offline')} />
+      <span
+        aria-hidden="true"
+        data-testid="discovered-asset-dot"
+        className={`inline-block h-2 w-2 shrink-0 rounded-full ${responding ? 'bg-green-500' : 'bg-muted-foreground/40'}`}
+      />
       <div className="min-w-0">
         {asset.label && (
           <div className="text-sm font-semibold truncate">{asset.label}</div>
@@ -494,6 +518,9 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
           {asset.hostname && <span className="text-xs text-muted-foreground font-mono">{asset.ip}</span>}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          <span data-testid="discovered-asset-reachability">
+            {reachabilityLine(toDetail(asset), t) ?? t('discoveredAssetList.neverSeen')}
+          </span>
           {asset.mac !== '—' && <span className="font-mono">{asset.mac}</span>}
           {asset.manufacturer !== '—' && <span>{asset.manufacturer}</span>}
           {asset.responseTimeMs != null && (
@@ -520,7 +547,8 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
         </div>
       </div>
     </div>
-  );
+    );
+  };
 
   const renderTypeBadge = (asset: DiscoveredAsset) => (
     <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${typeConfig[asset.type].color}`}>
@@ -570,10 +598,10 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
             color: approvalStatusConfig[s].color,
           }))}
           activeKey={approvalFilter === 'all' ? null : approvalFilter}
-          onToggle={key => setApprovalFilter(approvalFilter === key ? 'all' : key)}
+          onToggle={key => setFilters({ status: approvalFilter === key ? undefined : key })}
         />
 
-        {Object.keys(typeCounts).length > 0 && (
+        {(Object.keys(typeCounts).length > 0 || typeFilter !== 'all') && (
           <>
             {filterDivider}
             <FilterChipGroup
@@ -585,7 +613,7 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
                 color: typeConfig[assetType].color,
               }))}
               activeKey={typeFilter === 'all' ? null : typeFilter}
-              onToggle={key => setTypeFilter(typeFilter === key ? 'all' : key)}
+              onToggle={key => setFilters({ type: typeFilter === key ? undefined : key })}
             />
           </>
         )}
@@ -602,26 +630,19 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
                 color: primaryChipColor,
               }))}
               activeKey={profileFilter}
-              onToggle={key => {
-                if (profileFilter === key) {
-                  setProfileFilter(null);
-                } else {
-                  setProfileFilter(key);
-                  setSubnetFilter(null);
-                }
-              }}
+              onToggle={key => setFilters(profileFilter === key ? { profile: undefined } : { profile: key, subnet: undefined })}
             />
           </>
         )}
 
-        {subnetChips.some(chip => chip.count > 0) && (
+        {(subnetFilter || subnetChips.some(chip => chip.count > 0)) && (
           <>
             {filterDivider}
             <FilterChipGroup
               label={t('discoveredAssetList.filters.subnet')}
               chips={subnetChips}
               activeKey={subnetFilter}
-              onToggle={key => setSubnetFilter(subnetFilter === key ? null : key)}
+              onToggle={key => setFilters({ subnet: subnetFilter === key ? undefined : key })}
             />
           </>
         )}
@@ -631,7 +652,7 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
             {filterDivider}
             <button
               type="button"
-              onClick={() => { setApprovalFilter('all'); setTypeFilter('all'); setProfileFilter(null); setSubnetFilter(null); }}
+              onClick={() => setFilters({ status: undefined, type: undefined, profile: undefined, subnet: undefined })}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
               {t('discoveredAssetList.actions.clearAll')}
@@ -658,20 +679,25 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
         </button>
         <button
           type="button"
-          onClick={handleBulkApprove}
-          disabled={selectedCount === 0 || bulkActing}
+          onClick={() => void bulkDecide('approve')}
+          disabled={selectedCount === 0 || selectedCount > BULK_LIMIT || bulkActing !== null}
           className="h-8 rounded-md border border-green-500/40 px-3 text-xs font-medium text-green-700 hover:bg-green-500/10 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {bulkActing ? t('discoveredAssetList.actions.approving') : t('discoveredAssetList.actions.approveSelected', { count: selectedCount })}
+          {bulkActing === 'approve' ? t('discoveredAssetList.actions.approving') : t('discoveredAssetList.actions.approveSelected', { count: selectedCount })}
         </button>
         <button
           type="button"
-          onClick={handleBulkDismiss}
-          disabled={selectedCount === 0 || bulkActing}
+          onClick={() => void bulkDecide('dismiss')}
+          disabled={selectedCount === 0 || selectedCount > BULK_LIMIT || bulkActing !== null}
           className="h-8 rounded-md border px-3 text-xs font-medium text-muted-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {bulkActing ? t('discoveredAssetList.actions.dismissing') : t('discoveredAssetList.actions.dismissSelected', { count: selectedCount })}
+          {bulkActing === 'dismiss' ? t('discoveredAssetList.actions.dismissing') : t('discoveredAssetList.actions.dismissSelected', { count: selectedCount })}
         </button>
+        {selectedCount > BULK_LIMIT && (
+          <p role="status" className="text-xs text-warning">
+            {t('discoveredAssetList.tooManySelected', { limit: BULK_LIMIT, count: selectedCount })}
+          </p>
+        )}
       </div>
 
       <ResponsiveTable

@@ -8,7 +8,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: unknown[] } }) => unknown) =>
-    selector({ user: { name: 'Test Agent', permissions: [] } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
+    selector({ user: { name: 'Test Agent', permissions: ['tickets', 'organizations'].map((resource) => ({ resource, action: 'write' })) } }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 vi.mock('./TicketPartsCard', () => ({ default: () => null }));
 vi.mock('./TicketChecklistCard', () => ({ default: () => null }));

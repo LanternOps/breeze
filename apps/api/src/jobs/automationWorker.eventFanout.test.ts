@@ -100,6 +100,8 @@ import * as dbModule from '../db';
 import { db } from '../db';
 import { executeAutomationRun, executeConfigPolicyAutomationRun } from '../services/automationRuntime';
 import { createAutomationWorker, queueEventTriggers } from './automationWorker';
+import { claimAutomationDevices, countTriggerOutcome, takeAutomationEventRunSlot } from '../services/automationQuietPeriod';
+import { recordConfigPolicyAutomationRun } from '../services/automationRuntime';
 import { resolveAutomationsForDeviceWithPolicy } from '../services/featureConfigResolver';
 import type { BreezeEvent } from '../services/eventBus';
 
@@ -242,6 +244,71 @@ describe('queueEventTriggers — ticket events reach automations ONLY when expli
       }),
       expect.anything(),
     );
+  });
+});
+
+describe('queueEventTriggers — the event run limit of a policy automation counts per organization (#14905)', () => {
+  const release = vi.fn(async () => {});
+
+  beforeEach(() => {
+    release.mockClear();
+    vi.mocked(takeAutomationEventRunSlot).mockReset().mockResolvedValue(true);
+    vi.mocked(countTriggerOutcome).mockClear();
+    vi.mocked(recordConfigPolicyAutomationRun).mockClear();
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValueOnce({
+      configPolicyId: 'policy-pw',
+      deviceOrgId: 'org-of-the-device',
+      automations: [{
+        id: 'cpa-1', itemKey: 'item-1', enabled: true, retiredAt: null, quietPeriodMinutes: 60,
+        triggerType: 'event', eventType: 'device.offline', cronExpression: null, timezone: null,
+      }],
+    } as never);
+    mockOrgLookupOnce([{ partnerId: 'partner-1' }]);
+    mockCandidatesOnce([]);
+  });
+
+  /** The device is newly claimed, or this delivery already held it. */
+  function claimOnce(held: string[]) {
+    vi.mocked(claimAutomationDevices).mockResolvedValueOnce({ allowed: ['dev-1'], held, covered: [], release });
+  }
+  // The event names the organization the device was in when it was published.
+  const event = () => ({ ...offlineEvent('org-of-the-event'), payload: { deviceId: 'dev-1' } });
+
+  it('takes the slot of the organization the device is in now, not of the one the event names', async () => {
+    claimOnce([]);
+    await queueEventTriggers(event());
+
+    expect(vi.mocked(takeAutomationEventRunSlot).mock.calls).toEqual([['policy-pw', 'item-1', 'org-of-the-device']]);
+    expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('a refused slot gives the claim back, counts the event as dropped and records no run', async () => {
+    claimOnce([]);
+    vi.mocked(takeAutomationEventRunSlot).mockResolvedValueOnce(false);
+    await queueEventTriggers(event());
+
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(countTriggerOutcome).mock.calls).toEqual([[expect.any(String), 'dropped']]);
+    expect(recordConfigPolicyAutomationRun).not.toHaveBeenCalled();
+  });
+
+  it('an event covered by the quiet period takes no slot', async () => {
+    vi.mocked(claimAutomationDevices).mockResolvedValueOnce({
+      allowed: [], held: [], covered: [{ deviceId: 'dev-1', runId: 'run-0' }], release,
+    });
+    await queueEventTriggers(event());
+
+    expect(takeAutomationEventRunSlot).not.toHaveBeenCalled();
+    expect(vi.mocked(countTriggerOutcome).mock.calls).toEqual([[expect.any(String), 'covered']]);
+  });
+
+  it('a delivery that already holds the device takes no second slot', async () => {
+    claimOnce(['dev-1']);
+    await queueEventTriggers(event());
+
+    expect(takeAutomationEventRunSlot).not.toHaveBeenCalled();
+    expect(recordConfigPolicyAutomationRun).toHaveBeenCalledTimes(1);
   });
 });
 

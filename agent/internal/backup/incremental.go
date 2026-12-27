@@ -580,6 +580,12 @@ func decideMatchedFile(f backupFile, entry SnapshotFile) (referenceDecision, Sna
 	return decideReference, referenceEntry(f, entry), true
 }
 
+// comparisonFailed reports whether decideMatchedFile had to read f to compare it
+// with entry and could not.
+func comparisonFailed(f backupFile, entry SnapshotFile, reference, hashed bool) bool {
+	return f.kind == "" && !reference && !hashed && entry.Size == f.size
+}
+
 // referenceEntry builds the manifest entry for a file decideFile decided to
 // reference: see decideFile's doc comment for exactly which fields come
 // from the old entry vs. the current stat.

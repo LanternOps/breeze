@@ -8,6 +8,9 @@ import { IdentityCard } from './IdentityCard';
 import type { NetworkAssetExtras } from './types';
 import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
 
+let mayRead = true;
+vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => mayRead && resource === 'devices' && action === 'read' }) }));
+
 const baseAsset: DiscoveredAsset = {
   id: 'a1',
   ip: '10.0.0.9',
@@ -154,5 +157,24 @@ describe('IdentityCard — object os fingerprint (#9645)', () => {
     renderIdentity({ osFingerprint: { os: 'Windows' } as unknown as string });
 
     expect(screen.getByText('Windows')).toBeInTheDocument();
+  });
+
+  it('links the discovery profile to its row, in the site of the asset (F7)', async () => {
+    renderIdentity({ profileId: 'profile-7' });
+    await userEvent.click(screen.getByTestId('network-detail-scan-details-toggle'));
+    expect(screen.getByRole('link', { name: 'HQ LAN' }))
+      .toHaveAttribute('href', '/discovery#profiles/site/site-1&profiles.profile=profile-7');
+  });
+
+  it('names the discovery profile without a link to a person who may not open it (F7)', async () => {
+    mayRead = false;
+    try {
+      renderIdentity({ profileId: 'profile-7' });
+      await userEvent.click(screen.getByTestId('network-detail-scan-details-toggle'));
+      expect(screen.getByTestId('network-detail-scan-details')).toHaveTextContent('HQ LAN');
+      expect(screen.queryByRole('link', { name: 'HQ LAN' })).toBeNull();
+    } finally {
+      mayRead = true;
+    }
   });
 });

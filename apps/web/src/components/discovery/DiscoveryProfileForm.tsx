@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, useCallback } from 
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
+import TimezoneSelect from '../shared/TimezoneSelect';
 import StoredSecretField, { type StoredSecret } from './StoredSecretField';
 
 export type DiscoverySchedule = {
@@ -120,7 +121,6 @@ const methodOptions = [
 
 const dayOptions = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const hourlyIntervalOptions = [1, 2, 3, 4, 6, 8, 12, 24];
-const timezoneOptions = ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 
 /** The choices with the stored one among them, so a select never shows another value than the one it holds. */
 const withStored = (options: string[], value: string) => (options.includes(value) ? options : [...options, value]);
@@ -227,10 +227,12 @@ export default function DiscoveryProfileForm({
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
   const [nameError, setNameError] = useState(false);
+  const [timeError, setTimeError] = useState(false);
   // From v1 or v2c to v3, the stored communities go unless the person keeps them.
   const [keepsCommunities, setKeepsCommunities] = useState(false);
   const [secretErrors, setSecretErrors] = useState<Partial<Record<SecretField, string>>>({});
   const nameInput = useRef<HTMLInputElement>(null);
+  const timeInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
   // loader has been asked, null when it failed (checkbox still shown, no count).
   const [moveAssets, setMoveAssets] = useState(false);
@@ -294,6 +296,7 @@ export default function DiscoveryProfileForm({
 
   useEffect(() => {
     setSubnetErrors([]);
+    setTimeError(false);
     setSecretErrors({});
     setKeepsCommunities(false);
     setMoveAssets(false);
@@ -349,6 +352,13 @@ export default function DiscoveryProfileForm({
     const errors = validateSubnets(subnets.filter(subnet => !knownSubnets.includes(subnet)), stored?.deepScan ?? false, t);
     if (errors.length > 0) {
       setSubnetErrors(errors);
+      return;
+    }
+
+    // The field is empty also while its time is typed only in part.
+    if (['daily', 'weekly', 'monthly'].includes(formValues.schedule.cadence) && !formValues.schedule.time) {
+      setTimeError(true);
+      timeInput.current?.focus();
       return;
     }
 
@@ -453,6 +463,7 @@ export default function DiscoveryProfileForm({
               value={formValues.schedule.cadence}
               onChange={event => {
                 const cadence = event.target.value as DiscoverySchedule['cadence'];
+                setTimeError(false);
                 setFormValues(prev => ({
                   ...prev,
                   schedule: {
@@ -625,34 +636,35 @@ export default function DiscoveryProfileForm({
                 <label className="text-sm font-medium" htmlFor={`${uid}-time`}>{t('discoveryProfileForm.fields.time')}</label>
                 <input
                   id={`${uid}-time`}
+                  ref={timeInput}
                   type="time"
                   value={formValues.schedule.time}
-                  onChange={event =>
+                  onChange={event => {
+                    setTimeError(false);
                     setFormValues(prev => ({
                       ...prev,
                       schedule: { ...prev.schedule, time: event.target.value }
-                    }))
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    }));
+                  }}
+                  aria-invalid={timeError}
+                  aria-describedby={timeError ? `${uid}-time-error` : undefined}
+                  className={`mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${timeError ? 'border-destructive' : ''}`}
                 />
+                {timeError && (
+                  <p id={`${uid}-time-error`} className="mt-1 text-xs text-destructive">{t('discoveryProfileForm.validation.timeRequired')}</p>
+                )}
               </div>
               <div>
                 <label className="text-sm font-medium" htmlFor={`${uid}-timezone`}>{t('discoveryProfileForm.fields.timezone')}</label>
-                <select
-                  id={`${uid}-timezone`}
-                  value={formValues.schedule.timezone}
-                  onChange={event =>
-                    setFormValues(prev => ({
-                      ...prev,
-                      schedule: { ...prev.schedule, timezone: event.target.value }
-                    }))
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  {withStored(timezoneOptions, initialValues?.schedule.timezone ?? 'UTC').map(zone => (
-                    <option key={zone} value={zone}>{zone}</option>
-                  ))}
-                </select>
+                <div className="mt-2">
+                  <TimezoneSelect
+                    id={`${uid}-timezone`}
+                    testId="discovery-profile-timezone"
+                    label={t('discoveryProfileForm.fields.timezone')}
+                    value={formValues.schedule.timezone}
+                    onChange={timezone => setFormValues(prev => ({ ...prev, schedule: { ...prev.schedule, timezone } }))}
+                  />
+                </div>
               </div>
             </>
           )}

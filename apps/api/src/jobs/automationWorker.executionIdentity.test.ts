@@ -248,7 +248,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
-    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', automations: [] });
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', deviceOrgId: 'org-1', automations: [] });
     expect(await processTriggerConfigPolicySchedule({ ...jobData, configPolicyId: 'parent', policyId: 'parent' }))
       .toEqual({ skipped: 'no_winning_devices' });
     expect(queueAdd).not.toHaveBeenCalled();
@@ -346,8 +346,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     // assignment of a different policy carrying the same inherited automation.
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockImplementation(async (deviceId: string) =>
       deviceId === 'dev-1'
-        ? { configPolicyId: 'child-a', automations: [{ id: 'cp-auto-1' } as any] }
-        : { configPolicyId: 'other-policy', automations: [{ id: 'cp-auto-1' } as any] },
+        ? { configPolicyId: 'child-a', deviceOrgId: 'org-1', automations: [{ id: 'cp-auto-1' } as any] }
+        : { configPolicyId: 'other-policy', deviceOrgId: 'org-1', automations: [{ id: 'cp-auto-1' } as any] },
     );
 
     const result = await processTriggerConfigPolicySchedule(jobData);

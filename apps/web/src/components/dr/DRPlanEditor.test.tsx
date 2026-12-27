@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
 import DRPlanEditor from './DRPlanEditor';
@@ -785,4 +786,21 @@ describe('DRPlanEditor layout and name validation (#12860)', () => {
     fireEvent.change(nameInput, { target: { value: 'Plan A' } });
     expect(nameInput).not.toHaveAttribute('aria-invalid');
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation((_url, init) =>
+    (init as RequestInit | undefined)?.method ? new Promise<Response>(() => {}) : Promise.resolve(makeJsonResponse(deviceOptionsPayload)));
+  const onClose = vi.fn();
+  render(<DRPlanEditor open planId={null} onClose={onClose} onSaved={vi.fn()} />);
+  await user.type(screen.getByLabelText('Plan name'), 'Plan A');
+  await user.type(screen.getByPlaceholderText('Core services'), 'Tier 1');
+  await user.click(await screen.findByText('zzz-dr-device'));
+  await user.selectOptions(screen.getByLabelText(/step type/i), normalizeDrStepType(DR_STEP_TYPES[0])!);
+  await user.click(screen.getByText('Save plan'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });
