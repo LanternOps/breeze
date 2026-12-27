@@ -788,6 +788,7 @@
     "loadingDevices": "Chargement des dispositifs...",
     "deviceComparison": "Comparaison des dispositifs",
     "exportPdf": "Exporter au format PDF",
+    "pdfWindowBlocked": "Le navigateur a bloqué la fenêtre contenant le PDF. Autorisez les fenêtres contextuelles pour ce site, puis exportez à nouveau.",
     "exportCsv": "Exporter au format CSV",
     "linkCopied": "Lien copié",
     "shareLink": "Partager le lien",
@@ -836,16 +837,6 @@
     "deviceCount_other": "{{count}} dispositifs",
     "values": {
       "device": "Dispositif"
-    },
-    "status": {
-      "online": "En ligne",
-      "offline": "Hors ligne",
-      "maintenance": "Maintenance",
-      "decommissioned": "Retiré",
-      "quarantined": "En quarantaine",
-      "updating": "Mise à jour",
-      "pending": "En attente",
-      "unknown": "Inconnu"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Chargement des appareils…",
     "loadFailed": "Impossible de charger les appareils non attribués.",
     "empty": "Aucun appareil n'attend d'attribution.",
+    "emptyNext": "Un appareil apparaît ici lorsqu'il s'inscrit avec une clé de déploiement. Créez une clé, placez-la dans une image de machine, puis attribuez les appareils qui arrivent.",
+    "emptyNextTechnician": "Un appareil apparaît ici lorsqu'il s'inscrit avec l'une des clés de déploiement de votre partenaire. Un administrateur partenaire complet gère les clés.",
+    "openDeployKeys": "Ouvrir les clés de déploiement",
     "selectAll": "Sélectionner tous les appareils",
     "selectRow": "Sélectionner {{hostname}}",
     "never": "Jamais",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} clés actives sur {{maxActive}} · {{parked}} appareils en attente sur {{cap}}",
     "loading": "Chargement des clés de déploiement…",
     "loadFailed": "Impossible de charger les clés de déploiement.",
+    "onlyNamed": "Seules les clés nommées « {{name}} » sont affichées.",
+    "showAll": "Afficher toutes les clés",
     "rotatedSuccessor": "Successeur de rotation",
     "neverUsed": "Jamais utilisée",
     "anySource": "Tout réseau",

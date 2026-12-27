@@ -788,6 +788,7 @@
     "loadingDevices": "Geräte werden geladen...",
     "deviceComparison": "Gerätevergleich",
     "exportPdf": "PDF exportieren",
+    "pdfWindowBlocked": "Der Browser hat das Fenster mit dem PDF blockiert. Erlauben Sie Pop-ups für diese Website und exportieren Sie erneut.",
     "exportCsv": "CSV exportieren",
     "linkCopied": "Link kopiert",
     "shareLink": "Link teilen",
@@ -836,16 +837,6 @@
     "deviceCount_other": "{{count}} Geräte",
     "values": {
       "device": "Gerät"
-    },
-    "status": {
-      "online": "Online",
-      "offline": "Offline",
-      "maintenance": "Wartung",
-      "decommissioned": "Entfernt",
-      "quarantined": "Unter Quarantäne gestellt",
-      "updating": "Aktualisierung",
-      "pending": "Ausstehend",
-      "unknown": "Unbekannt"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Geräte werden geladen…",
     "loadFailed": "Nicht zugewiesene Geräte konnten nicht geladen werden.",
     "empty": "Keine Geräte warten auf eine Zuweisung.",
+    "emptyNext": "Ein Gerät erscheint hier, wenn es sich mit einem Bereitstellungsschlüssel registriert. Erstellen Sie einen Schlüssel, fügen Sie ihn in ein Systemabbild ein und weisen Sie dann die eintreffenden Geräte zu.",
+    "emptyNextTechnician": "Ein Gerät erscheint hier, wenn es sich mit einem Bereitstellungsschlüssel Ihres Partners registriert. Die Schlüssel verwaltet ein vollständiger Partneradministrator.",
+    "openDeployKeys": "Bereitstellungsschlüssel öffnen",
     "selectAll": "Alle Geräte auswählen",
     "selectRow": "{{hostname}} auswählen",
     "never": "Nie",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} von {{maxActive}} aktiven Schlüsseln · {{parked}} von {{cap}} Geräten wartend",
     "loading": "Bereitstellungsschlüssel werden geladen…",
     "loadFailed": "Bereitstellungsschlüssel konnten nicht geladen werden.",
+    "onlyNamed": "Es werden nur die Schlüssel mit dem Namen „{{name}}“ angezeigt.",
+    "showAll": "Alle Schlüssel anzeigen",
     "rotatedSuccessor": "Rotationsnachfolger",
     "neverUsed": "Nie verwendet",
     "anySource": "Beliebiges Netzwerk",

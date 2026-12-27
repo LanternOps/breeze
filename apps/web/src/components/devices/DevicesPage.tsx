@@ -1270,7 +1270,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         return;
       }
       const ids = selectedDevices.slice(0, 4).map(d => d.id);
-      void navigateTo(`/devices/compare?ids=${ids.join(',')}`);
+      void navigateTo(`/devices/compare#ids=${ids.join(',')}`);
       return;
     }
 

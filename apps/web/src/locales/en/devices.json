@@ -788,6 +788,7 @@
     "loadingDevices": "Loading devices...",
     "deviceComparison": "Device Comparison",
     "exportPdf": "Export PDF",
+    "pdfWindowBlocked": "The browser blocked the window with the PDF. Allow pop-ups for this site and export again.",
     "exportCsv": "Export CSV",
     "linkCopied": "Link copied",
     "shareLink": "Share link",
@@ -836,16 +837,6 @@
     "deviceCount_other": "{{count}} devices",
     "values": {
       "device": "Device"
-    },
-    "status": {
-      "online": "Online",
-      "offline": "Offline",
-      "maintenance": "Maintenance",
-      "decommissioned": "Removed",
-      "quarantined": "Quarantined",
-      "updating": "Updating",
-      "pending": "Pending",
-      "unknown": "Unknown"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Loading devices…",
     "loadFailed": "Could not load unassigned devices.",
     "empty": "No devices are waiting for assignment.",
+    "emptyNext": "A device appears here when it enrolls with a deploy key. Create a key, put it in a machine image, then assign the devices that arrive.",
+    "emptyNextTechnician": "A device appears here when it enrolls with one of your partner's deploy keys. A full partner administrator manages the keys.",
+    "openDeployKeys": "Open deploy keys",
     "selectAll": "Select all devices",
     "selectRow": "Select {{hostname}}",
     "never": "Never",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} of {{maxActive}} active keys · {{parked}} of {{cap}} devices waiting",
     "loading": "Loading deploy keys…",
     "loadFailed": "Could not load deploy keys.",
+    "onlyNamed": "Shows only the keys named “{{name}}”.",
+    "showAll": "Show all keys",
     "rotatedSuccessor": "Rotation successor",
     "neverUsed": "Never used",
     "anySource": "Any network",

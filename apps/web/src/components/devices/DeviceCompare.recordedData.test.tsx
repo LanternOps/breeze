@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceCompare from './DeviceCompare';
 import { fetchWithAuth } from '../../stores/auth';
+import ToastContainer from '../shared/Toast';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 const scope = vi.hoisted(() => ({ current: 'all' as 'all' | 'org' }));
@@ -11,7 +12,11 @@ const chart = vi.hoisted(() => ({
   lines: [] as { name: string; dataKey: string | ((row: Record<string, number>) => unknown) }[],
 }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+}));
 vi.mock('../../hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: scope.current, orgId: null, org: null, error: null }),
 }));
@@ -386,12 +391,49 @@ it('leaves the request time limit of fetchWithAuth in force', async () => {
   expect(reads.every(([, init]) => !init?.signal)).toBe(true);
 });
 
+describe('the address and what can be done from the page (#14905)', () => {
+  it('keeps the devices, the measure and the time range in the hash, and reads them again', async () => {
+    const { unmount } = open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'RAM' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '24h' } });
+    expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram&range=24h');
+    unmount();
+    render(<DeviceCompare timezone="UTC" />);
+    await settled();
+    expect(screen.getByRole('combobox', { name: 'Time range' })).toHaveValue('24h');
+    expect(screen.getByRole('button', { name: 'RAM' })).toHaveClass('bg-primary');
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram&range=24h');
+  });
+
+  it('shows the link to copy by hand when the browser refuses to copy it', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('no')) } });
+    open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }));
+    expect(await screen.findByTestId('compare-share-link')).toHaveValue(window.location.href);
+  });
+
+  it('says why no PDF opens when the browser blocks the window', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    render(<ToastContainer />);
+    open('a,b');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+    expect(await screen.findByText(/browser blocked the window/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('choosing devices', () => {
   it('clears on Clear all, and stays clear', async () => {
     open('a,b');
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
-    await waitFor(() => expect(window.location.search).toBe(''));
+    await waitFor(() => expect(window.location.search + window.location.hash).toBe(''));
     expect(screen.getByText('Select at least two devices to start comparing.')).toBeInTheDocument();
     expect(screen.queryByText('Specs at a glance')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();

@@ -672,10 +672,10 @@ describe('preview port: deploy software and compare navigate with the selection'
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/software#deploy=${[DEV_1, DEV_2, DEV_3].join(',')}`));
   });
 
-  it("handles 'compare': navigates to /devices/compare?ids= without any agent call", async () => {
+  it("handles 'compare': navigates to /devices/compare#ids= without any agent call", async () => {
     await mount(fleet(), { compare: true });
     await bulk('compare', fleet());
-    expect(navigateTo).toHaveBeenCalledWith(`/devices/compare?ids=${DEV_1},${DEV_2},${DEV_3}`);
+    expect(navigateTo).toHaveBeenCalledWith(`/devices/compare#ids=${DEV_1},${DEV_2},${DEV_3}`);
     expect(sendBulkCommand).not.toHaveBeenCalled();
   });
 
@@ -684,7 +684,7 @@ describe('preview port: deploy software and compare navigate with the selection'
     await mount(rows, { compare: true });
     await bulk('compare', rows);
     const url = vi.mocked(navigateTo).mock.calls.at(-1)?.[0] as string;
-    expect(url).toBe(`/devices/compare?ids=${DEV_1},${DEV_2},${DEV_3}`);
+    expect(url).toBe(`/devices/compare#ids=${DEV_1},${DEV_2},${DEV_3}`);
     expect(url).not.toContain(NET_1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
   });

@@ -788,6 +788,7 @@
     "loadingDevices": "Caricamento dispositivi...",
     "deviceComparison": "Confronto dei dispositivi",
     "exportPdf": "Esporta PDF",
+    "pdfWindowBlocked": "Il browser ha bloccato la finestra con il PDF. Consenti i popup per questo sito ed esporta di nuovo.",
     "exportCsv": "Esporta CSV",
     "linkCopied": "Link copiato",
     "shareLink": "Condividi link",
@@ -836,16 +837,6 @@
     "deviceCount_other": "{{count}} dispositivi",
     "values": {
       "device": "Dispositivo"
-    },
-    "status": {
-      "online": "Online",
-      "offline": "Offline",
-      "maintenance": "Manutenzione",
-      "decommissioned": "Rimosso",
-      "quarantined": "In quarantena",
-      "updating": "Aggiornamento in corso",
-      "pending": "In attesa",
-      "unknown": "Sconosciuto"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Caricamento dei dispositivi…",
     "loadFailed": "Impossibile caricare i dispositivi non assegnati.",
     "empty": "Nessun dispositivo in attesa di assegnazione.",
+    "emptyNext": "Un dispositivo compare qui quando si registra con una chiave di distribuzione. Crea una chiave, inseriscila in un'immagine di sistema e poi assegna i dispositivi che arrivano.",
+    "emptyNextTechnician": "Un dispositivo compare qui quando si registra con una delle chiavi di distribuzione del tuo partner. Le chiavi sono gestite da un amministratore partner completo.",
+    "openDeployKeys": "Apri chiavi di distribuzione",
     "selectAll": "Seleziona tutti i dispositivi",
     "selectRow": "Seleziona {{hostname}}",
     "never": "Mai",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} chiavi attive su {{maxActive}} · {{parked}} dispositivi in attesa su {{cap}}",
     "loading": "Caricamento delle chiavi di distribuzione…",
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
+    "onlyNamed": "Sono mostrate solo le chiavi con il nome “{{name}}”.",
+    "showAll": "Mostra tutte le chiavi",
     "rotatedSuccessor": "Successore di rotazione",
     "neverUsed": "Mai usata",
     "anySource": "Qualsiasi rete",

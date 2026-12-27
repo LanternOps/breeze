@@ -788,6 +788,7 @@
     "loadingDevices": "Carregando dispositivos...",
     "deviceComparison": "Comparação de dispositivos",
     "exportPdf": "Exportar PDF",
+    "pdfWindowBlocked": "O navegador bloqueou a janela com o PDF. Permita pop-ups para este site e exporte novamente.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Link copiado",
     "shareLink": "Compartilhar link",
@@ -836,16 +837,6 @@
     "deviceCount_other": "{{count}} dispositivos",
     "values": {
       "device": "Dispositivo"
-    },
-    "status": {
-      "online": "Online",
-      "offline": "Offline",
-      "maintenance": "Em manutenção",
-      "decommissioned": "Removido",
-      "quarantined": "Em quarentena",
-      "updating": "Atualizando",
-      "pending": "Pendente",
-      "unknown": "Desconhecido"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Carregando dispositivos…",
     "loadFailed": "Não foi possível carregar os dispositivos não atribuídos.",
     "empty": "Nenhum dispositivo aguardando atribuição.",
+    "emptyNext": "Um dispositivo aparece aqui quando se registra com uma chave de implantação. Crie uma chave, coloque-a em uma imagem de máquina e depois atribua os dispositivos que chegarem.",
+    "emptyNextTechnician": "Um dispositivo aparece aqui quando se registra com uma das chaves de implantação do seu parceiro. Um administrador completo do parceiro gerencia as chaves.",
+    "openDeployKeys": "Abrir chaves de implantação",
     "selectAll": "Selecionar todos os dispositivos",
     "selectRow": "Selecionar {{hostname}}",
     "never": "Nunca",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} de {{maxActive}} chaves ativas · {{parked}} de {{cap}} dispositivos em espera",
     "loading": "Carregando chaves de implantação…",
     "loadFailed": "Não foi possível carregar as chaves de implantação.",
+    "onlyNamed": "Mostrando apenas as chaves com o nome “{{name}}”.",
+    "showAll": "Mostrar todas as chaves",
     "rotatedSuccessor": "Sucessora de rotação",
     "neverUsed": "Nunca usada",
     "anySource": "Qualquer rede",

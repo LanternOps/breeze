@@ -788,6 +788,7 @@
     "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
     "exportPdf": "Exportar PDF",
+    "pdfWindowBlocked": "El navegador bloqueó la ventana con el PDF. Permita las ventanas emergentes de este sitio y exporte de nuevo.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
     "shareLink": "Compartir enlace",
@@ -836,16 +837,6 @@
     "deviceCount_other": "dispositivos {{count}}",
     "values": {
       "device": "Dispositivo"
-    },
-    "status": {
-      "online": "En línea",
-      "offline": "Desconectado",
-      "maintenance": "Mantenimiento",
-      "decommissioned": "Quitado",
-      "quarantined": "En cuarentena",
-      "updating": "Actualizando",
-      "pending": "Pendiente",
-      "unknown": "Desconocido"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -4495,6 +4486,9 @@
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
     "empty": "No hay dispositivos esperando asignación.",
+    "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
+    "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
+    "openDeployKeys": "Abrir claves de implementación",
     "selectAll": "Seleccionar todos los dispositivos",
     "selectRow": "Seleccionar {{hostname}}",
     "never": "Nunca",
@@ -4526,6 +4520,8 @@
     "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
     "loading": "Cargando claves de implementación…",
     "loadFailed": "No se pudieron cargar las claves de implementación.",
+    "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
+    "showAll": "Mostrar todas las claves",
     "rotatedSuccessor": "Sucesora de rotación",
     "neverUsed": "Nunca usada",
     "anySource": "Cualquier red",
