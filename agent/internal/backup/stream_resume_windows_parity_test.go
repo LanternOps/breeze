@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,15 +17,33 @@ import (
 
 type joinWindowProvider struct {
 	*replayDownloads
+	mu              sync.Mutex // workers read back at the same time
+	granted         map[string]bool
 	beforeFirstRead func()
 	objects         map[string]providers.UploadDigest
 	heads           []string
 	reads           []string
 }
 
+func (p *joinWindowProvider) PrepareDownloads(keys []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.granted == nil {
+		p.granted = map[string]bool{}
+	}
+	// Large files that still wait are planned again with the next window.
+	keys = slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return p.granted[key] })
+	for _, key := range keys {
+		p.granted[key] = true
+	}
+	p.replayDownloads.PrepareDownloads(keys)
+}
+
 func (p *joinWindowProvider) StoredObjectDigest(_ context.Context, key string) (providers.UploadDigest, error) {
-	if len(p.batches) == 0 || !slices.Contains(p.batches[len(p.batches)-1], key) {
-		p.t.Errorf("read outside current download grant: %s", key)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.granted[key] {
+		p.t.Errorf("read without a download grant: %s", key)
 	}
 	if len(p.reads) == 0 {
 		p.beforeFirstRead()
@@ -210,6 +229,8 @@ func traceJoinWindows(t *testing.T, identity string, fixture []byte, files []bac
 		}
 	}
 	out.prepared = slices.Concat(p.batches...)
+	// Only the order of the decisions and writes is fixed, not that of the reads.
+	slices.Sort(p.reads)
 	out.heads, out.reads = p.heads, p.reads
 	if len(p.heads)+len(p.reads) != n {
 		t.Fatalf("heads=%d, reads=%d, want %d matched", len(p.heads), len(p.reads), n)

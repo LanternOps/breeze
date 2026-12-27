@@ -22,7 +22,7 @@ import ReparseSkipNotice from './ReparseSkipNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
-import { derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
+import { checkPassBytes, derivePendingPhase, type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
@@ -114,6 +114,7 @@ type BackupJob = JobPhaseFields & LaterPartFields & {
   // progress (legacy agent) — the UI falls back to an indeterminate bar.
   transferredSize: number | null;
   verifiedSize: number | null;
+  verifiedFiles: number | null;
   totalSizeBytes: number | null;
   fileCount: number | null;
   totalFiles: number | null;
@@ -255,6 +256,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     bytesProcessed: raw.bytesProcessed,
     transferredSize: raw.transferredSize ?? null,
     verifiedSize: raw.verifiedSize ?? null,
+    verifiedFiles: raw.verifiedFiles ?? null,
     totalSizeBytes: raw.totalSize ?? null,
     fileCount: raw.fileCount ?? null,
     totalFiles: raw.totalFiles ?? null,
@@ -503,13 +505,15 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   // What a row shows live: progress, speed, ETA, stall and writer-wait notes.
   const liveOf = (job: BackupJob) => {
     const isRunning = job.status === 'running';
+    // Nothing is processed yet while the run checks earlier uploads.
+    const checkingUploads = checkPassBytes(job) != null;
     // Percent only when totals are known; otherwise indeterminate.
-    const hasTotal = isRunning && job.phaseFiles == null && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
+    const hasTotal = isRunning && !checkingUploads && job.phaseFiles == null && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
     const percent = hasTotal
       ? Math.min(100, ((job.bytesProcessed ?? job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
       : null;
     const speedBps = isRunning ? speeds[job.id] : undefined;
-    const showFiles = isRunning && job.fileCount != null && job.totalFiles != null;
+    const showFiles = isRunning && !checkingUploads && job.fileCount != null && job.totalFiles != null;
     const { stalled: isStalled, minutes: stalledMinutes } = stallState(job, Date.now());
     const etaMs = isRunning && !job.seeding && !isStalled
       ? estimateRemainingMs({ bytesProcessed: job.bytesProcessed, transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)

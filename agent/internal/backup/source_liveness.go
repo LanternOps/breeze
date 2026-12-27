@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -62,9 +63,42 @@ var errSourceSnapshotGone = errors.New("backup source snapshot is no longer avai
 // A nil sourceLivenessFn means "this run has no snapshot to defend" — a non-VSS
 // run reads the live filesystem, which cannot go away out from under it.
 //
-// It is only ever consulted AFTER a per-file upload has already failed, so its
-// cost is bounded by the number of failures, not the number of files.
+// It is only ever consulted AFTER a read of a source has already failed (an
+// upload, a check of a file, the scan), so its cost is bounded by the number of
+// failures, not the number of files.
 type sourceLivenessFn func(sourcePath string) error
+
+// gone is the probe's answer, nil for a run with no snapshot to defend.
+func (live sourceLivenessFn) gone(sourcePath string) error {
+	if live == nil {
+		return nil
+	}
+	return live(sourcePath)
+}
+
+// anyGone asks for each of the selected folders and files.
+func (live sourceLivenessFn) anyGone(roots []string) error {
+	for _, root := range roots {
+		if err := live.gone(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sourceGoneError logs that the run ends because its source snapshot is gone and
+// returns the error the job reports, the same wherever the loss was noticed.
+func sourceGoneError(cause error, snapshotID string, uploaded, failed, total int, resumable bool) error {
+	log.Error("backup source snapshot is gone mid-run, aborting the run",
+		"snapshotId", snapshotID,
+		"filesUploaded", uploaded,
+		"filesFailed", failed,
+		"filesTotal", total,
+		"resumable", resumable,
+		"error", cause.Error(),
+	)
+	return fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", cause, uploaded, total, failed)
+}
 
 // watchedRoot is one shadow-copy root the run is reading from.
 //
@@ -311,20 +345,30 @@ func matchShadowRoot(roots []watchedRoot, sourcePath string) (watchedRoot, bool)
 	return watchedRoot{}, false
 }
 
+// What Windows says of the root of a shadow copy in the seconds after it was
+// lost, and for as long as somebody holds a file of it open. Go counts neither as
+// fs.ErrNotExist. Only roots of shadow copies are asked for, so the numbers never
+// meet another system's meaning of them.
+const (
+	errDevNotExist  = syscall.Errno(55)  // ERROR_DEV_NOT_EXIST
+	errNoSuchDevice = syscall.Errno(433) // ERROR_NO_SUCH_DEVICE
+)
+
 // shadowRootMissing reports whether a root has stopped existing.
 //
 // Three-way, not boolean: (false, nil) alive, (true, nil) confirmed gone, and
-// (false, err) inconclusive. Only a not-exist answer counts as gone. Any OTHER
-// stat error — a momentary I/O hiccup, a permission oddity — is NOT evidence
-// that the snapshot went away, and aborting a whole run on it would recreate
-// the bug this guards against in a new form. The error is returned rather than
-// swallowed so the caller can surface a root it can no longer vouch for.
+// (false, err) inconclusive. Only "does not exist", said of the path or of the
+// device under it, counts as gone. Any OTHER stat error — a momentary I/O
+// hiccup, a permission oddity — is NOT evidence that the snapshot went away,
+// and aborting a whole run on it would recreate the bug this guards against in
+// a new form. The error is returned rather than swallowed so the caller can
+// surface a root it can no longer vouch for.
 func shadowRootMissing(root string) (missing bool, inconclusive error) {
 	_, err := snapshotRootStat(root)
 	if err == nil {
 		return false, nil
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoSuchDevice) || errors.Is(err, errDevNotExist) {
 		return true, nil
 	}
 	return false, err
