@@ -1,6 +1,6 @@
 # Handoff: wave F4c (#14892), the backup jobs list on the shared filter bar
 
-- PR: #15319, https://github.com/LanternOps/breeze/pull/15319, base `main`, head `feature/14884-shared-ui-parts/wave-14892` at `a6316d3a58`.
+- PR: #15319, https://github.com/LanternOps/breeze/pull/15319, base `main`, head `feature/14884-shared-ui-parts/wave-14892` at `9f60277ffb` (round 2; round 1 ended at `a6316d3a58`).
 - Premise: held. The list drew its own search and selects; the tickets page mounts `FilterBar` (through `TicketFilterBar`).
 
 ## Release note
@@ -61,7 +61,7 @@ Refused calls: none.
 
 ## Not verified
 
-- Nothing was seen in a real browser: the bar's look on a narrow screen, the drawer over the bar, and Back with the real router.
+- (Round 1; see Round 2 for what was tried since.) Nothing was seen in a real browser: the bar's look on a narrow screen, the drawer over the bar, and Back with the real router.
 - No Playwright spec was run; none uses the removed controls.
 - Whole web suite, whole API unit suite and integration suites: left to CI. CI results were not awaited.
 - `apps/api` was not type checked here; nothing in it changed.
@@ -74,7 +74,64 @@ Refused calls: none.
 
 ## For the next wave
 
-- A link to one record over an open list needs the list's keys put back in the capture phase of `hashchange`, and a mark on the history entry so that Back is not taken for a new link. See `useLinkedJob` in `BackupJobList.tsx` and `keepListOnJobLink`.
-- `useListSetChange` closes a question when the address changes, not when a poll moves a row out of the list. `useBackupJobActions` does that itself (`isShown`).
+- A link to one record over an open list needs the list's keys put back before the list reads the hash, and a mark on the history entry so that Back is not taken for a new link. Do not use the capture phase for it: Chromium ignores it on `window`. Mount a `useHashState` reader before the list instead; see `KeepListOnJobLink` in `BackupJobList.tsx`.
+- Three other places still add a capture listener for `hashchange`: `DeviceListView.tsx`, `VendorUpdatesView.tsx` and `PatchComplianceDeviceList.tsx`. They were not checked or changed here.
+- `useListSetChange` closes a question when the address changes, not when a poll moves a row out of the list. Here the question is drawn in the list's toolbar and reads the list's own state (`StopQuestion`).
 - A static list needs its own `supports` for fields and operators; `backupJobFilterSupports` is a small example.
 - A new `*FilterFields(t)` factory must be listed in `pageFilterFieldLabels.test.tsx`.
+
+# Round 2
+
+Every point held in the code. L = `BackupJobList.filter.test.tsx`, F = `backupJobFilter.test.ts`. `origin/main` had not moved, so there was no merge.
+
+| Point | What changed | Test | Red first |
+|---|---|---|---|
+| 1. Endless detail requests | Only the newest request ends the wait. A failure is also ignored when an earlier request already brought the details | L "ask twice, not without end …" (button, links), "keep what the first request brought …" | yes |
+| 2. Job link loses the filter in Chrome and Edge | `KeepListOnJobLink`, mounted before the list, puts the filter back inside the one listener that all `useHashState` readers share: no second render, no new event. The list draws the Stop question and hands it its own state | L "a job link keeps the list whatever the order of the hash listeners" (as added, last first) | yes, both orders |
+| 3. `in` without a list | `matchesBackupJob` never throws; the link holds the list | L "… in … holds the list" (no value, 7, true, {}, text; both fields), F "a condition with a value that is none" | yes, for no value, null, 7 and true. `{}` and a text were red in F only |
+| 4. Server's reason | the body goes to `loadErrorFromStatus` | L "400 / 500 says the reason of the server" | yes |
+| 5. Time-out text | shown as a plain failed read with Retry | L "a time limit of the database …" | yes |
+| 6. No jobs at all | says that there are no jobs, also with a filter or search | L "says that there are no jobs also when a link brings …" | yes |
+| 7. Failed read while held; both failures | the error is shown above the held state; list and details each have their line | L "403 / 500 is shown while …", "shows both when …" (either first) | yes |
+| 8. "Any of" after a switch | one group that is left is the filter itself | F "drops an "any of" …, and keeps one of statuses in its simple form" | yes |
+
+Same pattern elsewhere on the page (point 1): the other effect that sends a request, the second read for a linked job that is missing, remembers which job it asked for, so it asks once per job. The poll follows the rows. Nothing to change.
+
+## Corrected and added tests
+
+These passed on the old code, so each was checked by taking the behaviour out: it then failed.
+
+- The question goes away when the list changes: the new filter still shows the job.
+- A ticked job that left the list: goes from queued to running under "queued".
+- The configuration editor starts empty.
+- An older list read that fails after a newer one succeeded shows nothing.
+- Details that fail after the panel was closed show nothing.
+- The assertion on a test id that no code has is gone.
+
+## Results
+
+| Check | Result |
+|---|---|
+| web `src/components/backup`, on the final code | 56 files, 1606 passed |
+| web `src/components/shared` | 98 files, 1455 passed |
+| web `src/lib/__tests__ src/locales src/lib/i18n` + `pageFilterFieldLabels` | 107 files, 1944 passed, 1 todo |
+| api `vitest run contract` | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, complete, on the final code | 58 passed, 0 failed, 0 skipped |
+
+The first `pre-pr` of this round failed on the web typecheck (a type imported from the wrong file), and that commit (`7229e8e15d`) had been pushed. `9f60277ffb` fixes it. The shared, lib and contract suites ran before that commit, which changes types only.
+
+In Chromium (the list component alone, made-up answers, no styles), old and new code side by side:
+
+- Job link over a filtered list: the old code showed all three jobs without a chip; the new one keeps the one job and its chip.
+- `in` without a list: the old code threw and the page went blank; the new one holds the list.
+- Stop on the visible job opens the question, another filter closes it, and Back brings the earlier filter back (new code).
+
+## Not verified in round 2
+
+- The whole page in a browser with the API, Astro's router and styles; Firefox and Safari; the narrow layout, and how the error looks above the held state.
+- No Playwright spec was run. The whole web, API unit and integration suites are left to CI, which was still running at the time of writing.
+
+## Choices made
+
+- A 403 keeps the translated sentence about access; the server's own text is not shown for it. Tickets and Alerts do the same through `LoadErrorState`.
+- An error about details now stays until the next good read of the list or the next press on a job. Before, the start of every poll cleared it.
