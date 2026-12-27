@@ -64,6 +64,7 @@ export const ticketEmailIntake = pgTable('ticket_email_intake', {
   receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
   storedAt: timestamp('stored_at', { withTimezone: true }).defaultNow().notNull(),
   attempts: integer('attempts').notNull().default(0),
+  fileFetchFailures: integer('file_fetch_failures').notNull().default(0),
   nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),
   claimToken: uuid('claim_token'),
   claimedUntil: timestamp('claimed_until', { withTimezone: true }),

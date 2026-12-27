@@ -46,9 +46,9 @@ import { attachWorkerObservability } from './workerObservability';
 
 let worker: Worker<InboundEmailQueueJob> | null = null;
 
-/** The attempt from which a Microsoft 365 file that cannot be fetched becomes a
- *  note on the ticket instead of holding the whole message back. */
-const ATTACHMENT_FETCH_ATTEMPTS = 3;
+/** The failed fetch after which a Microsoft 365 message goes on without its files, and
+ *  a note on the ticket says so, instead of being held back. */
+const FILE_FETCH_TRIES = 3;
 
 export async function handleInboundEmail(job: Job<InboundEmailQueueJob>): Promise<void> {
   if (isStoredInboundEmailJob(job.data)) return handleStoredEmail(job.data.intakeId);
@@ -97,10 +97,13 @@ async function handleStoredEmail(intakeId: string): Promise<void> {
   const outcome = await claimIntake(intakeId);
   if (outcome.kind !== 'claimed') return;
   const { claim } = outcome;
+  let fileFetchFailed = false;
   try {
-    await ingest(claim.email, claim.generation, claim.attempt >= ATTACHMENT_FETCH_ATTEMPTS, () => finishStoredEmail(claim));
+    await ingest(claim.email, claim.generation, claim.fileFetchFailures + 1 >= FILE_FETCH_TRIES, () => finishStoredEmail(claim), () => {
+      fileFetchFailed = true;
+    });
   } catch (err) {
-    await releaseIntake(claim, err);
+    await releaseIntake(claim, err, { fileFetchFailed });
     throw withoutMail(err);
   }
   await wakeNextInThread(claim);
@@ -112,6 +115,7 @@ async function ingest(
   mailboxGeneration: MailboxGenerationContext | undefined,
   finalAttachmentAttempt: boolean,
   run: () => Promise<void>,
+  onFileFetchFailed?: () => void,
 ): Promise<void> {
   if (email.provider === 'gmail') {
     await run();
@@ -131,10 +135,15 @@ async function ingest(
   // generation-bound job can name the tenant to fetch from.
   if (email.provider !== 'm365' || !mailboxGeneration?.tenantId || !email.hasAttachments) return run();
 
-  await prepareM365Attachments(email, {
-    tenantId: mailboxGeneration.tenantId,
-    finalAttempt: finalAttachmentAttempt,
-  });
+  try {
+    await prepareM365Attachments(email, {
+      tenantId: mailboxGeneration.tenantId,
+      finalAttempt: finalAttachmentAttempt,
+    });
+  } catch (err) {
+    onFileFetchFailed?.();
+    throw err;
+  }
   try {
     return await run();
   } finally {

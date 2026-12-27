@@ -207,6 +207,62 @@ export interface ProcessInboundEmailDependencies {
    * is recorded as `failed` with this reason instead.
    */
   tooLateReason?: string;
+  /**
+   * The partner a stored message was accepted for (ticket_email_intake.partner_id),
+   * set for every message that comes from there. When the message's mailbox connection
+   * was switched off or replaced in the meantime, the message goes to this partner's
+   * review queue the same way. A job of an earlier release has no such row and is
+   * dropped in that case, as it always was.
+   */
+  storedForPartnerId?: string | null;
+}
+
+/** Shown to staff in the review queue. */
+const MAILBOX_CHANGED = 'Its mailbox was disconnected or connected again before this email was processed. Convert it to a ticket or dismiss it.';
+
+/** Files are not fetched for mail that is left to staff, so say where they are. The
+ *  ticket address keeps no copy, so only mail read from a mailbox gets the sentence. */
+function withFilesNote(reason: string, n: NormalizedInboundEmail): string {
+  const hasFiles = isPolledProvider(n.provider) && (n.hasAttachments === true || n.attachments.length > 0);
+  return hasFiles ? `${reason} Its attachments are still in the mailbox.` : reason;
+}
+
+/**
+ * Whether mail of a mailbox connection that is no longer live may still be shown to
+ * the partner it was stored for. The connection row must exist and be that partner's:
+ * its partner never changes, and a missing row means the mailbox was erased with its
+ * organization. Another partner that connects the same address has another row.
+ */
+async function mailboxIsOf(partnerId: string | null | undefined, generation: MailboxGenerationContext): Promise<boolean> {
+  if (!partnerId || partnerId !== generation.partnerId) return false;
+  const [connection] = await db.select({ id: ticketMailboxConnections.id }).from(ticketMailboxConnections)
+    .where(and(eq(ticketMailboxConnections.id, generation.connectionId), eq(ticketMailboxConnections.partnerId, partnerId)))
+    .limit(1);
+  return connection !== undefined;
+}
+
+function logMailboxMailDropped(n: NormalizedInboundEmail, generation: MailboxGenerationContext): void {
+  console.info('[InboundEmail] message dropped: its mailbox connection is gone', {
+    connectionId: generation.connectionId, providerMessageId: n.providerMessageId,
+  });
+}
+
+/**
+ * The last way out for a stored message (./intakeRun.ts): one `failed` row for the
+ * partner it was stored for, with no check and no matching. Resolves true when the
+ * message is dealt with, false when it could not be written.
+ */
+export async function recordStoredEmailForStaff(
+  n: NormalizedInboundEmail,
+  generation: MailboxGenerationContext | undefined,
+  storedForPartnerId: string | null,
+  reason: string,
+): Promise<boolean> {
+  if (generation && !await runOutsideDbContext(() => withSystemDbAccessContext(() => mailboxIsOf(storedForPartnerId, generation)))) {
+    logMailboxMailDropped(n, generation);
+    return true;
+  }
+  return logInboundFailedDurable(n, storedForPartnerId, new Error(withFilesNote(reason, n)));
 }
 
 export async function processInboundEmail(
@@ -220,6 +276,8 @@ export async function processInboundEmail(
   // partnerId is tracked outside the try so the durable-failed log records whatever
   // tenant was resolved before the failure (may be null if resolution itself failed).
   let partnerId: string | null = null;
+  // Set when the message may no longer become a ticket or a comment: what staff read.
+  let leftToStaff = dependencies.tooLateReason ? withFilesNote(dependencies.tooLateReason, queued) : null;
   // Backward-compat: a mailbox generation enqueued BEFORE the `provider` field
   // existed is definitionally m365 (Gmail post-dates that field). Default it so a
   // legacy in-flight BullMQ job is not silently dropped at the provider-equality
@@ -247,15 +305,15 @@ export async function processInboundEmail(
       // AND match the generation's provider (the lock then verifies that against
       // the live connection). This stops a job of one provider being validated
       // against another provider's connection.
-      if (
-        !isPolledProvider(n.provider)
-        || n.provider !== generation.provider
-        || !await lockActiveMailboxGeneration(generation)
-      ) {
-        console.info('[InboundEmail] message dropped: its mailbox was disconnected or connected again', {
-          connectionId: generation.connectionId, providerMessageId: n.providerMessageId,
-        });
-        return;
+      const sameProvider = isPolledProvider(n.provider) && n.provider === generation.provider;
+      if (!sameProvider || !await lockActiveMailboxGeneration(generation)) {
+        // Never a ticket or a comment from here on. A stored message was accepted
+        // while the connection was live, so its partner's staff still get it.
+        if (!sameProvider || !await mailboxIsOf(dependencies.storedForPartnerId, generation)) {
+          logMailboxMailDropped(n, generation);
+          return;
+        }
+        leftToStaff = withFilesNote(MAILBOX_CHANGED, n);
       }
       await dependencies.afterMailboxGenerationLock?.();
       partnerId = generation.partnerId;
@@ -496,11 +554,11 @@ export async function processInboundEmail(
     }
 
     // Everything below that writes a ticket or a comment goes through these two.
-    const refuseIfTooLate = () => {
-      if (dependencies.tooLateReason) throw new InboundEmailTooLateError(dependencies.tooLateReason);
+    const stopIfLeftToStaff = () => {
+      if (leftToStaff) throw new InboundEmailLeftToStaffError(leftToStaff);
     };
     const createTicketFromEmail = async (...args: Parameters<typeof createFromEmail>) => {
-      refuseIfTooLate();
+      stopIfLeftToStaff();
       return createFromEmail(...args);
     };
 
@@ -518,7 +576,7 @@ export async function processInboundEmail(
         throw new Error(`cross-partner match: ticket ${matched.id} (partner ${matched.partnerId}) for resolved partner ${partnerId}`);
       }
 
-      refuseIfTooLate();
+      stopIfLeftToStaff();
       // Append a public inbound comment, then reopen if resolved.
       const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
@@ -705,7 +763,7 @@ export async function processInboundEmail(
     // survives the rollback. Then RETURN (swallow) so the outer tx rolls back its partial
     // writes and BullMQ does NOT retry — the durable `failed` row is the terminal record
     // surfaced by the review queue.
-    if (!(err instanceof InboundEmailTooLateError)) captureException(err instanceof Error ? err : new Error(String(err)));
+    if (!(err instanceof InboundEmailLeftToStaffError)) captureException(err instanceof Error ? err : new Error(String(err)));
     // A failure BEFORE the partner was resolved (e.g. a transient error inside
     // recipient resolution) has no review queue to land in: every queue is
     // partner-scoped, so a partner_id NULL `failed` row is invisible to operators.
@@ -733,8 +791,8 @@ export async function processInboundEmail(
   }
 }
 
-/** The message waited too long to become a ticket or a comment. Its text is what the review queue shows. */
-class InboundEmailTooLateError extends Error {}
+/** The message may not become a ticket or a comment any more. Its text is what the review queue shows. */
+class InboundEmailLeftToStaffError extends Error {}
 
 /**
  * Thrown by processInboundEmail AFTER a terminal `failed` row has been durably

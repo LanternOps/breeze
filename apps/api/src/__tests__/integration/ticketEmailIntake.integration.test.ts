@@ -17,11 +17,17 @@ vi.mock('../../config/validate', async (importActual) => ({
 
 // One test makes the message-link write fail the way a lost lock race does. Every
 // other call goes through to the real code.
-const link = vi.hoisted(() => ({ failWith: null as string | null }));
+const link = vi.hoisted(() => ({ failWith: null as string | null, lookupFails: false, lookups: 0 }));
 vi.mock('../../services/ticketEmailLinks', async (importActual) => {
   const actual = await importActual<typeof import('../../services/ticketEmailLinks')>();
   return {
     ...actual,
+    // The first ledger read of the pipeline: fails for as long as a test wants.
+    findLinkByMessageId: async (...args: Parameters<typeof actual.findLinkByMessageId>) => {
+      link.lookups += 1;
+      if (link.lookupFails) throw Object.assign(new Error('forced'), { code: '57014' });
+      return actual.findLinkByMessageId(...args);
+    },
     claimMessageLink: async (...args: Parameters<typeof actual.claimMessageLink>) => {
       if (link.failWith) {
         const code = link.failWith;
@@ -34,6 +40,19 @@ vi.mock('../../services/ticketEmailLinks', async (importActual) => {
   };
 });
 
+// The Microsoft 365 file fetch: each entry is the answer to one try.
+const graph = vi.hoisted(() => ({ answers: [] as Array<'files' | 'down'>, tries: 0 }));
+vi.mock('../../services/ticketMailbox/mailboxToken', () => ({ getMailboxToken: async () => 'token' }));
+vi.mock('../../services/ticketMailbox/graphMailClient', async (importActual) => ({
+  ...(await importActual<typeof import('../../services/ticketMailbox/graphMailClient')>()),
+  listMessageAttachments: async () => {
+    graph.tries += 1;
+    if (graph.answers.shift() !== 'files') throw Object.assign(new Error('Graph 503'), { status: 503 });
+    return [{ '@odata.type': '#microsoft.graph.fileAttachment', id: 'f1', name: 'scan.pdf', contentType: 'application/pdf', size: 12, isInline: false }];
+  },
+  getFileAttachmentBytes: async () => Buffer.from('%PDF-1.4 abc'),
+}));
+
 import { asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db as appPool, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -42,6 +61,7 @@ import {
   contacts, customerEmailDomains, partnerInboundDomains, partners, portalUsers, ticketComments, ticketEmailInbound, ticketEmailIntake,
   ticketMailboxConnections, ticketMailboxTenantOwnerships, tickets,
 } from '../../db/schema';
+import { ticketAttachments } from '../../db/schema/ticketAttachments';
 import { handleInboundEmail } from '../../jobs/inboundEmailWorker';
 import { emailWebhookRoutes } from '../../routes/tickets/emailWebhook';
 import {
@@ -54,6 +74,7 @@ import { getInboundEmailQueue, type InboundEmailJobData, type MailboxGenerationC
 import { convertEmailInbound, listEmailInboundQueue } from '../../services/ticketConfigService';
 import { getTicketEventsQueue } from '../../services/ticketEvents';
 import { cascadeDeletePartner } from '../../services/tenantCascade';
+import { bindVerifiedTenant, createPendingConnection, disableConnection } from '../../services/ticketMailbox/connectionService';
 import type { NormalizedInboundEmail } from '../../services/inboundEmail/types';
 import { createOrganization, createPartner } from './db-utils';
 import { getTestDb } from './setup';
@@ -149,7 +170,8 @@ describe('incoming ticket mail is stored first (#15358)', () => {
   let t: Tenant;
 
   beforeEach(async () => {
-    link.failWith = null;
+    Object.assign(link, { failWith: null, lookupFails: false, lookups: 0 });
+    Object.assign(graph, { answers: [], tries: 0 });
     await loseTheQueue();
     await getTicketEventsQueue().obliterate({ force: true });
     t = await tenant();
@@ -528,6 +550,77 @@ describe('incoming ticket mail is stored first (#15358)', () => {
       expect(await stored()).toEqual([]);
     });
 
+    it('the reason names the files that stayed in the mailbox, and only then', async () => {
+      const files = 'Its attachments are still in the mailbox.';
+      const m365 = await m365Mailbox(t);
+      await acceptInboundEmail(m365.mail('with files', { hasAttachments: true }), m365.generation);
+      await acceptInboundEmail(m365.mail('without files'), m365.generation);
+      const gmail = await gmailMail(t);
+      await acceptInboundEmail({ ...gmail.email, subject: 'gmail with a file', attachments: [{ filename: 'a.pdf', contentType: 'application/pdf', size: 1, skipReason: 'provider_unsupported' }] }, gmail.generation);
+      await post(mailgunForm(t, { subject: 'by the address' }));
+      await loseTheQueue();
+      await age(25);
+      await runInboundIntakePass();
+      const reasons = Object.fromEntries((await inboundOf(t)).map((x) => [x.subject, x.error]));
+      expect(reasons['with files']).toContain(files);
+      expect(reasons['gmail with a file']).toContain(files);
+      expect(reasons['without files']).not.toContain(files);
+      expect(reasons['by the address']).not.toContain(files);
+      expect(Object.values(reasons).every((x) => x!.startsWith('Not processed within 24 hours.'))).toBe(true);
+    });
+
+    it('after two days a message that still cannot be moved is recorded without any matching, and is gone', async () => {
+      await post(mailgunForm(t, { subject: 'Never moved' }));
+      await loseTheQueue();
+      link.lookupFails = true;
+      await age(47);
+      await runInboundIntakePass();
+      expect(await stored()).toHaveLength(1);
+      expect(await inboundOf(t)).toEqual([]);
+
+      await age(49);
+      await runInboundIntakePass();
+      expect(await stored()).toEqual([]);
+      expect(await inboundOf(t)).toMatchObject([{ subject: 'Never moved', parseStatus: 'failed', ticketId: null }]);
+      expect((await inboundOf(t))[0]!.error).toMatch(/^Not processed within 24 hours\./);
+    });
+
+    it('after two days, one whose move stopped its worker is not tried that way again', async () => {
+      await post(mailgunForm(t));
+      await loseTheQueue();
+      await age(49);
+      expect((await claimIntake((await stored())[0]!.id, { overdue: true })).kind).toBe('claimed');
+      await admin().execute(sql`UPDATE ticket_email_intake SET claimed_until = now() - interval '1 second'`);
+      await runInboundIntakePass();
+      expect(link.lookups).toBe(0);
+      expect((await inboundOf(t)).map((x) => x.parseStatus)).toEqual(['failed']);
+      expect(await stored()).toEqual([]);
+    });
+
+    it('two days old and never looked at, because no worker ran: decided as always first', async () => {
+      await post(mailgunForm(t, {}, [['Auto-Submitted', 'auto-replied']]));
+      await loseTheQueue();
+      await age(72);
+      await runInboundIntakePass();
+      expect((await inboundOf(t)).map((x) => x.parseStatus)).toEqual(['ignored']);
+    });
+
+    it('the last way out keeps the rules about whose mail it is', async () => {
+      const { email, generation } = await gmailMail(t);
+      await acceptInboundEmail(email, generation);
+      const m365 = await m365Mailbox(t);
+      await acceptInboundEmail(m365.mail('stays'), m365.generation);
+      await loseTheQueue();
+      await admin().delete(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, generation.connectionId));
+      link.lookupFails = true;
+      await age(49);
+      for (const row of await stored()) await claimIntake(row.id, { overdue: true });
+      await admin().execute(sql`UPDATE ticket_email_intake SET claimed_until = now() - interval '1 second'`);
+      await runInboundIntakePass();
+      expect(await stored()).toEqual([]);
+      expect((await inboundOf(t)).map((x) => [x.subject, x.parseStatus])).toEqual([['stays', 'failed']]);
+    });
+
     it('after too many attempts it goes to the review queue as well', async () => {
       await post(mailgunForm(t));
       await loseTheQueue();
@@ -686,19 +779,184 @@ describe('incoming ticket mail is stored first (#15358)', () => {
       expect(await ticketsOf(t)).toHaveLength(3);
     });
 
-    it('mail of a mailbox that was disconnected meanwhile is dropped, also when it waited too long', async () => {
-      for (const hours of [0, 25]) {
-        const { email, generation } = await gmailMail(t);
-        await acceptInboundEmail(email, generation);
-        await loseTheQueue();
-        await admin().update(ticketMailboxConnections).set({ status: 'disabled', consentAttemptId: randomUUID() });
+    describe('whose connection was switched off or replaced while its mail waits', () => {
+      const passAndRun = async (hours = 0) => {
         await admin().execute(sql`UPDATE ticket_email_intake SET stored_at = now() - make_interval(hours => ${hours}), next_attempt_at = now()`);
         await runInboundIntakePass();
         await runQueue();
+      };
+      const settingsOf = (x: Tenant, inbound: Record<string, unknown>) => admin().update(partners).set({ settings: { ticketing: { inbound } } }).where(eq(partners.id, x.partnerId));
+      const mailFrom = {
+        gmail: (x: Tenant) => gmailMail(x),
+        m365: async (x: Tenant) => {
+          const mailbox = await m365Mailbox(x);
+          return { email: mailbox.mail('Printer broken'), generation: mailbox.generation };
+        },
+      };
+      /** The connect flow again, on the same address: a new generation on the same row. */
+      const reconnect = {
+        gmail: async (g: MailboxGenerationContext) => {
+          await admin().update(ticketMailboxConnections)
+            .set({ status: 'connected', consentAttemptId: randomUUID() }).where(eq(ticketMailboxConnections.id, g.connectionId));
+        },
+        m365: async (g: MailboxGenerationContext) => {
+          const [row] = await admin().select().from(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, g.connectionId));
+          const pending = await withSystemDbAccessContext(() => createPendingConnection({
+            partnerId: g.partnerId, mailboxAddress: row.mailboxAddress, displayName: null, createdBy: null,
+          }));
+          expect(pending.id).toBe(g.connectionId);
+          await withSystemDbAccessContext(() => bindVerifiedTenant(pending.id, g.partnerId, pending.consentAttemptId, g.tenantId!, {
+            microsoftOid: randomUUID(), breezeUserId: null,
+          }));
+        },
+      };
+
+      describe.each(['gmail', 'm365'] as const)('%s', (provider) => {
+        it.each([
+          ['switched off', 0, false], ['switched off, and the mail waited too long', 25, false],
+          ['switched off and connected again', 0, true], ['connected again, and the mail waited too long', 25, true],
+        ])('%s: staff get the mail; no ticket, no reply', async (_what, hours, again) => {
+          const other = await tenant();
+          const { email, generation } = await mailFrom[provider](t);
+          await acceptInboundEmail(email, generation);
+          await loseTheQueue();
+          expect(await withSystemDbAccessContext(() => disableConnection(generation.connectionId, generation.partnerId))).toBe(true);
+          if (again) await reconnect[provider](generation);
+          await passAndRun(hours);
+
+          expect(await stored()).toEqual([]);
+          expect(await ticketsOf(t)).toEqual([]);
+          expect(await autoresponses()).toEqual([]);
+          const review = await withSystemDbAccessContext(() => listEmailInboundQueue(t.partnerId, { page: 1, limit: 10 }));
+          expect(review.data).toMatchObject([{ subject: 'Printer broken', parseStatus: 'failed' }]);
+          expect(review.data[0]!.error).toMatch(/^Its mailbox was disconnected or connected again/);
+          expect(await inboundOf(other)).toEqual([]);
+
+          // The mailbox lists the message once more under the new connection: nothing is added.
+          const [now] = await admin().select().from(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, generation.connectionId));
+          await acceptInboundEmail(email, { ...generation, consentAttemptId: now.consentAttemptId });
+          await runQueue();
+          expect(await inboundOf(t)).toHaveLength(1);
+          expect(await ticketsOf(t)).toEqual([]);
+        });
+
+        it('another partner connects the same address: the mail stays with the partner it was stored for', async () => {
+          const { email, generation } = await mailFrom[provider](t);
+          await acceptInboundEmail(email, generation);
+          await loseTheQueue();
+          await withSystemDbAccessContext(() => disableConnection(generation.connectionId, generation.partnerId));
+          const other = await tenant();
+          await admin().insert(partnerInboundDomains).values({ partnerId: other.partnerId, domain: email.to.split('@')[1], provider: 'mailgun', verificationStatus: 'verified' })
+            .onConflictDoNothing();
+          await admin().insert(ticketMailboxConnections).values(provider === 'gmail'
+            ? { partnerId: other.partnerId, provider, orgId: other.orgId, googleAccountSub: randomUUID(), mailboxAddress: email.to, status: 'connected', historyId: 'H1' }
+            : { partnerId: other.partnerId, provider, mailboxAddress: email.to, status: 'pending_consent' });
+          await passAndRun();
+          expect((await inboundOf(t)).map((x) => x.parseStatus)).toEqual(['failed']);
+          expect(await inboundOf(other)).toEqual([]);
+          expect(await ticketsOf(other)).toEqual([]);
+        });
+      });
+
+      it('a row whose mailbox belongs to another partner than the row says is not recorded for either', async () => {
+        const other = await tenant();
+        const { email, generation } = await gmailMail(t);
+        await acceptInboundEmail(email, { ...generation, partnerId: other.partnerId });
+        await loseTheQueue();
+        await passAndRun();
+        await acceptInboundEmail(email, generation);
+        await loseTheQueue();
+        await admin().update(ticketEmailIntake).set({ partnerId: other.partnerId });
+        await admin().update(ticketMailboxConnections).set({ consentAttemptId: randomUUID() });
+        await passAndRun();
         expect(await stored()).toEqual([]);
-      }
+        expect([...await inboundOf(t), ...await inboundOf(other)]).toEqual([]);
+        expect([...await ticketsOf(t), ...await ticketsOf(other)]).toEqual([]);
+      });
+
+      it('everything else is decided as always: a bounce is dropped, an unverified sender is quarantined', async () => {
+        const run = async (over: Partial<NormalizedInboundEmail>) => {
+          const { email, generation } = await gmailMail(t);
+          await acceptInboundEmail({ ...email, ...over }, generation);
+          await loseTheQueue();
+          await withSystemDbAccessContext(() => disableConnection(generation.connectionId, generation.partnerId));
+          const before = (await inboundOf(t)).length;
+          await passAndRun();
+          return (await inboundOf(t)).slice(before).map((x) => x.parseStatus);
+        };
+        expect(await run({ returnPath: '<>' })).toEqual(['ignored']);
+        expect(await run({ senderAuth: undefined })).toEqual(['quarantined']);
+        await settingsOf(t, { enabled: false });
+        expect(await run({})).toEqual(['ignored']);
+        expect(await ticketsOf(t)).toEqual([]);
+      });
+
+      it('nothing is recorded when the mailbox was erased with its organization, and nobody sees mail of a partner that is gone', async () => {
+        const erased = await gmailMail(t);
+        await acceptInboundEmail(erased.email, erased.generation);
+        await loseTheQueue();
+        await admin().delete(ticketMailboxConnections).where(eq(ticketMailboxConnections.id, erased.generation.connectionId));
+        await passAndRun();
+        expect(await stored()).toEqual([]);
+        expect(await inboundOf(t)).toEqual([]);
+
+        const left = await gmailMail(t);
+        await acceptInboundEmail(left.email, left.generation);
+        await loseTheQueue();
+        await withSystemDbAccessContext(() => disableConnection(left.generation.connectionId, t.partnerId));
+        await admin().update(partners).set({ status: 'churned' }).where(eq(partners.id, t.partnerId));
+        await passAndRun();
+        expect((await inboundOf(t)).map((x) => x.parseStatus)).toEqual(['skipped']);
+      });
+    });
+  });
+
+  describe('the files of a Microsoft 365 message', () => {
+    const accept = async () => {
+      const mailbox = await m365Mailbox(t);
+      await acceptInboundEmail(mailbox.mail('With a file', { hasAttachments: true }), mailbox.generation);
+      return (await stored())[0]!.id;
+    };
+    const run = (id: string) => handleInboundEmail({ data: { intakeId: id } } as never).catch(() => {});
+    const files = () => admin().select().from(ticketAttachments) as Promise<Array<{ originalFilename: string }>>;
+
+    it('the claim after a stopped worker is not the last fetch', async () => {
+      const id = await accept();
+      expect((await claimIntake(id)).kind).toBe('claimed');
+      await admin().execute(sql`UPDATE ticket_email_intake SET claimed_until = now() - interval '1 second'`);
+      graph.answers = ['down', 'files'];
+      await run(id);
       expect(await ticketsOf(t)).toEqual([]);
-      expect(await inboundOf(t)).toEqual([]);
+      await run(id);
+      expect(await ticketsOf(t)).toHaveLength(1);
+      expect((await files()).map((f) => f.originalFilename)).toEqual(['scan.pdf']);
+    });
+
+    it('faults of the database after a good fetch do not use up its tries', async () => {
+      const id = await accept();
+      graph.answers = ['files', 'files', 'files', 'down', 'files'];
+      for (let i = 0; i < 3; i += 1) {
+        link.failWith = '57014';
+        await run(id);
+      }
+      await run(id);
+      expect(await ticketsOf(t)).toEqual([]);
+      await run(id);
+      expect(await ticketsOf(t)).toHaveLength(1);
+      expect((await files()).map((f) => f.originalFilename)).toEqual(['scan.pdf']);
+    });
+
+    it('after three failed fetches the ticket comes without them and says so', async () => {
+      const id = await accept();
+      graph.answers = ['down', 'down', 'down', 'files'];
+      await run(id);
+      await run(id);
+      expect(await ticketsOf(t)).toEqual([]);
+      await run(id);
+      expect(graph.tries).toBe(3);
+      const [ticket] = await ticketsOf(t);
+      expect(ticket!.description).toMatch(/attachment/i);
+      expect(await files()).toEqual([]);
     });
   });
 

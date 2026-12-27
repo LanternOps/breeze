@@ -36,6 +36,9 @@ import type { NormalizedInboundEmail } from './types';
 export const INTAKE_CLAIM_MINUTES = 10;
 /** Older mail is not turned into a ticket any more; staff get it in the review queue. */
 export const INTAKE_MAX_AGE_HOURS = 24;
+/** From here on, mail that cannot be moved there the regular way is recorded without
+ *  any matching (./intakeRun.ts), so nothing stays in this table. */
+export const INTAKE_END_HOURS = 48;
 /** Attempts before staff get it. With the waits below the last ones start about 45
  *  minutes after the first. An outage hardly uses any: an attempt is counted in
  *  Postgres, so none starts while Postgres is away. */
@@ -207,8 +210,15 @@ export interface IntakeClaim {
   threadKeys: string[];
   email: NormalizedInboundEmail;
   generation: MailboxGenerationContext | undefined;
+  /** How often its files could not be fetched. Not derived from `attempt`, which other
+   *  faults use up as well. */
+  fileFetchFailures: number;
   /** Taken by the pass to move it to the review queue, not to process it. */
   overdue: boolean;
+  /** Older than INTAKE_END_HOURS. */
+  pastEnd: boolean;
+  /** The worker that had it before stopped halfway. */
+  stopped: boolean;
   /** Why the attempt before this one failed, scrubbed. */
   lastError: string | null;
 }
@@ -233,10 +243,12 @@ export async function claimIntake(id: string, options: { overdue?: boolean } = {
       email: ticketEmailIntake.email,
       generation: ticketEmailIntake.mailboxGeneration,
       attempts: ticketEmailIntake.attempts,
+      fileFetchFailures: ticketEmailIntake.fileFetchFailures,
       claimToken: ticketEmailIntake.claimToken,
       lastError: ticketEmailIntake.lastError,
       free: sql<boolean>`${claimIsFree()}`,
       spent: sql<boolean>`${isSpent()}`,
+      pastEnd: sql<boolean>`${ticketEmailIntake.storedAt} < now() - make_interval(hours => ${INTAKE_END_HOURS})`,
     }).from(ticketEmailIntake).where(eq(ticketEmailIntake.id, id)).for('update', { skipLocked: true }).limit(1);
     if (!row) return { kind: 'gone' };
     if (!row.free) return { kind: 'held' };
@@ -252,14 +264,18 @@ export async function claimIntake(id: string, options: { overdue?: boolean } = {
     const token = randomUUID();
     // A claim that ended without being given back: the worker stopped halfway. Its
     // attempt is already counted once.
-    const stopped = row.claimToken ? STOPPED_ATTEMPT_COUNTS - 1 : 0;
-    const attempt = row.attempts + stopped + (options.overdue ? 0 : 1);
+    const stopped = row.claimToken !== null;
+    const attempt = row.attempts + (stopped ? STOPPED_ATTEMPT_COUNTS - 1 : 0) + (options.overdue ? 0 : 1);
     await db.update(ticketEmailIntake)
       .set({ attempts: attempt, claimToken: token, claimedUntil: minutesFromNow(INTAKE_CLAIM_MINUTES) })
       .where(eq(ticketEmailIntake.id, id));
     return {
       kind: 'claimed',
-      claim: { id, token, attempt, overdue: options.overdue === true, partnerId: row.partnerId, threadKeys: row.threadKeys, email: row.email, generation: row.generation ?? undefined, lastError: row.lastError },
+      claim: {
+        id, token, attempt, stopped, overdue: options.overdue === true, pastEnd: row.pastEnd,
+        fileFetchFailures: row.fileFetchFailures, lastError: row.lastError,
+        partnerId: row.partnerId, threadKeys: row.threadKeys, email: row.email, generation: row.generation ?? undefined,
+      },
     };
   });
 }
@@ -311,10 +327,11 @@ export async function discardIntake(claim: IntakeClaim): Promise<void> {
 }
 
 /** Give a message back after a failed attempt. Never throws: if Postgres is away, the claim ends by itself. */
-export async function releaseIntake(claim: IntakeClaim, error: unknown): Promise<void> {
+export async function releaseIntake(claim: IntakeClaim, error: unknown, options: { fileFetchFailed?: boolean } = {}): Promise<void> {
   try {
     await inSystem('inboundEmail.release', () => db.update(ticketEmailIntake).set({
       claimToken: null, claimedUntil: null, nextAttemptAt: minutesFromNow(waitAfter(claim)), lastError: safeErrorMessage(error).slice(0, 500),
+      ...(options.fileFetchFailed ? { fileFetchFailures: claim.fileFetchFailures + 1 } : {}),
     }).where(ownedBy(claim)));
   } catch (err) {
     console.warn('[InboundEmail] claim not released; it ends by itself', { intakeId: claim.id, err: safeErrorMessage(err) });

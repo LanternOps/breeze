@@ -5,7 +5,9 @@
 -- queue job carries only the row's id. The row is deleted in the same
 -- transaction that writes the outcome (a ticket, a comment, or a row in
 -- ticket_email_inbound), so a row that exists is work that is not done, and a
--- regular pass finds it again.
+-- regular pass finds it again. A row lives for seconds as a rule. After 24 hours
+-- it goes to the review queue, and after 48 hours it is recorded there without
+-- any matching, so it is gone after about two days at the latest.
 --
 --   partner_id        whose mail it is, as far as known on arrival. NULL when
 --                     the recipient address belongs to no partner. Information
@@ -23,6 +25,9 @@
 --   received_at       when the mailbox (or, for the webhook, Breeze) received it
 --   stored_at         start of the maximum age
 --   attempts          processing attempts started
+--   file_fetch_failures  failed tries to fetch the message's files from its
+--                     mailbox; counted on its own, so that other faults do not
+--                     use up those tries
 --   next_attempt_at   when the regular pass queues the row again
 --   claim_token / claimed_until  the worker that has the row, and when another
 --                     may take over
@@ -50,6 +55,7 @@ CREATE TABLE IF NOT EXISTS ticket_email_intake (
   received_at         timestamptz NOT NULL DEFAULT now(),
   stored_at           timestamptz NOT NULL DEFAULT now(),
   attempts            integer NOT NULL DEFAULT 0,
+  file_fetch_failures integer NOT NULL DEFAULT 0,
   next_attempt_at     timestamptz NOT NULL DEFAULT now(),
   claim_token         uuid,
   claimed_until       timestamptz,

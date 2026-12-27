@@ -8,7 +8,7 @@ import { isPgForeignKeyViolationCode } from '../../utils/pgErrors';
 import { captureException } from '../sentry';
 import { safeErrorMessage } from '../aiModels/safeDbError';
 import { getInboundEmailQueue, isStoredInboundEmailJob, queueStoredInboundEmail, unwrapInboundEmailJob } from '../inboundEmailQueue';
-import { InboundEmailProcessingRecorded, processInboundEmail } from './inboundEmailService';
+import { InboundEmailProcessingRecorded, processInboundEmail, recordStoredEmailForStaff } from './inboundEmailService';
 import {
   claimIntake, completeIntake, discardIntake, InboundEmailNotStoredError, INTAKE_MAX_AGE_HOURS, INTAKE_MAX_ATTEMPTS, listSpentIntake,
   nextInThread, releaseIntake, storeInboundEmail, takeDueIntake, type IntakeClaim,
@@ -34,11 +34,15 @@ function report(what: string, err: unknown): void {
 /**
  * Give a claimed message its outcome and end its row. With `tooLate` every check
  * runs as usual, but mail that would become a ticket or a comment goes to the
- * review queue with that reason instead.
+ * review queue with that reason instead. So does mail whose mailbox connection was
+ * switched off or replaced while it waited.
  */
 export async function finishStoredEmail(claim: IntakeClaim, tooLate?: string): Promise<void> {
   try {
-    await completeIntake(claim, () => processInboundEmail(claim.email, claim.generation, tooLate ? { tooLateReason: tooLate } : {}));
+    await completeIntake(claim, () => processInboundEmail(claim.email, claim.generation, {
+      storedForPartnerId: claim.partnerId,
+      ...(tooLate ? { tooLateReason: tooLate } : {}),
+    }));
   } catch (err) {
     // The outcome is a `failed` row that was committed on its own connection. If the
     // delete is lost, the next attempt meets that row in the duplicate check.
@@ -108,6 +112,27 @@ async function adoptOldFailedJobs(): Promise<number> {
   return adopted;
 }
 
+/**
+ * Move an overdue message to the review queue. Past its end it leaves the table even
+ * when that keeps failing: it is recorded there without any check or matching. A move
+ * that stopped its worker is then not tried the regular way again.
+ */
+async function moveToReview(claim: IntakeClaim, reason: string): Promise<void> {
+  if (!claim.pastEnd || !claim.stopped) {
+    try {
+      await finishStoredEmail(claim, reason);
+      return;
+    } catch (err) {
+      if (!claim.pastEnd) throw err;
+      report('stored message recorded for staff without matching', err);
+    }
+  }
+  if (!await recordStoredEmailForStaff(claim.email, claim.generation, claim.partnerId, reason)) {
+    throw new Error('the message could not be recorded for staff');
+  }
+  await discardIntake(claim);
+}
+
 async function surfaceSpent(): Promise<number> {
   let surfaced = 0;
   for (const id of await listSpentIntake(SPENT_PER_PASS)) {
@@ -115,7 +140,7 @@ async function surfaceSpent(): Promise<number> {
     if (outcome.kind !== 'claimed') continue;
     const { claim } = outcome;
     try {
-      await finishStoredEmail(claim, claim.attempt >= INTAKE_MAX_ATTEMPTS ? TOO_MANY_ATTEMPTS : TOO_OLD);
+      await moveToReview(claim, claim.attempt >= INTAKE_MAX_ATTEMPTS ? TOO_MANY_ATTEMPTS : TOO_OLD);
       surfaced += 1;
       console.warn('[InboundEmail] stored message not processed in time', { intakeId: id, attempts: claim.attempt, lastError: claim.lastError });
     } catch (err) {

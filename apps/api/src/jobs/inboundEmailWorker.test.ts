@@ -331,7 +331,7 @@ describe('inboundEmailWorker', () => {
 describe('a stored message (#15358)', () => {
   const m365Generation = { provider: 'm365', connectionId: 'c-1', partnerId: 'p-1', tenantId: 't-1', consentAttemptId: 'a-1' };
   const claimOf = (over: Record<string, unknown> = {}) => ({
-    id: 'row-1', token: 'tok', attempt: 1, partnerId: 'p-1', threadKeys: [], email: makeEmail(), generation: undefined, ...over,
+    id: 'row-1', token: 'tok', attempt: 1, fileFetchFailures: 0, partnerId: 'p-1', threadKeys: [], email: makeEmail(), generation: undefined, ...over,
   });
   const run = () => workerModule.handleInboundEmail({ data: { intakeId: 'row-1' } } as any);
 
@@ -362,7 +362,7 @@ describe('a stored message (#15358)', () => {
     const fault = new Error('connection closed');
     finishMock.mockRejectedValueOnce(fault);
     await expect(run()).rejects.toBe(fault);
-    expect(releaseMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'row-1' }), fault);
+    expect(releaseMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'row-1' }), fault, { fileFetchFailed: false });
     expect(wakeMock).not.toHaveBeenCalled();
   });
 
@@ -374,12 +374,12 @@ describe('a stored message (#15358)', () => {
     const thrown = await run().then(() => null, (e: Error) => e);
     expect(thrown?.message).toContain('08006');
     expect(thrown?.message).not.toContain('Printer broken');
-    expect(releaseMock).toHaveBeenCalledWith(expect.anything(), fault);
+    expect(releaseMock).toHaveBeenCalledWith(expect.anything(), fault, expect.anything());
   });
 
-  it.each([[1, false], [2, false], [3, true], [7, true]])('attempt %i of a Microsoft 365 message: finalAttempt %s for its files', async (attempt, finalAttempt) => {
+  it.each([[1, 0, false], [5, 0, false], [9, 1, false], [3, 2, true]])('attempt %i after %i failed fetches of a Microsoft 365 message: last try for its files %s', async (attempt, fileFetchFailures, finalAttempt) => {
     const email = { ...makeEmail(), provider: 'm365' as const, hasAttachments: true };
-    claimMock.mockResolvedValueOnce({ kind: 'claimed', claim: claimOf({ attempt, email, generation: m365Generation }) });
+    claimMock.mockResolvedValueOnce({ kind: 'claimed', claim: claimOf({ attempt, fileFetchFailures, email, generation: m365Generation }) });
     await run();
     expect(prepareMock).toHaveBeenCalledWith(email, { tenantId: 't-1', finalAttempt });
     expect(prepareMock.mock.invocationCallOrder[0]!).toBeLessThan(finishMock.mock.invocationCallOrder[0]!);
@@ -392,7 +392,7 @@ describe('a stored message (#15358)', () => {
     prepareMock.mockRejectedValueOnce(new Error('Graph 503'));
     await expect(run()).rejects.toThrow('Graph 503');
     expect(finishMock).not.toHaveBeenCalled();
-    expect(releaseMock).toHaveBeenCalledTimes(1);
+    expect(releaseMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), { fileFetchFailed: true });
   });
 
   it('a Gmail message is marked after it is finished', async () => {
