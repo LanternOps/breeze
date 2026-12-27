@@ -24,10 +24,12 @@ export default function AlertRelated({ alertId }: { alertId: string }) {
   return (
     <section data-testid="alert-related" aria-labelledby="alert-related-heading" className="rounded-lg border bg-card p-6 shadow-xs">
       <h3 id="alert-related-heading" className="mb-3 text-sm font-semibold text-muted-foreground">{t('alertDetailPage.relatedAlerts')}</h3>
-      {error ? (
+      {error?.kind === 'forbidden' ? (
+        <p className="text-sm text-muted-foreground">{t('common:shared.accessDenied.message')}</p>
+      ) : error ? (
         <ReadFailed
           message={t('alertDetailPage.relatedAlertsFailed')}
-          onRetry={error.kind === 'forbidden' ? undefined : reload}
+          onRetry={reload}
           testId="alert-related-failed"
           retryTestId="alert-related-retry"
         />

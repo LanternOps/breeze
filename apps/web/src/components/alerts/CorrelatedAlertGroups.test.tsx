@@ -24,6 +24,10 @@ import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPa
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -421,7 +425,7 @@ describe('CorrelatedAlertGroups', () => {
     render(<CorrelatedAlertGroups />);
 
     await screen.findAllByText('High CPU on SRV-01');
-    fireEvent.click(screen.getAllByRole('button', { name: /Explain incident/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Explain group/i })[0]);
 
     expect(await screen.findByText('A recent service restart lines up with the alert burst.')).toBeInTheDocument();
     expect(screen.getByText('Review recent changes')).toBeInTheDocument();
@@ -666,13 +670,13 @@ it.each([
   }
   expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
 
-  fireEvent.click(screen.getAllByRole('button', { name: /Explain incident/i })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: /Explain group/i })[0]);
   await waitFor(() => expect(remediationPanelMock).toHaveBeenCalled());
   for (const [props] of remediationPanelMock.mock.calls) {
     expect(props).toEqual(expect.objectContaining({ sourceType: 'rca', sourceId: GROUP_ID, orgId: ORG_ID }));
     expect(props.deviceId).toBeUndefined();
   }
 
-  fireEvent.click(screen.getByRole('button', { name: /High CPU on SRV-01/ }));
+  fireEvent.click(screen.getByRole('button', { name: /High CPU on SRV-01/, expanded: true }));
   expect(screen.getByRole('link', { name: subjectName })).toHaveAttribute('href', href);
 });

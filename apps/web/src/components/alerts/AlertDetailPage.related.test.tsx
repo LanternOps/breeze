@@ -61,6 +61,13 @@ describe('AlertDetailPage: what the list also shows', () => {
     expect(await screen.findByTestId('alert-related-failed')).toBeInTheDocument();
   });
 
+  it('a refused read of the related alerts says so and offers no Retry', async () => {
+    related = () => json({ error: 'Forbidden' }, 403);
+    await open();
+    expect(await screen.findByTestId('alert-related')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.queryByTestId('alert-related-retry')).toBeNull();
+  });
+
   it('names the monitor in its link and leaves out the rule that the monitor made', async () => {
     alert = { ...alert, monitorId: 'm-1', rule: { id: 'r-1', name: 'CPU over 90%' } };
     await open();
