@@ -18,7 +18,7 @@
  * with the device). Nothing says how such an install ended.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { db, withDbTransaction } from '../db';
+import { assertOutsideHeldDbContext, db, withSystemDbAccessContext } from '../db';
 import { deviceCommands } from '../db/schema';
 import { NOT_RECEIVED_RESULT_STATUS } from './commandReconcile';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS, SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
@@ -36,8 +36,11 @@ export const SETTLED_INSTALL_GRACE_MS = 60 * 60 * 1000;
  */
 export const PARKED_INSTALL_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Devices per pass. The reaper runs every two minutes, so a backlog clears without a long transaction. */
+/** Devices closed per pass. The reaper runs every two minutes, so a backlog still clears quickly. */
 export const SETTLED_INSTALL_BATCH = 200;
+
+/** Devices tried per pass. Above the batch, so that devices which cannot be closed do not use up its places. */
+export const SETTLED_INSTALL_MAX_CANDIDATES = 600;
 
 const FINAL_COMMAND_STATUSES = ['completed', 'failed', 'cancelled'] as const;
 
@@ -73,13 +76,23 @@ export function terminalOfSettledCommand({ status, result }: SettledCommand): Pa
   };
 }
 
-type Candidate = { jobId: string; deviceId: string; commandId: string };
+type Candidate = { jobId: string; deviceId: string; commandId: string; since: string };
+
+/**
+ * Where the next pass starts, null for the oldest waiting device. A pass that tried
+ * all the candidates it may and could not close every one of them leaves its last one
+ * here, and the next pass goes on behind it; the pass that reaches the end sends the
+ * following one back to the oldest. So devices that fail every time, however many,
+ * delay newer ones by a few passes at most, and are still tried again. Kept in memory:
+ * a restart only means starting at the oldest once more.
+ */
+let resumeAfter: Candidate | null = null;
 
 /** Oldest first. The newest install of the job on the device decides, as in `findEarlierPatchInstall`. */
-async function findSettledInstalls(now: Date, limit: number): Promise<Candidate[]> {
+async function findSettledInstalls(now: Date, limit: number, after: Candidate | null): Promise<Candidate[]> {
   const before = (ageMs: number) => new Date(now.getTime() - ageMs).toISOString();
   const rows = await db.execute(sql`
-    SELECT w.job_id AS "jobId", w.device_id AS "deviceId", c.id AS "commandId"
+    SELECT w.job_id AS "jobId", w.device_id AS "deviceId", c.id AS "commandId", w.since::text AS since
       FROM (
         SELECT r.job_id, r.device_id, min(r.created_at) AS since
           FROM patch_job_results r
@@ -100,64 +113,107 @@ async function findSettledInstalls(now: Date, limit: number): Promise<Candidate[
        AND c.ended_at < CASE WHEN c.result_status = ${RESULT_PROCESSING_FAILED_RESULT_STATUS}
              THEN ${before(PARKED_INSTALL_GRACE_MS)}::timestamp
              ELSE ${before(SETTLED_INSTALL_GRACE_MS)}::timestamp END
-     ORDER BY w.since
+       ${after ? sql`AND (w.since, w.job_id, w.device_id) > (${after.since}::timestamp, ${after.jobId}::uuid, ${after.deviceId}::uuid)` : sql``}
+     ORDER BY w.since, w.job_id, w.device_id
      LIMIT ${limit}
   `);
-  return rows as unknown as Candidate[];
+  return Array.from(rows as unknown as Iterable<Candidate>);
 }
 
 /**
- * One pass, inside the caller's system context. Returns how many devices it
- * closed. Each device is its own savepoint, so one failure costs no other.
+ * Closes one device in the caller's transaction. Null when there was nothing to do.
+ * `lastEnd` is the latest end of the commands this pass has closed for the job before.
  */
-export async function closeSettledPatchInstalls(
-  { now = new Date(), limit = SETTLED_INSTALL_BATCH }: { now?: Date; limit?: number } = {},
-): Promise<number> {
-  const candidates = await findSettledInstalls(now, limit);
-  // Closing locks the job's row until this pass commits; one order for everyone who closes
-  // several jobs in one transaction (`byPatchJob` in commandCancelPropagation.ts).
-  candidates.sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));
+async function closeDevice({ jobId, deviceId, commandId }: Candidate, now: Date, lastEnd: Date | undefined): Promise<Date | null> {
+  // The command first, as a result does. Skipped when locked: its result is being
+  // recorded, or another pass has it, and either closes the device itself.
+  const [command] = await db
+    .select({
+      status: deviceCommands.status,
+      result: deviceCommands.result,
+      payload: deviceCommands.payload,
+      completedAt: deviceCommands.completedAt,
+    })
+    .from(deviceCommands)
+    .where(and(eq(deviceCommands.id, commandId), inArray(deviceCommands.status, [...FINAL_COMMAND_STATUSES])))
+    .for('update', { skipLocked: true })
+    .limit(1);
+  if (!command) return null;
+  const completedAt = command.completedAt ?? now;
+  const jobEndedAt = lastEnd && lastEnd > completedAt ? lastEnd : completedAt;
+  const { applied } = await finalizePatchJobDevice({
+    patchJobId: jobId,
+    deviceId,
+    commandId,
+    commandPayload: command.payload,
+    terminal: terminalOfSettledCommand(command),
+    completedAt,
+    source: { kind: 'deferred' },
+    executor: db,
+    recordOnly: { jobEndedAt },
+  });
+  return applied ? jobEndedAt : null;
+}
+
+/**
+ * One pass. Returns how many devices it closed. Opens its own system contexts and
+ * must be called without one: every device is a transaction of its own, so the row
+ * of a job is locked only while one device is closed, and a failure costs no other
+ * device. Failures are reported once, at the end of the pass.
+ */
+export async function closeSettledPatchInstalls({
+  now = new Date(),
+  limit = SETTLED_INSTALL_BATCH,
+  maxCandidates = SETTLED_INSTALL_MAX_CANDIDATES,
+}: { now?: Date; limit?: number; maxCandidates?: number } = {}): Promise<number> {
+  assertOutsideHeldDbContext('closeSettledPatchInstalls');
+  const candidates = await withSystemDbAccessContext(
+    () => findSettledInstalls(now, maxCandidates, resumeAfter), 'patchSettledInstalls.find');
 
   let closed = 0;
-  for (const { jobId, deviceId, commandId } of candidates) {
-    try {
-      const applied = await withDbTransaction(async () => {
-        // The command first, as a result does. Skipped when locked: its result is being
-        // recorded, and waiting for it with job rows held could deadlock.
-        const [command] = await db
-          .select({
-            status: deviceCommands.status,
-            result: deviceCommands.result,
-            payload: deviceCommands.payload,
-            completedAt: deviceCommands.completedAt,
-          })
-          .from(deviceCommands)
-          .where(and(eq(deviceCommands.id, commandId), inArray(deviceCommands.status, [...FINAL_COMMAND_STATUSES])))
-          .for('update', { skipLocked: true })
-          .limit(1);
-        if (!command) return false;
-        const outcome = await finalizePatchJobDevice({
-          patchJobId: jobId,
-          deviceId,
-          commandId,
-          commandPayload: command.payload,
-          terminal: terminalOfSettledCommand(command),
-          completedAt: command.completedAt ?? now,
-          source: { kind: 'deferred' },
-          executor: db,
-          recordOnly: true,
-        });
-        return outcome.applied;
-      });
-      if (!applied) continue;
-      closed += 1;
-      console.warn('[PatchSettledInstalls] closed a patch job device whose install command was already final', {
-        patchJobId: jobId, deviceId, commandId,
-      });
-    } catch (err) {
-      console.error(`[PatchSettledInstalls] could not close device ${deviceId} of patch job ${jobId} (command ${commandId}):`, err);
-      captureException(err instanceof Error ? err : new Error(String(err)));
+  let tried = 0;
+  const failures: { candidate: Candidate; err: unknown }[] = [];
+  const jobEnds = new Map<string, Date>();
+  try {
+    for (const candidate of candidates) {
+      if (closed >= limit) break;
+      const { jobId, deviceId, commandId } = candidate;
+      let opened = false;
+      try {
+        const jobEndedAt = await withSystemDbAccessContext(() => {
+          opened = true;
+          return closeDevice(candidate, now, jobEnds.get(jobId));
+        }, 'patchSettledInstalls.close');
+        if (jobEndedAt) {
+          closed += 1;
+          jobEnds.set(jobId, jobEndedAt);
+          console.warn('[PatchSettledInstalls] closed a patch job device whose install command was already final', {
+            patchJobId: jobId, deviceId, commandId,
+          });
+        }
+      } catch (err) {
+        // No transaction at all is the database, not this device: the rest would fail the same way.
+        if (!opened) throw err;
+        failures.push({ candidate, err });
+      }
+      tried += 1;
     }
+    // Only a pass that ran out of candidates to try, not of places, can have been held up by failing ones.
+    const more = candidates.length === maxCandidates;
+    resumeAfter = more && tried === candidates.length && closed < candidates.length ? candidates[tried - 1]! : null;
+  } finally {
+    reportFailures(failures, closed);
   }
   return closed;
+}
+
+function reportFailures(failures: { candidate: Candidate; err: unknown }[], closed: number): void {
+  if (failures.length === 0) return;
+  const [{ candidate, err }] = failures as [(typeof failures)[number]];
+  console.error('[PatchSettledInstalls] could not close some patch job devices; a later pass tries them again', {
+    failed: failures.length,
+    closed,
+    first: { patchJobId: candidate.jobId, deviceId: candidate.deviceId, commandId: candidate.commandId },
+  }, err);
+  captureException(new Error(`[PatchSettledInstalls] could not close ${failures.length} patch job device(s)`, { cause: err }));
 }

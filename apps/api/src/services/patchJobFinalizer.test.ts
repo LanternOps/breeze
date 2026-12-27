@@ -1113,6 +1113,27 @@ describe('checkAndFinalizeJob keeps a job open while devices are queued (OD-9)',
     expect(updates).toHaveLength(1);
     expect(updates[0]!.values.status).toBe('failed');
   });
+
+  const NOW = new Date('2026-06-10T12:00:00Z');
+  const started = new Date('2026-06-01T00:00:00Z');
+  it.each([
+    ['the given end', '2026-06-05T00:00:00Z', started, '2026-06-05T00:00:00Z'],
+    ['not in the future', '2026-06-11T00:00:00Z', started, NOW],
+    ['not before the job started', '2026-05-20T00:00:00Z', started, started],
+    ['not before a job without a start time was created', '2026-05-20T00:00:00Z', null, '2026-05-31T00:00:00Z'],
+  ])('a job closed after the fact ends at %s (#15406)', async (_name, endedAt, startedAt, expected) => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      vi.mocked(db.select).mockImplementationOnce(() => limitChain([{
+        status: 'running', devicesPending: 0, devicesQueued: 0, devicesFailed: 0,
+        startedAt, createdAt: new Date('2026-05-31T00:00:00Z'),
+      }]) as any);
+      await checkAndFinalizeJob(JOB, undefined, { endedAt: new Date(endedAt) });
+      expect(updates[0]!.values.completedAt).toEqual(new Date(expected));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('deferred entry points', () => {

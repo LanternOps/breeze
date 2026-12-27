@@ -10,9 +10,10 @@ import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { alerts, deviceCommands, devices, patches, patchJobResults, patchJobs } from '../../db/schema';
-import { withSystemDbAccessContext } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import { reapStaleDeviceCommands, runStaleCommandReaperCycle } from '../../jobs/staleCommandReaper';
 import { agentRoutes } from '../../routes/agents';
 import { createAgentWsHandlers } from '../../routes/agentWs';
@@ -110,7 +111,7 @@ async function state(s: Seed, jobId: string) {
   return { job: job!, row: row! };
 }
 
-const sweep = () => withSystemDbAccessContext(() => closeSettledPatchInstalls());
+const sweep = () => closeSettledPatchInstalls();
 
 const restarts = async (s: Seed) => (await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands)
   .where(and(eq(deviceCommands.deviceId, s.late.id), eq(deviceCommands.type, 'schedule_reboot')))).length;
@@ -239,7 +240,7 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
       await installCommand(s.late.id, j, { status: 'completed', completedAt: ago((days - 1) * DAY), result: summary(j, true) });
       jobs.push(j);
     }
-    const pass = () => withSystemDbAccessContext(() => closeSettledPatchInstalls({ limit: 2 }));
+    const pass = () => closeSettledPatchInstalls({ limit: 2 });
     expect(await pass()).toBe(2);
     expect((await state(s, jobs[2]!.jobId)).row.status).toBe('queued');
     expect(await pass()).toBe(1);
@@ -271,8 +272,7 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
 });
 
 describe('a finalizer that fails leaves work the periodic pass can finish (#15406)', () => {
-  const sweepIn = (ms: number) =>
-    withSystemDbAccessContext(() => closeSettledPatchInstalls({ now: new Date(Date.now() + ms) }));
+  const sweepIn = (ms: number) => closeSettledPatchInstalls({ now: new Date(Date.now() + ms) });
 
   runDb('delivery expiry: the command does not become final without its rows, and the next pass ends both', async () => {
     const s = await seed();
@@ -320,5 +320,205 @@ describe('a finalizer that fails leaves work the periodic pass can finish (#1540
     const after = await state(s, j.jobId);
     expect(after.row).toMatchObject({ status: 'skipped', errorMessage: 'tenant_offboarding' });
     expect(after.job).toMatchObject({ status: 'completed', devicesQueued: 0 });
+  });
+});
+
+describe('one pass over many devices (#15406)', () => {
+  /** A running job whose devices all wait, each with an install that ended `endedDaysAgo` days ago. */
+  async function stuckJob(s: Seed, endedDaysAgo: number[], startedAt = ago(50 * DAY)) {
+    const [patch] = await getTestDb().insert(patches).values({
+      source: 'microsoft', externalId: `KB${randomUUID().slice(0, 8)}`, title: 'Update',
+    }).returning();
+    const [job] = await getTestDb().insert(patchJobs).values({
+      orgId: s.orgId, name: 'stuck', patches: { patchIds: [patch!.id] }, status: 'running', startedAt, createdAt: startedAt,
+      devicesTotal: endedDaysAgo.length, devicesPending: 0, devicesQueued: endedDaysAgo.length,
+    }).returning();
+    const j = { jobId: job!.id, patchId: patch!.id };
+    const waiting = [];
+    for (const [i, days] of endedDaysAgo.entries()) {
+      const { id: deviceId } = await createDevice({ orgId: s.orgId, siteId: s.siteId });
+      const endedAt = ago(days * DAY);
+      await getTestDb().insert(patchJobResults).values({ ...j, deviceId, status: 'queued', createdAt: new Date(startedAt.getTime() + i * 1000) });
+      const commandId = await installCommand(deviceId, j, { status: 'completed', createdAt: startedAt, completedAt: endedAt, result: summary(j, true) });
+      waiting.push({ deviceId, commandId, endedAt });
+    }
+    return { ...j, startedAt, waiting };
+  }
+
+  const job = async (id: string) => (await getTestDb().select().from(patchJobs).where(eq(patchJobs.id, id)))[0]!;
+  const rowStatus = async (deviceId: string) =>
+    (await getTestDb().select({ status: patchJobResults.status }).from(patchJobResults).where(eq(patchJobResults.deviceId, deviceId))).map((r) => r.status);
+  const failFor = (...deviceIds: string[]) => failWritesOn('patch_job_results', {
+    ops: 'UPDATE', when: `OLD.device_id IN (${deviceIds.map((id) => `'${id}'`).join(', ')})`,
+  });
+
+  /** Holds `lock` in a transaction of its own until `release`. */
+  async function holding(lock: ReturnType<typeof sql>) {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let done!: Promise<unknown>;
+    await new Promise<void>((resolve, reject) => {
+      done = getTestDb().transaction(async (tx) => {
+        await tx.execute(lock);
+        resolve();
+        await released;
+      });
+      done.catch(reject);
+    });
+    return async () => { release(); await done; };
+  }
+  const lockJob = (id: string) => holding(sql`SELECT 1 FROM patch_jobs WHERE id = ${id} FOR UPDATE`);
+  const lockCommand = (id: string) => holding(sql`SELECT 1 FROM device_commands WHERE id = ${id} FOR UPDATE`);
+
+  runDb('one device fails, the others of its job and of other jobs are repaired, and it is reported once', async () => {
+    const s = await seed();
+    const mixed = await stuckJob(s, [9, 8, 7]);
+    const other = await stuckJob(s, [6]);
+    const broken = mixed.waiting[1]!;
+    await failFor(broken.deviceId);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await sweep()).toBe(3);
+    expect(await job(mixed.jobId)).toMatchObject({ status: 'running', devicesCompleted: 2, devicesFailed: 0, devicesQueued: 1 });
+    expect(await job(other.jobId)).toMatchObject({ status: 'completed', devicesCompleted: 1, devicesQueued: 0 });
+    expect(await rowStatus(broken.deviceId)).toEqual(['queued']);
+    const reports = error.mock.calls.filter(([text]) => String(text).includes('[PatchSettledInstalls]'));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toMatchObject({ failed: 1, closed: 3 });
+
+    await clearStatementFaults();
+    expect(await sweep()).toBe(1);
+    expect(await job(mixed.jobId)).toMatchObject({ status: 'completed', devicesCompleted: 3, devicesQueued: 0 });
+  });
+
+  runDb('a job ends with the last of its devices closed in the pass, whatever their order', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [40, 10, 20]);
+    expect(await sweep()).toBe(3);
+    expect(await job(j.jobId)).toMatchObject({ status: 'completed', completedAt: j.waiting[1]!.endedAt });
+  });
+
+  runDb('a job never ends before it started', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [12], ago(10 * DAY));
+    expect(await sweep()).toBe(1);
+    expect(await job(j.jobId)).toMatchObject({ status: 'completed', completedAt: j.startedAt });
+  });
+
+  runDb('a closed device is committed, and its job free, while the pass still works on the next one', async () => {
+    const s = await seed();
+    const first = await stuckJob(s, [9], ago(50 * DAY));
+    const second = await stuckJob(s, [8], ago(40 * DAY));
+    const release = await lockJob(second.jobId);
+    const cycle = runStaleCommandReaperCycle();
+    try {
+      await vi.waitFor(async () => expect((await job(first.jobId)).status).toBe('completed'), { timeout: 15_000 });
+      await getTestDb().execute(sql`SELECT 1 FROM patch_jobs WHERE id = ${first.jobId} FOR UPDATE NOWAIT`);
+      expect((await job(second.jobId)).status).toBe('running');
+    } finally {
+      await release();
+    }
+    expect((await cycle).settledPatchInstalls).toBe(2);
+  });
+
+  runDb('a command somebody else holds is left for a later pass, without waiting for it', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [9, 8]);
+    const release = await lockCommand(j.waiting[0]!.commandId);
+    try {
+      expect(await sweep()).toBe(1);
+      expect(await job(j.jobId)).toMatchObject({ status: 'running', devicesCompleted: 1, devicesQueued: 1 });
+    } finally {
+      await release();
+    }
+    expect(await sweep()).toBe(1);
+    expect(await job(j.jobId)).toMatchObject({ status: 'completed', devicesCompleted: 2, devicesQueued: 0 });
+  });
+
+  runDb('two passes at once close every device once', async () => {
+    const s = await seed();
+    const held = await stuckJob(s, [30, 29, 28], ago(60 * DAY));
+    const rest = [await stuckJob(s, [9, 8, 7, 6]), await stuckJob(s, [5, 4, 3])];
+    // The first pass waits on its first job with the command held; the second runs meanwhile.
+    const release = await lockJob(held.jobId);
+    const passes = Promise.all([sweep(), sweep()]);
+    try {
+      await vi.waitFor(async () => {
+        const [row] = await getTestDb().execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%patch_jobs%'`) as unknown as { n: number }[];
+        expect(row!.n).toBe(2);
+      }, { timeout: 15_000 });
+    } finally {
+      await release();
+    }
+    const [a, b] = await passes;
+    expect(a! + b!).toBe(10);
+    for (const j of [held, ...rest]) {
+      expect(await job(j.jobId)).toMatchObject({
+        status: 'completed', devicesCompleted: j.waiting.length, devicesFailed: 0, devicesQueued: 0, devicesPending: 0,
+      });
+      const rows = await getTestDb().select().from(patchJobResults).where(eq(patchJobResults.jobId, j.jobId));
+      expect(rows.map((r) => r.status)).toEqual(j.waiting.map(() => 'completed'));
+    }
+  });
+
+  runDb('devices that fail use up no place in the pass', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [9, 8, 7]);
+    await failFor(j.waiting[0]!.deviceId, j.waiting[1]!.deviceId);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await closeSettledPatchInstalls({ limit: 1 })).toBe(1);
+    expect(await rowStatus(j.waiting[2]!.deviceId)).toEqual(['completed']);
+  });
+
+  runDb('more failing devices than one pass tries: the next pass starts behind them, then at the oldest again', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [9, 8, 7]);
+    const [first, second, newest] = j.waiting;
+    await failFor(first!.deviceId, second!.deviceId);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pass = () => closeSettledPatchInstalls({ limit: 2, maxCandidates: 2 });
+    expect(await pass()).toBe(0);
+    expect(await pass()).toBe(1);
+    expect(await rowStatus(newest!.deviceId)).toEqual(['completed']);
+    await clearStatementFaults();
+    expect(await pass()).toBe(2);
+    expect((await job(j.jobId)).status).toBe('completed');
+  });
+
+  runDb('closing a job finds its patch_job_results rows by an index condition in every statement', async () => {
+    const s = await seed();
+    const j = await stuckJob(s, [9, 8]);
+    const built = vi.spyOn(PgDialect.prototype, 'sqlToQuery');
+    expect(await sweep()).toBe(2);
+    const statements = built.mock.results.map((r) => r.value as { sql: string; params: unknown[] })
+      // The one read that looks for work covers all jobs; the rest closes one device.
+      .filter(({ sql: text }) => text.includes('patch_job_results') && !text.includes('LATERAL'));
+    built.mockRestore();
+    expect((await job(j.jobId)).status).toBe('completed');
+    // At least the read of the device's rows and the write of its row, for both devices.
+    expect(statements.length).toBeGreaterThanOrEqual(4);
+
+    type Plan = { 'Node Type': string; 'Relation Name'?: string; 'Index Cond'?: string; Plans?: Plan[] };
+    const unindexed = (node: Plan): string[] => [
+      ...(node['Relation Name'] === 'patch_job_results' && node['Node Type'] !== 'ModifyTable'
+        // A bitmap scan has the condition on its index child. Other children are the row policy's own reads.
+        && !node['Index Cond'] && !node.Plans?.some((child) => child['Node Type'] === 'Bitmap Index Scan' && child['Index Cond'])
+        ? [node['Node Type']] : []),
+      ...(node.Plans ?? []).flatMap(unindexed),
+    ];
+    const literal = (value: unknown) => value === null ? 'NULL'
+      : `'${(value instanceof Date ? value.toISOString() : String(value)).replaceAll("'", "''")}'`;
+    await withSystemDbAccessContext(async () => {
+      // With sequential scans priced out, a scan without an index condition means no index can serve the statement.
+      await db.execute(sql`SET LOCAL enable_seqscan = off`);
+      for (const { sql: text, params } of statements) {
+        const inlined = text.replace(/\$(\d+)/g, (_, n) => literal(params[Number(n) - 1]));
+        const [row] = await db.execute(sql.raw(`EXPLAIN (FORMAT JSON) ${inlined}`)) as unknown as Record<string, unknown>[];
+        const [{ Plan: plan }] = row!['QUERY PLAN'] as [{ Plan: Plan }];
+        expect(unindexed(plan), text).toEqual([]);
+      }
+    });
   });
 });

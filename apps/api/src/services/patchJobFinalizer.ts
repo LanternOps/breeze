@@ -298,9 +298,9 @@ export type FinalizePatchJobDeviceInput = {
   /**
    * The outcome is history (services/patchSettledInstalls.ts): write the rows and
    * the counters, and nothing else. No restart is evaluated and no failure alert
-   * is raised, and a job this closes ends when its last device did, not now.
+   * is raised, and a job this closes ends at `jobEndedAt`, not now.
    */
-  recordOnly?: boolean;
+  recordOnly?: { jobEndedAt: Date };
 };
 
 /**
@@ -567,7 +567,7 @@ async function applyDeviceTransition(
     })
     .where(eq(patchJobs.id, patchJobId));
 
-  await checkAndFinalizeJob(patchJobId, executor, { endedWithLastDevice: input.recordOnly });
+  await checkAndFinalizeJob(patchJobId, executor, { endedAt: input.recordOnly?.jobEndedAt });
 
   // A GENUINE install failure — the alert-worthy subset of "not completed".
   // Deliberately narrower than `!writes.countsAsCompleted`: that is also false
@@ -1055,8 +1055,8 @@ function reportRebootDispatchFailure(deviceId: string, error: string | undefined
 export async function checkAndFinalizeJob(
   patchJobId: string,
   executor: PatchFinalizerExecutor = db,
-  /** `endedWithLastDevice`: for a job closed long after the fact, whose end is its last result's. */
-  options: { endedWithLastDevice?: boolean } = {},
+  /** `endedAt`: for a job closed after the fact. Kept between the job's start and now. */
+  { endedAt }: { endedAt?: Date } = {},
 ): Promise<void> {
   const [job] = await executor
     .select({
@@ -1064,6 +1064,8 @@ export async function checkAndFinalizeJob(
       devicesPending: patchJobs.devicesPending,
       devicesQueued: patchJobs.devicesQueued,
       devicesFailed: patchJobs.devicesFailed,
+      startedAt: patchJobs.startedAt,
+      createdAt: patchJobs.createdAt,
     })
     .from(patchJobs)
     .where(eq(patchJobs.id, patchJobId))
@@ -1074,14 +1076,15 @@ export async function checkAndFinalizeJob(
   if ((job.devicesQueued ?? 0) > 0) return;
 
   const finalStatus = job.devicesFailed > 0 ? 'failed' : 'completed';
+  let completedAt = new Date();
+  if (endedAt) {
+    // Never read back from patch_job_results: it has no index on job_id.
+    const startedAt = job.startedAt ?? job.createdAt;
+    completedAt = new Date(Math.min(completedAt.getTime(), Math.max(startedAt.getTime(), endedAt.getTime())));
+  }
   await executor
     .update(patchJobs)
-    .set({
-      status: finalStatus,
-      completedAt: options.endedWithLastDevice
-        ? sql`(SELECT max(${patchJobResults.completedAt}) FROM ${patchJobResults} WHERE ${patchJobResults.jobId} = ${patchJobId})`
-        : new Date(),
-    })
+    .set({ status: finalStatus, completedAt })
     .where(and(eq(patchJobs.id, patchJobId), eq(patchJobs.status, 'running')));
 }
 

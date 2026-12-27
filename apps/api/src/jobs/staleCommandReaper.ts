@@ -2144,6 +2144,9 @@ export const REAPER_DOMAINS = [
   ['commandlessRestores', reapCommandlessPendingRestores],
 ] as const;
 
+/** Domains that open their own, shorter transactions. The cycle must not hold one around them. */
+const SELF_CONTEXTED_DOMAINS: ReadonlySet<string> = new Set<(typeof REAPER_DOMAINS)[number][0]>(['settledPatchInstalls']);
+
 /**
  * One reaper pass over every domain. Shared by the BullMQ worker and the
  * Redis-less fallback below, so the two can never reap different things.
@@ -2154,11 +2157,11 @@ export async function runStaleCommandReaperCycle(): Promise<Record<string, numbe
 
   const domains = REAPER_DOMAINS;
 
-  // Each domain runs in its own transaction so a failure in one
+  // Each domain runs in its own transaction (or several) so a failure in one
   // doesn't abort the Postgres transaction for the others.
   for (const [name, fn] of domains) {
     try {
-      results[name] = await runWithSystemDbAccess(fn);
+      results[name] = await (SELF_CONTEXTED_DOMAINS.has(name) ? fn() : runWithSystemDbAccess(fn));
     } catch (err) {
       // #11766: when the database is unreachable, the system context (pool
       // slot, BEGIN, RLS setup queries) fails before reapStaleBackupJobs runs,
