@@ -561,12 +561,12 @@ describe('incoming ticket mail is stored first (#15358)', () => {
       await loseTheQueue();
       await age(25);
       await runInboundIntakePass();
-      const reasons = Object.fromEntries((await inboundOf(t)).map((x) => [x.subject, x.error]));
+      const reasons: Record<string, string> = Object.fromEntries((await inboundOf(t)).map((x) => [x.subject ?? '', x.error ?? '']));
       expect(reasons['with files']).toContain(files);
       expect(reasons['gmail with a file']).toContain(files);
       expect(reasons['without files']).not.toContain(files);
       expect(reasons['by the address']).not.toContain(files);
-      expect(Object.values(reasons).every((x) => x!.startsWith('Not processed within 24 hours.'))).toBe(true);
+      expect(Object.values(reasons).every((x) => x.startsWith('Not processed within 24 hours.'))).toBe(true);
     });
 
     it('after two days a message that still cannot be moved is recorded without any matching, and is gone', async () => {
