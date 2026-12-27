@@ -175,8 +175,8 @@ describe('the resolution note in the customer portal (real RLS)', () => {
   }, T);
 });
 
-describe.skipIf(!RUN)('2027-03-03-100000-ticket-resolution-note-portal.sql', () => {
-  const migration = readFileSync(join(__dirname, '../../../migrations/2027-03-03-100000-ticket-resolution-note-portal.sql'), 'utf8');
+describe.skipIf(!RUN)('2027-03-01-110000-ticket-resolution-note-portal.sql', () => {
+  const migration = readFileSync(join(__dirname, '../../../migrations/2027-03-01-110000-ticket-resolution-note-portal.sql'), 'utf8');
   const admin = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} });
   afterAll(async () => { await admin.end({ timeout: 5 }); });
   class Rollback extends Error {}
