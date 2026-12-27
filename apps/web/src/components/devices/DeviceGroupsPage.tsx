@@ -1089,6 +1089,7 @@ export default function DeviceGroupsPage() {
                         groupId={group.id}
                         deviceIds={deviceIds}
                         count={deviceCount}
+                        nameOrganization={groups.some((other) => other.orgId !== group.orgId)}
                         known={deviceById as ReadonlyMap<string, GroupMember>}
                         knownSettled={devicesSettled}
                         draggable={!moving}

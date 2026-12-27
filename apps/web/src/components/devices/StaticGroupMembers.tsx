@@ -55,9 +55,12 @@ export function StaticGroupMembers({
   moveTargets,
   onMove,
   onRemoved,
+  nameOrganization,
 }: {
   groupId: string;
   deviceIds: string[];
+  /** Groups of several organizations are listed: a device's questions and messages say whose it is. */
+  nameOrganization?: boolean;
   /** How many devices the group has, as its count says. */
   count: number;
   /** The devices the page has read. */
@@ -123,6 +126,7 @@ export function StaticGroupMembers({
                 name={deviceDisplayLabel(member.displayName, member.hostname, member.id)}
                 testId={`group-member-actions-${groupId}-${member.id}`}
                 leaveOut={NOT_BESIDE_MOVE}
+                nameOrganization={nameOrganization}
                 onRead={(device) => { if (!device || device.status === "decommissioned") onRemoved(); }}
               />
             </div>

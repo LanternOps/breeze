@@ -5,6 +5,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePreAssignmentGate } from '../../stores/featuresStore';
 import { navigateTo } from '../../lib/navigation';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { showToast } from '../shared/Toast';
 import PreAssignmentDenied, { readPreAssignmentDenial, type PreAssignmentDenial } from './PreAssignmentDenied';
 import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
 import { preAssignmentPath } from '../../lib/preAssignmentPath';
@@ -213,6 +214,8 @@ function UnassignedDevicesContent() {
   const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString() : t('unassignedDevices.never'));
 
   const changeTab = (next: string) => {
+    // Already there: the address keeps the key the panel is showing.
+    if (next === DEPLOY_KEYS_TAB && shownTab === DEPLOY_KEYS_TAB) return;
     const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
     replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [DEPLOY_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
     setTab(chosen);
@@ -225,6 +228,29 @@ function UnassignedDevicesContent() {
   const keyTabShown = fullAdmin === true;
   const shownTab: UnassignedTab = keyTabShown ? tab : 'devices';
   const onDevicesTab = partner.status === 'ready' && shownTab !== DEPLOY_KEYS_TAB;
+
+  // A batch in the address may name devices that somebody assigned or deleted meanwhile.
+  const batchReadFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (batchIds === null || !onDevicesTab || !preview.available || loadError) return;
+    const batch = batchIds.join(',');
+    if (loading || loaded?.partnerId !== partnerId) {
+      batchReadFor.current = batch;
+      return;
+    }
+    const left = batchDevices.map((d) => d.id);
+    const gone = batchIds.filter((id) => !left.includes(id)).length;
+    if (gone === 0 && left.length > 1) return;
+    if (gone > 0 && batchReadFor.current !== batch) {
+      // The list may have shown a device that enrolled after this page's read.
+      batchReadFor.current = batch;
+      void load();
+      return;
+    }
+    if (gone > 0) showToast({ type: 'warning', message: t('unassignedDevices.batchGone', { count: gone }) });
+    showBatch(left.length > 1 ? left : null);
+    if (left.length === 1) openSingle(left[0]!);
+  }, [batchIds, batchDevices, onDevicesTab, preview.available, loadError, loading, loaded, partnerId, load, showBatch, openSingle, t]);
 
   if (denial) {
     return <PreAssignmentDenied denial={denial} testId="unassigned-devices-denied" />;

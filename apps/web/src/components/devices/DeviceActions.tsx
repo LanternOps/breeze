@@ -29,7 +29,7 @@ import {
 import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/deviceRecordActions";
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
-import { LOCK_OFFLINE_WAIT_MINUTES, lockSkipReasons, partitionLockTargets } from "./lockEligibility";
+import { LOCK_OFFLINE_WAIT_MINUTES } from "./lockEligibility";
 import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
@@ -197,6 +197,8 @@ export interface DeviceMenuOnly {
   /** Entries that need the record's own page, or that the place offers beside the menu. */
   leaveOut?: readonly DeviceRegistryActionId[];
   defaultOpen?: boolean;
+  /** Devices of other organizations stand beside this one: the questions say whose it is. */
+  nameOrganization?: boolean;
   /** The device is being read again: nothing is sent before its state is known. */
   checking?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -230,9 +232,9 @@ function getModalConfig(
   // copy (#3987) because Remove asks a question rather than posing a yes/no.
   type: Exclude<ModalType, "none" | "decommission">,
   device: Device,
+  hostname: string,
   t: DeviceTranslation,
 ): ModalConfigEntry {
-  const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
     case "reboot": {
       const question = REBOOT_QUESTION[rebootTiming(device)];
@@ -305,12 +307,6 @@ function getModalConfig(
         variant: "warning",
       };
   }
-}
-
-/** Why the agent cannot lock this device, by the rule the API applies (#14375). */
-function lockRefusal(device: Device, t: DeviceTranslation): string | undefined {
-  const { eligible, skipped } = partitionLockTargets([device]);
-  return eligible.length > 0 ? undefined : t("deviceActions.lockUnavailable", { reasons: lockSkipReasons(skipped, t) });
 }
 
 /** Whether this person may run any action of a device's menu but the ones left out; for a menu whose device is not read yet. */
@@ -406,10 +402,9 @@ function DeviceRecordActions({
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // Reboot waits for the device; the other power commands stay online-only (see the comment at the top).
     .map((entry) => (POWER_IDS.includes(entry.id) && entry.id !== "reboot" && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
-    .map((entry) => (entry.id === "lock" && !entry.disabledReason ? { ...entry, disabledReason: lockRefusal(device, t) } : entry))
     .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
-  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
+  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname, "", menuOnly?.nameOrganization ? device.orgName : undefined);
   const checking = menuOnly?.checking ?? false;
   /** Why the device's present state does not allow an action, if it does not. */
   const refusal = (id: DeviceRegistryActionId): string | undefined => {
@@ -605,7 +600,7 @@ function DeviceRecordActions({
   const modalCfg =
     modalType === "none" || modalType === "decommission"
       ? null
-      : getModalConfig(modalType, device, t);
+      : getModalConfig(modalType, device, deviceName, t);
 
   // What a wide screen draws as a button or in the Power menu is left out of its
   // More actions. Its Power menu opens when an item in it can be used. It does not

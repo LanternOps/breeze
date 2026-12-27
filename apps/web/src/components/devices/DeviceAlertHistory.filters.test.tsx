@@ -2,7 +2,7 @@ import '../../lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceAlertHistory from './DeviceAlertHistory';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -34,6 +34,35 @@ describe('the Alerts tab of a device', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(70));
     expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+
+  it('keeps the alerts on the page when the older ones cannot be read, and tries again on request', async () => {
+    render(<DeviceAlertHistory deviceId="d1" />);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => Response.json({}, { status: 500 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch alert history');
+    expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(50);
+
+    fetchMock.mockImplementation(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(70));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says so too when an action on an alert took the place of the read, and its own read fails', async () => {
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
+    render(<DeviceAlertHistory deviceId="d1" />);
+    const showMore = await screen.findByRole('button', { name: 'Show more' });
+    fetchMock.mockImplementation((url) => String(url).includes('/acknowledge')
+      ? Promise.resolve(Response.json({ data: {} }))
+      : String(url).includes('limit=101') && fetchMock.mock.calls.filter(([u]) => String(u).includes('limit=101')).length === 1
+        ? new Promise<Response>(() => {}) : Promise.resolve(Response.json({}, { status: 500 })));
+    fireEvent.click(showMore);
+    fireEvent.click(screen.getByTestId('device-alert-ack-a0'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch alert history');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(50);
   });
 
   it('shows the alerts of one status and keeps the choice in the address', async () => {

@@ -151,10 +151,10 @@ describe('DeviceVulnerabilitiesTab', () => {
     expect(await screen.findByTestId('device-vulnerabilities-empty')).toBeInTheDocument();
   });
 
-  it('says in the question that an offline device waits', async () => {
+  it('says in the question that an offline device runs it only if it is back in time', async () => {
     render(<DeviceVulnerabilitiesTab deviceId="d1" offline />);
     fireEvent.click(await screen.findByTestId('vuln-group-remediate-sw:google chrome|'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('The device is offline');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('The device is offline. This runs only if the device comes back online in time; after that it expires and never runs.');
   });
 
   it('shows only the findings a number counts when it is pressed, and remediates only those', async () => {

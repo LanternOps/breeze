@@ -1484,7 +1484,6 @@
   "devices.devicesPage.gridView",
   "devices.devicesPage.listView",
   "devices.devicesPage.toasts.maintenanceOff",
-  "devices.devicesPage.toasts.permanentDeleteCancelled",
   "devices.devicesPage.unknownOrg",
   "devices.devicesPage.unknownSite",
   "devices.filterAddDropdown.fields.agentVersion",

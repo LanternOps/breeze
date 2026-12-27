@@ -28,7 +28,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { REBOOT_QUESTION } from './rebootQuestion';
@@ -63,7 +63,7 @@ import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
+import { isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
@@ -475,8 +475,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // not, so whether rebooting a production box asked "are you sure?" depended
   // on which screen you were on — and the list is the dense, easy-to-mis-click
   // one, with Reboot sitting next to Run Script and Wake.
-  // #11153: the API refused a permanent delete because the agent never confirmed its uninstall.
-  const [forceDelete, setForceDelete] = useState<{ device: Device; state: UninstallState } | null>(null);
   // #13204: `skipBitLockerSuspend` as on pendingBulkCommand.
   const [pendingDeviceAction, setPendingDeviceAction] = useState<{ action: string; device: Device; skipBitLockerSuspend?: boolean } | null>(null);
   const singleRestartBitLockerBoxVisible = pendingDeviceAction !== null
@@ -692,30 +690,25 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     void navigateTo(`/devices/${device.id}`);
   };
 
-  // #11153: `force` is only ever true when the operator chose "Delete anyway"
-  // in the force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
-  const runPermanentDelete = async (device: Device, force: boolean) => {
-    try {
-      await permanentDeleteRequest(device.id, {
-        force,
-        errorFallback: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }),
-        onUnauthorized: handleSessionExpired,
-      });
-      // No warning branch: the API returns `{ success: true }` and nothing else since #2787.
-      showToast({ type: 'success', message: t('devicesPage.toasts.permanentlyDeleted', { hostname: device.hostname }) });
-      await refreshDevices();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      const state = uninstallNotConfirmedState(err);
-      if (state) {
-        setForceDelete({ device, state });
-        return;
-      }
-      if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: t('devicesPage.toasts.deleteFailed', { hostname: device.hostname }) });
-      }
-    }
-  };
+  /** What the questions and messages about one device call it: its name in the list, and whose it is when the list holds several customers' devices. */
+  const removalName = (device: Device) => deviceLabelWithHostname(
+    device.displayName,
+    device.hostname,
+    '',
+    listV2Context.scope === 'all' && orgStoreOrgs.length > 1 ? device.orgName : undefined,
+  );
+  const removal = useDeviceRemoval({
+    nameOf: removalName,
+    onRemoved: refreshDevices,
+    onUnauthorized: handleSessionExpired,
+    confirmTestId: 'permanent-delete-force-confirm',
+  });
+  /** One removal per device: one that waits for Undo goes its own way, and Undo still stops it. */
+  const withoutPendingRemoval = (targets: Device[]): Device[] => targets.filter((device) => {
+    if (!isBeingRemoved(device.id)) return true;
+    showToast({ type: 'warning', message: `${removalName(device)}: ${t('deviceRecord.removalPending')}` });
+    return false;
+  });
 
   const handleDeviceAction = async (action: string, device: Device) => {
     // A session is no command of this page: one that is still being sent does not hold it back.
@@ -924,30 +917,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           setMoveSiteTarget({ kind: 'single', device });
           break;
 
-        case 'decommission': {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let cancelled = false;
-          showToast({
-            type: 'undo',
-            message: t('devicesPage.toasts.decommissioning', { hostname: device.hostname }),
-            duration: 5000,
-            onUndo: () => {
-              cancelled = true;
-              showToast({ type: 'success', message: t('devicesPage.toasts.decommissionCancelled'), duration: 2000 });
-            }
-          });
-          setTimeout(async () => {
-            if (cancelled) return;
-            try {
-              await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
-              showToast({ type: 'success', message: t('devicesPage.toasts.decommissioned', { hostname: device.hostname }) });
-              await refreshDevices();
-            } catch (err) {
-              showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.decommissionFailed', { hostname: device.hostname }) });
-            }
-          }, 5000);
+        case 'decommission':
+          removal.remove(device, opts);
           break;
-        }
 
         // runAction surfaces the API's own refusal — e.g. "Device limit
         // reached" when the partner is at its device limit — rather than a
@@ -968,24 +940,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           break;
         }
 
-        case 'permanent-delete': {
-          // Deferred execution with undo — gives the user 5 seconds to cancel
-          let pdCancelled = false;
-          showToast({
-            type: 'undo',
-            message: t('devicesPage.toasts.permanentDeleting', { hostname: device.hostname }),
-            duration: 5000,
-            onUndo: () => {
-              pdCancelled = true;
-              showToast({ type: 'success', message: t('devicesPage.toasts.permanentDeleteCancelled'), duration: 2000 });
-            }
-          });
-          setTimeout(() => {
-            if (pdCancelled) return;
-            void runPermanentDelete(device, false);
-          }, 5000);
+        case 'permanent-delete':
+          removal.deletePermanently(device);
           break;
-        }
 
         // Manual asset delete (#4622 W04) — hard delete, no undo (the API's
         // own contract; unlike permanent-delete's device-purge flow, there is
@@ -1792,8 +1749,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     [describePurgeSkips, refreshDevices, stopPurgePolling, t],
   );
 
-  const runBulkPurge = async (targets: Device[]) => {
-    if (!canActOnDevices(targets)) return;
+  const runBulkPurge = async (chosen: Device[]) => {
+    if (!canActOnDevices(chosen)) return;
+    const targets = withoutPendingRemoval(chosen);
     if (targets.length === 0) return;
     setActionInProgress(true);
     try {
@@ -1828,8 +1786,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #3987: the second half of bulk Remove. runBulkAction's `decommission` case
   // only opens RemoveDeviceDialog; this runs once the operator has answered the
   // agent question, with the SAME answer applied to every device in the batch.
-  const runBulkRemove = async (selectedDevices: Device[], choice: { uninstallAgent: boolean }) => {
-    if (!canActOnDevices(selectedDevices)) return;
+  const runBulkRemove = async (chosen: Device[], choice: { uninstallAgent: boolean }) => {
+    if (!canActOnDevices(chosen)) return;
+    const selectedDevices = withoutPendingRemoval(chosen);
     if (selectedDevices.length === 0) return;
     setActionInProgress(true);
     try {
@@ -2521,19 +2480,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
       {connect.dialog}
 
-      {forceDelete && (
-        <ForcePermanentDeleteDialog
-          hostname={forceDelete.device.hostname}
-          state={forceDelete.state}
-          onClose={() => setForceDelete(null)}
-          onConfirm={() => {
-            const target = forceDelete.device;
-            setForceDelete(null);
-            void runPermanentDelete(target, true);
-          }}
-          confirmTestId="permanent-delete-force-confirm"
-        />
-      )}
+      {removal.dialog}
       {/* #3698: mirror of the device-detail confirm gate, reusing the SAME
           deviceActions.confirm.* copy so the two screens read identically and
           no new locale keys are needed. Double-click safety is the shared
@@ -2546,7 +2493,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         <RemoveDeviceDialog
           open
           targets={[{
-            hostname: pendingDeviceAction.device.hostname,
+            hostname: removalName(pendingDeviceAction.device),
             status: pendingDeviceAction.device.status,
           }]}
           onClose={() => setPendingDeviceAction(null)}
@@ -2563,8 +2510,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         // #14905: a reboot asks the question of the device's status now, with the text of its own page.
         const { action, device } = pendingDeviceAction;
         const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
-        const hostname = action === 'reboot' && confirmKey !== 'reboot'
-          ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        const hostname = action === 'permanent-delete' ? removalName(device)
+          : action === 'reboot' && confirmKey !== 'reboot' ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
         return (
         <ConfirmDialog
           open={true}

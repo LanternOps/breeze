@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceCompare from './DeviceCompare';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import ToastContainer from '../shared/Toast';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
@@ -586,4 +586,67 @@ it('the device picker shows a device whose maintenance lease runs as in maintena
   const badge = await screen.findByText('Maintenance');
   expect(badge.closest('button')).toHaveTextContent(NAMES.c!);
   expect(screen.getAllByText('Online')).toHaveLength(2);
+});
+
+describe('the menu of a compared device', () => {
+  const openMenu = async (id: string) => {
+    fireEvent.click(await screen.findByTestId(`compare-device-actions-${id}`));
+    return screen.findByRole('menu');
+  };
+  const compared = () => window.location.hash;
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
+  });
+
+  it('of a removed device stays with it, so that Restore can be reached', async () => {
+    answers['/devices/a'] = detail('a', { status: 'decommissioned' });
+    open('a,b');
+    await settled();
+    const menu = await openMenu('a');
+    expect(within(menu).getByRole('menuitem', { name: 'Restore' })).toBeEnabled();
+    expect(compared()).toContain('ids=a,b');
+  });
+
+  it('takes the device out once it changes to removed, and once it is gone', async () => {
+    open('a,b,c');
+    await settled();
+    await openMenu('a');
+    fireEvent.click(screen.getByTestId('compare-device-actions-a'));
+    answers['/devices/a'] = detail('a', { status: 'decommissioned' });
+    fireEvent.click(screen.getByTestId('compare-device-actions-a'));
+    await waitFor(() => expect(compared()).toContain('ids=b,c'));
+
+    await openMenu('b');
+    fireEvent.click(screen.getByTestId('compare-device-actions-b'));
+    answers['/devices/b'] = 404;
+    fireEvent.click(screen.getByTestId('compare-device-actions-b'));
+    await waitFor(() => expect(compared()).toContain('ids=c'));
+    expect(compared()).not.toContain('b,c');
+  });
+
+  it('asks about two refused deletions one after the other, each with its own organization', async () => {
+    const refused = { ok: false, status: 409, json: async () => ({ error: 'no', code: 'UNINSTALL_NOT_CONFIRMED', uninstallState: 'none' }) } as unknown as Response;
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (init?.method === 'DELETE' ? refused : read(input, init)));
+    for (const id of ['a', 'b']) answers[`/devices/${id}`] = detail(id, { status: 'decommissioned', hostname: 'pc-1' });
+    open('a,b');
+    await settled();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+    try {
+      for (const id of ['a', 'b']) {
+        const menu = await openMenu(id);
+        fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete permanently' }));
+        fireEvent.click(await screen.findByTestId('detail-permanent-delete-confirm'));
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getAllByRole('dialog')).toHaveLength(1);
+      expect(screen.getByRole('dialog')).toHaveTextContent('Deleting alpha (pc-1, Customer a) now');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByRole('dialog')).toHaveTextContent('Deleting bravo (pc-1, Customer b) now');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

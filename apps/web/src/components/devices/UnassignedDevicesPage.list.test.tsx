@@ -25,6 +25,8 @@ vi.mock('../shared/OrgRequiredState', () => ({
 vi.mock('../../stores/featuresStore', () => ({ usePreAssignmentGate: () => ({ enabled: true, loaded: true }) }));
 vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'client') }));
 vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => preview }));
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
   default: (props: {
     devices: Array<{ id: string }>;
@@ -213,6 +215,31 @@ describe('UnassignedDevicesPage on the shared list: states', () => {
     expect(await screen.findByTestId('dialog-devices')).toHaveTextContent('d1,d2');
     fireEvent.click(screen.getByTestId('dialog-close'));
     expect(window.location.hash).not.toContain('assign=');
+  });
+
+  it.each([
+    ['none of them waits', ['d9'], null, '2 of the chosen devices are no longer waiting for assignment.'],
+    ['one still waits: its own dialog opens', ['d1'], 'd1', '1 of the chosen devices is no longer waiting for assignment.'],
+  ])('a batch in the address whose devices were assigned meanwhile, %s', async (_name, there, opens, says) => {
+    toastMock.mockClear();
+    window.history.replaceState(null, '', '/devices/unassigned#assign=d1,d2');
+    fetchMock.mockImplementation(async () => list(there.map((id) => row(id, id))));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith({ type: 'warning', message: says }));
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).not.toContain('assign=');
+    if (opens) expect(await screen.findByTestId('dialog-devices')).toHaveTextContent(opens);
+    else expect(screen.queryByTestId('dialog-stub')).toBeNull();
+  });
+
+  it('a batch of which some still wait goes on with those, and says how many are gone', async () => {
+    toastMock.mockClear();
+    window.history.replaceState(null, '', '/devices/unassigned#assign=d1,d2,d3');
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toMatch(/assign=d1,d2$/);
+    expect(screen.getByTestId('dialog-devices')).toHaveTextContent('d1,d2');
   });
 
   it('shows the loading state until the devices arrive', async () => {
@@ -442,6 +469,17 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
     await user.click(await screen.findByTestId('unassigned-tab-devices'));
     expect(window.location.hash).not.toContain('deploy-keys');
     expect(rowOrder()).toEqual(['d2', 'd1']);
+  });
+
+  it('pressing the Deploy keys tab again keeps the key in the address, as the list keeps its filter', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys&key=Front%20desk');
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1')]));
+    render(<UnassignedDevicesPage />);
+    await screen.findByTestId('deploy-keys-panel-stub');
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('unassigned-tab-more'));
+    await user.click(await screen.findByTestId('unassigned-tab-deploy-keys'));
+    expect(window.location.hash).toContain('#deploy-keys&key=Front%20desk');
   });
 
   it('a #deploy-keys link opens the key tab, also with list keys after it', async () => {

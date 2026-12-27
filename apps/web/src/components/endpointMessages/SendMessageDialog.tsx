@@ -55,10 +55,15 @@ const HASH_KEY = 'send-message';
 // Codes whose localized text is also used as the failure toast.
 const FRIENDLY_CODES = new Set(['feature_disabled', 'rate_limited', 'cap_exceeded', 'in_progress', 'unavailable', 'no_devices_resolved', 'idempotency_conflict']);
 
+const pageAddress = () => window.location.pathname + window.location.search;
+
 /** Mirror the step into the URL hash without a `hashchange`: host pages (org
  *  record, site detail) read the hash as their tab id and would flip tabs. */
-function writeStepHash(step: Step | null, restore: string) {
-  if (typeof window === 'undefined') return;
+function writeStepHash(step: Step | null, { page, hash: restore }: { page: string; hash: string }, opening = false) {
+  // Back may have shown another page meanwhile, or another place of this one, or an answer may come after the
+  // dialog closed: an address without this dialog's step is no longer its own.
+  if (typeof window === 'undefined' || pageAddress() !== page) return;
+  if (!opening && !window.location.hash.includes(`${HASH_KEY}=`)) return;
   try {
     // After what the page keeps there (its tab, a comparison's devices): a reload must find it again.
     const own = `${HASH_KEY}=${step}`;
@@ -92,21 +97,22 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
   // replays the first response instead of queuing a second card; editing any
   // field starts a new compose (a replay would otherwise show stale content).
   const messageIdRef = useRef<string | null>(null);
-  const restoreHashRef = useRef('');
+  const restoreRef = useRef({ page: '', hash: '' });
   // Callers pass a fresh targets object per render; the open edge is the trigger, so read the latest.
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
 
   const setStep = useCallback((next: Step) => {
     setStepState(next);
-    writeStepHash(next, restoreHashRef.current);
+    writeStepHash(next, restoreRef.current);
   }, []);
 
   useEffect(() => {
     if (!open) return;
     // Without a step that a reload left behind.
     const kept = window.location.hash.replace(/^#/, '').split('&').filter((part) => part && !part.startsWith(`${HASH_KEY}=`));
-    restoreHashRef.current = kept.length > 0 ? `#${kept.join('&')}` : '';
+    const opened = { page: pageAddress(), hash: kept.length > 0 ? `#${kept.join('&')}` : '' };
+    restoreRef.current = opened;
     messageIdRef.current = null;
     setTitle('');
     setBody('');
@@ -118,8 +124,8 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
     setResponse(null);
     setSubmitting(false);
     setStepState('compose');
-    writeStepHash('compose', restoreHashRef.current);
-    return () => writeStepHash(null, restoreHashRef.current);
+    writeStepHash('compose', opened, true);
+    return () => writeStepHash(null, opened);
   }, [open]);
 
   useEffect(() => {

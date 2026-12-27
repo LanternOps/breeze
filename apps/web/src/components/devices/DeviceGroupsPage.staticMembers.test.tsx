@@ -90,6 +90,19 @@ describe('members of a static group', () => {
     expect(servers.queryByRole('button', { name: /Move db-01/ })).toBeNull();
   });
 
+  it.each([
+    ['whose it is while groups of several customers are listed', 'org-2', 'Remove Front desk (web-01, Customer One)?'],
+    ['only its name while one customer is listed', 'org-1', 'Remove Front desk (web-01)?'],
+  ])('the question before a removal says %s', async (_name, otherOrg, asks) => {
+    groups = [staticGroup('g1', 'Servers', ['d1']), staticGroup('g3', 'Others', [], { orgId: otherOrg })];
+    serve = (url) => url === '/devices/d1'
+      ? json({ id: 'd1', hostname: 'web-01', displayName: 'Front desk', osType: 'windows', status: 'online', orgId: 'org-1', orgName: 'Customer One' }) : undefined;
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await (await card('g1')).findByRole('button', { name: 'Actions for Front desk' }));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Remove' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(asks);
+  });
+
   it('the number of devices opens the device list on that group, and the policy line says what it is', async () => {
     groups = [staticGroup('g1', 'Servers', ['d1', 'd2'], { policy: { id: 'p1', name: 'Baseline' } }), staticGroup('g2', 'Spares', [])];
     render(<DeviceGroupsPage />);

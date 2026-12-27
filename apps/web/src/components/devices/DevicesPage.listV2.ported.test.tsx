@@ -371,7 +371,7 @@ describe('preview port: run script keeps its target devices', () => {
   });
 
   it.each([
-    ['queued_offline', /queued for .* — runs when the device reconnects/i],
+    ['queued_offline', /queued for .* — runs if the device reconnects before the run expires/i],
     ['queued_live', /queued for [^—]*$/i],
   ])('single-device run from a grid card with delivery %s toasts real copy', async (delivery, expected) => {
     vi.mocked(deviceActions.executeScript).mockResolvedValue(executeScriptResult([DEV_1], { delivery }));
@@ -1134,7 +1134,7 @@ describe('preview port: Remove from the grid card is confirm-gated (#4009, #3987
       expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
     });
     expect(deviceActions.decommissionDevice).toHaveBeenCalledTimes(1);
-    expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: true });
+    expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: true, keepalive: false });
   });
 
   it('forwards uninstallAgent: false when the operator leaves the agent', async () => {
@@ -1143,7 +1143,7 @@ describe('preview port: Remove from the grid card is confirm-gated (#4009, #3987
     fireEvent.click(await screen.findByTestId(`card-decommission-${DEV_1}`));
     fireEvent.click(await screen.findByTestId('remove-choice-leave'));
     await withUndoWindow(() => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
-    await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: false }));
+    await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: false, keepalive: false }));
   });
 
   it('one row of the list is removed as its card is: asked by name, with time to undo (#14905)', async () => {
@@ -1157,7 +1157,7 @@ describe('preview port: Remove from the grid card is confirm-gated (#4009, #3987
       expect(toasts().at(-1)).toMatchObject({ type: 'undo' });
       expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
     });
-    await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: true }));
+    await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: true, keepalive: false }));
     expect(deviceActions.bulkDecommissionDevices).not.toHaveBeenCalled();
   });
 
@@ -1175,6 +1175,140 @@ describe('preview port: Remove from the grid card is confirm-gated (#4009, #3987
     await mount([alpha(), beta()]);
     await bulk('decommission', [alpha(), beta()]);
     expect(await screen.findByTestId('confirm-bulk-remove')).toBeInTheDocument();
+  });
+});
+
+// One device: the wait for Undo and "Delete anyway?" are the record page's own.
+describe('Remove and Delete permanently for one device', () => {
+  const removed = (row: DeviceSummary) => ({ ...row, status: 'decommissioned' }) as DeviceSummary;
+  const refused = () => jsonResponse({ error: 'not confirmed', code: 'UNINSTALL_NOT_CONFIRMED', uninstallState: 'failed' }, 409);
+  const FORCE = 'permanent-delete-force-confirm';
+  /** Asks for the action on one row and confirms it; the time for Undo starts. */
+  const confirmed = async (action: string, row: DeviceSummary) => {
+    await bulk(action, [row]);
+    await act(async () => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
+  };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const deletedIds = () => deleteCalls().map(([url]) => String(url).split('/')[2]);
+  const undoToasts = () => toasts().filter((toast) => toast.type === 'undo');
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true }); });
+  afterEach(async () => {
+    // Whatever still waits ends inside its own test.
+    await wait(6000);
+    vi.useRealTimers();
+    orgStoreState.organizations = [];
+  });
+
+  it.each(['permanent-delete', 'decommission'])('%s confirmed twice: the second is refused, and Undo stops the only one', async (action) => {
+    const row = action === 'decommission' ? alpha() : removed(alpha());
+    await mount([row]);
+    await confirmed(action, row);
+    await confirmed(action, row);
+    expect(undoToasts()).toHaveLength(1);
+    expect(messages().at(-1)).toBe('This device is already being removed. Use Undo to stop it.');
+    act(() => undoToasts()[0]!.onUndo!());
+    await wait(6000);
+    expect(deleteCalls()).toHaveLength(0);
+    expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
+  });
+
+  it('a device that waits for Undo is left out of the bulk removal of several', async () => {
+    vi.mocked(deviceActions.bulkDecommissionDevices).mockResolvedValue({ succeeded: 1, failed: [] } as never);
+    await mount([alpha(), beta()]);
+    await confirmed('decommission', alpha());
+    await bulk('decommission', [alpha(), beta()]);
+    await act(async () => { fireEvent.click(screen.getByTestId('confirm-bulk-remove')); });
+    expect(vi.mocked(deviceActions.bulkDecommissionDevices).mock.calls[0]![0]).toEqual([{ id: DEV_2, hostname: 'host-beta' }]);
+    expect(messages()).toContain('host-alpha: This device is already being removed. Use Undo to stop it.');
+    act(() => undoToasts()[0]!.onUndo!());
+    await wait(6000);
+    expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
+  });
+
+  it('two refusals: the open question stays with the first device, the second is asked after it', async () => {
+    mockPermanentDelete(refused(), refused());
+    const rows = [removed(alpha()), removed(beta())];
+    await mount(rows);
+    await confirmed('permanent-delete', rows[0]!);
+    await confirmed('permanent-delete', rows[1]!);
+    await wait(5000);
+    expect(deletedIds()).toEqual([DEV_1, DEV_2]);
+    expect(screen.getByRole('dialog')).toHaveTextContent('host-alpha');
+
+    // A double click answers the first question only.
+    await act(async () => { fireEvent.click(screen.getByTestId(FORCE)); });
+    expect(screen.queryByTestId(FORCE)).toBeNull();
+    expect(deletedIds()).toEqual([DEV_1, DEV_2, DEV_1]);
+    expect(JSON.parse(String((deleteCalls()[2]![1] as RequestInit).body))).toEqual({ force: true });
+
+    await wait(1000);
+    expect(screen.getByRole('dialog')).toHaveTextContent('host-beta');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /cancel/i })); });
+    await wait(1000);
+    expect(screen.queryByTestId(FORCE)).toBeNull();
+    expect(deletedIds()).toHaveLength(3);
+  });
+
+  it('a refusal that arrives on another page is a message that names the device and the reason', async () => {
+    mockPermanentDelete(refused());
+    await mount([removed(alpha())]);
+    await confirmed('permanent-delete', removed(alpha()));
+    cleanup();
+    await wait(5000);
+    expect(deletedIds()).toEqual([DEV_1]);
+    expect(toasts().at(-1)).toEqual({
+      type: 'error',
+      message: 'Failed to delete host-alpha. The uninstall command ran on the device but reported a failure.',
+    });
+  });
+
+  it('a question that was still waiting for its turn when the person left becomes a message', async () => {
+    mockPermanentDelete(refused(), refused());
+    const rows = [removed(alpha()), removed(beta())];
+    await mount(rows);
+    await confirmed('permanent-delete', rows[0]!);
+    await confirmed('permanent-delete', rows[1]!);
+    await wait(5000);
+    vi.mocked(showToast).mockClear();
+    cleanup();
+    expect(messages()).toEqual(['Failed to delete host-beta. The uninstall command ran on the device but reported a failure.']);
+  });
+
+  it('a reload during the wait sends what was confirmed, once, in a request that outlives the page', async () => {
+    await mount([alpha(), removed(beta())]);
+    await confirmed('decommission', alpha());
+    await confirmed('permanent-delete', removed(beta()));
+    await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+    expect(vi.mocked(deviceActions.decommissionDevice).mock.calls).toEqual([[DEV_1, { uninstallAgent: true, keepalive: true }]]);
+    expect(deleteCalls()).toHaveLength(1);
+    expect(deleteCalls()[0]![1]).toMatchObject({ keepalive: true });
+    await wait(6000);
+    expect(deviceActions.decommissionDevice).toHaveBeenCalledTimes(1);
+    expect(deleteCalls()).toHaveLength(1);
+  });
+
+  it('two devices with one hostname in two organizations: every question and message says which one', async () => {
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Org One' }, { id: 'org-2', name: 'Org Two' }];
+    mockPermanentDelete(refused());
+    const mine = removed(alpha({ hostname: 'pc-1', displayName: 'Front desk' }));
+    const other = beta({ hostname: 'pc-1', orgId: 'org-2', orgName: 'Org Two' });
+    await mount([mine, other]);
+
+    await bulk('decommission', [other]);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Remove pc-1 (Org Two)?');
+    await act(async () => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
+    expect(messages().at(-1)).toBe('Removing "pc-1 (Org Two)"...');
+
+    await bulk('permanent-delete', [mine]);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Delete Front desk (pc-1, Org One) permanently?');
+    await act(async () => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
+    expect(messages().at(-1)).toBe('Permanently deleting "Front desk (pc-1, Org One)"...');
+    await wait(5000);
+    expect(messages()).toContain('pc-1 (Org Two) has been removed');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Deleting Front desk (pc-1, Org One) now');
+    await act(async () => { fireEvent.click(screen.getByTestId(FORCE)); });
+    expect(messages().at(-1)).toBe('Front desk (pc-1, Org One) has been permanently deleted');
   });
 });
 

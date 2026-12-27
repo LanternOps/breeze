@@ -818,8 +818,13 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                           deviceId={id}
                           name={name}
                           testId={`compare-device-actions-${id}`}
-                          // Taken out of the fleet from here: there is nothing left to compare.
-                          onRead={(device) => { if (!device || device.status === 'decommissioned') setSelectedIds((prev) => prev.filter((other) => other !== id)); }}
+                          nameOrganization={new Set(devices.map((device) => device.orgName)).size > 1}
+                          // Taken out of the fleet while it was compared: there is nothing left to compare. One that was
+                          // already removed when its menu was first opened stays, for Restore is in that menu.
+                          onRead={(device, _asked, before) => {
+                            const removed = device?.status === 'decommissioned' && before !== undefined && before.status !== 'decommissioned';
+                            if (!device || removed) setSelectedIds((prev) => prev.filter((other) => other !== id));
+                          }}
                         />
                       </div>
                       <button

@@ -81,7 +81,7 @@ function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
     hardwareModel: null,
     lastSeenAt: null,
     enrolledAt: null,
-    agentVersion: null,
+    agentVersion: '0.140.0',
     watchdogVersion: null,
     helperVersion: null,
     agentServerUrl: null,
@@ -372,6 +372,15 @@ describe('row menus', () => {
     expect(removed).toEqual(expect.arrayContaining(['restore', 'permanent-delete']));
     expect(removed).not.toContain('decommission');
     expect(removed).not.toContain('maintenance-on');
+  });
+
+  it.each([
+    ['a Mac', { os: 'macos', agentVersion: '0.140.0' }, 'macOS'],
+    ['an old agent', { os: 'windows', agentVersion: '0.1.0' }, 'agent'],
+  ])('%s cannot be locked: its row says why, the bulk bar still takes it and skips it with the reason', (_name, device, reason) => {
+    expect(action('lock').appliesTo(row(device))).toEqual({ reason: expect.stringContaining(reason) });
+    expect(action('lock').appliesToFacts!(deviceRowFacts(row(device)))).toBe(true);
+    expect(action('lock').appliesTo(row({ os: 'windows', agentVersion: '0.140.0' }))).toBe(true);
   });
 
   it('does not hide bulk eligibility behind visibleFor', () => {

@@ -60,6 +60,7 @@ import {
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { Device, DeviceStatus } from '../deviceTypes';
+import { lockRefusal, type LockCandidate } from '../lockEligibility';
 import {
   CONFIRM_REQUIRED_BULK_COMMANDS,
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -260,10 +261,11 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-/** `connection`: the status, with whether the device is connected in place of `maintenance` (`connectionStatus`). */
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { connection?: DeviceStatus; wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
+/** `agent`: what decides whether Lock can run; the ticked rows of the bulk bar leave it out, and skip such devices when they are confirmed.
+ * `connection`: the status, with whether the device is connected in place of `maintenance` (`connectionStatus`). */
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { connection?: DeviceStatus; agent?: LockCandidate; wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
 
-export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'> & Partial<Pick<Device, 'lastSeen'>>): RowFacts & DeviceMenuFacts {
+export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'> & Partial<Pick<Device, 'lastSeen' | 'os' | 'agentVersion'>>): RowFacts & DeviceMenuFacts {
   return {
     class: device.deviceClass ?? 'agent',
     status: device.status,
@@ -273,6 +275,7 @@ export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 
     decommissioned: device.status === 'decommissioned',
     wakeAvailability: device.wakeAvailability,
     maintenanceUntil: device.maintenanceUntil,
+    agent: { os: device.os, agentVersion: device.agentVersion },
   };
 }
 
@@ -360,7 +363,7 @@ interface Spec {
   primary?: boolean;
 }
 
-function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): (facts: RowFacts) => Verdict {
+function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): (facts: RowFacts & Pick<DeviceMenuFacts, 'agent'>) => Verdict {
   const classes: readonly DeviceRowClass[] = DEVICE_BULK_ACTIONS[id].classes;
   const gid = gatingActionId(id);
   const classReason = classes.includes('agent')
@@ -384,6 +387,8 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     if (id === 'maintenance-off' && (facts.status === 'decommissioned' || !isInMaintenance(facts))) {
       return { reason: t('devices:deviceListV2.actions.reasons.notInMaintenance') };
     }
+    const lockReason = id === 'lock' && facts.agent ? lockRefusal(facts.agent, t) : undefined;
+    if (lockReason) return { reason: lockReason };
     return true;
   };
 }
@@ -659,7 +664,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
         }),
       } : {}),
       permission: deviceActionPermission(id),
-      appliesTo: (row) => eligible(deviceRowFacts(row)),
+      appliesTo: (row) => eligible({ ...deviceRowFacts(row), agent: { os: row.os, agentVersion: row.agentVersion } }),
       appliesToFacts: eligible,
       minTargets: limits.minTargets,
       maxTargets: limits.maxTargets,

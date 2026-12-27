@@ -913,6 +913,9 @@ describe('an answer that comes after the person has gone on', () => {
     await showOther(view);
     await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(h.toast).toHaveBeenLastCalledWith({ type: 'error', message: 'Failed to delete alpha-01' });
+    expect(h.toast).toHaveBeenLastCalledWith({
+      type: 'error',
+      message: 'Failed to delete alpha-01. No agent uninstall was queued for this device (it was removed with the agent left installed).',
+    });
   });
 });

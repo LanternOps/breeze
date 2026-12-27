@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SendMessageDialog, { type MessageTargetDevice } from './SendMessageDialog';
@@ -174,6 +174,37 @@ describe('SendMessageDialog', () => {
     expect(window.location.hash).toBe('#ids=a,b&metric=ram&send-message=compose');
     unmount();
     expect(window.location.hash).toBe('#ids=a,b&metric=ram');
+    window.history.replaceState(null, '', '/devices/compare');
+  });
+
+  it.each(['/devices/d2#alerts', '/devices/compare#ids=c,d'])('writes nothing into the address of %s when Back leaves the dialog', (next) => {
+    window.history.replaceState(null, '', '/devices/compare#ids=a,b');
+    const { unmount } = render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ['d1'] }} />);
+    window.history.replaceState(null, '', next);
+    unmount();
+    expect(window.location.pathname + window.location.hash).toBe(next);
+    window.history.replaceState(null, '', '/devices/compare');
+  });
+
+  it('an answer that comes after Back, or after the dialog closed, writes nothing into the address', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#devices');
+    let answer!: (response: Response) => void;
+    sendMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const ds = devices(1);
+    const dialog = (open: boolean) => <SendMessageDialog open={open} onClose={() => {}} targets={{ deviceIds: [ds[0]!.id] }} devices={ds} />;
+    const { rerender } = render(dialog(true));
+    await compose();
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    window.history.replaceState(null, '', '/organizations/o1#contacts');
+    await act(async () => answer(json(okResponse())));
+    expect(window.location.hash).toBe('#contacts');
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await compose();
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    rerender(dialog(false));
+    await act(async () => answer(json(okResponse())));
+    expect(window.location.hash).toBe('#contacts');
     window.history.replaceState(null, '', '/devices/compare');
   });
 

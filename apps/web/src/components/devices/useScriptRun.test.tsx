@@ -103,7 +103,7 @@ describe('useScriptRun', () => {
   it('says how many of the devices are offline and run it later, before it is sent', async () => {
     render(<Host devices={[{ ...targets[0]!, status: 'online' }, { ...targets[1]!, status: 'offline' }]} />);
     await ask();
-    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent('1 device is offline and runs it when it is back online.');
+    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent('1 device is offline and runs it only if it is back online in time; after that the run expires.');
   });
 
   it('says "at least" when it does not know the state of every device, and nothing when none is offline', async () => {
@@ -126,7 +126,7 @@ describe('useScriptRun', () => {
     fireEvent.click(await ask());
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const toast = showToast.mock.calls.at(-1)![0] as { message: string; action: { label: string; onClick: () => void } };
-    expect(toast.message).toContain('1 device is offline and runs it when it is back online.');
+    expect(toast.message).toContain('1 device is offline and runs it only if it is back online in time; after that the run expires.');
     toast.action.onClick();
     expect(navigateTo).toHaveBeenCalledWith('/scripts/s1/executions');
   });

@@ -102,6 +102,13 @@ export default function DeviceAlertHistory({
   const [more, setMore] = useState(false);
   // "Show more" is being read: the rows stay on the page.
   const [growing, setGrowing] = useState(false);
+  const growingRef = useRef(false);
+  const grow = (on: boolean) => {
+    growingRef.current = on;
+    setGrowing(on);
+  };
+  // The older ones could not be read; the rows already shown stay.
+  const [moreFailed, setMoreFailed] = useState(false);
 
   // Use provided timezone, fetched siteTimezone, or browser default
   const effectiveTimezone =
@@ -120,6 +127,8 @@ export default function DeviceAlertHistory({
       const read = ++newestRead.current;
       if (!opts?.silent) setLoading(true);
       if (!opts?.silent) setError(undefined);
+      if (!opts?.silent) setMoreFailed(false);
+      const grows = growingRef.current;
       try {
         // One more than is shown tells whether there are older ones.
         const params = new URLSearchParams({ limit: String(size + 1) });
@@ -136,6 +145,7 @@ export default function DeviceAlertHistory({
         const rows: AlertItem[] = Array.isArray(payload) ? payload : [];
         setAlerts(rows.slice(0, size));
         setMore(rows.length > size);
+        setMoreFailed(false);
         if (json?.timezone || json?.siteTimezone) {
           setSiteTimezone(json.timezone ?? json.siteTimezone);
         }
@@ -145,6 +155,13 @@ export default function DeviceAlertHistory({
         // with the blocking error screen; the action itself succeeded.
         if (opts?.silent) {
           console.error("[device-alerts] post-action refetch failed", err);
+          // It took the place of the read of the older ones.
+          if (grows) setMoreFailed(true);
+          return;
+        }
+        if (grows) {
+          console.error("[device-alerts] older alerts could not be read", err);
+          setMoreFailed(true);
           return;
         }
         setError(
@@ -155,13 +172,15 @@ export default function DeviceAlertHistory({
       } finally {
         if (read === newestRead.current) {
           setLoading(false);
-          setGrowing(false);
+          grow(false);
         }
       }
     },
     [start, end, status, size, deviceId],
   );
 
+  // Other alerts are wanted: the rows on the page are no part of the answer.
+  useEffect(() => grow(false), [start, end, status, deviceId]);
   useEffect(() => {
     fetchAlerts();
   }, [fetchAlerts]);
@@ -437,13 +456,20 @@ export default function DeviceAlertHistory({
       {!limit && (!loading || growing) && !error && more && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
           <span>{t("deviceAlertHistory.newestShown", { count: alerts.length })}</span>
+          {moreFailed && (
+            <span role="alert" className="text-destructive">{t("deviceAlertHistory.failedToFetchAlertHistory")}</span>
+          )}
           <button
             type="button"
             disabled={growing}
-            onClick={() => { setGrowing(true); setSize((shown) => shown + PAGE); }}
+            onClick={() => {
+              grow(true);
+              if (moreFailed) void fetchAlerts();
+              else setSize((shown) => shown + PAGE);
+            }}
             className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
           >
-            {t("deviceAlertHistory.showMore")}
+            {moreFailed ? t("deviceAlertHistory.retry") : t("deviceAlertHistory.showMore")}
           </button>
         </div>
       )}

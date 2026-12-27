@@ -1631,7 +1631,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
     const question = await screen.findByRole('dialog');
     expect(question).toHaveTextContent('Install Zoom Workplace on this device? The device may restart.');
-    expect(question).toHaveTextContent('The device is offline');
+    expect(question).toHaveTextContent('The device is offline. This runs only if the device comes back online in time; after that it expires and never runs.');
     expect(installBodies()).toEqual([]);
     fireEvent.click(screen.getByTestId('confirm-install-patches'));
     await waitFor(() => expect(installBodies()).toEqual([{ patchIds: ['zoom-1'] }]));
