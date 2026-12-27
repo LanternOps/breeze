@@ -43,14 +43,25 @@ describe('transaction scope frames', () => {
     for (const name of ['root', 'before', 'after']) expect(frames[name]!.rolledBack, name).toBe(false);
   });
 
-  it('hands back the promise of the savepoint itself: no added step, no added line in a stack trace', async () => {
+  it('leaves no line in the stack trace of the work, and does not hide who asked for the savepoint', async () => {
+    let stack = '';
+    async function callerOfTheSavepoint() {
+      await runInSavepointFrame(async () => {
+        await Promise.resolve();
+        stack = new Error('here').stack!;
+      });
+    }
+    await runInScope(createTransactionScope(), async () => { await callerOfTheSavepoint(); });
+    expect(stack).toContain('callerOfTheSavepoint');
+    expect(stack).not.toContain('runInSavepointFrame');
+  });
+
+  it('marks the savepoint before the code that waits for it goes on', async () => {
     await runInScope(createTransactionScope(), async () => {
-      const savepoint = Promise.resolve('value');
-      expect(runInSavepointFrame(() => savepoint)).toBe(savepoint);
-      // Marked before the code that awaits the savepoint goes on.
       let frame: Frame | undefined;
-      const failed = runInSavepointFrame(async () => { frame = currentFrame(); throw new Error('x'); });
-      await failed.catch(() => expect(frame!.rolledBack).toBe(true));
+      await runInSavepointFrame(async () => { frame = currentFrame(); throw new Error('x'); })
+        .catch(() => expect(frame!.rolledBack).toBe(true));
+      expect.assertions(1);
     });
   });
 
