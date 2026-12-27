@@ -56,7 +56,8 @@ describe('DiscoveredAssetList: find an asset and open it', () => {
     const box = () => screen.getByRole('textbox', { name: 'Search name, IP or MAC address' });
     for (const text of ['front', '1.77', 'DD:EE']) {
       fireEvent.change(box(), { target: { value: text } });
-      await waitFor(() => expect(decodeURIComponent(window.location.hash)).toBe(`#assets&assets.q=${text}`));
+      fireEvent.blur(box()); // Leaving the box sends the search at once.
+      expect(decodeURIComponent(window.location.hash)).toBe(`#assets&assets.q=${text}`);
       expect(names()).toBe(1);
       expect(table().getByRole('link', { name: 'Front door' })).toBeInTheDocument();
     }

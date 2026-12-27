@@ -280,7 +280,8 @@ describe('MonitoringAssetsDashboard — tiles, filters and the address', () => {
     render(<MonitoringAssetsDashboard />);
     const box = await screen.findByRole('textbox', { name: 'Search name or IP address' });
     fireEvent.change(box, { target: { value: '192.168.7' } });
-    await waitFor(async () => expect(await rows()).toEqual(['ip']));
+    fireEvent.blur(box); // Leaving the box sends the search at once.
+    expect(await rows()).toEqual(['ip']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'printer' } });
     const table = within(screen.getByTestId('responsive-table-desktop'));
     expect(table.getByTestId('monitoring-assets-no-match')).toBeInTheDocument();
