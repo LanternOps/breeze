@@ -1,6 +1,6 @@
 # Handoff: correct the start and end of a time entry on the timesheet
 
-- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075` after round 1, `fd800882a6` after round 2). Not merged; no issue closed.
+- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075` after round 1, `fd800882a6` after round 2, `b6240454c0` after round 3). Not merged; no issue closed.
 - **Premise:** holds. `PATCH /time-entries/:id` accepts `startedAt` and `endedAt`; the inline edit did not send them.
 
 ## Answers the brief asks for
@@ -76,3 +76,44 @@ Start and end are now on the person's own clock, as in Log time. Where the text 
 `origin/main` had not moved. Refused calls: none.
 
 **Not verified:** nothing was seen in a browser; the translations were not read by native speakers; the full API and web suites and the integration suites are left to CI, which was not awaited; no second reviewer read this round.
+
+## Round 3
+
+The points of the independent review of `fd800882a6`. All of them hold in the code; none was left. This section replaces "One consequence to know" of round 2, and the point under "Answers" that the form does not refuse an end in the future.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Second of the two hours | `entryTimes.ts`: where the field's stored instant was the later one, a typed time that also comes twice is the later one. Start and end each go by their own instant. Everything else that comes twice stays the first. | yes, 4 tests |
+| 2. Approved while the form was open | `saveEdit`: times are to be sent and the row that was read again is approved: nothing is sent, and the form shows "Approved entries can only be changed by an admin." With the times put back, the rest is saved as before. The comment there is corrected. | yes, 1 test |
+| 3. End in the future | A changed end later than now is refused beside the end with Log time's sentence and key (`tickets:ticketTimeBilling.startInFuture`). Log time allows no tolerance for the end, so neither does the form. The five minutes for the start are as before. An unchanged end is never refused. | yes, 2 tests |
+| 4. No answer after a move to another week | The message names the day and the week (new key `entryMovedNotKnown`, 8 locales). Also: if the person is on the new week by then, that week is read again, as after a save. | yes, 2 tests |
+| 5. Docs | A sentence under "Correcting the start and end": a draft invoice that already holds the entry keeps its old quantity; edit the line or make the draft again. The section also says points 1 and 3. | no test |
+| 6. Tests | See below. | no: green at once |
+
+**Tests of point 6** (all pin behaviour that already held, so no code changed for them):
+
+- Too long, only shorter and start too early stand beside their field, both when the form refuses and when the server does.
+- A refusal after the page was left is still said.
+- Times sent and answered `APPROVED_IMMUTABLE`: said in the form, and what was typed stays.
+- The link of the long timer, pressed while the timesheet shows another person and another week, with the real `navigateTo`: it opens the person's own sheet in the entry's week, with the entry marked and focused.
+- Zones: Santiago (the change is at midnight) and Lord Howe Island (30 minutes), both nights. The tests for the second hour in these zones belong to point 1 and were red.
+
+24 new tests: 9 red first, 15 green at once.
+
+**For the owner to know**
+
+- Point 1 goes by the field's own instant, as asked. If a forgotten timer ended after the doubled hour, a new end typed inside that hour is the first of the two. An entry that starts in the second hour can then not get an end in that same hour in one step.
+- The sentence of point 2 speaks of an admin. A person who may approve reads it too; they can take the approval back first and then correct the times.
+- Point 2 covers new times, as asked. An edit without times on an entry approved meanwhile is saved as before, and by the service's own rule every saved edit asks for a new approval, also from a person who may approve.
+
+**Checks, after the last code change**
+
+| Check | Result |
+|---|---|
+| web, the same folders as in round 1 | 171 files, 3638 passed, 1 todo |
+| API: `npx vitest run contract` | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, complete | 58 passed, 0 failed, 0 skipped |
+
+`origin/main` had not moved. Refused calls: none.
+
+**Not verified:** nothing was seen in a browser; the new message was not read by native speakers in the 7 translations; the full API and web suites and the integration suites are left to CI, which was not awaited; no second reviewer read this round.
