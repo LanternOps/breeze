@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -1979,3 +1980,54 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,
 }));
+
+describe('PatchesPage: the keyboard focus', () => {
+  const patch = (n: number, approvalStatus = 'pending') => ({
+    id: `patch-${n}`, title: `Update ${n}`, severity: 'critical', source: 'microsoft', os: 'windows',
+    releaseDate: '2026-04-01T00:00:00.000Z', approvalStatus,
+  });
+  const press = async (user: ReturnType<typeof userEvent.setup>, el: HTMLElement) => {
+    el.focus();
+    await user.keyboard('{Enter}');
+  };
+  const inRow = (n: number) => desktop().getByTestId(`patch-row-patch-${n}-details`).closest('tr')!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    orgState.currentOrgId = 'org-1';
+    jwtScope.scope = 'partner';
+    window.history.replaceState({}, '', '/#patches');
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return makeJsonResponse({ data: [] });
+      if (url === '/patches?limit=200') return makeJsonResponse({ data: [patch(1), patch(2), patch(3)] });
+      if (/\/(approve|decline)$/.test(url)) return makeJsonResponse({ id: 'x', status: 'ok' });
+      return makeJsonResponse({}, false, 404);
+    });
+  });
+
+  it('stays on the row after a patch is approved', async () => {
+    const user = userEvent.setup();
+    render(<PatchesPage />);
+    await screen.findAllByText('Update 2');
+    await press(user, desktop().getByTestId('patch-row-patch-2-review'));
+    await user.click(await screen.findByTestId('patch-approval-action-approve'));
+    await press(user, screen.getByTestId('patch-approval-submit'));
+    await press(user, await screen.findByTestId('confirm-fleet-action'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(desktop().queryByTestId('patch-row-patch-2-review')).toBeNull());
+    await waitFor(() => expect(inRow(2)).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('stays in the list after a bulk decline', async () => {
+    const user = userEvent.setup();
+    render(<PatchesPage />);
+    await screen.findAllByText('Update 1');
+    await press(user, desktop().getByRole('button', { name: 'Select Update 1' }));
+    await press(user, await screen.findByRole('button', { name: 'Decline 1' }));
+    await press(user, await screen.findByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Decline 1' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Patches', level: 2 })).toHaveFocus());
+  });
+});

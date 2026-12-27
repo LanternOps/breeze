@@ -14,7 +14,7 @@ import { renderBillingNotice } from './renderBillingNotice';
 import { enqueueBillingNotice } from './noticeOutbox';
 import { billingJobDay } from '../partnerCalendarDay';
 import { dailySlotOn } from '../../jobs/scheduleRegistry';
-import { REMINDER_COVERING_SCHEDULES, STALE_REMINDER_REASON } from './reminderValidation';
+import { reminderCoveringSchedule, STALE_REMINDER_REASON } from './reminderValidation';
 
 const DAY_MS = 86_400_000;
 
@@ -85,7 +85,7 @@ function invoiceCandidate() {
       SELECT 1 FROM ${invoiceAutopaySchedules}
       WHERE ${invoiceAutopaySchedules.invoiceId} = ${invoices.id}
         AND ${invoiceAutopaySchedules.orgId} = ${invoices.orgId}
-        AND ${inArray(invoiceAutopaySchedules.state, [...REMINDER_COVERING_SCHEDULES])}
+        AND ${reminderCoveringSchedule()}
     )`,
     // A payment already in flight (incl. unscheduled "pay by bank" attempts and a
     // processing debit whose schedule a pause cancelled): "View & pay" would 409.

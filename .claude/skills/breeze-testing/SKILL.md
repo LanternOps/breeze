@@ -44,5 +44,6 @@ Project-specific conventions for writing tests. Frameworks and file placement li
 
 ## Related
 
+- Type checking `apps/api`: run the Type Check command from `CONTRIBUTING.md`. Plain `tsc --noEmit` can run out of memory.
 - Frameworks, file placement, and CI integration: see `CLAUDE.md` → Testing Standards.
 - Post-implementation end-to-end verification: use the `feature-testing` skill.
