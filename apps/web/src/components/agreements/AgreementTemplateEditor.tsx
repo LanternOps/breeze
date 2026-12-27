@@ -38,6 +38,7 @@ import TemplateVersionDialog from './TemplateVersionDialog';
 import TemplateDetailsDialog from './TemplateDetailsDialog';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { writeHashFlag } from '@/lib/hashFlag';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
@@ -88,7 +89,12 @@ function TemplateEditorBody({ templateId }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [body, setBody] = useState('');
-  const [showPreview, setShowPreview] = useState(false);
+  // `#preview=1`: the preview in place of the editor. The text being typed stays in `body`.
+  const [showPreview, setShowPreview] = useHashState(false, (hash) => parseHashGrammar(hash, []).params.preview?.[0] === '1');
+  const togglePreview = () => {
+    setShowPreview(!showPreview);
+    writeHashFlag('preview', !showPreview);
+  };
   const [busy, setBusy] = useState(false);
   const [newVersionConfirmOpen, setNewVersionConfirmOpen] = useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
@@ -586,7 +592,7 @@ function TemplateEditorBody({ templateId }: Props) {
             </h3>
             <button
               type="button"
-              onClick={() => setShowPreview((v) => !v)}
+              onClick={togglePreview}
               data-testid="template-preview-toggle"
               className="text-xs text-primary hover:underline"
             >
