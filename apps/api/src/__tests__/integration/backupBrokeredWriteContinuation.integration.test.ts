@@ -375,6 +375,7 @@ describe('forecast of an interrupted backup', () => {
     const t = await seedWriteTenant();
     const { jobA, jobB } = await twoNights(t);
     expect(await load(t, [jobA, jobB])).toEqual(new Map([[jobB, { needHours: 160, leftHours: 66 }]]));
+    expect((await load(t, [jobA])).size).toBe(0);
 
     // A later run that only waits changes nothing. One that began its own backup does.
     const later = await seedBackupJob(t.orgId, t.configId, t.deviceId, 'pending');
