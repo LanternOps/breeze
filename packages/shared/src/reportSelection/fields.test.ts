@@ -111,6 +111,17 @@ describe('REPORT_ROW_FIELDS', () => {
     expect(all.filter(({ field }) => field.type !== 'enum' && field.enumValues !== undefined)).toEqual([]);
   });
 
+  it('labels each column as the documents print it', () => {
+    expect(REPORT_SELECTION_TYPES.map((type) => REPORT_ROW_FIELDS[type].map((f) => f.label))).toEqual([
+      ['Device ID', 'Hostname', 'Display name', 'OS', 'OS version', 'Agent version', 'Status', 'Last seen', 'Enrolled',
+        'CPU model', 'RAM (MB)', 'Disk size (GB)', 'Serial number', 'Product number'],
+      ['Software', 'Version', 'Publisher', 'Installed', 'Device'],
+      ['Title', 'Severity', 'Status', 'Triggered', 'Acknowledged', 'Resolved', 'Device', 'Rule'],
+      ['Hostname', 'OS', 'OS version', 'Agent version', 'Status', 'Last seen', 'Compliant', 'Issues'],
+      ['Hostname', 'Average CPU (%)', 'Highest CPU (%)', 'Average RAM (%)', 'Highest RAM (%)', 'Average disk (%)', 'Highest disk (%)'],
+    ]);
+  });
+
   it('names no field twice, by key or by label', () => {
     for (const type of REPORT_SELECTION_TYPES) {
       const fields = REPORT_ROW_FIELDS[type];

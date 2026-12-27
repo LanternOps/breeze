@@ -2,11 +2,10 @@ import type { FilterCondition, FilterConditionGroup, FilterOperator, FilterValue
 import { REPORT_ROW_FIELDS } from './fields';
 import type { ReportRowField, ReportSelectionType } from './types';
 
-/**
- * A report's filter as one English line, for the documents of a run: the PDF,
- * the email and the CSV and Excel files print the same words. They are stored
- * with the run, so an old run never shows the filter of today.
- */
+/** Most characters of the text: it stands in the head of every document, and an Excel cell holds 32,767. */
+export const MAX_REPORT_FILTER_WORDS = 2_000;
+const SHORTENED = '… (shortened)';
+
 const OPERATOR_WORDS: Record<FilterOperator, string> = {
   equals: 'is',
   notEquals: 'is not',
@@ -53,8 +52,8 @@ function single(field: ReportRowField | undefined, value: unknown): string {
     case 'datetime':
       return `${String(value).replace('T', ' ').replace(/(?::00)?(?:\.0+)?Z$/, '')} UTC`;
     default:
-      // In quotes, so that a value cannot read as a part of the sentence.
-      return `"${String(value).replace(/\s+/g, ' ')}"`;
+      // In quotes, and with none inside, so that a value cannot read as a part of the sentence.
+      return `"${String(value).replace(/\s+/g, ' ').replaceAll('"', "'")}"`;
   }
 }
 
@@ -82,9 +81,19 @@ function groupWords(fields: readonly ReportRowField[], group: FilterConditionGro
     .join(group.operator === 'OR' ? ', or ' : ', and ');
 }
 
-/** `filter` is one that `parseReportSelection` returned for `type`. */
+/**
+ * A report's filter as one English line, for the documents of a run: the PDF,
+ * the email and the CSV and Excel files print the same words. They are stored
+ * with the run, so an old run never shows the filter of today.
+ *
+ * `filter` is one that `parseReportSelection` returned for `type`. A text
+ * longer than `MAX_REPORT_FILTER_WORDS` is cut, and ends by saying so.
+ */
 export function reportFilterText(type: ReportSelectionType, filter: FilterConditionGroup): string {
-  return groupWords(REPORT_ROW_FIELDS[type], filter);
+  const text = groupWords(REPORT_ROW_FIELDS[type], filter);
+  if (text.length <= MAX_REPORT_FILTER_WORDS) return text;
+  // `\p{Cs}`: the first half of a character that the cut went through.
+  return text.slice(0, MAX_REPORT_FILTER_WORDS - SHORTENED.length).replace(/\p{Cs}$/u, '') + SHORTENED;
 }
 
 /** The line a document carries for the filter of its report. */

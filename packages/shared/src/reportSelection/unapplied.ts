@@ -46,13 +46,25 @@ export function unappliedReportRules(type: string, config: unknown): UnappliedRu
     add(rule.logic === 'or' ? 'or' : 'and', scalarText(rule.field), scalarText(rule.operator) || 'is', scalarText(rule.value));
   }
 
-  const applied = new Set(texts(asRecord(stored.filters).severity));
-  add('and', 'severity', 'is', texts(asRecord(stored.legacyFilters).severity).filter((s) => !applied.has(s)).join(', '));
-
-  // Each belongs to one tile of the old builder.
+  // What `filters` holds, the report already applies; the old preview showed the same rows then.
+  const filters = asRecord(stored.filters);
   const source = asRecord(stored.dataSource);
-  const chosen = (key: string) => (typeof source[key] === 'string' && source[key] !== 'all' ? scalarText(source[key]) : '');
-  if (type === 'device_inventory') add('and', 'platform', 'is', chosen('platform'));
-  if (type === 'alert_summary') add('and', 'severity', 'is', chosen('severity'));
+  const chosen = (key: string) => (typeof source[key] === 'string' && source[key] !== 'all' ? texts([source[key]]) : []);
+
+  // Two places held a severity, and the old preview read them as one list.
+  const applied = texts(filters.severity);
+  const severities = new Set([
+    ...texts(asRecord(stored.legacyFilters).severity),
+    // The data source belongs to one tile of the old builder.
+    ...(type === 'alert_summary' ? chosen('severity') : []),
+  ]);
+  add('and', 'severity', 'is', [...severities].filter((severity) => !applied.includes(severity)).join(', '));
+
+  if (type === 'device_inventory') {
+    // The preview showed this platform alone, whatever `filters` held.
+    const osTypes = texts(filters.osTypes);
+    const [platform = ''] = chosen('platform');
+    if (osTypes.length !== 1 || osTypes[0] !== platform) add('and', 'platform', 'is', platform);
+  }
   return rules;
 }

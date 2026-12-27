@@ -34,6 +34,21 @@ describe('unappliedReportRules', () => {
     expect(unappliedReportRules('alert_summary', { dataSource: { severity: 'all' } })).toEqual([]);
   });
 
+  it('reads both places of a severity as one list, as the old preview did', () => {
+    const legacyFilters = { severity: ['critical', 'high'] };
+    expect(unappliedReportRules('alert_summary', { legacyFilters, dataSource: { severity: 'low' } }))
+      .toEqual([{ join: null, field: 'severity', operator: 'is', value: 'critical, high, low' }]);
+    expect(unappliedReportRules('alert_summary', { legacyFilters, dataSource: { severity: 'critical' } }))
+      .toEqual([{ join: null, field: 'severity', operator: 'is', value: 'critical, high' }]);
+  });
+
+  it('a data source choice that filters already holds does not count', () => {
+    expect(unappliedReportRules('alert_summary', { dataSource: { severity: 'critical' }, filters: { severity: ['critical', 'high'] } })).toEqual([]);
+    expect(unappliedReportRules('device_inventory', { dataSource: { platform: 'windows' }, filters: { osTypes: ['windows'] } })).toEqual([]);
+    // The old preview showed one platform; the report has two.
+    expect(unappliedReportRules('device_inventory', { dataSource: { platform: 'windows' }, filters: { osTypes: ['windows', 'linux'] } })).toHaveLength(1);
+  });
+
   it('a rule without a value does not count', () => {
     expect(unappliedReportRules('device_inventory', { filterConditions: [rule('hostname', ''), rule('os', '  ')] })).toEqual([]);
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, FilterOperator, FilterValue } from '../types/filters';
 import { REPORT_ROW_FIELDS } from './fields';
 import { REPORT_SELECTION_TYPES } from './types';
-import { reportFilterNotes, reportFilterText } from './words';
+import { MAX_REPORT_FILTER_WORDS, reportFilterNotes, reportFilterText } from './words';
 
 const c = (field: string, operator: FilterOperator, value: FilterValue = ''): FilterCondition => ({ field, operator, value });
 const and = (...conditions: FilterConditionGroup['conditions']): FilterConditionGroup => ({ operator: 'AND', conditions });
@@ -51,10 +51,23 @@ describe('reportFilterText', () => {
   it('quotes a text, so that its words are not read as the filter\'s own', () => {
     expect(reportFilterText('alert_summary', and(c('title', 'contains', 'disk, or Status is low'))))
       .toBe('Title contains "disk, or Status is low"');
+    expect(reportFilterText('alert_summary', and(c('title', 'contains', 'disk", or Status is "low'))))
+      .toBe('Title contains "disk\', or Status is \'low"');
   });
 
   it('stays on one line', () => {
     expect(reportFilterText('alert_summary', and(c('title', 'equals', 'a\r\nb\tc')))).toBe('Title is "a b c"');
+  });
+
+  it('has a length that every document can carry, and says that it was shortened', () => {
+    const long = (title: string) => reportFilterText('alert_summary', and(c('title', 'in', Array.from({ length: 100 }, () => title))));
+    const text = long('x'.repeat(500));
+    expect(text).toHaveLength(MAX_REPORT_FILTER_WORDS);
+    expect(text.startsWith('Title is "xxx')).toBe(true);
+    expect(text.endsWith('… (shortened)')).toBe(true);
+    // Never cut inside a character.
+    for (const start of ['', 'x']) expect(long(start + '\u{1F5A5}'.repeat(249))).not.toMatch(/\p{Cs}/u);
+    expect(long('x')).not.toContain('shortened');
   });
 
   it('every operator of every field has words', () => {

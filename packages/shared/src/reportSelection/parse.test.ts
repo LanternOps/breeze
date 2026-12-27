@@ -83,7 +83,9 @@ describe('parseReportSelection: the filter', () => {
     ) });
     expect(MAX_REPORT_FILTER_CONDITIONS).toBe(50);
     expect(parseReportSelection('compliance', many(50)).ok).toBe(true);
-    expect(paths('compliance', many(51))).toEqual(['filter']);
+    for (const n of [51, 501]) {
+      expect(refusal('compliance', many(n))).toEqual([{ path: ['filter'], message: expect.stringContaining('at most 50 conditions') }]);
+    }
   });
 
   it('refuses an empty filter', () => {
@@ -131,11 +133,26 @@ describe('parseReportSelection: the filter', () => {
     }
   });
 
-  it('keeps only the keys of a condition and of a group', () => {
-    const filter = { operator: 'AND', id: 'g', conditions: [{ ...cond('hostname', 'equals', 'a'), id: 'c' }] };
-    expect(parseReportSelection('compliance', { version: 1, filter })).toEqual({
-      ok: true, selection: { version: 1, filter: and(cond('hostname', 'equals', 'a')) },
-    });
+  it('refuses a key that a condition or a group does not have, so that nothing of a filter is lost', () => {
+    const one = cond('hostname', 'equals', 'a');
+    const at = (entry: unknown) => paths('compliance', { version: 1, filter: and(one, or(entry)) });
+    expect(paths('compliance', { version: 1, filter: { ...and(one), negate: true } })).toEqual(['filter.negate']);
+    expect(at({ ...cond('hostname', 'equals', 'a'), negate: true })).toEqual(['filter.conditions.1.conditions.0.negate']);
+    // Half a condition, half a group.
+    expect(at({ ...cond('hostname', 'equals', 'a'), conditions: [one] })).toEqual(['filter.conditions.1.conditions.0.conditions']);
+    expect(at({ ...and(one), field: 'status', value: 'offline' })).toEqual([
+      'filter.conditions.1.conditions.0.field', 'filter.conditions.1.conditions.0.value',
+    ]);
+  });
+
+  it('reads the selection it returned as the same one', () => {
+    const first = parseReportSelection('device_inventory', { version: 1, columns: ['hostname'], filter: and(
+      cond('enrolledAt', 'before', '2026-03-01T12:00:00+02:00'), cond('lastSeenAt', 'between', { from: '2026-03-01', to: '2026-03-02 10:00' }),
+      or(cond('displayName', 'isNull', 'ignored'), cond('osType', 'in', ['macos'])),
+    ) });
+    if (!first.ok) throw new Error('expected a selection');
+    expect(parseReportSelection('device_inventory', first.selection)).toEqual(first);
+    expect(parseReportSelection('device_inventory', JSON.parse(JSON.stringify(first.selection)))).toEqual(first);
   });
 
   it('does not change what it was given', () => {
@@ -154,6 +171,15 @@ describe('parseReportSelection: the value', () => {
     for (const bad of [undefined, '', '  ', `${longest}x`, 5, true, ['a'], { from: 'a', to: 'b' }]) {
       expect(value('compliance', 'hostname', 'equals', bad)).toEqual(REFUSED);
     }
+  });
+
+  it('text: refuses characters that the database cannot store', () => {
+    for (const bad of ['a\u0000b', 'a\ud800', '\udc00b']) {
+      expect(value('compliance', 'hostname', 'equals', bad)).toEqual(REFUSED);
+      expect(value('compliance', 'hostname', 'in', ['ok', bad])).toEqual(REFUSED);
+      expect(value('compliance', 'issues', 'contains', bad)).toEqual(REFUSED);
+    }
+    expect(value('compliance', 'hostname', 'equals', 'pc \u{1F5A5}')).toBe('pc \u{1F5A5}');
   });
 
   it('number: a finite number, no numeric text', () => {
@@ -245,6 +271,10 @@ describe('parseReportSelection: the value', () => {
         { amount: 0, unit: 'days' }, { amount: -1, unit: 'days' }, { amount: 1.5, unit: 'days' }, { amount: '7', unit: 'days' },
         { amount: 3651, unit: 'days' }, { amount: 7, unit: 'years' }, { amount: 7 }, 7, undefined,
       ]) expect(value('compliance', 'lastSeenAt', operator, bad)).toEqual(REFUSED);
+      for (const amount of [0, -3, 1.5, 3651]) {
+        const [issue] = refusal('compliance', { version: 1, filter: and(cond('lastSeenAt', operator, { amount, unit: 'days' })) });
+        expect(issue!.message, `${amount}`).toContain('whole number from 1 to 3650');
+      }
     }
   });
 
@@ -278,7 +308,9 @@ describe('parseReportSelection: the columns', () => {
 
   it('refuses a column the report does not have', () => {
     expect(paths('device_inventory', columns(['hostname', 'site']))).toEqual(['columns.1']);
-    expect(paths('device_inventory', columns([1]))).toEqual(['columns.0']);
+    let deep: unknown = 'hostname';
+    for (let i = 0; i < 10_000; i += 1) deep = [deep];
+    for (const bad of [1, null, { toString: 1 }, deep]) expect(paths('device_inventory', columns([bad]))).toEqual(['columns.0']);
   });
 
   it('names a wrong filter and a wrong column together', () => {

@@ -21,8 +21,14 @@ type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 
 const SELECTION_KEYS: ReadonlySet<string> = new Set(['version', 'filter', 'columns']);
 
+const quote = (text: string): string => `"${text.length > 60 ? `${text.slice(0, 60)}…` : text}"`;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+/** `value` inside `node` at `path`; undefined where there is none. */
+const at = (node: unknown, path: Path): unknown =>
+  path.reduce<unknown>((inner, key) => (inner as Record<string | number, unknown> | undefined)?.[key], node);
+const TOO_MANY_CONDITIONS = `A report filter may hold at most ${MAX_REPORT_FILTER_CONDITIONS} conditions.`;
+const WINDOW_MESSAGE = `Give a whole number from 1 to ${MAX_REPORT_FILTER_AMOUNT} and a unit.`;
 const refuse = (message: string): { ok: false; message: string } => ({ ok: false, message });
 
 // ---------------------------------------------------------------------------
@@ -40,19 +46,47 @@ function shapeIssues(issues: readonly SchemaIssue[], node: unknown, base: Path):
   return issues.flatMap((issue) => {
     const path = [...base, ...(issue.path as Path)];
     // The schema may name a part of a value; the value is what a person can change.
-    const valueAt = path.indexOf('value');
-    if (valueAt !== -1) return [{ path: path.slice(0, valueAt + 1), message: 'This value cannot be read.' }];
+    const valueAt = issue.path.indexOf('value');
+    if (valueAt !== -1) {
+      const operator = at(node, [...(issue.path as Path).slice(0, valueAt), 'operator']);
+      const window = operator === 'withinLast' || operator === 'notWithinLast';
+      return [{ path: path.slice(0, base.length + valueAt + 1), message: window ? WINDOW_MESSAGE : 'This value cannot be read.' }];
+    }
     if (issue.code !== 'invalid_union' || !issue.errors) return [{ path, message: issue.message }];
-    const entry = (issue.path as Path).reduce<unknown>((at, key) => (at as Record<string | number, unknown>)?.[key], node);
+    const entry = at(node, issue.path as Path);
     const branch = issue.errors[isRecord(entry) && 'conditions' in entry ? 1 : 0] ?? [];
     return shapeIssues(branch, entry, path);
   });
+}
+
+const CONDITION_KEYS: ReadonlySet<string> = new Set(['field', 'operator', 'value']);
+const GROUP_KEYS: ReadonlySet<string> = new Set(['operator', 'conditions']);
+
+/**
+ * The keys of a readable filter that no condition or group has. The schema
+ * leaves them out without a word, and a filter that lost a part (`negate`, or
+ * the group half of an entry that is both) matches other rows than it says.
+ */
+function unknownKeys(group: { conditions: unknown[] }, base: Path): ReportSelectionIssue[] {
+  const extra = (node: object, known: ReadonlySet<string>, path: Path) => Object.keys(node)
+    .filter((key) => !known.has(key))
+    .map((key) => ({ path: [...path, key], message: `A filter has no key ${quote(key)} here.` }));
+  return [
+    ...extra(group, GROUP_KEYS, base),
+    ...group.conditions.flatMap((entry, index) => {
+      const path = [...base, 'conditions', index];
+      const node = entry as { operator: string; conditions: unknown[] };
+      return node.operator === 'AND' || node.operator === 'OR' ? unknownKeys(node, path) : extra(node, CONDITION_KEYS, path);
+    }),
+  ];
 }
 
 // ---------------------------------------------------------------------------
 // The value
 // ---------------------------------------------------------------------------
 
+/** NUL and half of a character: the stored config (`jsonb`) cannot hold them. */
+const UNSTORABLE = /\0|\p{Cs}/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
@@ -96,6 +130,7 @@ function single(field: ReportRowField, value: unknown): Checked<string | number 
     case 'string':
     case 'array':
       if (typeof value !== 'string' || value.trim() === '') return refuse('Give a text.');
+      if (UNSTORABLE.test(value)) return refuse('The text has a character that cannot be stored.');
       return value.length <= MAX_REPORT_FILTER_TEXT
         ? { ok: true, value }
         : refuse(`A text may have at most ${MAX_REPORT_FILTER_TEXT} characters.`);
@@ -135,11 +170,11 @@ function checkValue(field: ReportRowField, { operator, value }: FilterCondition)
     case 'withinLast':
     case 'notWithinLast': {
       // The schema has read the unit.
-      if (!isRecord(value) || !('amount' in value)) return refuse('Give an amount and a unit.');
+      if (!isRecord(value) || !('amount' in value)) return refuse(WINDOW_MESSAGE);
       const { amount, unit } = value as Extract<FilterValue, { amount: number }>;
       return Number.isInteger(amount) && amount >= 1 && amount <= MAX_REPORT_FILTER_AMOUNT
         ? { ok: true, value: { amount, unit } }
-        : refuse(`Give a whole number from 1 to ${MAX_REPORT_FILTER_AMOUNT}.`);
+        : refuse(WINDOW_MESSAGE);
     }
     default:
       return single(field, value);
@@ -149,8 +184,6 @@ function checkValue(field: ReportRowField, { operator, value }: FilterCondition)
 // ---------------------------------------------------------------------------
 // The document
 // ---------------------------------------------------------------------------
-
-const quote = (text: string): string => `"${text.length > 60 ? `${text.slice(0, 60)}…` : text}"`;
 
 function countConditions(group: FilterConditionGroup): number {
   return group.conditions.reduce((n, entry) => n + ('conditions' in entry ? countConditions(entry) : 1), 0);
@@ -190,17 +223,24 @@ function checkFilter(raw: unknown, fields: readonly ReportRowField[], issues: Re
   // Before any recursive walk of it.
   const bounds = checkFilterBounds(raw);
   if (bounds) {
-    issues.push({ path: ['filter'], message: bounds.message });
+    issues.push({ path: ['filter'], message: bounds.kind === 'conditions' ? TOO_MANY_CONDITIONS : bounds.message });
     return undefined;
   }
   const shape = filterConditionGroupSchema.safeParse(raw);
   if (!shape.success) {
-    issues.push(...shapeIssues(shape.error.issues as SchemaIssue[], raw, ['filter']));
+    const found = shapeIssues(shape.error.issues as SchemaIssue[], raw, ['filter']);
+    // A refused filter is never without an issue: that would read as "no filter".
+    issues.push(...(found.length > 0 ? found : [{ path: ['filter'], message: 'This filter cannot be read.' }]));
+    return undefined;
+  }
+  const lost = unknownKeys(raw as { conditions: unknown[] }, ['filter']);
+  if (lost.length > 0) {
+    issues.push(...lost);
     return undefined;
   }
   const group = shape.data as FilterConditionGroup;
   if (countConditions(group) > MAX_REPORT_FILTER_CONDITIONS) {
-    issues.push({ path: ['filter'], message: `A report filter may hold at most ${MAX_REPORT_FILTER_CONDITIONS} conditions.` });
+    issues.push({ path: ['filter'], message: TOO_MANY_CONDITIONS });
     return undefined;
   }
   return checkGroup(group, fields, ['filter'], issues);
@@ -214,8 +254,12 @@ function checkColumns(raw: unknown, fields: readonly ReportRowField[], issues: R
   const chosen: string[] = [];
   for (const [index, key] of raw.entries()) {
     // The first problem is enough: the list has no upper bound of its own.
-    if (typeof key !== 'string' || !fields.some((field) => field.key === key)) {
-      issues.push({ path: ['columns', index], message: `This report has no column ${quote(String(key))}.` });
+    if (typeof key !== 'string') {
+      issues.push({ path: ['columns', index], message: 'A column is named by a text.' });
+      return undefined;
+    }
+    if (!fields.some((field) => field.key === key)) {
+      issues.push({ path: ['columns', index], message: `This report has no column ${quote(key)}.` });
       return undefined;
     }
     if (chosen.includes(key)) {
