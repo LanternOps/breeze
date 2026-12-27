@@ -169,6 +169,48 @@ describe('UnassignedDevicesPage on the shared list: states', () => {
     expect(screen.getByTestId('parked-devices-empty')).toHaveTextContent('No devices are waiting for assignment.');
   });
 
+  it('an empty holding area says what to do next, and leads to the keys only a person who manages them', async () => {
+    fetchMock.mockImplementation(async () => json({ devices: [], access: { fullAdmin: true, technicianAccess: false } }));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    const empty = await screen.findByTestId('parked-devices-empty');
+    expect(empty).toHaveTextContent('when it enrolls with a deploy key');
+    expect(within(empty).getByRole('link', { name: 'Open deploy keys' })).toHaveAttribute('href', '#deploy-keys');
+    unmount();
+    fetchMock.mockImplementation(async () => json({ devices: [], access: { fullAdmin: false, technicianAccess: true } }));
+    render(<UnassignedDevicesPage />);
+    const forTechnician = await screen.findByTestId('parked-devices-empty');
+    expect(forTechnician).toHaveTextContent('A full partner administrator manages the keys.');
+    expect(within(forTechnician).queryByRole('link')).toBeNull();
+  });
+
+  it('the deploy key of a device opens the keys of that name; it stays text for a technician', async () => {
+    fetchMock.mockImplementation(async () => json({ devices: [row('d1', 'LAPTOP-1')], access: { fullAdmin: true, technicianAccess: false } }));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    expect(within(tableRow('d1')!).getByRole('link', { name: 'Spring rollout' })).toHaveAttribute('href', '#deploy-keys&key=Spring%20rollout');
+    unmount();
+    fetchMock.mockImplementation(async () => json({ devices: [row('d1', 'LAPTOP-1')], access: { fullAdmin: false, technicianAccess: true } }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    expect(within(tableRow('d1')!).queryByRole('link', { name: 'Spring rollout' })).toBeNull();
+  });
+
+  it('keeps the dialog that assigns several devices in the address, as the one for a single device', async () => {
+    fetchMock.mockImplementation(async () => list([row('d1', 'LAPTOP-1'), row('d2', 'LAPTOP-2')]));
+    const { unmount } = render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(tableRow('d1')).not.toBeNull());
+    fireEvent.click(tick('d1'));
+    fireEvent.click(tick('d2'));
+    fireEvent.click(bulkAssign());
+    await screen.findByTestId('dialog-stub');
+    expect(window.location.hash).toContain('assign=d1,d2');
+    unmount();
+    render(<UnassignedDevicesPage />);
+    expect(await screen.findByTestId('dialog-devices')).toHaveTextContent('d1,d2');
+    fireEvent.click(screen.getByTestId('dialog-close'));
+    expect(window.location.hash).not.toContain('assign=');
+  });
+
   it('shows the loading state until the devices arrive', async () => {
     let answer!: (r: Response) => void;
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));

@@ -10,8 +10,11 @@ import { usePreAssignmentPartner } from '../../lib/preAssignmentPartner';
 import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState } from '../../lib/useHashState';
+import { PageHeader } from '../shared/PageHeader';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import DeployKeysPanel from './deployKeys/DeployKeysPanel';
+import { DEPLOY_KEY_NAME_HASH } from './deployKeys/deployKeyHash';
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { useDeviceListPreview } from './list/useDeviceListPreview';
@@ -35,6 +38,14 @@ const TABS = ['devices', 'deploy-keys'] as const;
 type UnassignedTab = (typeof TABS)[number];
 const DEPLOY_KEYS_TAB: UnassignedTab = 'deploy-keys';
 const TAB_TEST_ID_PREFIX = 'unassigned-tab-';
+
+/** `assign=<id>,<id>`: the devices whose shared assign dialog is open. */
+const BATCH_HASH_KEY = 'assign';
+
+/** The key tab, on the keys of one name when a name is given. */
+function deployKeysHref(name?: string): string {
+  return `#${DEPLOY_KEYS_TAB}${name ? `&${DEPLOY_KEY_NAME_HASH}=${encodeURIComponent(name)}` : ''}`;
+}
 
 /** The hash's leading segment (before the first `&`), unless it is a `key=value` pair. */
 function leadingToken(hash: string): string {
@@ -107,7 +118,12 @@ function UnassignedDevicesContent() {
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   const [bulkOpen, setBulkOpen] = useState(false);
   // The batch chosen in the shared list.
-  const [batchIds, setBatchIds] = useState<string[] | null>(null);
+  const [batchIds, setBatchIds] = useHashState<string[] | null>(null, (hash) => parseHashGrammar(hash, []).params[BATCH_HASH_KEY] ?? null);
+  const showBatch = useCallback((ids: string[] | null) => {
+    setBatchIds(ids);
+    const hash = writeHashKeys(window.location.hash, { [BATCH_HASH_KEY]: ids }, []);
+    if (hash !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + hash);
+  }, [setBatchIds]);
   // Bumped when an assignment completes: the shared list starts again with nothing ticked.
   const [listGeneration, setListGeneration] = useState(0);
   const [tab, setTab] = useHashState<UnassignedTab>('devices', parseHashTab);
@@ -187,10 +203,9 @@ function UnassignedDevicesContent() {
 
   const openSingle = useCallback((id: string) => { setActiveId(id); writeHash(id); }, [setActiveId]);
   const closeSingle = () => { setActiveId(null); writeHash(null); };
-  const openBatch = useCallback((ids: string[]) => setBatchIds(ids), []);
   const completed = () => {
     setSelected(new Set());
-    setBatchIds(null);
+    showBatch(null);
     setListGeneration((n) => n + 1);
     void load();
   };
@@ -199,6 +214,7 @@ function UnassignedDevicesContent() {
 
   const changeTab = (next: string) => {
     const chosen = next === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : 'devices';
+    replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { [DEPLOY_KEY_NAME_HASH]: null }, [DEPLOY_KEYS_TAB]));
     setTab(chosen);
     setActiveId(null);
     writeHash(chosen === DEPLOY_KEYS_TAB ? DEPLOY_KEYS_TAB : null);
@@ -216,12 +232,14 @@ function UnassignedDevicesContent() {
 
   return (
     <div className="space-y-4" data-testid="unassigned-devices-page">
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">{t('unassignedDevices.title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground" data-testid="unassigned-devices-description">
-          {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
-        </p>
-      </div>
+      <PageHeader
+        title={t('unassignedDevices.title')}
+        description={(
+          <span data-testid="unassigned-devices-description">
+            {fullAdmin === false ? t('unassignedDevices.descriptionTechnician') : t('unassignedDevices.description')}
+          </span>
+        )}
+      />
 
       <OverflowTabs
         tabs={[
@@ -258,7 +276,8 @@ function UnassignedDevicesContent() {
         loadError={loadError}
         onRefresh={() => void load()}
         onAssign={openSingle}
-        onAssignBatch={openBatch}
+        onAssignBatch={showBatch}
+        deployKeysHref={keyTabShown ? deployKeysHref : undefined}
       />
       </>
       ) : (
@@ -397,7 +416,7 @@ function UnassignedDevicesContent() {
           open
           devices={batchDevices}
           partnerId={partnerId}
-          onClose={() => setBatchIds(null)}
+          onClose={() => showBatch(null)}
           onCompleted={completed}
         />
       )}
