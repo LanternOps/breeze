@@ -56,7 +56,7 @@ describe('BaselineDetailPage tabs (#7148)', () => {
 });
 
 describe('BaselineDetailPage reads that fail', () => {
-  const baseline = { id: 'bl-1', name: 'CIS Level 1', isActive: true, osType: 'windows', profile: 'workstation' };
+  const baseline = { id: 'bl-1', orgId: 'org-1', name: 'CIS Level 1', isActive: true, osType: 'windows', profile: 'workstation' };
   const status = (code: number) => ({ ok: false, status: code, json: async () => ({}) }) as unknown as Response;
   beforeEach(() => { fetchMock.mockReset(); window.location.hash = ''; });
 
