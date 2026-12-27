@@ -1583,7 +1583,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
-	if scanErr != nil || permissions.reads.count > 0 || permissions.folders > 0 {
+	if scanErr != nil || permissions.reads.count > 0 || permissions.folders > 0 || reparseSkipped.total > 0 {
 		// Of a volume whose shadow copy went away during the scan only a part
 		// is known. If that part is unchanged nothing is uploaded, so no upload
 		// would notice, and the rest would be missing without a word.
