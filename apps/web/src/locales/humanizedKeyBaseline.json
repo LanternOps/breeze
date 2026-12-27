@@ -3828,7 +3828,6 @@
   "tickets.ticketTimeBilling.timeAmount",
   "tickets.ticketTimeBilling.totalTime",
   "tickets.ticketWorkbench.aiDraft.sendAsMe",
-  "tickets.ticketWorkbench.backToQueue",
   "tickets.ticketWorkbench.currentCategory",
   "tickets.ticketWorkbench.dueDate",
   "tickets.ticketWorkbench.linkedAlerts",

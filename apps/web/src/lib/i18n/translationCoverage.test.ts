@@ -395,7 +395,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 4,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
+    'tickets.json': 22, // W07: Breeze Assist and Portal (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +1 (grouped overview): grouped.mac 'MAC' is an identical es-419 acronym.
@@ -617,7 +617,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 28, // W07: Breeze Assist (pinned below)
+    'tickets.json': 30, // W07: Breeze Assist (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Configuration', 'Diagnostics', 'Site' and
     // targetFields.port 'Port' are identical fr-FR cognates.
@@ -1049,7 +1049,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 2,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 19, // W07: Breeze Assist and Portal (pinned below)
+    'tickets.json': 21, // W07: Breeze Assist and Portal (pinned below); +1 #14903 ticketRecord.heading: "Ticket" is this catalog's own word
     'toolSources.json': 1,
     // Topology (#5997): 'Name', 'Revision' and targetFields.hostname/port
     // ('Hostname'/'Port') are identical de-DE cognates.
@@ -1223,7 +1223,7 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 3,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 12, // W07: Breeze Assist and Email (pinned below)
+    'tickets.json': 15, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.

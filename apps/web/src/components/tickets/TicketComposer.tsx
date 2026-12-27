@@ -12,6 +12,7 @@ import {
 } from '@/lib/ticketComposerDrafts';
 import { composerAttachments, markReplyFile, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { ActionError } from '../../lib/runAction';
+import { useTicketMessageText } from './ticketActionContext';
 import { mergedIntoTicketId, permanentAttachmentRejection } from './ticketAttachmentErrors';
 import { navigateTo } from '@/lib/navigation';
 import CannedResponsePicker from './CannedResponsePicker';
@@ -82,6 +83,7 @@ export default function TicketComposer(props: Props) {
 
 function Composer({ compact, requesterName, requesterEmail, replyChannel = requesterEmail ? 'email' : null, toolbarExtra, draftKey, hidden, onLogTime, logTimeOpen = false, contentClassName, onSend, onUploadAttachment, disabled, templates, templateVars, focusRequest, onModeChange }: Props) {
   const { t } = useTranslation('tickets');
+  const messageText = useTicketMessageText();
   // Public reply is the default (UI brief); a restored draft keeps its own mode.
   const saved = draftKey ? getTicketComposerDraft(draftKey) : undefined;
   const separateReply = !!compact && saved?.mode === 'internal';
@@ -204,6 +206,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
 
   const startUpload = useCallback(async (file: File, key?: string) => {
     if (!onUploadAttachment) return;
+    const text = messageText();
     try {
       if (compact && draftKey && getTicketComposerDraft(draftKey)?.mode === 'internal') markReplyFile(file);
       const result = await onUploadAttachment(file);
@@ -233,7 +236,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
         };
         showToast({
           type: 'error',
-          message: messages[rejection],
+          message: text(messages[rejection]),
           ...(survivorId
             ? { action: { label: t('ticketComposer.attachments.openMergedTicket'), onClick: () => void navigateTo(`/tickets/${encodeURIComponent(survivorId)}`) } }
             : {}),
@@ -244,7 +247,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       // the persistent, retryable record of the failure.
       if (!draftKey) setChips((cs) => cs.map((c) => (c.key === key ? { ...c, status: 'error', id: undefined } : c)));
     }
-  }, [compact, draftKey, onUploadAttachment, removeChip, t]);
+  }, [compact, draftKey, messageText, onUploadAttachment, removeChip, t]);
 
   const addFiles = useCallback((picked: FileList | null) => {
     if (!picked || picked.length === 0 || !onUploadAttachment) return;
@@ -289,6 +292,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
     // all", not "no text".
     if ((!content.trim() && readyIds.length === 0) || sending || uploading || overLimit || missingNames.length > 0) return;
     setSending(true);
+    const text = messageText();
     try {
       await onSend(content.trim(), isPublic, readyIds);
       // Forget the sent text here, not through the mirror effect: if the
@@ -308,9 +312,9 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
       if (failedChips.length > 0) {
         showToast({
           type: 'warning',
-          message: isPublic
+          message: text(isPublic
             ? t('ticketComposer.attachments.sentWithoutAttachmentReply', { count: failedChips.length })
-            : t('ticketComposer.attachments.sentWithoutAttachmentNote', { count: failedChips.length }),
+            : t('ticketComposer.attachments.sentWithoutAttachmentNote', { count: failedChips.length })),
         });
       }
       setContent('');
@@ -323,7 +327,7 @@ function Composer({ compact, requesterName, requesterEmail, replyChannel = reque
     } finally {
       setSending(false);
     }
-  }, [chips, content, draftKey, mode, isPublic, missingNames.length, onSend, overLimit, readyIds, sending, t, uploading]);
+  }, [chips, content, draftKey, messageText, mode, isPublic, missingNames.length, onSend, overLimit, readyIds, sending, t, uploading]);
 
   return (
     <div

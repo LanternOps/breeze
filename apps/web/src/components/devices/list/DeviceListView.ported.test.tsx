@@ -736,6 +736,31 @@ describe('ported: row-menu action gating (#2426)', () => {
   });
 });
 
+// #14905: the menu of one device names Reboot as the device page does; the bulk bar is about several.
+describe('Reboot in the row menu of a device that waits', () => {
+  it.each([
+    ['online', {}, 'Reboot'],
+    ['offline', { status: 'offline' }, 'Reboot when online'],
+    ['quarantined', { status: 'quarantined' }, 'Reboot when online'],
+    ['connected, in maintenance', { status: 'maintenance', lastSeenAt: new Date().toISOString() }, 'Reboot'],
+    ['silent, in maintenance', { status: 'maintenance', lastSeenAt: '2026-01-01T00:00:00.000Z' }, 'Reboot when online'],
+  ] as Array<[string, Partial<DeviceSummary>, string]>)('for a device that is %s', async (_state, change, label) => {
+    serve([summary(1, change)]);
+    renderView({ handlers: { reboot: vi.fn() } });
+    await (await tbl()).findByText('host-1');
+    openRowMenu(1);
+    expect(rowItem('reboot', 1)).toHaveTextContent(new RegExp(`^${label}$`));
+  });
+
+  it('the bulk bar keeps Reboot, also with one waiting device ticked', async () => {
+    serve([summary(1, { status: 'offline' })]);
+    renderView({ handlers: { reboot: vi.fn() } });
+    await (await tbl()).findByText('host-1');
+    tickRow(1);
+    expect(bulkControl('reboot')).toHaveTextContent(/^Reboot$/);
+  });
+});
+
 describe('ported: row-menu maintenance mode (#4936)', () => {
   it('offers Start maintenance on an online device and dispatches for that one device', async () => {
     const on = vi.fn();

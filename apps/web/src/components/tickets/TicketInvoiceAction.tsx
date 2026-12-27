@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
@@ -37,6 +38,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   billingRead: BillingReadState;
 }) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   const unavailable = billingRead === 'loading' || billingRead === 'failed';
   const unavailableReason = billingRead === 'loading'
     ? t('ticketWorkbench.invoice.totalsLoading')
@@ -56,6 +59,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   const createInvoice = useCallback(async (currencyCode?: string) => {
     if (creatingInvoice || unavailable) return;
     setCreatingInvoice(true);
+    const text = messageText();
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
     setPartialInvoiceId(null);
@@ -76,7 +80,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        showToast({ type: 'warning', message: t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
       }
       if (blocked.length === 0 && missing.length === 0) {
         if (newId) void navigateTo(`/billing/invoices/${newId}`);
@@ -103,13 +107,13 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
         // runAction already toasted the server's message; add WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: { count: number; hours: number } } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) }) });
+          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
         }
       }
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, unavailable, t]);
+  }, [ticketId, creatingInvoice, unavailable, messageText, runAction, t]);
 
   const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0);
 

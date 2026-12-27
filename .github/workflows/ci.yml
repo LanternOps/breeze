@@ -3920,6 +3920,29 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
+      # Two source names that are one place in the target: the restore keeps the
+      # first file and reports the other. One test backs up a folder made
+      # case-sensitive with fsutil, one meets a file through its 8.3 name, so
+      # those names are switched on first. A folder that cannot be made
+      # case-sensitive fails its tests. internal/backup is excluded from the
+      # bare package list above, so select the tests by their prefix and assert
+      # that all PASSED.
+      - name: Run Windows restore tests for names that clash (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          fsutil 8dot3name set (Split-Path -Qualifier $env:TEMP) 0 | Out-Null
+          $out = go test ./internal/backup -run '^TestRestorePlaces_' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the tests for names that clash SKIPPED - they have no live coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 39) { throw "expected exactly 39 top-level PASS lines, got $passes - a TestRestorePlaces_ test was renamed, removed, or added without updating this count" }
+
       # WOF-compressed files and cloud placeholders (#7326). These compress a
       # real file with `compact /exe`, register a throwaway Cloud Files sync
       # root with no provider connected, and back both up: a WOF file and a

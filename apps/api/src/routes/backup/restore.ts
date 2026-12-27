@@ -679,7 +679,9 @@ function isAdvisoryRestoreWarning(warning: string): boolean {
   return (
     trimmed.startsWith('system_state_requires_rebuild:') ||
     trimmed.includes('unattested snapshot: files were not checked against a snapshot attestation') ||
-    trimmed.startsWith('vault copy differs from backup; restored from primary storage')
+    trimmed.startsWith('vault copy differs from backup; restored from primary storage') ||
+    // Two folders became one. A file that was lost has a warning of its own.
+    /^\d+ folder\(s\) have the same place in the target folder as another folder of the backup/.test(trimmed)
   );
 }
 
