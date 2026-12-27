@@ -49,6 +49,7 @@ when the condition clears. The current set (source of truth:
 | Container image out of date | A running container image has been behind its registry tag for 7 days | Low |
 | No successful backup in 48 hours | A device that runs backups has had no successful backup in 48 hours | High |
 | Backups failing repeatedly | Two backups in a row fail on a device | High |
+| Failed logon burst | Windows records 20 or more failed logons (event 4625) on a device within 60 minutes | High |
 
 The two backup monitors are the exception to "attach them yourself": when a
 configuration policy gets a **Backup** feature, Breeze attaches both to that
@@ -229,6 +230,23 @@ Only Windows events carry an event ID. macOS and Linux events never match a
 monitor that lists IDs. The agent still collects only the events its collection
 policy allows (for example, the Security log keeps a fixed set of audit IDs), so an
 ID that is not collected cannot raise an alert.
+
+### Failed Windows logons
+
+The built-in **Failed logon burst** monitor counts Windows Security event 4625
+(an account failed to log on) per device. Attach it to the policy that covers your
+RDS gateways and other servers that accept logons from the internet. Like most
+built-ins it does nothing until you attach it.
+
+- The device's Event Logs policy must collect the Security category at Warning
+  level or lower. Windows must audit failed logons.
+- The agent sends Security events in batches, every 15 minutes by default and at
+  most 50 per batch. The alert can therefore arrive some minutes after the burst
+  starts, and the count in it can be lower than the real number. During a long
+  attack the batches fall behind, so the alert can clear before the attack ends.
+- The alert shows the count, not the source address or account. Open the device's
+  event log to see the messages.
+- Raise the threshold on servers where many failed logons are normal.
 
 ### Clears when
 
