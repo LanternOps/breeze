@@ -157,6 +157,9 @@ export const JOB_SCHEDULES = {
   'patch-report-retention': '33 10 * * *',
   'vulnerability-kev-epss-sync': '3 11 * * *',
   'vulnerability-sofa-sync': '3 12 * * *',
+  // Second contract billing run: contracts the 05:08 run held back because the
+  // partner's billing day had not begun. After 12:00 UTC it has begun in every zone.
+  'contract-billing-held-back': '13 12 * * *',
   // Portal registration W8 (#11385, plan D10) — daily Google Workspace
   // directory pass: fans out one google-org job per org with an active Google
   // connection and an enabled Google identity. Hour 12 held :03 and :08 in
@@ -400,6 +403,14 @@ export type JobScheduleKey = keyof typeof JOB_SCHEDULES;
  */
 export function jobSchedule(key: JobScheduleKey): string {
   return JOB_SCHEDULES[key];
+}
+
+/** When a once-a-day slot falls on the UTC day of `at`. */
+export function dailySlotOn(key: JobScheduleKey, at: Date): Date {
+  const [minute, hour] = jobSchedule(key).split(' ').map(Number);
+  const slot = new Date(at);
+  slot.setUTCHours(hour!, minute!, 0, 0);
+  return slot;
 }
 
 // ---------------------------------------------------------------------------

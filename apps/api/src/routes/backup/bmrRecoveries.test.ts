@@ -424,6 +424,40 @@ describe('bare-metal recoveries routes', () => {
     });
   });
 
+  // The recovered device lets a caller in; the host that runs the recovery is another device.
+  describe('the host of a recovery in a summary', () => {
+    const HOST_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const row = {
+      id: RECOVERY_ID, orgId: ORG_ID, deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, identity: 'new', status: 'restoring',
+      executingDeviceId: HOST_ID, codeExpiresAt: new Date(), createdAt: new Date(), updatedAt: new Date(),
+    };
+    const hostsShown = async (host: { siteId: string; orgId?: string } | null) => {
+      const found = () => chainMock(host ? [{ id: HOST_ID, orgId: ORG_ID, ...host }] : []);
+      selectMock
+        .mockReturnValueOnce(chainMock([{ row, fileIndexStatus: null }])).mockReturnValueOnce(found())
+        .mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(found());
+      const list = await (await app.request('/backup/bmr/recoveries')).json();
+      const detail = await (await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}`)).json();
+      expect([list.data[0].id, detail.id]).toEqual([RECOVERY_ID, RECOVERY_ID]);
+      return [list.data[0].executingDeviceId, detail.executingDeviceId];
+    };
+
+    it('is there for a caller who may open it', async () => {
+      expect(await hostsShown({ siteId: 'site-b' })).toEqual([HOST_ID, HOST_ID]);
+      authState = { ...authState, allowedSiteIds: ['site-a'] };
+      expect(await hostsShown({ siteId: 'site-a' })).toEqual([HOST_ID, HOST_ID]);
+    });
+
+    it.each([
+      ['is at another site', { siteId: 'site-b' }],
+      ['is a device of another organization', { siteId: 'site-a', orgId: 'org-2' }],
+      ['is not found', null],
+    ])('is left out when it %s', async (_case, host) => {
+      authState = { ...authState, allowedSiteIds: ['site-a'] };
+      expect(await hostsShown(host)).toEqual([null, null]);
+    });
+  });
+
   describe('POST /backup/bmr/recoveries', () => {
     it('creates a recovery for a bare-metal-restorable snapshot and returns a formatted one-time code', async () => {
       selectMock

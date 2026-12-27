@@ -243,9 +243,15 @@ export function ApprovalHistoryFeed({
                   <p className="mb-1 text-xs font-medium text-muted-foreground">
                     {t("aiRiskApprovalHistoryFeed.toolInput")}
                   </p>
-                  <pre className="max-h-40 overflow-auto rounded bg-muted/30 p-2 text-xs">
-                    {JSON.stringify(exec.toolInput, null, 2)}
-                  </pre>
+                  {exec.contentWithheld ? (
+                    <p className="text-xs text-muted-foreground" data-testid={`approval-history-withheld-${exec.id}`}>
+                      {t("aiRiskApprovalHistoryFeed.contentWithheld")}
+                    </p>
+                  ) : (
+                    <pre className="max-h-40 overflow-auto rounded bg-muted/30 p-2 text-xs">
+                      {JSON.stringify(exec.toolInput, null, 2)}
+                    </pre>
+                  )}
                   {exec.intentId && exec.tempPasswordState && (
                     <TempPasswordSection
                       intentId={exec.intentId}

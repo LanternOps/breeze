@@ -37,6 +37,7 @@ import { usePageItemName } from '../layout/usePageItemName';
 import { conversionErrorMessage } from './conversion/conversionApi';
 import { AutomationSaveWarnings } from './AutomationSaveWarnings';
 import { parseGroupTargetWarnings } from '@/lib/groupExecutionVerdicts';
+import { keptJobFilterMessage, refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 
 type NotificationChannel = { id: string; name: string; type: string; orgId?: string | null };
 
@@ -89,7 +90,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // #8599: the stored owner org (null/undefined for a partner-wide automation).
   // Scopes the group picker and decides which target modes are offered.
   const [storedOwnerOrgId, setStoredOwnerOrgId] = useState<string>();
-  // #13871: a save answered with warnings (a chosen group runs on no device)
+  // #13871: a save answered with warnings (a chosen group, or the filter kept, runs on no device)
   // stays on the page to show them instead of returning to the list.
   const [savedWarnings, setSavedWarnings] = useState<{ warnings: string[]; groupIds: string[] } | null>(null);
 
@@ -308,7 +309,11 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           // The job names its organization itself; the one in the header can be another.
           ...(isNew ? { orgIdOverride: values.ownerScope === 'partner' ? null : newOrg.orgId ?? undefined } : {}),
         }),
-        parseSuccess: parseGroupTargetWarnings,
+        // A filter target has no other warning than the one about its fields.
+        parseSuccess: (body) => {
+          const keptFilter = keptJobFilterMessage(body);
+          return keptFilter ? [keptFilter] : parseGroupTargetWarnings(body);
+        },
         errorFallback: t('automationEditPage.errors.save'),
         successMessage: t('automationEditPage.saved', { name: values.name }),
         // #8599: the API names the offending groups/devices; put that behind a
@@ -324,7 +329,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
               detail: typeof serverError === 'string' && serverError ? serverError : message,
             });
           }
-          return conversionErrorMessage(code);
+          return refusedJobFilterMessage(code, body) ?? conversionErrorMessage(code);
         },
       });
 

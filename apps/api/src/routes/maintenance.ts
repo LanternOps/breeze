@@ -13,6 +13,7 @@ import {
 } from '../services/partnerWideAccess';
 import { writeRouteAudit } from '../services/auditEvents';
 import { isDeviceInMaintenance } from '../services/maintenanceService';
+import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import {
   MAINTENANCE_SITE_SCOPE_MESSAGES,
@@ -140,7 +141,7 @@ const createWindowSchema = z.object({
   description: z.string().optional(),
   startTime: z.string().datetime(),
   endTime: z.string().datetime(),
-  timezone: z.string().default('UTC'),
+  timezone: z.string().trim().default('UTC'),
   recurrence: z.enum(['once', 'daily', 'weekly', 'monthly', 'custom']),
   recurrenceRule: recurrenceRuleSchema,
   targetType: z.enum(['all', 'site', 'group', 'device']),
@@ -168,7 +169,7 @@ const updateWindowSchema = z.object({
   description: z.string().optional(),
   startTime: z.string().datetime().optional(),
   endTime: z.string().datetime().optional(),
-  timezone: z.string().optional(),
+  timezone: z.string().trim().optional(),
   recurrence: z.enum(['once', 'daily', 'weekly', 'monthly', 'custom']).optional(),
   recurrenceRule: recurrenceRuleSchema,
   targetType: z.enum(['all', 'site', 'group', 'device']).optional(),
@@ -183,6 +184,10 @@ const updateWindowSchema = z.object({
   // "No updates provided" 400, which is the honest answer: there is nothing
   // those keys can change.
 });
+
+/** The fields of a window that decide when it is open. */
+const WINDOW_SCHEDULE_KEYS = ['startTime', 'endTime', 'recurrence', 'recurrenceRule', 'timezone'] as const;
+const timeZoneRefusalBody = () => scheduleTimeZoneErrorBody('Invalid maintenance window', ['timezone']);
 
 const listWindowsSchema = z.object({
   orgId: z.string().guid().optional(),
@@ -420,6 +425,8 @@ maintenanceRoutes.post(
       owner = { orgId: orgResult.orgId as string, partnerId: null };
     }
 
+    if (refusesScheduleTimeZone(WINDOW_SCHEDULE_KEYS, body)) return c.json(timeZoneRefusalBody(), 400);
+
     const siteScopeDenied = await enforceWindowSiteScope(c, {
       orgId: owner.orgId,
       targetType: body.targetType,
@@ -599,6 +606,9 @@ maintenanceRoutes.patch(
     if (updates.suppressAlerts !== undefined) updateData.suppressAlerts = updates.suppressAlerts;
     if (updates.suppressPatches !== undefined) updateData.suppressPatching = updates.suppressPatches;
     if (updates.suppressAutomations !== undefined) updateData.suppressAutomations = updates.suppressAutomations;
+    if (updates.timezone !== undefined && refusesScheduleTimeZone(WINDOW_SCHEDULE_KEYS, { ...window, ...updateData }, window)) {
+      return c.json(timeZoneRefusalBody(), 400);
+    }
     // notifyBefore / notifyOnStart / notifyOnEnd retired from the write surface (#3256).
 
     // ...and again on the RESULTING target set, so a restricted caller cannot

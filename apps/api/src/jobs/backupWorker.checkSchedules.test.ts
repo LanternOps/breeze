@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -128,6 +129,38 @@ describe('processCheckSchedules — backup profile fan-out', () => {
     expect(enqueueBackupDispatchMock.mock.calls).toEqual([[
       'job-1', CONFIG_ID, ORG_ID, DEVICE_ID, undefined, { catchUpUntil: '2026-07-13T21:00:30.000Z' },
     ]]);
+  });
+
+  it.each([
+    ['time', { time: 200 }], ['time', { time: ['01:00'] }], ['time', { time: { at: '01:00' } }],
+    ['timezone', { timezone: 7 }], ['windowStart', { windowStart: 600, windowEnd: '05:00' }],
+    ['dayOfMonth', { frequency: 'monthly', dayOfMonth: 1e300 }],
+  ])('skips and names a link whose schedule %s cannot be read: %j', async (_field, over) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const linkId = randomUUID();
+    const entry = (deviceId: string, featureLinkId: string, schedule: unknown) => ({
+      deviceId, featureLinkId, configId: CONFIG_ID, settings: { schedule, backupProfileId: null, backupMode: 'file' },
+      selectionSpecs: null, resolvedTimezone: 'UTC',
+    });
+    const tick = () => {
+      primeOrgLookup();
+      selectMock.mockReturnValue(makeChain([]));
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
+        entry('device-a', LINK_ID, SCHEDULE),
+        entry('device-b', linkId, { ...SCHEDULE, ...over }),
+        entry('device-c', linkId, { ...SCHEDULE, ...over }),
+        entry('device-d', LINK_ID, SCHEDULE),
+      ]);
+      return __testOnly.processCheckSchedules();
+    };
+
+    expect(await tick()).toEqual({ enqueued: 2 });
+    expect(createScheduledBackupJobIfAbsentMock.mock.calls.map(([input]) => input.deviceId)).toEqual(['device-a', 'device-d']);
+    await tick();
+    expect(error.mock.calls).toEqual([[
+      `[Schedules] backup_policy_link ${linkId}: the stored schedule cannot be evaluated (malformed_schedule); it does not run until it is corrected`,
+    ]]);
+    error.mockRestore();
   });
 
   it('creates NO job and logs an error when a link has a profile that expands to no selections', async () => {

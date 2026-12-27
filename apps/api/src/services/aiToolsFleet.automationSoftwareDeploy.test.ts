@@ -73,10 +73,10 @@ function handler(): AiTool['handler'] {
 
 const mockDb = db as unknown as { select: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
 
-function stored(actions: unknown[], enabled: boolean, locks: string[] = []) {
+function stored(actions: unknown[], enabled: boolean, locks: string[] = [], trigger: unknown = { type: 'manual' }, conditions: unknown = null) {
   const row = {
     id: AUTOMATION_ID, name: 'Install', orgId: 'org-1', partnerId: null, enabled,
-    trigger: { type: 'manual' }, conditions: null, actions,
+    trigger, conditions, actions,
     managedByAgentId: null, managedByMonitorId: null, convertedToFlowId: null,
   };
   mockDb.select.mockReturnValue({
@@ -202,5 +202,55 @@ describe('manage_automations enable judges the actions it turns on under a row l
     expect(result).toMatchObject({ success: true });
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
     expect(locks).toEqual(['update']);
+  });
+});
+
+describe('manage_automations turning on an automation whose stored time zone is unknown', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite]));
+  });
+  const toggle = async (action: string, enabled: boolean, timezone: string) => {
+    const set = stored([notify], enabled, [], { type: 'schedule', cronExpression: '0 9 * * *', timezone });
+    return { set, result: JSON.parse(await handler()({ action, automationId: AUTOMATION_ID }, makeAuth())) };
+  };
+
+  it('is refused on the field, nothing written', async () => {
+    const { set, result } = await toggle('enable', false, 'Not/A_Zone');
+    expect(result).toEqual({ error: 'trigger.timezone: Invalid IANA timezone' });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('is saved for a known zone, and turning one off or repeating enable is not checked', async () => {
+    expect((await toggle('enable', false, 'US/Mountain')).result).toMatchObject({ success: true });
+    expect((await toggle('disable', true, 'Not/A_Zone')).result).toMatchObject({ success: true });
+    expect((await toggle('enable', true, 'Not/A_Zone')).result).toMatchObject({ success: true });
+  });
+});
+
+describe('manage_automations turning on an automation whose filter no run uses', () => {
+  const byField = (field: string) => ({ type: 'filter', filter: { operator: 'AND', conditions: [{ field, operator: 'equals', value: 'windows' }] } });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getUserPermissions).mockResolvedValue(permissions([automationsWrite]));
+  });
+  const run = async (action: string, enabled: boolean, conditions: unknown) => {
+    const set = stored([notify], enabled, [], undefined, conditions);
+    return { set, result: JSON.parse(await handler()({ action, automationId: AUTOMATION_ID }, makeAuth())) };
+  };
+
+  it('refuses enable and names the field, before any write', async () => {
+    const { set, result } = await run('enable', false, byField('hostname'));
+    expect(result).toMatchObject({ code: 'TARGET_FILTER_REFUSED', fields: ['hostname'], error: expect.stringContaining('(hostname)') });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['disables one', 'disable', true, byField('hostname')],
+    ['enables one with a filter a run can use', 'enable', false, byField('osType')],
+  ])('%s', async (_label, action, enabled, conditions) => {
+    const { set, result } = await run(action, enabled, conditions);
+    expect(result).toMatchObject({ success: true });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ enabled: action === 'enable' }));
   });
 });

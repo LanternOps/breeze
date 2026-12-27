@@ -86,7 +86,10 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   // list then starts over from the URL).
   const [linkKey, setLinkKey] = useState(0);
   useIsomorphicLayoutEffect(() => {
+    const page = window.location.pathname;
     const adopt = () => {
+      // Back or Forward to another page: its address, and a `status` of its own.
+      if (window.location.pathname !== page) return false;
       const next = adoptStatusLink(window.location.hash);
       if (next === null) return false;
       replaceUrl(`${window.location.pathname}${window.location.search}${next}`);

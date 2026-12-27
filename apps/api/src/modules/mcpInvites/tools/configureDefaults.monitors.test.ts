@@ -22,6 +22,21 @@ vi.mock('../../../db', () => {
 vi.mock('../../../services/configurationPolicy', () => ({ listFeatureLinks: m.links, addFeatureLink: m.add, updateFeatureLink: m.update }));
 const execRules = vi.hoisted(() => ({ inForce: vi.fn() }));
 vi.mock('../../../services/configPolicyExecutableRules', () => ({ softwarePolicyExecutableRulesInForce: execRules.inForce }));
+// A linked software policy that uninstalls by itself (configPolicyAutomaticUninstall.test.ts reads the rows).
+const { uninstalls } = vi.hoisted(() => ({
+  uninstalls: {
+    inForce: vi.fn(async (_id: string) => false),
+    policyLinks: vi.fn(async (_id: string) => false),
+    parentBrings: vi.fn(async (_id: string) => false),
+    listBrings: vi.fn(async (..._args: unknown[]) => false),
+  },
+}));
+vi.mock('../../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: uninstalls.inForce,
+  policyEffectivelyLinksAutomaticUninstall: uninstalls.policyLinks,
+  parentPolicyBringsAutomaticUninstall: uninstalls.parentBrings,
+  defaultListLinkBringsAutomaticUninstall: uninstalls.listBrings,
+}));
 import { applyStandardAlertPolicy } from './configureDefaults.monitors';
 import { alertRules, configPolicyAssignments, configurationPolicies } from '../../../db/schema';
 const ORG = '20000000-0000-4000-8000-000000000001';
@@ -116,6 +131,17 @@ describe('baseline monitor attachments', () => {
       execRules.inForce.mockResolvedValue(true);
       expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
       expect(execRules.inForce).toHaveBeenCalledWith('soft-1');
+      expect(assignmentInserts()).toEqual([]);
+    });
+    it('is not assigned when it inherits a software policy that uninstalls software by itself', async () => {
+      m.rows = [[{ id: ORG }], [{ id: MONITOR }], [{ id: 'policy', status: 'active', parentPolicyId: 'parent' }], [{ id: 'parent' }]];
+      m.links.mockImplementation(async (id: string) => id === 'parent'
+        ? [{ id: 'sp', featureType: 'software_policy', featurePolicyId: 'soft-1' }]
+        : [{ id: 'mon', featureType: 'monitors', inlineSettings: { items: [] } }]);
+      execRules.inForce.mockResolvedValue(false);
+      uninstalls.inForce.mockResolvedValueOnce(true);
+      expect(await applyStandardAlertPolicy(ORG, 'standard', PARTNER)).toMatchObject({ created: false });
+      expect(uninstalls.inForce).toHaveBeenCalledWith('soft-1');
       expect(assignmentInserts()).toEqual([]);
     });
     it('is not assigned when its parent cannot be read (fails closed)', async () => {

@@ -568,6 +568,8 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
     const t = await tenant();
     const row = await job(t, {
       trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } },
+      // An event Job with a narrower target does not move (`event_target_not_carried`).
+      conditions: { type: 'all' },
       actions: [{ type: 'send_notification', notificationChannelId: t.channelId, title: 'Critical alert seen', severity: 'medium' }],
     } as Partial<typeof automations.$inferInsert>);
     const c = await converted(t, row);

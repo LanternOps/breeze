@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Patch } from './PatchList';
 import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -24,7 +25,8 @@ type PatchApprovalModalProps = {
    * "Unapprove" row action to open straight into 'decline' (#5585). */
   initialAction?: PatchApprovalAction;
   onClose: () => void;
-  /** `deferUntil` (ISO) comes with a deferral only. */
+  /** The decision is saved: also when this review was closed, or another one opened, meanwhile.
+   *  The modal closes itself. `deferUntil` (ISO) comes with a deferral only. */
   onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string, deferUntil?: string) => void | Promise<void>;
   loading?: boolean;
   /** Set when the viewer is a partner user the API refuses approvals for
@@ -86,7 +88,13 @@ export default function PatchApprovalModal({
   // current/blanket scope (#5585). Reset alongside the rest of the form.
   const [allRings, setAllRings] = useState(false);
 
+  // Counts the openings, so that an answer finds out whether its review is still the open one.
+  const opening = useRef(0);
+
   useEffect(() => {
+    opening.current += 1;
+    // The question belongs to its review: it goes with it, and none begins with one.
+    setApproveConfirmOpen(false);
     if (open) {
       setAction(initialAction ?? 'approve');
       setNotes('');
@@ -168,6 +176,9 @@ export default function PatchApprovalModal({
 
   const doSubmit = async () => {
     if (isSubmitting) return;
+    const mine = opening.current;
+    const isStale = () => opening.current !== mine;
+    const errorFallback = t('patchApprovalModal.errors.updateFailed');
     setSubmitting(true);
     setSubmitError(undefined);
 
@@ -219,20 +230,30 @@ export default function PatchApprovalModal({
             method: 'POST',
             body: JSON.stringify(body),
           }),
-        errorFallback: t('patchApprovalModal.errors.updateFailed'),
+        errorFallback,
         successMessage,
+        // Told below, with the name of the patch.
+        suppressErrorToast: isStale,
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
 
       await (deferUntilIso ? onSubmit?.(patch.id, action, notes, deferUntilIso) : onSubmit?.(patch.id, action, notes));
+      if (!isStale()) onClose();
     } catch (err) {
       // 401 already redirected; ActionError was already toasted by runAction —
       // mirror it inline so it's visible in the modal. A pre-request throw (e.g.
       // the defer-date guard) lands here as a plain Error.
       if (err instanceof ActionError && err.status === 401) return;
-      setSubmitError(err instanceof Error ? err.message : t('patchApprovalModal.errors.updateFailed'));
+      const message = err instanceof Error ? err.message : errorFallback;
+      if (isStale()) {
+        const failed = t('patchApprovalModal.errors.updateFailedFor', { patch: patch.title });
+        showToast({ type: 'error', message: message === errorFallback ? failed : `${failed} ${message}` });
+        return;
+      }
+      setSubmitError(message);
     } finally {
-      setSubmitting(false);
+      // Not the form of a review opened since: that one may be sending by now.
+      if (!isStale()) setSubmitting(false);
     }
   };
 
@@ -402,7 +423,7 @@ export default function PatchApprovalModal({
     </Dialog>
 
     <ConfirmDialog
-      open={approveConfirmOpen}
+      open={open && approveConfirmOpen}
       onClose={() => setApproveConfirmOpen(false)}
       onConfirm={() => {
         setApproveConfirmOpen(false);
@@ -421,11 +442,12 @@ export default function PatchApprovalModal({
                 ? 'patchApprovalModal.confirm.messageRingOne'
                 : 'patchApprovalModal.confirm.messageRingMany',
               {
+                patch: patch.title,
                 count: ringDeviceCount ?? 1,
                 ring: ringName ?? t('patchApprovalModal.confirm.selectedRing'),
               }
             )
-          : t('patchApprovalModal.confirm.messagePartnerWide')
+          : t('patchApprovalModal.confirm.messagePartnerWide', { patch: patch.title })
       }
     />
     </>

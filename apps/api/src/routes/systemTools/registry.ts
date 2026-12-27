@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { authMiddleware, requireScope } from '../../middleware/auth';
+import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
+import { PERMISSIONS } from '../../services/permissions';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { auditWriteOutcome, executeWrite } from './deviceWrite';
@@ -67,6 +68,17 @@ function mapRegistryKeyFromAgent(key: unknown): RegistryKey | null {
 }
 
 export const registryRoutes = new Hono();
+
+// Setting and deleting values, and creating and deleting keys, change the
+// device with the agent's own privileges, so they need the grant script
+// execution needs (scripts:execute) on top of the router-wide devices:execute
+// (index.ts), like the file browser's writes (fileBrowser.ts). Reads stay at
+// devices:execute. aiGuardrails.ts holds registry_operations
+// set_value/create_key/delete_key to the same grant.
+const requireScriptsExecute = requirePermission(
+  PERMISSIONS.SCRIPTS_EXECUTE.resource,
+  PERMISSIONS.SCRIPTS_EXECUTE.action,
+);
 
 // GET /devices/:deviceId/registry/keys - List registry keys
 registryRoutes.get(
@@ -258,6 +270,7 @@ registryRoutes.put(
   '/devices/:deviceId/registry/value',
   authMiddleware,
   requireScope('system', 'partner', 'organization'),
+  requireScriptsExecute,
   zValidator('param', deviceIdParamSchema),
   zValidator('json', registryValueBodySchema),
   async (c) => {
@@ -377,6 +390,7 @@ registryRoutes.delete(
   '/devices/:deviceId/registry/value',
   authMiddleware,
   requireScope('system', 'partner', 'organization'),
+  requireScriptsExecute,
   zValidator('param', deviceIdParamSchema),
   zValidator('query', registryValueQuerySchema),
   async (c) => {
@@ -474,6 +488,7 @@ registryRoutes.post(
   '/devices/:deviceId/registry/key',
   authMiddleware,
   requireScope('system', 'partner', 'organization'),
+  requireScriptsExecute,
   zValidator('param', deviceIdParamSchema),
   zValidator('json', registryKeyBodySchema),
   async (c) => {
@@ -545,6 +560,7 @@ registryRoutes.delete(
   '/devices/:deviceId/registry/key',
   authMiddleware,
   requireScope('system', 'partner', 'organization'),
+  requireScriptsExecute,
   zValidator('param', deviceIdParamSchema),
   zValidator('query', registryKeyQuerySchema),
   async (c) => {

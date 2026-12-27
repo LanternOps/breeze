@@ -6,7 +6,8 @@
 // scheduler already relied on — see `scheduleRegistry.ts`'s re-export for
 // why this lives in `@breeze/shared` and not just the API.
 
-const CRON_FIELD_RANGES: ReadonlyArray<readonly [number, number]> = [
+/** The lowest and highest value of each field, by its position in a five-field expression. */
+export const CRON_FIELD_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0, 59], // minute
   [0, 23], // hour
   [1, 31], // day of month
@@ -17,32 +18,67 @@ const CRON_FIELD_RANGES: ReadonlyArray<readonly [number, number]> = [
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-function isValidCronField(field: string, index: number): boolean {
-  const [min, max] = CRON_FIELD_RANGES[index]!;
-  const names = index === 3 ? MONTH_NAMES : index === 4 ? DAY_NAMES : [];
+/** Every `step`-th value from `from` up to `to`. */
+export interface CronItem {
+  from: number;
+  to: number;
+  step: number;
+}
+
+/**
+ * One item of a field's comma list: `*`, a value or a range, each with an
+ * optional step. `field` is the position in a five-field expression. A month
+ * and a day of the week can be a name, in any letter case. `5/15` means "from
+ * 5 to the end of the range, every 15"; a lone value with no step is just
+ * itself. Null when the item does not parse.
+ *
+ * The one reader of cron items: the validation and the next occurrence below
+ * use it, and so does the API's scheduler (`services/cronDue.ts`).
+ */
+export function readCronItem(item: string, field: number): CronItem | null {
+  const [min, max] = CRON_FIELD_RANGES[field]!;
+  const names = field === 3 ? MONTH_NAMES : field === 4 ? DAY_NAMES : [];
 
   const readValue = (token: string): number | null => {
     const named = names.indexOf(token.toLowerCase());
-    if (named >= 0) return index === 3 ? named + 1 : named;
+    // Month names are 1-based, day names 0-based.
+    if (named >= 0) return field === 3 ? named + 1 : named;
     if (!/^\d+$/.test(token)) return null;
     const value = Number(token);
     return value >= min && value <= max ? value : null;
   };
 
-  return field.split(',').every((listItem) => {
-    if (listItem === '') return false;
-    const [rangePart, stepPart, ...extra] = listItem.split('/');
-    if (extra.length > 0) return false;
-    if (stepPart !== undefined && !/^[1-9]\d*$/.test(stepPart)) return false;
-    if (rangePart === '*') return true;
-    const bounds = rangePart!.split('-');
-    if (bounds.length > 2) return false;
-    const parsed = bounds.map(readValue);
-    if (parsed.some((value) => value === null)) return false;
-    if (parsed.length === 2 && parsed[0]! > parsed[1]!) return false;
-    return true;
-  });
+  const [rangePart, stepPart, ...extra] = item.split('/');
+  if (extra.length > 0) return null;
+  if (stepPart !== undefined && !/^[1-9]\d*$/.test(stepPart)) return null;
+  const step = stepPart === undefined ? 1 : Number(stepPart);
+  if (rangePart === '*') return { from: min, to: max, step };
+  const bounds = rangePart!.split('-');
+  if (bounds.length > 2) return null;
+  const from = readValue(bounds[0]!);
+  const to = bounds.length === 2 ? readValue(bounds[1]!) : stepPart === undefined ? from : max;
+  return from === null || to === null || from > to ? null : { from, to, step };
 }
+
+/** The two day fields take a lone `?`, another way to write `*`. */
+const withStarForAnyDay = (field: string, index: number): string => (field === '?' && (index === 2 || index === 4) ? '*' : field);
+
+/**
+ * The most characters an expression can have. A list of every value in every
+ * field is shorter. A scheduler reads each stored expression every minute.
+ */
+export const CRON_MAX_LENGTH = 500;
+
+/** The five fields of an expression, a day field's `?` written as `*`; null when there are not five, or over the length limit. */
+export function fiveCronFields(cron: string): string[] | null {
+  const text = cron.trim();
+  if (text.length > CRON_MAX_LENGTH) return null;
+  const fields = text.split(/\s+/);
+  return fields.length === 5 ? fields.map(withStarForAnyDay) : null;
+}
+
+const isValidCronField = (field: string, index: number): boolean =>
+  withStarForAnyDay(field, index).split(',').every((item) => readCronItem(item, index) !== null);
 
 /**
  * Structural validation of an operator-supplied cron pattern.
@@ -84,48 +120,14 @@ export function isStructurallyValidCron(pattern: string): boolean {
 // ---------------------------------------------------------------------------
 
 /** Every value one cron field matches, or null when the field does not parse. */
-function expandCronField(
-  field: string,
-  min: number,
-  max: number,
-  names: readonly string[],
-): Set<number> | null {
-  const readValue = (token: string): number | null => {
-    const named = names.indexOf(token.toLowerCase());
-    // Month names are 1-based, day names 0-based — the same asymmetry
-    // `isValidCronField` encodes.
-    if (named >= 0) return names === MONTH_NAMES ? named + 1 : named;
-    if (!/^\d+$/.test(token)) return null;
-    const value = Number(token);
-    return value >= min && value <= max ? value : null;
-  };
-
+function expandCronField(field: string, index: number): Set<number> | null {
   const values = new Set<number>();
   for (const listItem of field.split(',')) {
-    if (listItem === '') return null;
-    const [rangePart, stepPart, ...extra] = listItem.split('/');
-    if (extra.length > 0) return null;
-    if (stepPart !== undefined && !/^[1-9]\d*$/.test(stepPart)) return null;
-    const step = stepPart === undefined ? 1 : Number(stepPart);
-    let from: number;
-    let to: number;
-    if (rangePart === '*') {
-      from = min;
-      to = max;
-    } else {
-      const bounds = (rangePart ?? '').split('-');
-      if (bounds.length > 2) return null;
-      const parsed = bounds.map(readValue);
-      if (parsed.some((value) => value === null)) return null;
-      from = parsed[0] as number;
-      // A bare `5/15` means "from 5 to the end of the range, every 15" —
-      // a lone value with no step is just itself.
-      to = parsed.length === 2 ? (parsed[1] as number) : stepPart === undefined ? from : max;
-      if (from > to) return null;
-    }
-    for (let value = from; value <= to; value += step) values.add(value);
+    const item = readCronItem(listItem, index);
+    if (!item) return null;
+    for (let value = item.from; value <= item.to; value += item.step) values.add(value);
   }
-  return values.size === 0 ? null : values;
+  return values;
 }
 
 export interface CronFields {
@@ -139,13 +141,9 @@ export interface CronFields {
 }
 
 export function parseFiveFieldCron(cron: string): CronFields | null {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return null;
-  const minutes = expandCronField(parts[0]!, 0, 59, []);
-  const hours = expandCronField(parts[1]!, 0, 23, []);
-  const daysOfMonth = expandCronField(parts[2]!, 1, 31, []);
-  const months = expandCronField(parts[3]!, 1, 12, MONTH_NAMES);
-  const rawDaysOfWeek = expandCronField(parts[4]!, 0, 7, DAY_NAMES);
+  const parts = fiveCronFields(cron);
+  if (!parts) return null;
+  const [minutes, hours, daysOfMonth, months, rawDaysOfWeek] = parts.map(expandCronField);
   if (!minutes || !hours || !daysOfMonth || !months || !rawDaysOfWeek) return null;
   return {
     minutes,

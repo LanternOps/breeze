@@ -602,6 +602,14 @@
         "title": "Condición de destino desconocida",
         "line": "Un tipo de condición que el ejecutor de trabajos ignora; un flujo no puede copiarla de forma segura."
       },
+      "target_filter_refused": {
+        "title": "Filtro sobre datos que informa el dispositivo",
+        "line": "El filtro usa el nombre de host, las etiquetas, el software u otro dato que un dispositivo informa sobre sí mismo. Ninguna ejecución lo usa. Primero cambia el filtro o elige un grupo de dispositivos."
+      },
+      "event_target_not_carried": {
+        "title": "Trabajo de evento limitado a algunos dispositivos",
+        "line": "Un flujo que inicia un evento se ejecuta en el dispositivo del evento. Al mover el trabajo no se puede limitar el flujo a los dispositivos del trabajo, así que el trabajo queda como está hasta que su destino sean todos los dispositivos."
+      },
       "targets_over_cap": {
         "title": "Demasiados dispositivos",
         "line": "Este trabajo apunta a más de 400 dispositivos; un paso de flujo ejecuta como máximo 500."
@@ -880,6 +888,11 @@
     "limits": "Cada ejecución llega como máximo a {{devices}} dispositivos y envía como máximo {{notices}} notificaciones. Un flujo tiene como máximo {{steps}} pasos.",
     "save": "Guardar",
     "saveAndEnable": "Guardar y habilitar",
+    "firstSave": {
+      "eventLimit": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización.",
+      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción \"Ejecutar ahora\" queda disponible.",
+      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción \"Ejecutar ahora\" queda disponible."
+    },
     "shadow": {
       "title": "¿Restablecer la comparación?",
       "message": "Este flujo se movió desde un trabajo y aún se está comparando con él. Al guardar un cambio se restablece la evidencia de la comparación y esta vuelve a empezar."

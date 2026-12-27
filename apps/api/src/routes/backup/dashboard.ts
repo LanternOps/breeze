@@ -1103,7 +1103,11 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
         const frequency = (schedule.frequency ?? schedule.scheduleFrequency) as string | undefined;
         const time = (schedule.time ?? schedule.scheduleTime) as string | undefined;
         if (typeof frequency !== 'string' || typeof time !== 'string') return null;
-        return getNextRun({ ...schedule, frequency, time } as any, resolved?.resolvedTimezone);
+        try {
+          return getNextRun({ ...schedule, frequency, time } as any, resolved?.resolvedTimezone);
+        } catch {
+          return null; // A stored value of another type: the scheduler skips it too.
+        }
       })(),
       activeJobs,
     },

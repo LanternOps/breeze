@@ -128,3 +128,82 @@ describe("PolicyForm Uninstall when found (autoRemove)", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("PolicyForm Auto-uninstall for the whole list", () => {
+  const renderForm = (
+    canArmRemoval: boolean,
+    defaults: Record<string, unknown> = {},
+  ) =>
+    render(
+      <PolicyForm
+        canArmRemoval={canArmRemoval}
+        defaultValues={{
+          mode: "blocklist",
+          enforceMode: true,
+          software: [rule()],
+          ...defaults,
+        }}
+      />,
+    );
+  const option = () => screen.getByTestId("policy-auto-uninstall");
+  const reason = () => screen.queryByTestId("policy-auto-uninstall-reason");
+
+  it("disabled with a visible reason without devices.execute", () => {
+    renderForm(false);
+    expect(option()).toBeDisabled();
+    expect(option()).toHaveAttribute(
+      "aria-describedby",
+      "policy-auto-uninstall-reason",
+    );
+    expect(reason()).toHaveTextContent("devices.execute");
+  });
+
+  it("a person without execute can turn the stored option off, not on again", () => {
+    renderForm(false, { autoUninstall: true });
+    expect(option()).toBeEnabled();
+    expect(option()).toBeChecked();
+    // Adding a rule to such a list needs the permission too.
+    expect(reason()).toHaveTextContent("devices.execute");
+    fireEvent.click(option());
+    expect(option()).not.toBeChecked();
+    expect(option()).toBeDisabled();
+  });
+
+  it("enabled without a reason with devices.execute", () => {
+    renderForm(true);
+    expect(option()).toBeEnabled();
+    expect(reason()).not.toBeInTheDocument();
+  });
+
+  it("needs the permission for an allowlist, which uninstalls what is not listed", () => {
+    renderForm(false, { mode: "allowlist" });
+    expect(option()).toBeDisabled();
+    expect(reason()).toHaveTextContent("devices.execute");
+  });
+
+  it("follows Allow unknown and the mode, which decide whether anything is uninstalled", () => {
+    renderForm(false, {
+      mode: "allowlist",
+      allowUnknown: true,
+      autoUninstall: true,
+    });
+    expect(reason()).not.toBeInTheDocument();
+    fireEvent.click(document.querySelector('[name="allowUnknown"]')!);
+    expect(reason()).toHaveTextContent("devices.execute");
+    // It can still be turned off.
+    expect(option()).toBeEnabled();
+    fireEvent.change(document.querySelector('[name="mode"]')!, {
+      target: { value: "audit" },
+    });
+    expect(reason()).not.toBeInTheDocument();
+  });
+
+  it.each([{ mode: "audit" }, { mode: "allowlist", allowUnknown: true }])(
+    "enabled where nothing is removed: %j",
+    (defaults) => {
+      renderForm(false, defaults);
+      expect(option()).toBeEnabled();
+      expect(reason()).not.toBeInTheDocument();
+    },
+  );
+});

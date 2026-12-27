@@ -310,6 +310,9 @@ export const deploymentTargetConfigRequestSchema = deploymentTargetConfigSchema.
   filter: filterConditionGroupSchema.optional()
 });
 
+/** Most device groups one script run names: as many as the devices it may take. */
+export const SCRIPT_RUN_MAX_GROUPS = 500;
+
 /**
  * The `target` of a script run (`POST /scripts/:id/execute`): one or more saved
  * device groups. A narrowing of `deploymentTargetConfigSchema` to `groups`, not
@@ -318,7 +321,7 @@ export const deploymentTargetConfigRequestSchema = deploymentTargetConfigSchema.
  */
 export const scriptRunGroupTargetSchema = z.object({
   type: z.literal('groups'),
-  groupIds: z.array(z.string().guid()).min(1).max(100)
+  groupIds: z.array(z.string().guid()).min(1).max(SCRIPT_RUN_MAX_GROUPS)
 });
 
 /**

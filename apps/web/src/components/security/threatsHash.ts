@@ -3,7 +3,7 @@
 // Built on lib/hashParams.ts. Parsers ignore unknown keys / invalid values.
 import { parseHashGrammar } from '../../lib/hashParams';
 
-const THREAT_STATUSES = ['active', 'quarantined', 'removed'] as const;
+const THREAT_STATUSES = ['active', 'quarantined', 'removed', 'restored'] as const;
 const THREAT_SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 const THREAT_CATEGORIES = ['trojan', 'ransomware', 'malware', 'spyware', 'pup'] as const;
 

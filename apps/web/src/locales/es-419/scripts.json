@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "«{{name}}» habilitado",
       "disabled": "«{{name}}» deshabilitado",
-      "deleted": "«{{name}}» eliminado"
+      "deleted": "«{{name}}» eliminado",
+      "deletedWithFlow_one": "«{{name}}» eliminado. El flujo desde el que se devolvió el trabajo queda deshabilitado.",
+      "deletedWithFlow_other": "«{{name}}» eliminado. Los {{count}} flujos desde los que se devolvió el trabajo quedan deshabilitados."
     }
   },
   "executionDetails": {

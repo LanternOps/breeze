@@ -92,11 +92,16 @@ import {
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
 import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
 import { AutomationTriggerError, automationSettingsTriggerError } from '../../services/configPolicyAutomationTriggers';
+import { ScheduleTimeZoneError, scheduleTimeZoneErrorBody } from '../../services/scheduleTimeZone';
 import { checkHpCmslWriteAllowed, overrideDeleteStartsHpCmslCollection, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import {
   checkExecutableRulesArmAllowed, inheritedSoftwarePolicyLink, linkBringsExecutableRules, linkChangeBringsExecutableRules,
   softwarePolicyLinkInEffect,
 } from './executableRulesGate';
+import {
+  checkAutomaticUninstallArmAllowed, linkBringsAutomaticUninstall, linkChangeBringsAutomaticUninstall,
+} from './automaticUninstallGate';
+import { LockedLinkWriteRefusal } from '../../services/configPolicySoftwarePolicyLink';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
 import { checkSecurityAgentsArmAllowed, mayArmSecurityAgents, overrideDeleteArmsSecurityAgents } from './securityAgentsGate';
@@ -202,17 +207,6 @@ function automationSettingsError(settings: unknown): { error: string; code?: str
   }
   const triggerError = automationSettingsTriggerError(settings);
   return triggerError ? { error: triggerError.message, code: triggerError.code } : null;
-}
-
-/**
- * A refusal decided inside the link write, against the row it locked: thrown
- * from `onLockedPrevious` so the transaction stops before the UPDATE.
- */
-class LockedLinkWriteRefusal extends Error {
-  constructor(readonly body: { error: string; code: string }) {
-    super(body.error);
-    this.name = 'LockedLinkWriteRefusal';
-  }
 }
 
 export const featureLinkRoutes = new Hono();
@@ -486,6 +480,14 @@ featureLinkRoutes.post(
       && await linkChangeBringsExecutableRules(data.featurePolicyId ?? null, softwarePolicyLinkInEffect(policy))
     ) {
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+    // Linking one that uninstalls software by itself needs devices.execute.
+    if (
+      data.featureType === 'software_policy'
+      && await linkChangeBringsAutomaticUninstall(data.featurePolicyId ?? null, softwarePolicyLinkInEffect(policy))
+    ) {
+      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -775,6 +777,9 @@ featureLinkRoutes.post(
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
       }
+      if (error instanceof ScheduleTimeZoneError) {
+        return c.json(scheduleTimeZoneErrorBody('Invalid schedule', error.path), 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
@@ -1007,13 +1012,22 @@ featureLinkRoutes.patch(
     }
 
     // Same as POST: repointing a software_policy link at a policy whose
-    // executable rules are in force needs pam.manage_policy.
+    // executable rules are in force needs pam.manage_policy, and at one that
+    // uninstalls software by itself devices.execute.
     if (
       existingLink.featureType === 'software_policy'
       && data.featurePolicyId !== undefined
       && await linkChangeBringsExecutableRules(data.featurePolicyId, existingLink.featurePolicyId ?? null)
     ) {
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+    if (
+      existingLink.featureType === 'software_policy'
+      && data.featurePolicyId !== undefined
+      && await linkChangeBringsAutomaticUninstall(data.featurePolicyId, existingLink.featurePolicyId ?? null)
+    ) {
+      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
     // Keeping the reference the read above found is exempt only while the row
@@ -1025,9 +1039,13 @@ featureLinkRoutes.patch(
       && data.featurePolicyId !== undefined
       && data.featurePolicyId === (existingLink.featurePolicyId ?? null)
     ) {
-      const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
-      if (!gate.allowed && await linkBringsExecutableRules(data.featurePolicyId)) {
-        lockedSoftwarePolicyRefusal = gate.body;
+      const perms = c.get('permissions') as UserPermissions | undefined;
+      const rulesGate = checkExecutableRulesArmAllowed(auth, perms);
+      const uninstallGate = checkAutomaticUninstallArmAllowed(auth, perms);
+      if (!rulesGate.allowed && await linkBringsExecutableRules(data.featurePolicyId)) {
+        lockedSoftwarePolicyRefusal = rulesGate.body;
+      } else if (!uninstallGate.allowed && await linkBringsAutomaticUninstall(data.featurePolicyId)) {
+        lockedSoftwarePolicyRefusal = uninstallGate.body;
       }
     }
 
@@ -1251,6 +1269,9 @@ featureLinkRoutes.patch(
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
       }
+      if (error instanceof ScheduleTimeZoneError) {
+        return c.json(scheduleTimeZoneErrorBody('Invalid schedule', error.path), 400);
+      }
       if (error instanceof AutomationReferenceAuthorizationError) {
         return c.json({ error: 'Unknown or unauthorized automation reference' }, 400);
       }
@@ -1348,12 +1369,20 @@ featureLinkRoutes.delete(
 
     // Deleting a software_policy override reverts to the parent's link; when
     // that names another software policy whose executable rules are in force
-    // (or the parent cannot be resolved), it needs pam.manage_policy.
+    // (or the parent cannot be resolved), it needs pam.manage_policy, and when
+    // that one uninstalls software by itself, devices.execute.
     if (
       existingLink.featureType === 'software_policy'
       && await linkChangeBringsExecutableRules(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null)
     ) {
       const gate = checkExecutableRulesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+    if (
+      existingLink.featureType === 'software_policy'
+      && await linkChangeBringsAutomaticUninstall(inheritedSoftwarePolicyLink(policy), existingLink.featurePolicyId ?? null)
+    ) {
+      const gate = checkAutomaticUninstallArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

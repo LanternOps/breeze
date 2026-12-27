@@ -9,6 +9,7 @@ import (
 )
 
 func TestToolDirsOverride(t *testing.T) {
+	allowAnyTool(t)
 	dirs := []string{t.TempDir(), t.TempDir()}
 	name := "breeze-hwhealth-fixture-tool"
 	if runtime.GOOS == "windows" {
@@ -19,9 +20,9 @@ func TestToolDirsOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A unique filename avoids installed tools; no global PATH mutation or tool execution.
-	path, ok := lookupTool([]string{name}, dirs)
-	if !ok || path != local {
-		t.Fatalf("override=%q %t", path, ok)
+	got := lookupTool([]string{name}, dirs)
+	if !got.Available || got.Path != local {
+		t.Fatalf("override=%+v", got)
 	}
 }
 
@@ -36,7 +37,7 @@ func TestToolDirsDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"hardware:", "tool_dirs:", "'D:\\tools'", "fixture-only", "hpssacli", "hpacucli", "agent-local"} {
+	for _, needle := range []string{"hardware:", "tool_dirs:", "'C:\\Program Files\\VendorTools'", "fixture-only", "hpssacli", "hpacucli", "agent-local"} {
 		if !strings.Contains(string(docs), needle) {
 			t.Fatalf("documentation missing %q", needle)
 		}

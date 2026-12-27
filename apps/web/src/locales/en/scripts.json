@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "“{{name}}” enabled",
       "disabled": "“{{name}}” disabled",
-      "deleted": "“{{name}}” deleted"
+      "deleted": "“{{name}}” deleted",
+      "deletedWithFlow_one": "“{{name}}” deleted. The flow it was moved back from is disabled.",
+      "deletedWithFlow_other": "“{{name}}” deleted. The {{count}} flows it was moved back from are disabled."
     }
   },
   "executionDetails": {

@@ -33,6 +33,7 @@ import { reviewedGroupsExecute } from '../executionGroupMembers';
 import { FilterQueryTimeoutError } from '../filterEngine';
 import { fleetFilterRefusedFieldsPresent } from '../fleetFilter';
 import { isChannelMessageType } from '../notificationSenders/channelMessageTypes';
+import { refusedFilterFieldsReason, refusedTargetFilterFields, sameTargetFilter } from '../targetFilterRefusal';
 import { guardrailCheckForTenantTool } from '../toolSources/guardrails';
 import { compileTenantInputSchema, type ToolOwnerRef } from '../toolSources/resolver';
 import {
@@ -73,6 +74,8 @@ export interface BuiltinValidationContext {
   fleetGroupChecks?: FleetGroupChecks;
   /** The saving or validating caller's reach, when narrower than the owner organization (flowValidator.ts). */
   callerReach?: ReferenceCallerReach;
+  /** The step targets the flow holds now, when an existing draft is saved or validated (flowValidator.ts `storedDefinition`). */
+  storedTargets?: readonly unknown[];
 }
 
 /** A flow tool (`flow__<slug>`, W5 Decision 7) — never a step, never an `ai` tool. */
@@ -468,6 +471,16 @@ async function fleetIssues(step: FlowStep, base: string, ctx: BuiltinValidationC
         for (const r of judgedGroups) out.push(...fleetFilterGroupIssues(checks.get(fleetGroupKey(orgId, r.value as string)), r.path, at(r.path)));
       }
     }
+  }
+  // A target filter the step would refuse when it resolves (targetFilterRefusal.ts). One the
+  // flow already holds stays savable, so the rest of the draft can be edited; enable refuses it.
+  const refusedFilterFields = refusedTargetFilterFields(step.input.target);
+  if (refusedFilterFields.length > 0) {
+    const kept = ctx.storedTargets?.some((stored) => sameTargetFilter(step.input.target, stored)) ?? false;
+    out.push({
+      ...issue('target_filter_refused', refusedFilterFieldsReason(refusedFilterFields), { ...at('/target'), severity: kept ? 'warning' : 'error' }),
+      fields: refusedFilterFields,
+    });
   }
   if (step.tool === 'run_script_on_targets') {
     // #12418 W02: a field a device reports about itself counts devices, never selects script targets.

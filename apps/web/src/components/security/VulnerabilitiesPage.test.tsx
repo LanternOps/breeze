@@ -200,6 +200,27 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     expect(table().queryByText('Removal sent, not confirmed by the device yet')).toBeNull();
   });
 
+  it('a threat restored since is Restored, and no longer waits for the device', async () => {
+    const state = { rows: [threat('1')] };
+    route(state, () => ok({ success: true }));
+    render(<VulnerabilitiesPage />);
+    await screen.findAllByText('Threat-1');
+    select('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await table().findByText('Quarantine sent, not confirmed by the device yet');
+    state.rows = [threat('1', 'restored')];
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await table().findByText('Restored');
+    expect(table().queryByText('Quarantine sent, not confirmed by the device yet')).toBeNull();
+  });
+
+  it('the status filter asks for the restored ones', async () => {
+    render(<VulnerabilitiesPage />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Status' }), { target: { value: 'restored' } });
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenLastCalledWith(expect.stringContaining('status=restored'), expect.anything()));
+  });
+
   it('goes on after a failure, says how many failed and why, and keeps them selected', async () => {
     route({ rows: [threat('1'), threat('2')] }, (url) => (url.includes('/1/') ? failed(409, 'Threat already removed') : ok({ success: true })));
     render(<VulnerabilitiesPage />);

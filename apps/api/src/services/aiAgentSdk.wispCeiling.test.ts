@@ -15,6 +15,12 @@ const wisp = vi.hoisted(() => ({
   wispSeedForSession: vi.fn(),
 }));
 const autoLink = vi.hoisted(() => ({ focal: vi.fn(), importError: null as Error | null }));
+// Only the device READ is stubbed (it needs the tool registry); the rules on top of it are real.
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  resolveIntentDeviceTarget: async () => null,
+}));
+
 vi.mock('./wisp/autoLink', () => ({
   get autoLinkFocalAct() {
     if (autoLink.importError) throw autoLink.importError;

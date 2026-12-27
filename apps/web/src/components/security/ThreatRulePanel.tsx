@@ -149,9 +149,10 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
             </div>
           )}
           {rule.quarantineFailed && (
-            <p data-testid="threat-rule-quarantine-failed" role="alert" className="text-sm font-medium text-destructive sm:col-span-2">
-              {t("securityThreatDetail.rule.quarantineFailed")}
-            </p>
+            <div data-testid="threat-rule-quarantine-failed" role="alert" className="text-sm sm:col-span-2">
+              <p className="font-medium text-destructive">{t("securityThreatDetail.rule.quarantineFailed")}</p>
+              {rule.quarantineError && <p className="break-words">{rule.quarantineError}</p>}
+            </div>
           )}
         </div>
       )}

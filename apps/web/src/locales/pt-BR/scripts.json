@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "“{{name}}” ativado",
       "disabled": "“{{name}}” desativado",
-      "deleted": "“{{name}}” excluído"
+      "deleted": "“{{name}}” excluído",
+      "deletedWithFlow_one": "“{{name}}” excluído. O fluxo de onde o job foi movido de volta está desativado.",
+      "deletedWithFlow_other": "“{{name}}” excluído. Os {{count}} fluxos de onde o job foi movido de volta estão desativados."
     }
   },
   "executionDetails": {

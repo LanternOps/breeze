@@ -529,6 +529,8 @@ Results are sorted alphabetically by software name.
 
 Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices.
 
+Search by software name, or press **No Policy**, **Allowed**, **Blocked** or **Audit** to see only the titles with that status. To see several statuses at once, choose them in the **Policy Status** filter. The address keeps the search, the filter, the sort order and the page, so you can share it as a link. They also stay while you look at another tab of the Software page. **Clear filters** removes the search and the filter, and keeps the site.
+
 The **Actions** menu on each row is a shortcut into policy management without leaving the Inventory tab:
 
 | Action | What it does |
@@ -545,6 +547,14 @@ The **Actions** menu on each row is a shortcut into policy management without le
 The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
 
 Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered.
+
+When a default list is active, enforced and set to uninstall automatically, an action that makes it uninstall more also needs the `devices:execute` permission, and MFA when your MFA policy requires it:
+
+- **Deny** with such a **Default Blocklist**, because the software is then uninstalled from the devices.
+- **Deny** and **Clear status** when they take software off such a **Default Allowlist** that does not allow unknown software, because what is not on that list is uninstalled.
+- **Approve** and **Deny** when they link such a list to its configuration policy, or assign that policy to the organization, because the list then reaches devices it did not reach.
+
+Without them the action changes nothing, and the message says what is needed. The same applies to actions on several rows at once and to the AI assistant. **Deny** and **Clear status** also change nothing when they would take the last software off a **Default Allowlist** that is enforced, uninstalls automatically and does not allow unknown software. In every other case the three actions need only `devices:write`. [Remediation Options](/features/software-policies/#remediation-options) lists the same rule for changes to a policy.
 
 ### Keep removing
 

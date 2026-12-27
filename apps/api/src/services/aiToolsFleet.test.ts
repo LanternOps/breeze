@@ -308,6 +308,7 @@ import { upsertPatchApproval, declineAllRingApprovals } from '../routes/patches/
 import { visibleCatalogIds } from '../routes/patches/catalogVisibility';
 import { listFleetFindings } from './fleetFindings/query';
 import { DeviceGroupDeleteError } from './deviceGroupDelete';
+import { ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
 
 const mockListFleetFindings = listFleetFindings as unknown as ReturnType<typeof vi.fn>;
 
@@ -584,6 +585,24 @@ describe('manage_groups peripheral reconciliation', () => {
       error: 'Group is billed by 1 contract(s); remove those contract lines first',
       code: 'BILLED_BY_CONTRACTS',
     });
+  });
+
+  it('manage_groups:delete passes the caller\'s authority on and answers its refusal', async () => {
+    const tool = toolMap.get('manage_groups')!;
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue([{ id: 'group-1', orgId: 'org-1', siteId: null, name: 'Servers' }]),
+        }),
+      }),
+    } as any);
+    const refusal = new ConfigPolicyCodeAuthoringError('ARM_REMOVE_EXECUTE_DENIED');
+    mockDeleteDeviceGroup.mockRejectedValueOnce(refusal);
+
+    expect(JSON.parse(await tool.handler({ action: 'delete', groupId: 'group-1' }, auth))).toEqual(refusal.body);
+    expect(mockDeleteDeviceGroup).toHaveBeenLastCalledWith(
+      'group-1', { orgId: 'org-1' }, { codeAuthority: expect.objectContaining({ canAccessOrg: expect.any(Function) }) },
+    );
   });
 
   it('returns the service error when an open quote prices the deleted group', async () => {

@@ -88,7 +88,7 @@ import {
   type IntentTargetScope,
   type ResolveIntentApproversDiagnostics,
 } from './intentApprovers';
-import { mayHavePartnerWideEffect, PARTNER_LEVEL_APPROVER_NOTE } from './partnerWideEffect';
+import { isPartnerSideAction, mayHavePartnerWideEffect, PARTNER_LEVEL_APPROVER_NOTE, PARTNER_STAFF_APPROVER_NOTE, partnerStaffOrgIds, type ApproverAudience } from './partnerWideEffect';
 import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE, isSoleOperatorSelfApprovalForbidden, isWispLanePromotion } from './selfApprovalPolicy';
 import { computeEffectDigestOutcome, EffectDigestUnresolvableError, type EffectDigestOutcome } from './effectDigest';
 import { DIAGNOSE_CONNECTIVITY_TOOL_NAME, requiresPinnedEffectDigest } from './pinnedEffectPolicy';
@@ -130,9 +130,10 @@ import {
 } from '../callerVerification/errors';
 
 /** Statuses the partial `action_intents_org_idem_uniq` index dedupes on
- * (IMPORTANT-4 — migration 2026-07-18-action-intents.sql). Kept as a single
- * source of truth for both the onConflictDoNothing target predicate and the
- * idempotent-replay re-select below, so the two can never drift apart. */
+ * (IMPORTANT-4 — migration 2026-07-18-action-intents.sql). The
+ * idempotent-replay re-select below uses this list. The onConflictDoNothing
+ * predicate repeats it as literal SQL, because a bound value there breaks a
+ * generic plan: change both together with the index. */
 const LIVE_INTENT_STATUSES: readonly ActionIntentStatus[] = ['pending_approval', 'approved', 'executing'];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -2795,16 +2796,17 @@ export async function createActionIntent(
         agentRun: agentRun !== null,
         orgName: await resolveInventoryActionOrgName(input.toolName, input.input, orgId, auth),
       });
-  // Approver scope on a partner-wide intent. The summary is the risk line on every
+  // Who the second person must be. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.
-  let requirePartnerAxis = false;
-  if (mayHavePartnerWideEffect(input.toolName, input.input)) {
-    const { intentRequiresPartnerAxisApprover } = await import('./partnerAxisApprover');
-    requirePartnerAxis = await intentRequiresPartnerAxisApprover({ actionName: input.toolName, arguments: input.input, orgId });
+  let approverAudience: ApproverAudience | null = null;
+  if (mayHavePartnerWideEffect(input.toolName, input.input) || isPartnerSideAction(input.toolName, input.input)) {
+    const { resolveApproverAudience } = await import('./partnerAxisApprover');
+    approverAudience = await resolveApproverAudience({ actionName: input.toolName, arguments: input.input, orgId, approvalScope });
   }
   const impactSummary = [
     baseImpactSummary,
-    ...(requirePartnerAxis ? [PARTNER_LEVEL_APPROVER_NOTE] : []),
+    ...(approverAudience === 'full_partner' ? [PARTNER_LEVEL_APPROVER_NOTE] : []),
+    ...(approverAudience === 'partner_staff' ? [PARTNER_STAFF_APPROVER_NOTE] : []),
     ...(input.approverNote ? [input.approverNote] : []),
   ].join(' ');
   // What the approver READS. `targetSummary` stays the audit signature.
@@ -3006,7 +3008,8 @@ export async function createActionIntent(
           ? FLOW_TOOL_APPROVER_PERMISSION
           : undefined,
     requireOrgWideGovernance,
-    ...(requirePartnerAxis ? { requirePartnerAxis } : {}),
+    ...(approverAudience === 'full_partner' ? { requirePartnerAxis: true } : {}),
+    ...(approverAudience === 'partner_staff' ? { requirePartnerStaff: partnerStaffOrgIds({ actionName: input.toolName, arguments: input.input, orgId }) } : {}),
     onDiagnostics: (diagnostics) => {
       governanceDiagnostics = diagnostics;
     },
@@ -3637,7 +3640,9 @@ export async function createActionIntent(
         // idempotency_key) WHERE trigger_kind = 'wisp_assessment', which
         // covers EVERY status: a second writer of the same (run, ordinal), in
         // any outcome, gets the first row back below. The `where` must match
-        // the index predicate exactly for Postgres to infer it.
+        // the index predicate exactly for Postgres to infer it, as literal SQL:
+        // a bound value is unknown in the generic plan of a prepared statement
+        // (onConflictLiteralArbiter.contract.test.ts).
         //
         // The other unique index, action_intents_org_idem_uniq (live statuses),
         // is NOT an arbiter here, and Postgres absorbs a conflict only on the
@@ -3655,18 +3660,18 @@ export async function createActionIntent(
         // the arbiter. No retry is added for that rare double-finalize race.
         ? insertQuery.onConflictDoNothing({
           target: [actionIntents.orgId, actionIntents.requestingAgentRunId, actionIntents.idempotencyKey],
-          where: eq(actionIntents.triggerKind, 'wisp_assessment'),
+          where: sql`${actionIntents.triggerKind} = 'wisp_assessment'`,
         })
         // IMPORTANT-4: action_intents_org_idem_uniq is now a PARTIAL unique
         // index (migration 2026-07-18-action-intents.sql) covering only LIVE
         // statuses — a terminal intent must not block a legitimate future
         // identical request. The conflict target's `where` must match the
-        // index predicate exactly (LIVE_INTENT_STATUSES) or Postgres can't
-        // infer which index to use and raises "no unique or exclusion
-        // constraint matching the ON CONFLICT specification".
+        // index predicate exactly (LIVE_INTENT_STATUSES, as literal SQL) or
+        // Postgres can't infer which index to use and raises "no unique or
+        // exclusion constraint matching the ON CONFLICT specification".
         : insertQuery.onConflictDoNothing({
           target: [actionIntents.orgId, actionIntents.idempotencyKey],
-          where: inArray(actionIntents.status, LIVE_INTENT_STATUSES),
+          where: sql`${actionIntents.status} IN ('pending_approval', 'approved', 'executing')`,
         })
       ).returning();
 

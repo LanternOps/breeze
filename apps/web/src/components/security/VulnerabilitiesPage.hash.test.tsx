@@ -36,6 +36,10 @@ describe('threats hash codec', () => {
     expect(parseThreatsHash(hash.slice(1))).toEqual({ status: 'active', severity: 'critical', category: '', search: '' });
   });
 
+  it('reads the status of a restored threat', () => {
+    expect(parseThreatsHash('status=restored').status).toBe('restored');
+  });
+
   it('ignores invalid values and unknown keys', () => {
     expect(parseThreatsHash('status=nope&severity=bogus&category=other&x=1')).toEqual({ status: '', severity: '', category: '', search: '' });
   });

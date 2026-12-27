@@ -14,6 +14,7 @@ import { siteAllowlistOf, siteScopeCondition } from '../../services/aiToolsSiteS
 import { CommandTypes, queueCommand } from '../../services/commandQueue';
 import { rawPasswordSetting, type PasswordPolicySetting } from '../../services/passwordPolicySettings';
 import { factorReading } from '../../services/securityFactorReading';
+import { planThreatAction, type ThreatAction } from '../../services/threatActions';
 import type { SecurityPostureItem } from '../../services/securityPosture';
 import {
   providerCatalog,
@@ -113,8 +114,10 @@ export function mapThreatStatus(status: string): ThreatStatus {
     case 'quarantined':
       return 'quarantined';
     case 'removed':
-    case 'allowed':
       return 'removed';
+    // What a restore stores: the file is back on the device.
+    case 'allowed':
+      return 'restored';
     default:
       return 'active';
   }
@@ -123,7 +126,8 @@ export function mapThreatStatus(status: string): ThreatStatus {
 export function mapThreatFilterToDb(status: ThreatStatus): string[] {
   if (status === 'active') return ['detected', 'failed'];
   if (status === 'quarantined') return ['quarantined'];
-  return ['removed', 'allowed'];
+  if (status === 'restored') return ['allowed'];
+  return ['removed'];
 }
 
 /**
@@ -1045,6 +1049,7 @@ export async function loadThreatForCaller(c: any, id: string): Promise<
       orgId: devices.orgId,
       deviceName: devices.hostname,
       deviceDisplayName: devices.displayName,
+      agentVersion: devices.agentVersion,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -1082,6 +1087,7 @@ export type ThreatRowWithDetails = {
   orgId: string;
   deviceName: string;
   deviceDisplayName: string | null;
+  agentVersion: string | null;
   provider: string;
   threatName: string;
   threatType: string | null;
@@ -1114,6 +1120,7 @@ export function toThreatRow(t: ThreatRowWithDetails): ThreatRow {
 
 /** Exactly the object `GET /threats` (and `/threats/:deviceId`) emits per item. */
 export function toThreatListItem(threat: ThreatRow) {
+  const resolvedAt = threat.resolvedAt?.toISOString() ?? null;
   return {
     id: threat.id,
     deviceId: threat.deviceId,
@@ -1127,12 +1134,13 @@ export function toThreatListItem(threat: ThreatRow) {
     severity: threat.severity,
     status: threat.status,
     detectedAt: threat.detectedAt.toISOString(),
-    removedAt: threat.resolvedAt?.toISOString() ?? null,
+    removedAt: threat.status === 'restored' ? null : resolvedAt,
+    restoredAt: threat.status === 'restored' ? resolvedAt : null,
     filePath: threat.filePath
   };
 }
 
-export async function queueThreatAction(c: any, action: 'quarantine' | 'remove' | 'restore') {
+export async function queueThreatAction(c: any, action: ThreatAction) {
   const auth = c.get('auth') as AuthContext;
   const { id } = c.req.valid('param') as { id: string };
 
@@ -1142,34 +1150,14 @@ export async function queueThreatAction(c: any, action: 'quarantine' | 'remove' 
   }
   const { threat } = loaded;
 
-  const commandType = action === 'quarantine'
-    ? CommandTypes.SECURITY_THREAT_QUARANTINE
-    : action === 'remove'
-      ? CommandTypes.SECURITY_THREAT_REMOVE
-      : CommandTypes.SECURITY_THREAT_RESTORE;
+  const plan = planThreatAction(action, threat);
+  if ('refusal' in plan) return c.json(plan.refusal, 409);
+  await queueCommand(threat.deviceId, plan.commandType, plan.payload, auth.user.id);
 
-  await queueCommand(
-    threat.deviceId,
-    commandType,
-    {
-      threatId: threat.id,
-      path: threat.filePath,
-      name: threat.threatName,
-      threatType: threat.threatType,
-      severity: threat.severity
-    },
-    auth.user.id
-  );
-
-  // #6685 -- this only QUEUES the command; nothing has executed on the device
-  // yet, and an offline device may never claim it. Writing a terminal status
-  // (quarantined/removed/allowed) here optimistically lied about the outcome
-  // and raced the real update. `updateThreatStatusForAction`
-  // (routes/agents/helpers.ts, invoked from handleSecurityCommandResult) is
-  // the single source of truth for the terminal status -- it runs once the
-  // agent actually reports back, mirroring the sensitiveData /remediate
-  // pattern (which only records `remediationAction`/`remediationMetadata` at
-  // enqueue time and leaves `status` for the agent-result handler).
+  // #6685 -- this only QUEUES the command; an offline device may never claim
+  // it. The threat's status changes when the agent has reported back:
+  // `updateThreatForAction` (routes/agents/helpers.ts, called by
+  // handleSecurityCommandResult) is the only place that writes it.
   return c.json({
     data: {
       id: threat.id,

@@ -602,6 +602,14 @@
         "title": "Condizione di destinazione sconosciuta",
         "line": "Un tipo di condizione che l'esecutore delle attività ignora; un flusso non può copiarla in sicurezza."
       },
+      "target_filter_refused": {
+        "title": "Filtro su dati segnalati dal dispositivo",
+        "line": "Il filtro usa il nome host, i tag, il software o un altro dato che un dispositivo segnala su sé stesso. Nessuna esecuzione lo usa. Prima modifica il filtro o scegli un gruppo di dispositivi."
+      },
+      "event_target_not_carried": {
+        "title": "Attività su evento limitata ad alcuni dispositivi",
+        "line": "Un flusso avviato da un evento viene eseguito sul dispositivo dell'evento. Lo spostamento non può limitarlo ai dispositivi di questa attività, quindi l'attività resta com'è finché la sua destinazione non è tutti i dispositivi."
+      },
       "targets_over_cap": {
         "title": "Troppi dispositivi",
         "line": "Questa attività ha come destinazione più di 400 dispositivi; un passaggio di flusso ne esegue al massimo 500."
@@ -880,6 +888,11 @@
     "limits": "Ogni esecuzione raggiunge al massimo {{devices}} dispositivi e invia al massimo {{notices}} notifiche. Un flusso ha al massimo {{steps}} passaggi.",
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
+    "firstSave": {
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
+    },
     "shadow": {
       "title": "Reimpostare il confronto?",
       "message": "Questo flusso è stato spostato da un'attività ed è ancora confrontato con essa. Salvare una modifica reimposta le prove del confronto e il confronto riparte da capo."

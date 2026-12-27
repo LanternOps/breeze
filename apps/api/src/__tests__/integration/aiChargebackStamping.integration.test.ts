@@ -144,6 +144,14 @@ describe.skipIf(!RUN)('chargeback is stamped at ledger write (#7608)', () => {
     expect(Number(row!.charge_amount)).toBeCloseTo(Number(row!.cost_cents) * 1.25 / 100, 6);
   });
 
+  it('a session whose org nobody chose is not chargeable, whatever the card says', async () => {
+    await seedAiCard(s.partnerId, { aiMarkupPercent: '25.00' });
+    await sys(() => db.execute(sql`UPDATE ai_sessions SET context_snapshot = '{"orgAnchor":"fallback"}'::jsonb WHERE id = ${s.chatSessionId}::uuid`));
+    await settleInvocation(settleInput(s, binding, await reserve(s, binding)));
+    const [row] = await ledgerFor(s.chatSessionId);
+    expect(row).toMatchObject({ chargeable: false, charge_coverage: 'not_eligible', charge_amount: null });
+  });
+
   it('a price-list row for the served model wins', async () => {
     await seedAiCard(s.partnerId, { rates: [{ modelId: binding.wireModel, input: '1', output: '1', cacheRead: '1', cacheWrite: '1' }] });
     await settleInvocation(settleInput(s, binding, await reserve(s, binding)));

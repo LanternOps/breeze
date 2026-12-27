@@ -25,6 +25,7 @@
  */
 import { isCronDue } from '../services/cronDue';
 import type { ScheduledAutomationWithTarget } from '../services/featureConfigResolver';
+import { scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import type { AutomationAssignmentLevel, AutomationQueueJobData } from './queueSchemas';
 
 type TriggerConfigPolicyScheduleJobData = Extract<AutomationQueueJobData, { type: 'trigger-config-policy-schedule' }>;
@@ -186,7 +187,12 @@ export function collectDueConfigPolicyScheduleDispatches(
       continue;
     }
 
-    if (!isCronDue(trigger.cron, trigger.timezone || 'UTC', scanDate)) {
+    const timezone = trigger.timezone || 'UTC';
+    if (!scheduleIsEvaluable({ kind: 'config_policy_automation', id: cpAutomation.id }, trigger.cron, timezone)) {
+      continue;
+    }
+
+    if (!isCronDue(trigger.cron, timezone, scanDate)) {
       continue;
     }
 

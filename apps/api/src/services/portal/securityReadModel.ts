@@ -192,6 +192,7 @@ export async function securityOverview(
     await Promise.all([
       getSecurityPostureTrend({ orgId, days }),
       db.select({
+        status: securityThreats.status,
         detectedAt: securityThreats.detectedAt,
         resolvedAt: securityThreats.resolvedAt,
       }).from(securityThreats).where(and(
@@ -274,7 +275,9 @@ export async function securityOverview(
       }
     }
   };
-  addEvents('native', nativeRows);
+  // A restore stores 'allowed' and sets resolved_at, but the file is back on the
+  // device: found, not cleared.
+  addEvents('native', nativeRows.map((row) => (row.status === 'allowed' ? { ...row, resolvedAt: null } : row)));
   addEvents('sentinelOne', s1Rows);
   addEvents('huntress', huntressRows);
   if (edrVisible) addEvents('edr', edrRows);
