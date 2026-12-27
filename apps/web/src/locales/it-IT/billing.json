@@ -396,7 +396,9 @@
         "bulkFailed": "{{verb}} in blocco non riuscito. Riprova.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "failedSuffix": ", {{failed}} non riusciti",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "annullati",
+        "deletedVerb": "eliminati"
       },
       "cancelConfirm": {
         "title": "Annulla contratti",
@@ -1851,7 +1853,8 @@
         "loadError": "Impossibile caricare la vista cliente di questa proposta.",
         "retry": "Riprova",
         "signatureInert": "Qui firma il cliente"
-      }
+      },
+      "downloadError": "Impossibile scaricare il PDF del preventivo."
     },
     "page": {
       "accessDenied": "Non hai l'autorizzazione per visualizzare i preventivi.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "send": "Invia",
         "sentVerb": "inviati",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} non riusciti"
       },
       "bulkDelete": {
         "message_one": "Eliminare il preventivo selezionato? Vengono eliminati solo i preventivi in stato DRAFT; l'operazione non può essere annullata.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} in coda per {{provider}}",
       "providerQueuedPartial": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate",
       "providerQueuedFailed": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate, {{failed}} non accodate",
-      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova."
+      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova.",
+      "failedSuffix": ", {{failed}} non riusciti"
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",

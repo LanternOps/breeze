@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} failed. Retry.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "failedSuffix": ", {{failed}} failed",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelled",
+        "deletedVerb": "deleted"
       },
       "cancelConfirm": {
         "title": "Cancel contracts",
@@ -1851,7 +1853,8 @@
         "loadError": "Could not load the customer view of this proposal.",
         "retry": "Try again",
         "signatureInert": "Your customer signs here"
-      }
+      },
+      "downloadError": "Could not download the quote PDF."
     },
     "page": {
       "accessDenied": "You don't have permission to view quotes.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} skipped{{failedText}}",
         "send": "Send",
         "sentVerb": "sent",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} failed"
       },
       "bulkDelete": {
         "message_one": "Delete the selected quote? Only DRAFT quotes are deleted; this cannot be undone.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} queued for {{provider}}",
       "providerQueuedPartial": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped",
       "providerQueuedFailed": "{{enqueued}} queued for {{provider}}, {{skipped}} skipped, {{failed}} failed to queue",
-      "providerFailed": "Failed to queue the {{provider}} push. Retry."
+      "providerFailed": "Failed to queue the {{provider}} push. Retry.",
+      "failedSuffix": ", {{failed}} failed"
     },
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",

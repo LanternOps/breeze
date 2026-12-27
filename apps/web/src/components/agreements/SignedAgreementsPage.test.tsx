@@ -125,6 +125,7 @@ describe('SignedAgreementsPage', () => {
   it('fetches the whole inventory by default and renders a row per document', async () => {
     render(<SignedAgreementsPage />);
     await screen.findByTestId('signed-agreements-tab');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Signed agreements');
 
     await waitFor(() =>
       expect(docsApi.listContractDocuments).toHaveBeenCalledWith(expect.objectContaining({ linked: 'all' })),

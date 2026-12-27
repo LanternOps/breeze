@@ -21,6 +21,7 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
@@ -297,49 +298,45 @@ export default function SignedAgreementsPage({
     setSignedReload((n) => n + 1);
   };
 
+  const headerActions = (
+    <>
+      {canSendRequest && (
+        <button
+          type="button"
+          onClick={() => setSendOpen(true)}
+          data-testid="agreements-send-open"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('agreements.signedPage.sendForSignature')}
+        </button>
+      )}
+      {canRecord && (
+        <button
+          type="button"
+          onClick={() => setRecordOpen(true)}
+          data-testid="agreements-record-open"
+          className={
+            canSendRequest
+              ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
+              : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
+          }
+        >
+          {t('agreements.signedPage.recordSigned')}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-4" data-testid="signed-agreements-tab">
       {/* Inside an embed the surrounding section already names this list (the
           org record's <summary>, the contract page's own heading), so the
           header row there holds only the record button. The button lives in
           this row on all three surfaces. */}
-      {(!locked || canRecord || canSendRequest) && (
-        <div className="flex items-start justify-between gap-3">
-          {!locked ? (
-            <div>
-              <h2 className="text-lg font-semibold">{t('agreements.signedPage.title')}</h2>
-              <p className="text-sm text-muted-foreground">{t('agreements.signedPage.description')}</p>
-            </div>
-          ) : (
-            <span />
-          )}
-          <div className="flex shrink-0 items-center gap-2">
-            {canSendRequest && (
-              <button
-                type="button"
-                onClick={() => setSendOpen(true)}
-                data-testid="agreements-send-open"
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                {t('agreements.signedPage.sendForSignature')}
-              </button>
-            )}
-            {canRecord && (
-              <button
-                type="button"
-                onClick={() => setRecordOpen(true)}
-                data-testid="agreements-record-open"
-                className={
-                  canSendRequest
-                    ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
-                    : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
-                }
-              >
-                {t('agreements.signedPage.recordSigned')}
-              </button>
-            )}
-          </div>
-        </div>
+      {!locked ? (
+        <PageHeader title={t('agreements.signedPage.title')} description={t('agreements.signedPage.description')} actions={headerActions} />
+      ) : (canRecord || canSendRequest) && (
+        <div className="flex items-center justify-end gap-2">{headerActions}</div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">

@@ -396,7 +396,9 @@
         "bulkFailed": "Bulk {{verb}} ist fehlgeschlagen. Wiederholen.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "failedSuffix": ", {{failed}} fehlgeschlagen",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "abgesagt",
+        "deletedVerb": "gelöscht"
       },
       "cancelConfirm": {
         "title": "Verträge kündigen",
@@ -1851,7 +1853,8 @@
         "loadError": "Die Kundenansicht dieses Angebots konnte nicht geladen werden.",
         "retry": "Erneut versuchen",
         "signatureInert": "Hier unterschreibt Ihr Kunde"
-      }
+      },
+      "downloadError": "Die Angebots-PDF konnte nicht heruntergeladen werden."
     },
     "page": {
       "accessDenied": "Sie sind nicht berechtigt, Angebote anzuzeigen.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "send": "Senden",
         "sentVerb": "gesendet",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} fehlgeschlagen"
       },
       "bulkDelete": {
         "message_one": "Das ausgewählte Angebot löschen? Nur ENTWÜRFE werden gelöscht; dies kann nicht rückgängig gemacht werden.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} für {{provider}} eingereiht",
       "providerQueuedPartial": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen",
       "providerQueuedFailed": "{{enqueued}} für {{provider}} eingereiht, {{skipped}} übersprungen, {{failed}} konnten nicht eingereiht werden",
-      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen."
+      "providerFailed": "Die {{provider}}-Übertragung konnte nicht eingereiht werden. Erneut versuchen.",
+      "failedSuffix": ", {{failed}} fehlgeschlagen"
     },
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",

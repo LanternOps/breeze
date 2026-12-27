@@ -12,6 +12,7 @@ import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -421,100 +422,108 @@ function TemplateEditorBody({ templateId }: Props) {
           <ReadFailed variant="warning" testId="agreement-template-stale" message={t('contracts.templateEditor.stale')} onRetry={() => load()} />
         </div>
       )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <a
-            href="/agreements/templates"
-            data-testid="agreement-template-editor-back"
-            className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:underline"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            {t('agreements.templateEditor.backToTemplates')}
-          </a>
-          <h2 className="text-lg font-semibold">{detail.name}</h2>
-          <span className="inline-flex flex-wrap items-center gap-1.5 text-xs" data-testid="agreement-template-owner">
-            <ScopeBadge
-              orgId={detail.orgId}
-              partnerId={detail.partnerId}
-              isSystem={false}
-              orgName={t('agreements.templateEditor.oneOrganization')}
+      <div className="space-y-1">
+        <a
+          href="/agreements/templates"
+          data-testid="agreement-template-editor-back"
+          className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('agreements.templateEditor.backToTemplates')}
+        </a>
+        <PageHeader
+          title={detail.name}
+          badge={
+            <StatusPill
+              role={archived ? 'neutral' : 'success'}
+              label={t(/* i18n-dynamic */ `contracts.templatesTab.status.${detail.status}`)}
             />
-            {detail.orgId === null
-              ? <span className="text-muted-foreground">{t('contracts.templatesTab.createDialog.allOrganizations')}</span>
-              : ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
-          </span>
-          <StatusPill
-            role={archived ? 'neutral' : 'success'}
-            label={t(/* i18n-dynamic */ `contracts.templatesTab.status.${detail.status}`)}
-          />
-          {usage && (
-            <span className="text-xs text-muted-foreground" data-testid="agreement-template-usage">
-              {t('agreements.templateEditor.usage', { quotes: usage.quoteCount, signed: usage.signedCount })}
+          }
+          description={
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-xs" data-testid="agreement-template-owner">
+                <ScopeBadge
+                  orgId={detail.orgId}
+                  partnerId={detail.partnerId}
+                  isSystem={false}
+                  orgName={t('agreements.templateEditor.oneOrganization')}
+                />
+                {detail.orgId === null
+                  ? <span className="text-muted-foreground">{t('contracts.templatesTab.createDialog.allOrganizations')}</span>
+                  : ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+              </span>
+              {usage && (
+                <span className="text-xs text-muted-foreground" data-testid="agreement-template-usage">
+                  {t('agreements.templateEditor.usage', { quotes: usage.quoteCount, signed: usage.signedCount })}
+                </span>
+              )}
             </span>
-          )}
-        </div>
-        {archived && (
-          <button
-            type="button"
-            onClick={() => void restore()}
-            disabled={busy}
-            data-testid="agreement-template-restore"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
-          >
-            {t('contracts.templatesTab.restore')}
-          </button>
-        )}
-        {!archived && (
-          <div className="flex flex-wrap items-center gap-2">
+          }
+          actions={<>
+          {archived && (
             <button
               type="button"
-              onClick={() => setDetailsOpen(true)}
-              data-testid="agreement-template-edit-details"
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-            >
-              {t('agreements.templateEditor.details.title')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setNewVersionConfirmOpen(true)}
-              data-testid="template-add-version-btn"
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-            >
-              {t('contracts.templateEditor.newVersion')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setArchiveConfirmOpen(true)}
-              // One change runs at a time: a question answered during another would do nothing.
+              onClick={() => void restore()}
               disabled={busy}
-              data-testid="agreement-template-archive"
+              data-testid="agreement-template-restore"
               className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
             >
-              {t('contracts.templatesTab.archive')}
+              {t('contracts.templatesTab.restore')}
             </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              data-testid="template-upload-btn"
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
-            >
-              <Upload className="h-4 w-4" />
-              {t('contracts.templateEditor.uploadPdf')}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              className="hidden"
-              data-testid="template-upload-input"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void onUploadFile(file);
-              }}
-            />
-          </div>
-        )}
+          )}
+          {!archived && (
+            <>
+              <button
+                type="button"
+                onClick={() => setDetailsOpen(true)}
+                data-testid="agreement-template-edit-details"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('agreements.templateEditor.details.title')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewVersionConfirmOpen(true)}
+                data-testid="template-add-version-btn"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              >
+                {t('contracts.templateEditor.newVersion')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveConfirmOpen(true)}
+                // One change runs at a time: a question answered during another would do nothing.
+                disabled={busy}
+                data-testid="agreement-template-archive"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+              >
+                {t('contracts.templatesTab.archive')}
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                data-testid="template-upload-btn"
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+              >
+                <Upload className="h-4 w-4" />
+                {t('contracts.templateEditor.uploadPdf')}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf"
+                className="hidden"
+                data-testid="template-upload-input"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void onUploadFile(file);
+                }}
+              />
+            </>
+          )}
+          </>}
+        />
       </div>
 
       {detail.description && <p className="text-sm text-muted-foreground" data-testid="agreement-template-description">{detail.description}</p>}

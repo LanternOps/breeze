@@ -396,7 +396,9 @@
         "bulkFailed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "failedSuffix": ", {{failed}} başarısız oldu",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "iptal edildi",
+        "deletedVerb": "silindi"
       },
       "cancelConfirm": {
         "title": "Sözleşmeleri iptal et",
@@ -1851,7 +1853,8 @@
         "loadError": "Bu teklifin müşteri görünümü yüklenemedi.",
         "retry": "Yeniden dene",
         "signatureInert": "Müşteriniz burada imzalar"
-      }
+      },
+      "downloadError": "Teklif PDF'si indirilemedi."
     },
     "page": {
       "accessDenied": "Alıntıları görüntüleme izniniz yok.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "send": "Gönder",
         "sentVerb": "gönderildi",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} başarısız oldu"
       },
       "bulkDelete": {
         "message_one": "Seçilen alıntı silinsin mi? Yalnızca TASLAK teklifleri silinir; bu geri alınamaz.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} kayıt {{provider}} kuyruğunda",
       "providerQueuedPartial": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı",
       "providerQueuedFailed": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı, {{failed}} kuyruğa alınamadı",
-      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin."
+      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin.",
+      "failedSuffix": ", {{failed}} başarısız oldu"
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",

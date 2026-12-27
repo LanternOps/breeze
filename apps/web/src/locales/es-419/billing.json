@@ -396,7 +396,9 @@
         "bulkFailed": "Error en {{verb}} masivo. Reintentar.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} omitido{{failedText}}",
         "failedSuffix": ", {{failed}} falló",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelado",
+        "deletedVerb": "eliminado"
       },
       "cancelConfirm": {
         "title": "Cancelar contratos",
@@ -1851,7 +1853,8 @@
         "loadError": "No se pudo cargar la vista del cliente de esta propuesta.",
         "retry": "Reintentar",
         "signatureInert": "Aquí firma su cliente"
-      }
+      },
+      "downloadError": "No se pudo descargar el PDF de la cotización."
     },
     "page": {
       "accessDenied": "No tiene permiso para ver cotizaciones.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} omitido{{failedText}}",
         "send": "Enviar",
         "sentVerb": "enviado",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} falló"
       },
       "bulkDelete": {
         "message_one": "¿Eliminar la cotización seleccionada? Solo se eliminan los BORRADORES; esto no se puede deshacer.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} en cola para {{provider}}",
       "providerQueuedPartial": "{{enqueued}} en cola para {{provider}}, {{skipped}} omitidas",
       "providerQueuedFailed": "{{enqueued}} en cola para {{provider}}, {{skipped}} omitidas, {{failed}} no se pudieron poner en cola",
-      "providerFailed": "No se pudo poner en cola el envío a {{provider}}. Reintenta."
+      "providerFailed": "No se pudo poner en cola el envío a {{provider}}. Reintenta.",
+      "failedSuffix": ", {{failed}} falló"
     },
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",

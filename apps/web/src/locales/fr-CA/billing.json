@@ -396,7 +396,9 @@
         "bulkFailed": "Échec de l'action groupée {{verb}}. Réessayez.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorés{{failedText}}",
         "failedSuffix": ", {{failed}} en échec",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "annulés",
+        "deletedVerb": "supprimés"
       },
       "cancelConfirm": {
         "title": "Annuler les contrats",
@@ -1851,7 +1853,8 @@
         "loadError": "Impossible de charger la vue client de cette proposition.",
         "retry": "Réessayer",
         "signatureInert": "Votre client signe ici"
-      }
+      },
+      "downloadError": "Impossible de télécharger le PDF du devis."
     },
     "page": {
       "accessDenied": "Vous n'avez pas l'autorisation de consulter les devis.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorés{{failedText}}",
         "send": "Envoyer",
         "sentVerb": "envoyés",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} en échec"
       },
       "bulkDelete": {
         "message_one": "Supprimer le devis sélectionné ? Seuls les BROUILLONS sont supprimés ; cette action est irréversible.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} en file d'attente pour {{provider}}",
       "providerQueuedPartial": "{{enqueued}} en file d'attente pour {{provider}}, {{skipped}} ignorées",
       "providerQueuedFailed": "{{enqueued}} en file d'attente pour {{provider}}, {{skipped}} ignorées, {{failed}} n'ont pas pu être mises en file d'attente",
-      "providerFailed": "Échec de la mise en file d'attente de l'envoi {{provider}}. Réessayez."
+      "providerFailed": "Échec de la mise en file d'attente de l'envoi {{provider}}. Réessayez.",
+      "failedSuffix": ", {{failed}} en échec"
     },
     "bulkDelete": {
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",

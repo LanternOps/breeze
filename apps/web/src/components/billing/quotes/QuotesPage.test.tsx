@@ -123,7 +123,8 @@ describe('QuotesPage', () => {
 
     const row = screen.getByTestId('quotes-row-q-1');
     expect(within(row).getByText('Q-0001')).toBeInTheDocument();
-    expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('quotes-heading')).toHaveTextContent('Quotes');
     expect(within(row).getByText('$150.00')).toBeInTheDocument();
     expect(screen.getByTestId('quotes-status-q-1')).toHaveTextContent('Draft');
   });

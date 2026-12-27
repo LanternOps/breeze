@@ -396,7 +396,9 @@
         "bulkFailed": "Falha na ação em massa {{verb}}. Tente novamente.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorados{{failedText}}",
         "failedSuffix": ", {{failed}} falharam",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelados",
+        "deletedVerb": "excluídos"
       },
       "cancelConfirm": {
         "title": "Cancelar contratos",
@@ -1851,7 +1853,8 @@
         "loadError": "Não foi possível carregar a visão do cliente desta proposta.",
         "retry": "Tentar novamente",
         "signatureInert": "Seu cliente assina aqui"
-      }
+      },
+      "downloadError": "Não foi possível baixar o PDF da cotação."
     },
     "page": {
       "accessDenied": "Você não tem permissão para visualizar cotações.",
@@ -1863,7 +1866,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignoradas{{failedText}}",
         "send": "Enviar",
         "sentVerb": "enviadas",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} falharam"
       },
       "bulkDelete": {
         "message_one": "Excluir o orçamento selecionado? Apenas RASCUNHOS são excluídos; isso não pode ser desfeito.",
@@ -2487,7 +2491,8 @@
       "providerQueued": "{{enqueued}} na fila para o {{provider}}",
       "providerQueuedPartial": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas",
       "providerQueuedFailed": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas, {{failed}} não enfileiradas",
-      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente."
+      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente.",
+      "failedSuffix": ", {{failed}} falharam"
     },
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
