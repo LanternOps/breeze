@@ -413,6 +413,33 @@ describe('a schedule whose entry alone was lost', () => {
     }
   });
 
+  it.each(['a registration that is still to come', 'a lost description'])('keeps a run that already waits for a worker, with %s', async (what) => {
+    const { queue, fault, started, check, ready } = await startProcess();
+    await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: { source: 'boot' }, opts: { removeOnComplete: true } });
+    await started();
+    const [job] = await queue.getJobs(['delayed']);
+    if (what === 'a lost description') await redis.del(queue.toKey('repeat:nightly'));
+    else {
+      await loseEntry('nightly', { keepNextRun: true });
+      fault.failing = true;
+      await check();
+      fault.failing = false;
+    }
+    await job!.promote();
+    for (let attempt = 0; attempt < 12; attempt += 1) await check();
+    expect(await queue.getJobState(job!.id!)).toBe('waiting');
+    expect(await ready()).toBe(true);
+
+    const runs: string[] = [];
+    const worker = new Worker(queueName, async (run) => void runs.push(run.id!), { connection: redis });
+    closers.push(() => worker.close());
+    await vi.waitFor(async () => expect(await queue.getDelayedCount()).toBe(1));
+    await check();
+    expect(runs).toEqual([job!.id]);
+    expect(await schedulesInRedis()).toMatchObject({ names: ['nightly'], runs: ['nightly'] });
+    expect(await missingGauge()).toBe(0);
+  });
+
   it('gets its real next run back while an earlier run waits for a retry', async () => {
     const { queue, started, check } = await startProcess();
     await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });

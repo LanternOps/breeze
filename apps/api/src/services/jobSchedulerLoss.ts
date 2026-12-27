@@ -95,6 +95,8 @@ interface Memory {
   replaced: boolean;
   /** Its next run, as last read. */
   nextRunAt?: string;
+  /** Its entry was there at the last look. */
+  hasEntry?: boolean;
   /** Its entry was put back, and BullMQ has not taken the registration yet. */
   unfinished?: boolean;
   missingSince?: number;
@@ -209,11 +211,12 @@ export function createJobSchedulerLossDetector(options: {
       const nextRunAt = found[index * 2] as string | null;
       const { queue, key, definition } = schedule;
       const stored = found[index * 2 + 1] as Array<string | null>;
+      memoryOf(schedule).hasEntry = nextRunAt !== null;
+      if (nextRunAt !== null) memoryOf(schedule).nextRunAt = nextRunAt;
       // A job scheduler cannot go on without its description either.
       if (nextRunAt === null || (definition !== null && stored.every((value) => value === null))) return;
       const memory = memoryOf(schedule);
       memory.replaced = definition !== null && definition !== scheduleDefinition(stored);
-      memory.nextRunAt = nextRunAt;
       // With another time, another process has registered it since.
       if (memory.unfinished && !memory.replaced) return;
       // An entry from before BullMQ 5 names its jobs differently.
@@ -274,7 +277,8 @@ export function createJobSchedulerLossDetector(options: {
    * second run at once. So for a run that waits for its time, the entry is first
    * put back as BullMQ wrote it. Registering then replaces entry and run in one
    * BullMQ script, for the same time. A run that is due or under way is left
-   * alone, and an interval is not registered before it is over.
+   * alone: until it is over, an interval is not registered, nor is a scheduler
+   * whose entry still points at it, because BullMQ would drop a run that waits.
    * `queue.add` needs none of this, because it keeps a job that exists.
    */
   const prepare = async (schedule: RecordedSchedule): Promise<'ready' | 'next run exists'> => {
@@ -297,21 +301,32 @@ export function createJobSchedulerLossDetector(options: {
       }
     } while (cursor !== '0');
 
-    if (waitingUntil === undefined || waitingUntil <= Date.now() + NEXT_RUN_IMMINENT_MS) {
-      const runAt = waitingUntil?.toString() ?? memoryOf(schedule).nextRunAt;
-      return every && runAt !== undefined && (await isUnderWay(schedule, runAt)) ? 'next run exists' : 'ready';
+    const memory = memoryOf(schedule);
+    const runAt = waitingUntil?.toString() ?? memory.nextRunAt;
+    if (runAt === undefined) return 'ready';
+    const waitsForItsTime = waitingUntil !== undefined && waitingUntil > Date.now() + NEXT_RUN_IMMINENT_MS;
+    if (waitsForItsTime) {
+      // A pattern that BullMQ never accepted from this process belongs to another version.
+      if (!every && !schedule.registered && !NEXT_RUN_EXISTS_CODES.has(codeOf(memory.error))) return 'ready';
+    } else if (!(every || memory.hasEntry) || !(await isUnderWay(schedule, runAt))) {
+      // Without an entry BullMQ leaves this run alone and adds the one after it.
+      return 'ready';
     }
-    // A pattern that BullMQ never accepted from this process belongs to another version.
-    const accepted = every || schedule.registered || NEXT_RUN_EXISTS_CODES.has(codeOf(memoryOf(schedule).error));
-    const [name, data] = await redis.hmget(queue.toKey(`${prefix}${waitingUntil}`), 'name', 'data');
-    if (!accepted || !name) return 'ready';
 
-    const description = Object.entries({ name, data, ic: '1', pattern, every, tz }).filter(([, value]) => value);
-    memoryOf(schedule).unfinished = true;
-    await replies(redis.multi()
-      .zadd(queue.toKey('repeat'), 'NX', waitingUntil, key!)
-      .hset(queue.toKey(`repeat:${key}`), Object.fromEntries(description)));
-    return 'ready';
+    const [name, data] = await redis.hmget(queue.toKey(`${prefix}${runAt}`), 'name', 'data');
+    if (!name) return 'ready';
+    const descriptionKey = queue.toKey(`repeat:${key}`);
+    const description = Object.fromEntries(
+      Object.entries({ name, data, ic: '1', pattern, every, tz }).filter(([, value]) => value),
+    );
+    if (waitsForItsTime) {
+      memory.unfinished = true;
+      await replies(redis.multi().zadd(queue.toKey('repeat'), 'NX', runAt, key!).hset(descriptionKey, description));
+      return 'ready';
+    }
+    // The run adds the next one itself, if it finds its entry and the description.
+    if (memory.hasEntry && !(await redis.exists(descriptionKey))) await redis.hset(descriptionKey, description);
+    return 'next run exists';
   };
 
   /** Rejects when Redis stops answering, and then no attempt counts. */
