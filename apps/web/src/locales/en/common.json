@@ -73,7 +73,6 @@
     "aiAgents": "AI Agents",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
     "sso": "SSO",
@@ -85,15 +84,15 @@
     "connectedAppsAdmin": "Connected Apps",
     "sectionSecurity": "Security",
     "sectionBackup": "Backup",
-    "sectionReporting": "Reporting",
+    "sectionReporting": "Reports",
     "sectionSettings": "Settings",
     "sectionExtensions": "Extensions",
     "llmProviderCatalog": "LLM Provider Catalog",
     "aiKillSwitch": "AI Kill Switch",
     "wisp": "Wisp",
     "sectionAi": "AI",
-    "sectionFleetManagement": "Fleet Management",
-    "sectionBilling": "Billing",
+    "sectionFleetManagement": "Fleet",
+    "sectionBilling": "Service & Billing",
     "sectionAdministration": "Administration",
     "software": "Software",
     "softwareInventory": "Software Inventory",
@@ -101,7 +100,6 @@
     "securityOverview": "Overview",
     "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
-    "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
     "ticketing": "Ticketing",
     "deliverableTemplates": "Deliverable Templates",
@@ -113,10 +111,6 @@
     "aiModels": "AI Models",
     "autopay": "Autopay",
     "payments": "Payments",
-    "ticketsIncidents": "Incidents",
-    "ticketsServiceRequests": "Service Requests",
-    "ticketsProblems": "Problems",
-    "ticketsChanges": "Change Requests",
     "endpointMessages": "Messages",
     "securityDetectionRules": "Detection Rules",
     "planAndFeatures": "Plan & features",
@@ -129,7 +123,13 @@
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
     "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
-    "patchAdvisories": "Patch Advisories"
+    "patchAdvisories": "Patch Advisories",
+    "headingManage": "Manage",
+    "headingRun": "Run",
+    "headingRespond": "Respond",
+    "headingProtect": "Protect",
+    "headingComply": "Comply",
+    "headingRecords": "Records"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -964,7 +964,15 @@
       "closeMenu": "Close menu",
       "recent": "Recent",
       "hideRecent": "Hide recent",
-      "showRecent": "Show recent"
+      "showRecent": "Show recent",
+      "pinned": "Pinned",
+      "pinPage": "Pin {{page}}",
+      "unpinPage": "Unpin {{page}}",
+      "pinsFull": "You can pin up to {{count}} pages. Unpin one first.",
+      "pinSaveFailed": "Could not save your pinned pages",
+      "containsCurrentPage": "Contains the current page",
+      "pinHint": "Point to a page below to pin it.",
+      "approvalsUnknown": "Could not check for approvals"
     },
     "orgRequired": {
       "title": "Select an organization",
@@ -2913,7 +2921,7 @@
         "steps": {
           "navigate": {
             "title": "Navigate your tools",
-            "description": "Your most-used tools are always visible. Expand sections like Security or Operations to find more."
+            "description": "Your daily pages are always at the top. Pin the other pages you use often, or open an area like Fleet or Security to find more."
           },
           "search": {
             "title": "Search anything",

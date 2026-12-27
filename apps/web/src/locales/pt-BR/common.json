@@ -72,7 +72,6 @@
     "toolSources": "Fontes de ferramentas",
     "aiAgents": "Agentes de IA",
     "customFields": "Campos Personalizados",
-    "moreSettings": "Mais configurações",
     "users": "Usuários",
     "roles": "Funções",
     "sso": "SSO",
@@ -92,8 +91,8 @@
     "aiKillSwitch": "Interruptor de emergência de IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Gestão de Frota",
-    "sectionBilling": "Faturamento",
+    "sectionFleetManagement": "Frota",
+    "sectionBilling": "Serviço e faturamento",
     "sectionAdministration": "Administração",
     "software": "Software",
     "softwareInventory": "Inventário de software",
@@ -101,7 +100,6 @@
     "securityOverview": "Visão Geral",
     "aiRisk": "Governança de IA",
     "deviceBackup": "Backup de Dispositivos",
-    "sectionServiceDesk": "Central de serviços",
     "serviceManagement": "Gestão de serviços",
     "ticketing": "Tickets",
     "deliverableTemplates": "Modelos de entregáveis",
@@ -113,10 +111,6 @@
     "aiModels": "Modelos de IA",
     "autopay": "Autopay",
     "payments": "Pagamentos",
-    "ticketsIncidents": "Incidentes",
-    "ticketsServiceRequests": "Solicitações de serviço",
-    "ticketsProblems": "Problemas",
-    "ticketsChanges": "Solicitações de mudança",
     "endpointMessages": "Mensagens",
     "securityDetectionRules": "Regras de detecção",
     "planAndFeatures": "Plano e recursos",
@@ -129,7 +123,13 @@
     "impact": "Impacto",
     "aiKnowledgeSources": "Fontes de conhecimento",
     "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor.",
-    "patchAdvisories": "Avisos de patches"
+    "patchAdvisories": "Avisos de patches",
+    "headingManage": "Gerenciar",
+    "headingRun": "Executar",
+    "headingRespond": "Responder",
+    "headingProtect": "Proteger",
+    "headingComply": "Conformidade",
+    "headingRecords": "Registros"
   },
   "documentTitles": {
     "dashboard": "Painel",
@@ -964,7 +964,15 @@
       "closeMenu": "Fechar menu",
       "recent": "Recentes",
       "hideRecent": "Ocultar recentes",
-      "showRecent": "Mostrar recentes"
+      "showRecent": "Mostrar recentes",
+      "pinned": "Fixadas",
+      "pinPage": "Fixar {{page}}",
+      "unpinPage": "Desafixar {{page}}",
+      "pinsFull": "Você pode fixar até {{count}} páginas. Desafixe uma primeiro.",
+      "pinSaveFailed": "Não foi possível salvar as páginas fixadas",
+      "containsCurrentPage": "Contém a página atual",
+      "pinHint": "Aponte para uma página abaixo para fixá-la.",
+      "approvalsUnknown": "Não foi possível verificar as aprovações"
     },
     "orgRequired": {
       "title": "Selecione uma organização",
@@ -2913,7 +2921,7 @@
         "steps": {
           "navigate": {
             "title": "Navegue pelas suas ferramentas",
-            "description": "Suas ferramentas mais usadas ficam sempre visíveis. Expanda seções como Segurança ou Operações para encontrar mais."
+            "description": "Suas páginas diárias ficam sempre no topo. Fixe as outras páginas que você usa com frequência ou abra uma área como Frota ou Segurança para encontrar mais."
           },
           "search": {
             "title": "Pesquise qualquer coisa",
