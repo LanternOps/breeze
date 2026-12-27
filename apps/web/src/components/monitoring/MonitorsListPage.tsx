@@ -345,6 +345,7 @@ export default function MonitorsListPage() {
           <ObjectList<MonitorRow, never>
             listId="monitors"
             label={t('monitoring:list.title')}
+            object={t('common:stateParts.objects.monitors')}
             columns={columns}
             defaultColumns={DEFAULT_COLUMNS}
             source={source}

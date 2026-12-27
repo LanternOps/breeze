@@ -316,6 +316,7 @@ export default function ScriptList({
       <ObjectList<Script, unknown>
         listId="scripts"
         label={t('scriptsPage.title')}
+        object={t('common:stateParts.objects.scripts')}
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         source={source}

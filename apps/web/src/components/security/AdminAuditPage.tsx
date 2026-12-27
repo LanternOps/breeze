@@ -260,7 +260,7 @@ export default function AdminAuditPage() {
       >
         {({ devices }) => devices.length === 0 ? (
           filtered ? (
-            <NoMatchState onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
+            <NoMatchState object={t('common:stateParts.objects.devices')} onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
           ) : (
             <EmptyState title={t("securityAdminAuditPage.noDevicesFound")} testId="security-admin-audit-none" />
           )

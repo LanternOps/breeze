@@ -919,7 +919,7 @@ describe('what an empty or failed queue says (F16, F17)', () => {
   it('an empty archive under a search never reads "No archived tickets"', async () => {
     list = () => json({ data: [] });
     open('/tickets#queue=archived&q=vpn');
-    expect(await screen.findByText('No results match')).toBeInTheDocument();
+    expect(await screen.findByText('No tickets match')).toBeInTheDocument();
     expect(screen.queryByText('No archived tickets.')).toBeNull();
   });
 

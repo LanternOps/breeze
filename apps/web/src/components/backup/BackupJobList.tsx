@@ -26,7 +26,6 @@ import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
 import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { writeHashKeys } from '../../lib/hashParams';
-import { EmptyState } from '../shared/EmptyState';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
 import { useHashState } from '../../lib/useHashState';
@@ -769,6 +768,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       <ObjectList<BackupJob, unknown>
         listId="backup-jobs"
         label={t('backupJobList.backupJobs')}
+        object={t('common:stateParts.objects.backupJobs')}
         columns={columns}
         defaultColumns={['device', 'config', 'type', 'status', 'started', 'duration', 'size', 'errors']}
         // `GET /backup/jobs` has no paging, so every job is held here and the
@@ -807,10 +807,6 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
             {question(api)}
           </>
         )}
-        // Without any job it is not the filter that leaves none.
-        states={jobs.length === 0
-          ? { noMatch: <EmptyState title={t('common:list.states.emptyTitle')} testId="backup-jobs-state-empty" /> }
-          : undefined}
         testId="backup-jobs"
       />
 

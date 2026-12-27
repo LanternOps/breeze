@@ -336,7 +336,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
       )}
 
       {rows.length === 0 && query ? (
-        <NoMatchState onClearFilters={clearFilters} testId="pam-audit-no-match" />
+        <NoMatchState object={t('common:stateParts.objects.events')} onClearFilters={clearFilters} testId="pam-audit-no-match" />
       ) : rows.length === 0 ? (
         <EmptyState icon={ScrollText} title={t('pamPamRequestsTab.empty.title')} testId="pam-audit-none" />
       ) : (

@@ -3507,7 +3507,6 @@
       "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado."
     },
     "noMatch": {
-      "title": "Ningún resultado coincide",
       "titleFor": "Sin coincidencias: {{object}}",
       "description": "Pruebe quitar un filtro o cambiar la búsqueda.",
       "clearFilters": "Borrar filtros"
@@ -3522,6 +3521,34 @@
       "notApplicable": "No aplica",
       "unknown": "Desconocido",
       "none": "Ninguno"
+    },
+    "objects": {
+      "sites": "sitios",
+      "catalogItems": "artículos del catálogo",
+      "configurationPolicies": "políticas de configuración",
+      "peripheralPolicies": "políticas de periféricos",
+      "events": "eventos",
+      "checks": "resultados de comprobación",
+      "sessions": "sesiones",
+      "tickets": "tickets",
+      "deployments": "implementaciones",
+      "packages": "paquetes",
+      "threats": "amenazas",
+      "incidents": "incidentes",
+      "devices": "dispositivos",
+      "recommendations": "recomendaciones",
+      "updateRings": "anillos de actualización",
+      "installs": "instalaciones",
+      "baselines": "líneas de base",
+      "remediations": "remediaciones",
+      "elevationRequests": "solicitudes de elevación",
+      "findings": "hallazgos",
+      "scripts": "scripts",
+      "backupJobs": "trabajos de copia de seguridad",
+      "monitors": "monitores",
+      "flows": "flujos",
+      "applications": "aplicaciones",
+      "alerts": "alertas"
     }
   },
   "filterBar": {
@@ -3559,7 +3586,8 @@
       "missing": "No se pudo leer:",
       "condition": "Una condición",
       "group": "Un grupo de condiciones"
-    }
+    },
+    "heldBack": "Aún no se aplica:"
   },
   "fleetFindingFilters": {
     "kind": "Tipo de hallazgo",

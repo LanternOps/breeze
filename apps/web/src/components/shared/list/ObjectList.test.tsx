@@ -80,6 +80,7 @@ function renderList(overrides: Partial<ObjectListProps<Fruit, Query>> = {}) {
   const props: ObjectListProps<Fruit, Query> = {
     listId: 'fruit',
     label: 'Fruit',
+    object: 'fruits',
     columns: COLUMNS,
     defaultColumns: ['name', 'kind', 'secret'],
     source: serverSource().source,
@@ -271,12 +272,19 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls[2]!.query.filter).toEqual(filter);
   });
 
+  it.each([['a search', 'q=apple'], ['a class', 'class=failed']])('with no row at all it says so, also under %s in the link', (_name, hash) => {
+    window.history.replaceState(null, '', `/fruit#${hash}`);
+    renderList({ source: { kind: 'static', rows: [], matches: () => false, supports: () => ({ ok: true }) } });
+    expect(screen.getByTestId('fruit-list-state-empty')).toHaveTextContent('Nothing here yet');
+    expect(screen.queryByTestId('fruit-list-state-no-match')).toBeNull();
+  });
+
   it('empty and no-match differ, and Clear filters clears the user filter', async () => {
     const { source, calls } = serverSource();
     window.history.replaceState(null, '', '/fruit#q=kiwi');
     renderList({ source });
     await settle(calls[0]!, { rows: [], total: 0 });
-    expect(screen.getByTestId('fruit-list-state-no-match')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-state-no-match')).toHaveTextContent('No fruits match');
     fireEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
     expect(window.location.hash).not.toContain('q=');
     await waitFor(() => expect(calls).toHaveLength(2));
@@ -460,6 +468,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const props = (ring: string): ObjectListProps<Fruit, Query> => ({
       listId: 'fruit',
       label: 'Fruit',
+      object: 'fruits',
       columns: COLUMNS,
       defaultColumns: ['name', 'kind', 'secret'],
       source: ringSource(ring, calls),

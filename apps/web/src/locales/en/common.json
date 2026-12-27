@@ -3507,7 +3507,6 @@
       "refreshFailed": "This could not be refreshed. What is shown may be out of date."
     },
     "noMatch": {
-      "title": "No results match",
       "titleFor": "No {{object}} match",
       "description": "Try removing a filter or changing the search.",
       "clearFilters": "Clear filters"
@@ -3522,6 +3521,34 @@
       "notApplicable": "Not applicable",
       "unknown": "Unknown",
       "none": "None"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "catalog items",
+      "configurationPolicies": "configuration policies",
+      "peripheralPolicies": "peripheral policies",
+      "events": "events",
+      "checks": "check results",
+      "sessions": "sessions",
+      "tickets": "tickets",
+      "deployments": "deployments",
+      "packages": "packages",
+      "threats": "threats",
+      "incidents": "incidents",
+      "devices": "devices",
+      "recommendations": "recommendations",
+      "updateRings": "update rings",
+      "installs": "installs",
+      "baselines": "baselines",
+      "remediations": "remediations",
+      "elevationRequests": "elevation requests",
+      "findings": "findings",
+      "scripts": "scripts",
+      "backupJobs": "backup jobs",
+      "monitors": "monitors",
+      "flows": "flows",
+      "applications": "applications",
+      "alerts": "alerts"
     }
   },
   "filterBar": {
@@ -3559,7 +3586,8 @@
       "missing": "Could not be read:",
       "condition": "A condition",
       "group": "A group of conditions"
-    }
+    },
+    "heldBack": "Not applied yet:"
   },
   "fleetFindingFilters": {
     "kind": "Finding type",

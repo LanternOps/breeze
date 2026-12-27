@@ -37,6 +37,7 @@ const tabs = (_r: object, c: RecordContext<object>): RecordTab<object>[] => ((ct
       <ObjectList<Fruit, ListQueryState>
         listId="record.fruit"
         label="Fruit"
+        object="fruits"
         columns={COLUMNS}
         defaultColumns={['name']}
         source={source}
