@@ -198,13 +198,16 @@ export async function aiQueueCommand(
   payload: CommandPayload = {},
   userId?: string,
   // #13202: `bitlockerSuspend` is server-only (the restart decision sets it in
-  // prepareDeviceCommand), so this lane neither types nor forwards it.
-  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin' | 'bitlockerSuspend'> = {},
+  // prepareDeviceCommand) and `preread` belongs to the script dispatch core
+  // (#15416), so this lane neither types nor forwards them.
+  options: Omit<Parameters<typeof queueCommand>[4] & object, 'aiOrigin' | 'bitlockerSuspend' | 'preread'> = {},
 ): Promise<QueuedCommand> {
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(type, payload)) throw new RawNetworkIsolationCommandError(toolName);
   await assertAiRemoteToolsAllowed(deviceId, type);
-  const { bitlockerSuspend: _serverOnly, ...forwarded } = options as typeof options & { bitlockerSuspend?: unknown };
+  const { bitlockerSuspend: _suspend, preread: _preread, ...forwarded } = options as typeof options & {
+    bitlockerSuspend?: unknown; preread?: unknown;
+  };
   return queueCommand(deviceId, type, payload, userId, { ...forwarded, aiOrigin });
 }
 

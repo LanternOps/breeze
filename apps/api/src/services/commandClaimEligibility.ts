@@ -19,9 +19,8 @@ import { CommandTypes } from './commandTypes';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
-  type DeviceExecuteTrustSnapshot,
 } from './partnerTrust.commands';
-import type { PartnerTrustState } from '../db/schema/orgs';
+import { readOrgTrustSnapshot } from './orgTrustSnapshot';
 import { captureException } from './sentry';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../config/env';
 import { commandsWithLiveVerification } from './callerVerification/commandEligibility';
@@ -832,30 +831,6 @@ async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Pr
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,
     )) as unknown as Array<{ active: boolean | null }>;
     return rows[0]?.active === true;
-  });
-}
-
-/**
- * The device org's partner and that partner's trust state, read on the CLAIM
- * TRANSACTION's own connection through `breeze_org_partner_trust_state`
- * (migration 2026-12-05-110000). The agent's org-scoped context cannot read
- * `partners`, and the alternative — the system-context readers in
- * `partnerTrust.repo` — borrows a second pooled connection while the claim
- * still holds this one, which deadlocks the pool under concurrent heartbeats
- * (#1105). Savepointed like `resolveRequesterActive`, so a failure leaves the
- * claim transaction usable and the caller holds the gated rows.
- */
-async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecuteTrustSnapshot> {
-  return tx.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT partner_id, trust_state FROM public.breeze_org_partner_trust_state(${orgId}::uuid)`,
-    )) as unknown as Array<{ partner_id: string | null; trust_state: string | null }>;
-    return {
-      partnerId: rows[0]?.partner_id ?? null,
-      // Any value other than 'trusted' is denied by the gate, so an
-      // unexpected string can only fail closed.
-      trustState: (rows[0]?.trust_state ?? null) as PartnerTrustState | null,
-    };
   });
 }
 
