@@ -622,8 +622,15 @@ it('template group preserves two targets and disabled member in exactly one live
   const preview = await previewTemplateGroup('template', auth, h.tx);
   expect(preview.blockedBy).toBeNull();
   expect(h.persisted().get(monitorConversions) ?? []).toEqual([]); // preview rolled back
+  // The preview's writes are rolled back, so they are not judged on the caller's rights; the kept ones are.
+  const staged = vi.mocked(createMonitorDefinition).mock.calls.map((call) => call[2]);
+  expect(staged).toHaveLength(2);
+  for (const options of staged) expect(options).toMatchObject({ rolledBackTrial: true });
   const result = await convertTemplateGroup('template', preview.previewHash, auth, h.tx);
   expect(result.convertedRuleIds).toEqual(['r1', 'r2']);
+  const kept = vi.mocked(createMonitorDefinition).mock.calls.slice(staged.length).map((call) => call[2]);
+  // The confirmation stages the group once more before it writes it.
+  expect(kept.map((options) => options && 'rolledBackTrial' in options)).toEqual([true, true, false, false]);
   expect(result.outputs.map((o) => o.sourceRuleId)).toEqual(['r1', 'r2']);
   expect(h.persisted().get(monitorConversions)).toHaveLength(1);
   expect(h.persisted().get(monitorConversionOutputs)).toHaveLength(2);
