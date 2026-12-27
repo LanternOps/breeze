@@ -91,6 +91,19 @@ page:
 | **Synced (tax variance)** | Pushed successfully, but QuickBooks computed a tax total or an invoice total more than 1¢ different from Breeze's. A tax difference usually means the QuickBooks customer or item has its own tax settings that override Breeze's line-level `TaxCodeRef`. The invoice is still synced; the variance is informational, so you can reconcile the difference in your books. |
 | **Error** | The push failed. The sync status carries the last error so you can see why before retrying. |
 
+**Automatic pushes are kept until they go through.** When QuickBooks does not
+answer, or the connection needs a new sign-in, Breeze tries the push again by
+itself: first after about 15 minutes, later every 6 hours, for up to 7 days.
+The same applies when you void an invoice that is in QuickBooks. After 7 days
+Breeze stops, and the invoice shows **Error**. A problem that only you can
+solve, such as an organization with no QuickBooks customer, shows **Error**
+right away; solve it, then push the invoice.
+
+If an earlier try may have reached QuickBooks, Breeze first looks for the
+invoice there by its number and customer. An invoice that is already there is
+linked, not created a second time, and changes you made to it in QuickBooks
+stay as they are.
+
 **Hidden lines.** A line with **Cust** unticked (hidden from the customer) is
 still sent to QuickBooks so the accounting copy shows every line, but it is
 sent at a price and amount of zero. Hidden lines are not part of the invoice

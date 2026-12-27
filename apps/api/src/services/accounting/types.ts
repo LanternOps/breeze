@@ -298,6 +298,22 @@ export interface AccountingInvoicePushHooks {
    *  first. The coordinator rechecks its destination here; a throw stops the
    *  push before the retry is sent. */
   beforeRetry?: () => Promise<void>;
+  /** A create of this invoice was started before and nobody knows whether it
+   *  landed (#15344). Look the invoice up by its number for this customer
+   *  first. One that is there is adopted as it stands, without a write: somebody
+   *  may have changed it in the books meanwhile. */
+  priorOutcomeUnknown?: boolean;
+  /** `false`: when the number belongs to another invoice, refuse with
+   *  `duplicate_doc_number` instead of creating this one under another number.
+   *  Default: today's fallback to a number of the provider's choice. */
+  allowOtherNumber?: boolean;
+}
+
+/** What identifies a pushed invoice in books that keep no Breeze id on it. */
+export interface RemoteInvoiceHint {
+  docNumber: string | null;
+  customerId: string | null;
+  total: string;
 }
 
 export interface AccountingFeeEntryHooks {
@@ -514,12 +530,14 @@ export interface AccountingProvider {
     invoice: Pick<AccountingInvoicePayload, 'currencyCode' | 'taxTotal' | 'lines'>,
   ): AccountingInvoicePreflightRefusal | null;
   /**
-   * OPTIONAL (Xero W04, refinement 22). The remote invoice a push of this Breeze
-   * invoice created, found by the provider's adoption key, or null. Lets a void
-   * reach a create whose response was lost. A provider without an adoption key
-   * for invoices (QuickBooks) declares none.
+   * OPTIONAL (Xero W04, refinement 22). The live remote invoice a push of this
+   * Breeze invoice created, or null. Lets a void reach a create whose response
+   * was lost. Xero goes by its adoption key (the Reference). QuickBooks keeps
+   * no Breeze id, so it goes by number, customer AND total: a void cannot be
+   * taken back, and an invoice that matches only in part is refused
+   * (`remote_differs`), never voided.
    */
-  findRemoteInvoice?(conn: AccountingConnection, invoiceId: string): Promise<{ id: string; remoteVersion?: string } | null>;
+  findRemoteInvoice?(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null>;
   /** Post or adopt a separate cash entry for an already collected or refunded processing fee. */
   postFeeEntry(conn: AccountingConnection, entry: AccountingFeeEntryPayload, hooks?: AccountingFeeEntryHooks): Promise<RemoteRef>;
   /**

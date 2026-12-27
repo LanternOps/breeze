@@ -25,6 +25,7 @@ import {
 } from './xeroPayments';
 import type { AccountingConnection, AccountingEnvironment } from './accountingConnectionService';
 import type {
+  AccountingInvoicePushHooks,
   AccountingFeeEntryPayload, AccountingCustomerPayload, AccountingDeletePaymentPayload, AccountingEntityMapping, AccountingInvoiceLineMapping,
   AccountingInvoicePayload, AccountingInvoicePreflightRefusal, AccountingItemPayload, AccountingPaymentPayload, AccountingProvider,
   AccountingVoidInvoicePayload, ChangeSet, ConnectionTokens, InvoicePushResult, InvoiceVoidResult,
@@ -234,8 +235,9 @@ export class XeroProvider implements AccountingProvider {
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
     lineMappings: readonly AccountingInvoiceLineMapping[],
+    hooks: AccountingInvoicePushHooks = {},
   ): Promise<InvoicePushResult> {
-    return pushXeroInvoice(callContext(conn), conn, invoice, lineMappings);
+    return pushXeroInvoice(callContext(conn), conn, invoice, lineMappings, hooks);
   }
 
   async voidInvoice(

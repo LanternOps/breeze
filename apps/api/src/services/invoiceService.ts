@@ -34,6 +34,7 @@ import {
 import type { MappingSyncStatus } from './accounting/accountingMappingService';
 import { requestPaymentPush, requestPaymentDelete, fanOutOwedPayments } from './accounting/accountingPaymentPush';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush, oweInvoiceVoid } from './accounting/accountingInvoiceOutbox';
 import { captureException } from './sentry';
 import type { DbContextRunner } from './accounting/dbContextGuard';
 import { isInvoiceRemoteDeletedMarker, type AccountingProviderId } from './accounting/types';
@@ -1955,6 +1956,8 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
       }
     }
     await planAutopayForInvoice(db, invoiceId);
+    // The accounting push is owed from here on; the job below is only a nudge.
+    await oweInvoicePush(db, invoiceId, inv.partnerId);
     return inv;
   }));
 
@@ -2803,6 +2806,8 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
     if (timeIds.length) await db.update(timeEntries).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(timeEntries.id, timeIds));
     if (partIds.length) await db.update(ticketParts).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(ticketParts.id, partIds));
     if (aiChargeIds.length) await db.update(aiUsageCharges).set({ billingStatus: 'not_billed', updatedAt: now }).where(inArray(aiUsageCharges.id, aiChargeIds));
+    // The accounting void is owed from here on; the job after the commit is only a nudge.
+    await oweInvoiceVoid(db, invoiceId, voidedPartnerId);
 
     if (!opts.reissue) return;
     // Clone source-backed lines into a fresh draft (released rows are not_billed

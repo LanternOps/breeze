@@ -72,6 +72,11 @@ export type AccountingInvoicePushErrorCode =
   | 'remote_locked'
   // Xero W04: the grant does not cover this call; reconnecting is the fix. Terminal.
   | 'provider_permission'
+  // #15344: an automatic push, long after a first try whose outcome is unknown,
+  // found its number on another invoice. Creating it under a second number could
+  // make a second invoice, so a person looks first. Terminal; a push by hand
+  // keeps the ordinary fallback to another number.
+  | 'number_in_use'
   | 'rate_limited'
   | 'provider_error' | 'record_failed' // 502s; record_failed = remote ok, local persist failed (never retry)
   // 'quickbooks_error': pre-W01 alias; never produced any more, kept for compile compatibility

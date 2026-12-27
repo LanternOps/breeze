@@ -24,6 +24,15 @@ describe('invoice push operator messages', () => {
     expect(m.notPushable('Xero')).toBe('Invoice must be issued and not void before it can be pushed to Xero');
   });
 
+  it('names the number and what to do when an automatic push stops for a person (#15344)', () => {
+    expect(m.numberInUse('QuickBooks', 'INV-2026-0001')).toBe(
+      'QuickBooks already uses the number INV-2026-0001 for another invoice, and Breeze could not confirm whether an earlier try reached QuickBooks. Look for this invoice in QuickBooks; if it is not there, push it again.',
+    );
+    expect(m.voidNotMatching('QuickBooks')).toBe(
+      'QuickBooks holds an invoice with this number for this customer, but with another amount, so Breeze did not void it. Check the invoice in QuickBooks and void it there.',
+    );
+  });
+
   it('names the remedy for each Xero W04 refusal', () => {
     expect(m.remoteMissing('Xero')).toBe(
       'The Xero invoice for this invoice no longer exists or was voided there — pushing again cannot restore it. Check the invoice in Xero; to send it again, void and re-issue it in Breeze.',

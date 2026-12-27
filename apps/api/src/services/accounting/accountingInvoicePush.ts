@@ -46,7 +46,7 @@
  * context, exactly like `markInvoiceMappingErrorInOwnContext` does for Phase 2.
  */
 
-import { and, eq, isNull, notInArray, or } from 'drizzle-orm';
+import { and, eq, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction } from '../../db';
 import { accountingEntityMappings, invoiceLines, invoices } from '../../db/schema';
 import type { AccountingEntityMapping as AccountingEntityMappingRow } from '../../db/schema';
@@ -63,6 +63,7 @@ import type { AccountingConnection } from './accountingConnectionService';
 import { AccountingCurrencyContractError, assertAccountingInvoicePushCurrency, normalizeCurrencyCode } from './accountingCurrency';
 import { accountingProviderDisplayName, getAccountingProvider } from './providerRegistry';
 import { fanOutOwedPayments } from './accountingPaymentPush';
+import { INVOICE_CLAIM_LEASE_MS, INVOICE_RENUMBER_MAX_AGE_MS } from './accountingInvoiceOutbox';
 import { captureException } from '../sentry';
 import {
   providerErrorKindOf, providerFaultSuffix, providerLogFields, providerPermissionMessage,
@@ -406,7 +407,8 @@ async function markInvoiceMappingError(mappingId: string, partnerId: string, mes
   try {
     const rows = await db
       .update(accountingEntityMappings)
-      .set({ syncStatus: 'error', lastError: message, updatedAt: new Date() })
+      // The try is over, so its claim is too. `pending_op` stays: the sweep decides (accountingInvoiceOutbox.ts).
+      .set({ syncStatus: 'error', lastError: message, claimedAt: null, updatedAt: new Date() })
       .where(and(eq(accountingEntityMappings.id, mappingId), eq(accountingEntityMappings.partnerId, partnerId)))
       .returning();
     if (!(rows as unknown[])[0]) {
@@ -498,7 +500,11 @@ async function upsertInvoiceMappingPending(params: {
       // marker already exists and this UPDATE matches zero rows.
       const rows = await db
         .update(accountingEntityMappings)
-        .set({ syncStatus: 'pending', lastError: null, updatedAt: new Date() })
+        .set({
+          syncStatus: 'pending', lastError: null, updatedAt: new Date(),
+          // The lease, and the memory that a create was started (accountingInvoiceOutbox.ts).
+          claimedAt: new Date(), syncAttempts: sql`${accountingEntityMappings.syncAttempts} + 1`,
+        })
         .where(and(
           eq(accountingEntityMappings.id, params.existing.id),
           eq(accountingEntityMappings.partnerId, params.partnerId),
@@ -541,6 +547,8 @@ async function upsertInvoiceMappingPending(params: {
         remoteEntityType: 'Invoice',
         linkStatus: 'create_new',
         syncStatus: 'pending',
+        claimedAt: new Date(),
+        syncAttempts: 1,
       })
       .returning();
     const row = (rows as MappingRow[])[0];
@@ -578,6 +586,14 @@ async function persistInvoiceRemoteRef(params: {
       syncStatus: params.syncStatus,
       lastSyncedAt: new Date(),
       lastError: null,
+      // The push is done. A void that landed while it was on the wire has put its
+      // own debt on this row, and that one stays. Read from the row itself, not
+      // from the invoice: a concurrent void holds this row until it commits, and
+      // only the row's own columns are re-read after that wait.
+      pendingOp: sql`CASE WHEN ${accountingEntityMappings.pendingOp} = 'void' THEN 'void' END`,
+      pendingSince: sql`CASE WHEN ${accountingEntityMappings.pendingOp} = 'void' THEN ${accountingEntityMappings.pendingSince} END`,
+      claimedAt: null,
+      syncAttempts: 0,
       updatedAt: new Date(),
     })
     .where(and(eq(accountingEntityMappings.id, params.mappingId), eq(accountingEntityMappings.partnerId, params.partnerId)))
@@ -720,8 +736,32 @@ function voidInvoiceRefusal(err: unknown, label: string): { code: AccountingInvo
   switch (refusalCodeOf(err)) {
     case 'insufficient_scope': return { code: 'provider_permission', message: providerPermissionMessage(label) };
     case 'duplicate_key': return { code: 'remote_ambiguous', message: invoicePushMessages.remoteAmbiguous(label) };
+    // #15344: found by number and customer, but the amount is another one.
+    case 'remote_differs': return { code: 'remote_ambiguous', message: invoicePushMessages.voidNotMatching(label) };
     default: return null;
   }
+}
+
+/**
+ * Was a create of this invoice started before, with an outcome nobody recorded?
+ * True for every row without a remote id, except an owed push that was never
+ * started. A row from before `sync_attempts` counted for invoices cannot say, so
+ * it counts as unknown: the price is one lookup.
+ */
+function mayHaveLanded(existing: MappingRow | null): boolean {
+  if (!existing || existing.remoteEntityId) return false;
+  return !(existing.pendingOp === 'push' && existing.syncAttempts === 0);
+}
+
+/**
+ * Is a push of this row on the wire right now? `pending` alone does not say so:
+ * a process that stopped leaves it behind. A row claimed by an API version
+ * without the lease goes by its last write.
+ */
+function pushOnTheWire(row: MappingRow): boolean {
+  if (row.syncStatus !== 'pending') return false;
+  const since = row.claimedAt ?? (row.syncAttempts > 0 ? null : row.updatedAt);
+  return since !== null && (since === undefined || Date.now() - since.getTime() < INVOICE_CLAIM_LEASE_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -733,6 +773,8 @@ export async function pushInvoiceToAccounting(
   partnerId: string,
   runInDbContext: DbContextRunner,
   target?: ConnectionTarget,
+  /** `automatic`: nobody is watching this push, so an unclear case waits for a person (see `number_in_use`). */
+  opts: { automatic?: boolean } = {},
 ): Promise<InvoicePushOutcome> {
   assertNoAmbientDbContext('pushInvoiceToAccounting');
 
@@ -893,7 +935,15 @@ export async function pushInvoiceToAccounting(
   // marker `voidInvoiceInAccounting` reads, and the row Phase 2 stamps with
   // either the remote ref or the error. Rolled back with the caller it marks
   // nothing at all.
-  const mappingRow = await runInDbContext(async () => {
+  const { mappingRow, priorOutcomeUnknown } = await runInDbContext(async () => {
+    // The invoice row first, and locked: a void holds it while it writes what it
+    // owes. So either this push sees the void and sends nothing, or the void
+    // sees the claimed row below and puts its own debt on it.
+    const [current] = await db.select({ status: invoices.status }).from(invoices)
+      .where(and(eq(invoices.id, inv.id), eq(invoices.partnerId, partnerId))).for('share');
+    if (current?.status === 'void') {
+      throw new AccountingInvoicePushError('invoice_not_pushable', 409, invoicePushMessages.notPushable(prep.label));
+    }
     const invoiceMappingRows = await loadMappingRowsForType(partnerId, conn.id, 'invoice');
     const existingInvoiceMapping = invoiceMappingRows.find((m) => m.breezeEntityId === inv.id) ?? null;
     // Re-check remote-deleted against this fresh read (#4544): the reconcile
@@ -906,13 +956,14 @@ export async function pushInvoiceToAccounting(
     if (isInvoiceRemoteDeletedMarker(existingInvoiceMapping?.lastError)) {
       throw new AccountingInvoicePushError('remote_deleted', 409, invoicePushMessages.remoteDeleted(prep.label));
     }
-    return upsertInvoiceMappingPending({
+    const claimed = await upsertInvoiceMappingPending({
       existing: existingInvoiceMapping,
       integrationId: conn.id,
       partnerId,
       invoiceId: inv.id,
       label: prep.label,
     });
+    return { mappingRow: claimed, priorOutcomeUnknown: mayHaveLanded(existingInvoiceMapping) };
   });
 
   // Token refresh runs with NO context held — `resolveLiveConnection` asserts
@@ -945,11 +996,24 @@ export async function pushInvoiceToAccounting(
     }
   };
 
+  // The provider recognises a repeated create for a day at most. Past that, an
+  // automatic push that finds its number on another invoice stops for a person.
+  const owedSince = mappingRow.pendingSince ?? mappingRow.createdAt;
+  const allowOtherNumber = !(opts.automatic && priorOutcomeUnknown
+    && Date.now() - (owedSince?.getTime() ?? 0) > INVOICE_RENUMBER_MAX_AGE_MS);
+
   let result: InvoicePushResult;
   try {
-    result = await runOutsideDbContext(() => providerImpl.pushInvoice(liveConn, payload, lineMappings, { beforeRetry }));
+    result = await runOutsideDbContext(() => providerImpl.pushInvoice(
+      liveConn, payload, lineMappings, { beforeRetry, priorOutcomeUnknown, allowOtherNumber },
+    ));
   } catch (err) {
     if (destinationRefusal !== null) translateMappingError(destinationRefusal);
+    if (!allowOtherNumber && providerErrorKindOf(err) === 'duplicate_doc_number') {
+      const message = invoicePushMessages.numberInUse(prep.label, inv.invoiceNumber ?? '');
+      await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message);
+      throw new AccountingInvoicePushError('number_in_use', 409, message, { cause: err });
+    }
     const throttleMs = rateLimitRetryAfterMs(err);
     if (throttleMs !== null) {
       await markInvoiceRateLimitedAndThrow(runInDbContext, mappingRow.id, partnerId, conn.provider, throttleMs, err);
@@ -1103,22 +1167,22 @@ export async function voidInvoiceInAccounting(
       // id yet. Voiding "nothing" here would leave the invoice open in
       // QuickBooks forever once that push completes. Deliberately NON-terminal
       // (absent from the worker's TERMINAL_CODES) so BullMQ retries with
-      // backoff and picks up the remote id on a later attempt. Any other
-      // status with no remote id (notably `error`) really never reached
-      // QuickBooks, so it stays a no-op.
-      if (mappingRow.syncStatus === 'pending') {
+      // backoff and picks up the remote id on a later attempt. After the
+      // lease, that push is gone and the row counts as unknown below.
+      if (pushOnTheWire(mappingRow)) {
         throw new AccountingInvoicePushError(
           'sync_in_progress',
           409,
           invoicePushMessages.voidPushInFlight(accountingProviderDisplayName(conn.provider)),
         );
       }
-      // Refinement 22: an `error` row can hide a create whose response AND
-      // recovery lookup were lost. Only a provider that can find its invoice by
-      // the Breeze id (Xero's Reference) is asked; QuickBooks keeps the no-op.
-      if (mappingRow.syncStatus === 'error' && getAccountingProvider(conn.provider).findRemoteInvoice) {
+      // Refinement 22, and #15344 for QuickBooks: a row without a remote id can
+      // hide a create whose answer was lost. Ask the provider for the invoice.
+      if (getAccountingProvider(conn.provider).findRemoteInvoice) {
         const inv = await loadOwnedInvoice(invoiceId, partnerId);
-        return { conn, mappingRow, inv, recover: true };
+        const orgRows = await loadMappingRowsForType(partnerId, conn.id, 'org');
+        const customerId = orgRows.find((m) => m.breezeEntityId === inv.orgId)?.remoteEntityId ?? null;
+        return { conn, mappingRow, inv, recover: true, customerId };
       }
       return null;
     }
@@ -1135,7 +1199,7 @@ export async function voidInvoiceInAccounting(
     if (isInvoiceRemoteDeletedMarker(mappingRow.lastError)) return null;
 
     const inv = await loadOwnedInvoice(invoiceId, partnerId);
-    return { conn, mappingRow, inv, recover: false };
+    return { conn, mappingRow, inv, recover: false, customerId: null };
   });
   if (!prep) return;
 
@@ -1170,7 +1234,9 @@ export async function voidInvoiceInAccounting(
         // Refinement 22: the create's response (and the recovery lookup) were
         // lost — find the invoice Xero already holds by its Breeze id before
         // voiding it. Nothing in the provider is the no-op this always was.
-        const found = await providerImpl.findRemoteInvoice!(liveConn, inv.id);
+        const found = await providerImpl.findRemoteInvoice!(liveConn, inv.id, {
+          docNumber: mappingRow.remoteDocNumber ?? inv.invoiceNumber, customerId: prep.customerId, total: inv.total,
+        });
         if (!found) return null;
         mappingSeam = { remoteEntityId: found.id, remoteSyncToken: found.remoteVersion ?? null };
       }

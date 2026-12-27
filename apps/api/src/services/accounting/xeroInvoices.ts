@@ -19,7 +19,7 @@ import { readXeroItemRefs, type XeroItemRef } from './xeroItems';
 import type { AccountingConnection } from './accountingConnectionService';
 import type {
   AccountingInvoiceLineMapping, AccountingInvoiceLinePayload, AccountingInvoicePayload, AccountingInvoicePreflightRefusal,
-  InvoicePushResult, InvoiceVoidResult,
+  AccountingInvoicePushHooks, InvoicePushResult, InvoiceVoidResult,
 } from './types';
 
 export const XERO_INVOICE_REFERENCE_PREFIX = 'breeze:';
@@ -287,6 +287,16 @@ export async function findXeroInvoicesByReference(
   };
 }
 
+/** The live sales invoices with this number for this customer. A number that another contact's invoice has is not ours. */
+async function findLiveXeroInvoicesByNumber(ctx: XeroCallContext, docNumber: string, contactId: string): Promise<XeroInvoice[]> {
+  const operation = 'Xero invoice lookup';
+  const body = requireXeroBody(
+    await xeroApiGet<InvoicesBody | null>(ctx, `Invoices${xeroQuery({ InvoiceNumbers: docNumber, unitdp: 4 })}`, operation), operation,
+  );
+  return xeroArray<XeroInvoice>(body.Invoices).filter((i) => i.InvoiceID && (i.Type ?? 'ACCREC') === 'ACCREC'
+    && i.InvoiceNumber === docNumber && i.Contact?.ContactID === contactId && LIVE_STATUSES.has(i.Status ?? ''));
+}
+
 /** One invoice by id, or null on a 404. */
 async function readXeroInvoice(ctx: XeroCallContext, invoiceId: string): Promise<XeroInvoice | null> {
   const operation = 'Xero invoice read';
@@ -345,6 +355,7 @@ interface PushContext {
   invoice: AccountingInvoicePayload;
   lineMappings: readonly AccountingInvoiceLineMapping[];
   loadItems: ItemLoader;
+  hooks: AccountingInvoicePushHooks;
 }
 
 /** An invoice that already exists in Xero (mapped, or adopted by Reference): resend, accept, or refuse. */
@@ -404,7 +415,7 @@ async function createAdopting(p: PushContext, initialSupersededIds: readonly str
     if (kind !== 'transient' && kind !== 'duplicate_doc_number') throw err;
     const adopted = await lookAgain();
     if (adopted) return adopted;
-    if (kind !== 'duplicate_doc_number') throw err;
+    if (kind !== 'duplicate_doc_number' || p.hooks.allowOtherNumber === false) throw err;
   }
   // Refinement 9: the number belongs to a document that is not ours. One retry
   // without it, under the without-number key.
@@ -429,8 +440,9 @@ export async function pushXeroInvoice(
   conn: XeroInvoiceSettings,
   invoice: AccountingInvoicePayload,
   lineMappings: readonly AccountingInvoiceLineMapping[],
+  hooks: AccountingInvoicePushHooks = {},
 ): Promise<InvoicePushResult> {
-  const p: PushContext = { ctx, conn, invoice, lineMappings, loadItems: itemLoader(ctx, lineMappings) };
+  const p: PushContext = { ctx, conn, invoice, lineMappings, loadItems: itemLoader(ctx, lineMappings), hooks };
   if (invoice.mapping) {
     const existing = await readXeroInvoice(ctx, invoice.mapping.remoteEntityId);
     if (!existing) throw remoteMissing('Xero invoice read');
@@ -439,6 +451,12 @@ export async function pushXeroInvoice(
   const found = await findXeroInvoicesByReference(ctx, invoice.invoiceId);
   const adopted = onlyLive(found);
   if (adopted) return settleExisting(p, adopted);
+  // The Reference is a field that people edit. After a create whose outcome
+  // nobody knows, look by number too, and leave what is there as it is.
+  if (hooks.priorOutcomeUnknown && invoice.docNumber) {
+    const landed = onlyLive({ live: await findLiveXeroInvoicesByNumber(ctx, invoice.docNumber, invoice.customerRef.id) });
+    if (landed) return toXeroPushResult(landed, 'Xero invoice lookup');
+  }
   return createAdopting(p, found.supersededIds);
 }
 

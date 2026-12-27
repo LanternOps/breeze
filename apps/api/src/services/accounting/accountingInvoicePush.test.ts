@@ -332,6 +332,7 @@ function setup(opts: {
             return Promise.resolve(rows);
           },
           limit: () => Promise.resolve(rows),
+          for: () => Promise.resolve(rows),
           then: (resolve: (v: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
         };
       },
@@ -2258,7 +2259,9 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
 
-      expect(findRemoteInvoice).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh-token' }), INVOICE);
+      expect(findRemoteInvoice).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh-token' }), INVOICE, {
+        docNumber: 'INV-2026-0001', customerId: 'qb-cust-1', total: '107.00',
+      });
       expect(voidInvoiceMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ invoiceId: INVOICE }), { remoteEntityId: 'xi-lost', remoteSyncToken: 'v1' });
       expect(currentMappings.find((m) => m.id === 'map-inv-1')).toMatchObject({ remoteEntityId: 'xi-lost', remoteSyncToken: 'v2', linkStatus: 'confirmed' });
     });
@@ -2312,6 +2315,15 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
 
       const { columns } = sqlColumnsAndValues(capturedWhereCond);
       expect(columns).toContain('remote_entity_id');
+    });
+
+    it('an invoice with another amount is not voided: remote_ambiguous, and the message says to check it there (#15344)', async () => {
+      providerExtras.findRemoteInvoice = vi.fn(async () => { throw refusal('remote_differs'); });
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
+      await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
+        code: 'remote_ambiguous', message: expect.stringContaining('another amount, so Breeze did not void it'),
+      });
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
     });
 
     it('nothing found → no void call and no write (today\'s no-op)', async () => {

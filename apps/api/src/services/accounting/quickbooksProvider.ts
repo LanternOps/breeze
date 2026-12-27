@@ -32,6 +32,7 @@ import type {
   RemoteAddress,
   RemoteCustomer,
   RemoteIncomeAccount,
+  RemoteInvoiceHint,
   RemoteItem,
   RemoteRef,
 } from './types';
@@ -211,6 +212,9 @@ interface QboRawInvoice {
   DocNumber?: string;
   TotalAmt?: number;
   TxnTaxDetail?: { TotalTax?: number };
+  CustomerRef?: { value?: string };
+  Balance?: number;
+  PrivateNote?: string;
 }
 
 interface QboRawItem {
@@ -311,9 +315,27 @@ export function mapQboCdcPayment(raw: QboRawCdcPayment, conn: AccountingConnecti
   }));
 }
 
-function isDeletedOrVoidedInvoice(raw: QboRawCdcInvoice): boolean {
+function isDeletedOrVoidedInvoice(raw: Pick<QboRawCdcInvoice, 'status' | 'TotalAmt' | 'Balance' | 'PrivateNote'>): boolean {
   if (raw.status === 'Deleted') return true;
   return raw.TotalAmt === 0 && raw.Balance === 0 && typeof raw.PrivateNote === 'string' && raw.PrivateNote.includes('Voided');
+}
+
+/** One of the neutral refusals the invoice coordinator turns into a message for a person (accountingInvoicePush.ts). */
+function invoiceLookupRefusal(providerCode: 'duplicate_key' | 'remote_missing' | 'remote_differs', message: string): AccountingProviderError {
+  return new AccountingProviderError({
+    kind: providerCode === 'remote_missing' ? 'not_found' : 'validation', provider: 'quickbooks',
+    operation: 'QuickBooks invoice lookup', message, providerCode,
+  });
+}
+
+function toQboInvoicePushResult(invoice: QboRawInvoice): InvoicePushResult {
+  return {
+    id: invoice.Id,
+    remoteVersion: invoice.SyncToken,
+    docNumber: invoice.DocNumber,
+    remoteTaxTotal: invoice.TxnTaxDetail?.TotalTax != null ? String(invoice.TxnTaxDetail.TotalTax) : null,
+    remoteTotal: invoice.TotalAmt != null ? String(invoice.TotalAmt) : null,
+  };
 }
 
 /**
@@ -627,6 +649,17 @@ export class QuickbooksProvider implements AccountingProvider {
 
   async voidInvoice(conn: AccountingConnection, invoice: AccountingVoidInvoicePayload, mapping: AccountingEntityMapping): Promise<InvoiceVoidResult> {
     return this.boundary('QuickBooks invoice void', () => this.voidInvoiceRaw(conn, invoice, mapping));
+  }
+
+  /** The live invoice an unconfirmed push left behind, for a void (#15344). */
+  async findRemoteInvoice(conn: AccountingConnection, _invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
+    return this.boundary('QuickBooks invoice lookup', async () => {
+      if (!hint.docNumber || !hint.customerId) return null;
+      const found = await this.findInvoiceByNumber(conn, hint.docNumber, hint.customerId);
+      if (!found || isDeletedOrVoidedInvoice(found)) return null;
+      if (Math.abs(Number(found.TotalAmt ?? NaN) - Number(hint.total)) < 0.015) return { id: found.Id, remoteVersion: found.SyncToken };
+      throw invoiceLookupRefusal('remote_differs', 'QuickBooks holds an invoice with this number and customer, but with another amount');
+    });
   }
 
   async postFeeEntry(conn:AccountingConnection,entry:AccountingFeeEntryPayload,hooks:import('./types').AccountingFeeEntryHooks={}):Promise<RemoteRef>{
@@ -1025,6 +1058,20 @@ export class QuickbooksProvider implements AccountingProvider {
     return token;
   }
 
+  /** The invoice with this number for this customer, or null. A number that another customer's invoice has is not ours. */
+  private async findInvoiceByNumber(conn: AccountingConnection, docNumber: string, customerId: string): Promise<QboRawInvoice | null> {
+    const literal = docNumber.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const query = `select * from Invoice where DocNumber = '${literal}' maxresults 10`;
+    const parsed = await this.qboRequest<{ QueryResponse?: { Invoice?: QboRawInvoice[] } }>(
+      conn, `query?query=${encodeURIComponent(query)}&minorversion=${QBO_API_MINOR_VERSION}`, 'QuickBooks invoice lookup',
+    );
+    // An answer without this envelope is not "nothing found": a create would follow it.
+    if (!parsed.QueryResponse) throw new Error('QuickBooks invoice lookup returned an unexpected response');
+    const ours = (parsed.QueryResponse.Invoice ?? []).filter((i) => i.Id && i.DocNumber === docNumber && i.CustomerRef?.value === customerId);
+    if (ours.length > 1) throw invoiceLookupRefusal('duplicate_key', `QuickBooks holds ${ours.length} invoices with this number for this customer`);
+    return ours[0] ?? null;
+  }
+
   private async pushInvoiceRaw(
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
@@ -1034,6 +1081,17 @@ export class QuickbooksProvider implements AccountingProvider {
     const mapping = invoice.mapping;
     if (mapping && !mapping.remoteSyncToken) {
       throw new Error('QuickBooks Invoice update requires the current SyncToken');
+    }
+
+    // An earlier create may have landed. `requestid` answers a repeat for 24
+    // hours only; after that the same create makes a second invoice, so look
+    // first. What is there stays as it is (see `priorOutcomeUnknown`).
+    if (!mapping && hooks.priorOutcomeUnknown && invoice.docNumber) {
+      const landed = await this.findInvoiceByNumber(conn, invoice.docNumber, invoice.customerRef.id);
+      if (landed && isDeletedOrVoidedInvoice(landed)) {
+        throw invoiceLookupRefusal('remote_missing', 'QuickBooks holds this invoice as voided');
+      }
+      if (landed) return toQboInvoicePushResult(landed);
     }
 
     const lineMappingByLineId = new Map(lineMappings.map((m) => [m.invoiceLineId, m]));
@@ -1121,6 +1179,7 @@ export class QuickbooksProvider implements AccountingProvider {
         // attempt that actually succeeded but whose response was lost), so
         // retrying with the same number would loop forever — let QBO assign one.
         if (e.status === 400 && invoice.docNumber && typeof e.body === 'string' && /Duplicate Document Number/i.test(e.body)) {
+          if (hooks.allowOtherNumber === false) throw err;
           // A retry is a later write than the one the caller checked its
           // destination for: the caller rechecks it before this one goes out.
           await hooks.beforeRetry?.();
@@ -1156,13 +1215,7 @@ export class QuickbooksProvider implements AccountingProvider {
     }
 
     if (!parsed.Invoice?.Id) throw new Error('QuickBooks invoice response was missing an Id');
-    return {
-      id: parsed.Invoice.Id,
-      remoteVersion: parsed.Invoice.SyncToken,
-      docNumber: parsed.Invoice.DocNumber,
-      remoteTaxTotal: parsed.Invoice.TxnTaxDetail?.TotalTax != null ? String(parsed.Invoice.TxnTaxDetail.TotalTax) : null,
-      remoteTotal: parsed.Invoice.TotalAmt != null ? String(parsed.Invoice.TotalAmt) : null,
-    };
+    return toQboInvoicePushResult(parsed.Invoice);
   }
 
   /**
