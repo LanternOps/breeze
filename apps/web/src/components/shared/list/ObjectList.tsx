@@ -30,6 +30,7 @@ import type {
 } from './types';
 import { parseListHash, useListHashState, type ListHashOptions } from './useListHashState';
 import { useListData, type ListData } from './useListData';
+import { useListFocus } from './useListFocus';
 import { useListPreferences } from './useListPreferences';
 import { useListSelection } from './useListSelection';
 import { useRovingRows } from './useRovingRows';
@@ -609,8 +610,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     await action.run(selection.targets());
   };
 
+  const focusRoot = useRef<HTMLElement>(null);
+  useListFocus(focusRoot, label);
+
   return (
-    <section className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
+    <section ref={focusRoot} className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
         {selection.announcement}
       </div>

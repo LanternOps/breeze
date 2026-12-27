@@ -177,7 +177,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted, 
     (phase === 'confirm' || tier === 'passkey' || code.length === 6);
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('forceRebootDialog.title')} maxWidth="lg" className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={t('forceRebootDialog.title')} maxWidth="lg" className="p-6">
       <div data-testid="force-reboot-dialog">
         <div className="flex gap-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-destructive/10">
