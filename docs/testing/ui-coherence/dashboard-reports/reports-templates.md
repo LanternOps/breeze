@@ -46,7 +46,7 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 - Evidence: the template sets the severities (`components/reports/ReportTemplates.tsx:509-516`), the form saves them only as `legacyFilters` (`components/reports/ReportBuilder.tsx:1675-1676`, with `components/reports/ReportDeviceScopeField.tsx:13`), and the generator reads `filters.severity` (`apps/api/src/services/reportGenerationService.ts:607-610`). The preview does use them (`components/reports/ReportBuilder.tsx:1092-1095`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: save the severities under `filters`. Filed: . Fixed: .
+- Fix: save the severities under `filters`. Filed: . Fixed: #15013.
 
 ### F2. "Use template" on a saved report opens with the default options, not with the ones it was saved with.
 - Rule: 9. Mark: Partial.
@@ -60,14 +60,14 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 - Evidence: `components/reports/ReportTemplates.tsx:1359-1366` opens the report form in create mode (`:1431-1439`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: name the button "New report". Filed: . Fixed: .
+- Fix: name the button "New report". Filed: . Fixed: #15013.
 
 ### F4. Two built-in cards promise what the report does not have: "uptime trends with device health scoring" and "severity trends, and response workload".
 - Rule: 4. Mark: Partial.
 - Evidence: `components/reports/ReportTemplates.tsx:490` and `:508`; the first makes averages and peaks of processor, memory and disk (`apps/api/src/services/reportGenerationService.ts:764-774`), the second a list of alerts with a count for each severity (`:651-655`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: describe what the report holds. Filed: . Fixed: .
+- Fix: describe what the report holds. Filed: . Fixed: #15013.
 
 ### F5. Executive Summary is made at once, monthly and without recipients, while other templates first ask when it runs and who gets it.
 - Rule: 8. Mark: Partial.

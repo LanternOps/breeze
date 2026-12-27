@@ -50,7 +50,9 @@ export const legacyReportConfigSchema = z.looseObject({
     groupIds: z.array(z.string().guid()).max(100).optional(),
     osTypes: z.array(z.enum(['windows', 'macos', 'linux'])).optional(),
     status: z.array(z.string()).optional(),
-    severity: z.array(z.string()).optional()
+    severity: z.array(z.string()).optional(),
+    // Device inventory only: false leaves out the hand-entered assets.
+    includeManualAssets: z.boolean().optional()
   }).optional(),
   columns: z.array(z.string()).optional(),
   groupBy: z.string().optional(),
