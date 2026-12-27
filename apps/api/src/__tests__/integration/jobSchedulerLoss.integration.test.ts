@@ -9,7 +9,7 @@
 import './setup';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Queue, type JobSchedulerTemplateOptions, type RepeatOptions } from 'bullmq';
+import { Queue, Worker, type JobSchedulerTemplateOptions, type RepeatOptions } from 'bullmq';
 import { Redis } from 'ioredis';
 import { metricsRegistry } from '../../services/metricsRegistry';
 import { registerScheduler, removeLegacyRepeatables } from '../../jobs/registerScheduler';
@@ -51,6 +51,11 @@ async function startProcess(options: { leaveToOthersMs?: number; confirmDelayMs?
     override async upsertJobScheduler(id: string, repeat: Omit<RepeatOptions, 'key'>, job?: { name?: string; data?: unknown; opts?: JobSchedulerTemplateOptions }) {
       if (fault.failing) throw new Error('write refused');
       return super.upsertJobScheduler(id, repeat, job);
+    }
+
+    override async add(...args: Parameters<Queue['add']>) {
+      if (fault.failing) throw new Error('write refused');
+      return super.add(...args);
     }
   }
   class ProcessQueue extends FaultyQueue {}
@@ -104,12 +109,12 @@ async function schedulesInRedis() {
 }
 
 /** Drops one entry the way a lost write does, not through BullMQ's own removal. */
-async function loseEntry(name: string): Promise<void> {
+async function loseEntry(name: string, options: { keepNextRun?: boolean } = {}): Promise<void> {
   const reader = new Queue(queueName, { connection: redis, skipMetasUpdate: true });
   const entry = (await reader.getJobSchedulers()).find((candidate) => candidate.name === name)!;
   await redis.zrem(reader.toKey('repeat'), entry.key);
   await redis.del(reader.toKey(`repeat:${entry.key}`));
-  await loseNextRun(name, reader, entry);
+  if (!options.keepNextRun) await loseNextRun(name, reader, entry);
   await reader.close();
 }
 
@@ -273,6 +278,130 @@ describe('a schedule that Redis lost', () => {
     const { names, runs } = await schedulesInRedis();
     expect(names).toEqual(['added', 'upserted']);
     expect(runs).toEqual(['added', 'upserted']);
+  });
+});
+
+describe('a schedule whose entry alone was lost', () => {
+  it.each([
+    ['cron', { pattern: '17 3 * * *', tz: 'America/Denver' }],
+    ['interval', { every: 60 * MINUTE_MS }],
+  ])('comes back at once as a %s, with the same next run and only that one', async (_kind, repeat) => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    await queue.upsertJobScheduler('upserted', repeat, { name: 'upserted-job', data: { source: 'boot' }, opts: { removeOnComplete: true } });
+    await queue.add('added', { source: 'boot' }, { repeat });
+    // An interval runs once right after it was registered. Take that run, so that the next one waits for its time.
+    const worker = new Worker(queueName, async () => undefined, { connection: redis });
+    closers.push(() => worker.close());
+    await vi.waitFor(async () => expect((await schedulesInRedis()).runs).toEqual(['added', 'upserted-job']));
+    await vi.waitFor(async () => expect(await queue.getDelayedCount()).toBe(2));
+    await started();
+    const before = await schedulesInRedis();
+
+    for (const name of ['upserted-job', 'added']) await loseEntry(name, { keepNextRun: true });
+    expect((await schedulesInRedis()).names).toEqual([]);
+    await check();
+    const after = await schedulesInRedis();
+    expect(after.definitions).toEqual(before.definitions);
+    expect(after.next).toEqual(before.next);
+    expect(after.runs).toEqual(['added', 'upserted-job']);
+    expect(lines(consoleWarn)).toHaveLength(1);
+    expect(await ready()).toBe(true);
+  });
+
+  it('comes back after its next run is over when that one is already running, and nobody is told that it fails', async () => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {}, opts: { removeOnComplete: true } });
+    await started();
+    await loseEntry('nightly', { keepNextRun: true });
+    let finish = (): void => undefined;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    const worker = new Worker(queueName, () => running, { connection: redis });
+    closers.push(() => worker.close());
+    const [job] = await queue.getJobs(['delayed']);
+    await job!.promote();
+    await vi.waitFor(async () => expect(await queue.getActiveCount()).toBe(1));
+
+    for (let attempt = 0; attempt < 12; attempt += 1) await check();
+    expect(await queue.getActiveCount()).toBe(1);
+    expect(await ready()).toBe(true);
+    expect(endProcess).not.toHaveBeenCalled();
+    expect(lines(consoleError)).toEqual([]);
+
+    finish();
+    await vi.waitFor(async () => expect(await queue.getActiveCount()).toBe(0));
+    await check();
+    expect((await schedulesInRedis()).names).toEqual(['nightly']);
+    expect((await schedulesInRedis()).runs).toEqual(['nightly']);
+  });
+
+  it('comes back when it still has an entry but lost its description', async () => {
+    const { queue, started, check } = await startProcess();
+    await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
+    await started();
+    const before = await schedulesInRedis();
+    await redis.del(queue.toKey('repeat:nightly'));
+    await check();
+    expect(await schedulesInRedis()).toEqual(before);
+  });
+});
+
+describe('a schedule that never worked', () => {
+  // `cronFromEnv` lets an operator set these. The first is no date at all; the
+  // second is well-formed, but the months have 30 days, so BullMQ finds no run.
+  const NO_SUCH_DATE = { pattern: '0 0 30 2 *' };
+  const NEVER_RUNS = { pattern: '0 0 31 4,6 *' };
+
+  it('fails its worker as before when BullMQ rejects it, and neither readiness nor the process', async () => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    await expect(queue.add('added', {}, { repeat: NO_SUCH_DATE })).rejects.toThrow();
+    await expect(queue.upsertJobScheduler('upserted', NO_SUCH_DATE, { name: 'upserted', data: {} })).rejects.toThrow();
+    await started(true);
+    for (let attempt = 0; attempt < 14; attempt += 1) await check();
+    expect(await ready()).toBe(true);
+    expect(endProcess).not.toHaveBeenCalled();
+    // Said once, because nothing else says it when the worker caught the error.
+    expect(lines(consoleError)).toEqual([expect.stringContaining(`2 recurring job(s) could not be registered since this process started: ${queueName}:added, ${queueName}:upserted`)]);
+  });
+
+  it('is not expected when BullMQ takes it but finds no run for it', async () => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    await queue.add('added', {}, { repeat: NEVER_RUNS });
+    await queue.upsertJobScheduler('upserted', NEVER_RUNS, { name: 'upserted', data: {} });
+    await started();
+    for (let attempt = 0; attempt < 14; attempt += 1) await check();
+    expect(await ready()).toBe(true);
+    expect(endProcess).not.toHaveBeenCalled();
+    expect(await missingGauge()).toBe(0);
+    expect(lines(consoleError)).toEqual([]);
+  });
+
+  it.each(['added', 'upserted'])('comes back a second time when it was only registered on a later attempt (%s)', async (form) => {
+    const first = await startProcess();
+    const register = (queue: Queue) => (form === 'added'
+      ? queue.add('sweep', {}, { repeat: NIGHTLY })
+      : queue.upsertJobScheduler('sweep', NIGHTLY, { name: 'sweep', data: {} }));
+    await register(first.queue);
+    await first.started();
+
+    // The usual start: remove what is there, then add it. This time the add fails.
+    const second = await startProcess();
+    for (const job of await second.queue.getRepeatableJobs()) await second.queue.removeRepeatableByKey(job.key);
+    second.fault.failing = true;
+    await expect(register(second.queue)).rejects.toThrow('write refused');
+    second.fault.failing = false;
+    await second.started(true);
+    expect((await schedulesInRedis()).names).toEqual(['sweep']);
+
+    for (const process of [second, first]) {
+      await process.check();
+      await loseEntry('sweep');
+      await process.check();
+      expect((await schedulesInRedis()).names).toEqual(['sweep']);
+    }
   });
 });
 
@@ -495,9 +624,13 @@ describe('a schedule that cannot be registered again', () => {
 
   it('names one that starts to fail while another one already does', async () => {
     const process = await startProcess();
-    await register(process);
+    await process.queue.upsertJobScheduler('hourly', NIGHTLY, { name: 'hourly', data: {} });
+    await process.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
+    await process.started();
+    process.fault.failing = true;
+    await loseEntry('nightly');
     for (let attempt = 0; attempt < 3; attempt += 1) await process.check();
-    await expect(process.queue.upsertJobScheduler('hourly', NIGHTLY, { name: 'hourly', data: {} })).rejects.toThrow('write refused');
+    await loseEntry('hourly');
     for (let attempt = 0; attempt < 4; attempt += 1) await process.check();
     expect(lines(consoleError)).toHaveLength(2);
     expect(lines(consoleError)[1]).toContain(`1 recurring job(s) do not run and could not be registered again: ${queueName}:hourly`);

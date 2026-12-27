@@ -232,7 +232,10 @@ Where to look:
 
 - **Log**, `[jobSchedulerLoss]`: one line per loss with the names of the jobs.
   With `[CRITICAL]` when a schedule is still missing after three attempts, once,
-  and another line when all are back.
+  and another line when all are back. The same mark, once, on a job that Redis
+  never took from this process, for example because an environment variable holds
+  a pattern without a date. That fails the start of its worker, as it always
+  did, and does not end the process.
 - **`/ready`** (`/health/ready` on the worker): 503 with `workers-pending` and one
   more `unavailable` in `consumerSummary` from that third attempt until all are
   back.

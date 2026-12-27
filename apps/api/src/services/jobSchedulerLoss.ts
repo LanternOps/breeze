@@ -26,7 +26,9 @@
  * When a schedule stays missing after three attempts while Redis answers, the
  * process stops being ready and says so once, until the schedule is back. After
  * ten attempts a process that may end itself (role `worker`) does so, if a new
- * process with new connections would do better (`scheduleRestart.ts`).
+ * process with new connections would do better (`scheduleRestart.ts`). Both need
+ * a schedule that Redis has taken from this process before. One that it never
+ * took, for example an impossible pattern, is named in the log and tried again.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -55,6 +57,10 @@ const FORGET_REMOVED_MS = 24 * 60 * 60_000;
 const NEXT_RUN_MARGIN_MS = 60_000;
 /** A check that takes longer is reported: Redis does not answer. */
 const SLOW_CHECK_MS = 3 * 60_000;
+/** BullMQ's ErrorCode SchedulerJobIdCollision and SchedulerJobSlotsBusy. */
+const NEXT_RUN_EXISTS_CODES = new Set<unknown>([-10, -11]);
+/** A waiting run this close is not replaced any more. */
+const NEXT_RUN_IMMINENT_MS = 5_000;
 const NOT_READY_ATTEMPTS = 3;
 const RESTART_ATTEMPTS = 10;
 const NAMES_PER_LINE = 20;
@@ -130,10 +136,11 @@ export function createJobSchedulerLossDetector(options: {
   let timer: NodeJS.Timeout | undefined;
   let checking: Promise<void> | null = null;
   let checkingSince = 0;
-  /** Set by `start()` until Redis has taken what the start removed. */
+  /** Set by `start()`: tells the other processes what this version removed. */
   let finishStart: (() => Promise<void>) | null = null;
   // Said once each, so that a long outage is not a line every 30 s.
   let notReadyFor = new Set<string>();
+  const neverRegistered = new Set<string>();
   let checksFail = false;
   let restartRefusal: RestartAnswer | null = null;
 
@@ -141,6 +148,11 @@ export function createJobSchedulerLossDetector(options: {
     let memory = memories.get(schedule);
     if (!memory) memories.set(schedule, (memory = { replaced: false, attempts: 0 }));
     return memory;
+  };
+
+  const causeOf = (schedule: RecordedSchedule): string => {
+    const { error } = memoryOf(schedule);
+    return error ? ` (${error instanceof Error ? error.message : String(error)})` : '';
   };
 
   const arm = async (): Promise<void> => {
@@ -184,11 +196,11 @@ export function createJobSchedulerLossDetector(options: {
     const nextRuns = redis.pipeline();
     keyed.forEach((schedule, index) => {
       const nextRunAt = found[index * 2] as string | null;
-      if (nextRunAt === null) return;
       const { queue, key, definition } = schedule;
       const stored = found[index * 2 + 1] as Array<string | null>;
-      memoryOf(schedule).replaced =
-        definition !== null && stored.some((value) => value !== null) && definition !== scheduleDefinition(stored);
+      // A job scheduler cannot go on without its description either.
+      if (nextRunAt === null || (definition !== null && stored.every((value) => value === null))) return;
+      memoryOf(schedule).replaced = definition !== null && definition !== scheduleDefinition(stored);
       // An entry from before BullMQ 5 names its jobs differently.
       if (definition === null && key!.includes(':')) return void present.push(schedule);
       const nextRun = `repeat:${key}:${nextRunAt}`;
@@ -230,16 +242,51 @@ export function createJobSchedulerLossDetector(options: {
         return;
       }
       memory.missingSince ??= now;
-      const someoneElses = mark === 'starting' || memory.replaced;
+      const someoneElses = (mark === 'starting' && !schedules.isRemovedHere(schedule)) || memory.replaced;
       if (someoneElses && now - memory.missingSince < leaveToOthersMs) others.push(schedule);
       else own.push({ schedule, mark });
     });
     return { own, others };
   };
 
+  /**
+   * When only the entry of a job scheduler was lost, the job for its next run is
+   * still waiting, and BullMQ refuses to register the scheduler ("job ID already
+   * exists") until that run is over. So the entry is first put back as BullMQ
+   * wrote it, pointing at that job. Registering then replaces entry and job in
+   * one BullMQ script, for the same time. That script touches only a job that
+   * waits: if it runs already, BullMQ refuses, and the next check tries again.
+   * `queue.add` needs none of this, because it keeps a job that exists.
+   */
+  const putBackEntry = async ({ queue, key, definition }: RecordedSchedule): Promise<void> => {
+    if (definition === null) return;
+    const prefix = `repeat:${key}:`;
+    let cursor = '0';
+    do {
+      const [next, page] = await redis.zscan(
+        queue.toKey('delayed'), cursor, 'MATCH', `${prefix.replace(/[\\*?[\]]/g, '\\$&')}*`, 'COUNT', 1000,
+      );
+      cursor = next;
+      // Members and scores alternate. A run that is due in a moment is left to take place.
+      const jobId = page.find((member, index) => index % 2 === 0
+        && /^\d+$/.test(member.slice(prefix.length)) && Number(member.slice(prefix.length)) > Date.now() + NEXT_RUN_IMMINENT_MS);
+      if (!jobId) continue;
+      const name = await redis.hget(queue.toKey(jobId), 'name');
+      if (name === null) return;
+      const [pattern, every, tz] = JSON.parse(definition) as string[];
+      const description = Object.entries({ name, ic: '1', pattern, every, tz }).filter(([, value]) => value);
+      const write = redis.multi()
+        .zadd(queue.toKey('repeat'), 'NX', jobId.slice(prefix.length), key!)
+        .hset(queue.toKey(`repeat:${key}`), Object.fromEntries(description));
+      await replies(write);
+      return;
+    } while (cursor !== '0');
+  };
+
   /** Rejects when Redis stops answering, and then no attempt counts. */
   const registerAgain = async (own: Own[]): Promise<{ restored: RecordedSchedule[]; still: RecordedSchedule[] }> => {
     const tried: RecordedSchedule[] = [];
+    const running = new Set<RecordedSchedule>();
     for (const { schedule, mark } of own) {
       if (stopped) break;
       // After a flush this loop takes a while, and a process that starts may
@@ -247,14 +294,32 @@ export function createJobSchedulerLossDetector(options: {
       if (!watched(schedule) || (await readMarks([schedule]))[0] !== mark) continue;
       tried.push(schedule);
       try {
+        await putBackEntry(schedule);
         await schedule.register(mark !== null);
       } catch (error) {
         memoryOf(schedule).error = error;
+        if (NEXT_RUN_EXISTS_CODES.has((error as { code?: unknown } | null)?.code)) running.add(schedule);
       }
     }
-    const still = await findMissing(tried);
-    for (const schedule of still) memoryOf(schedule).attempts += 1;
-    return { restored: tried.filter((schedule) => !still.includes(schedule)), still };
+    const left = tried.filter(watched);
+    const still = await findMissing(left);
+    // Waiting for a run to end is no failure: it can be registered right after.
+    for (const schedule of still) if (!running.has(schedule)) memoryOf(schedule).attempts += 1;
+    return { restored: left.filter((schedule) => !still.includes(schedule)), still };
+  };
+
+  /**
+   * Redis has never taken these from this process, for example because of an
+   * impossible pattern in an environment variable. As before, that fails the
+   * start of their worker and nothing else: a new process would not do better.
+   */
+  const reportNeverRegistered = (failing: RecordedSchedule[]): void => {
+    const added = failing.filter(({ id }) => !neverRegistered.has(id));
+    if (added.length === 0) return;
+    for (const { id } of added) neverRegistered.add(id);
+    console.error(
+      `[CRITICAL] [jobSchedulerLoss] ${added.length} recurring job(s) could not be registered since this process started: ${labels(added)}${causeOf(added[0]!)}`,
+    );
   };
 
   const reportReadiness = (failing: RecordedSchedule[]): void => {
@@ -266,12 +331,11 @@ export function createJobSchedulerLossDetector(options: {
       console.warn('[jobSchedulerLoss] This process has no failing recurring job any more and is ready again');
     }
     if (added.length === 0) return;
-    const cause = memoryOf(added[0]!).error;
     const error = new JobSchedulersLost(
       `${added.length} recurring job(s) do not run and could not be registered again: ${labels(added)}`
-      + `${cause ? ` (${cause instanceof Error ? cause.message : String(cause)})` : ''}. Still trying every ${CHECK_INTERVAL_MS / 1000} s;`
+      + `${causeOf(added[0]!)}. Still trying every ${CHECK_INTERVAL_MS / 1000} s;`
       + ` if this stays, restart the ${breezeRole()} process ${process.pid} on ${hostname()}`,
-      { cause },
+      { cause: memoryOf(added[0]!).error },
     );
     registry.report(READINESS_NAME, error);
     console.error('[CRITICAL] [jobSchedulerLoss]', error.message);
@@ -285,7 +349,7 @@ export function createJobSchedulerLossDetector(options: {
 
   const check = async (): Promise<void> => {
     // A refused write is tried again on the next check, and does not stop this one.
-    await finishStart?.().then(() => { finishStart = null; }, () => undefined);
+    await finishStart?.().catch(() => undefined);
     const flushed = await lostItsData();
     const all = schedules.all().filter(watched);
     let missing = await findMissing(all);
@@ -309,9 +373,12 @@ export function createJobSchedulerLossDetector(options: {
         captureMessage(message, { eventCode: 'job_schedulers_restored', fingerprint: ['jobSchedulerLoss', 'restored'] });
       }
     }
-    reportReadiness(still.filter((schedule) => memoryOf(schedule).attempts >= NOT_READY_ATTEMPTS));
+    const failing = still.filter((schedule) => memoryOf(schedule).attempts >= NOT_READY_ATTEMPTS);
+    reportNeverRegistered(failing.filter(({ registered }) => !registered));
+    reportReadiness(failing.filter(({ registered }) => registered));
 
-    if (!endProcess || !still.some((schedule) => memoryOf(schedule).attempts >= RESTART_ATTEMPTS)) return;
+    const hopeless = failing.filter((schedule) => schedule.registered && memoryOf(schedule).attempts >= RESTART_ATTEMPTS);
+    if (!endProcess || hopeless.length === 0) return;
     const answer = await claimScheduleRestart(redis);
     if (stopped) return;
     if (answer !== 'allowed') {
@@ -320,7 +387,7 @@ export function createJobSchedulerLossDetector(options: {
       return;
     }
     stop();
-    console.error(`[jobSchedulerLoss] Ending this process so that its supervisor starts a new one: ${labels(still)}`);
+    console.error(`[jobSchedulerLoss] Ending this process so that its supervisor starts a new one: ${labels(hopeless)}`);
     endProcess();
   };
 

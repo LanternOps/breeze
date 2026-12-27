@@ -6,6 +6,8 @@ import { recordSchedules } from './jobScheduleRecord';
  * The behaviour against real Redis is in
  * `__tests__/integration/jobSchedulerLoss.integration.test.ts`.
  */
+const FAULT = { hit(): void {} };
+
 function setup() {
   const calls: string[] = [];
   const short = (key: string) => key.replace('breeze:job-schedulers:removed:', '');
@@ -17,8 +19,10 @@ function setup() {
   class FakeQueue {
     name = 'sweeps';
     client = Promise.resolve(redis);
-    async add(name: string, _data?: unknown, opts?: { repeat?: unknown }) {
+    async add(name: string, _data?: unknown, opts?: { repeat?: { pattern?: string } }) {
+      FAULT.hit();
       calls.push(`add ${name}`);
+      if (opts?.repeat?.pattern === 'never') return undefined;
       return opts?.repeat ? { repeatJobKey: `key-of-${name}` } : {};
     }
     async upsertJobScheduler(id: string) {
@@ -103,6 +107,36 @@ describe('recordSchedules', () => {
     await queue.removeRepeatableByKey('dropped');
     await schedules.finishStart(redis as never, true);
     expect(pipelined).toEqual([]);
+  });
+
+  it('leaves a removal undecided until a failed registration in its queue has succeeded, which ends it', async () => {
+    const { calls, pipelined, queue, redis, schedules } = setup();
+    await queue.removeRepeatableByKey('key-of-kept');
+    await queue.removeRepeatableByKey('dropped');
+    const add = vi.spyOn(FAULT, 'hit').mockImplementationOnce(() => { throw new Error('connection lost'); });
+    await expect(queue.add('kept', {}, { repeat: { every: 1000 } })).rejects.toThrow('connection lost');
+    add.mockRestore();
+    const [kept] = schedules.all();
+    expect(kept).toMatchObject({ key: null, registered: false });
+    await schedules.finishStart(redis as never, true);
+    expect(pipelined).toEqual([]);
+
+    await kept!.register(false);
+    expect(calls.at(-1)).toBe('clear sweeps:key-of-kept');
+    expect(kept).toMatchObject({ key: 'key-of-kept', registered: true });
+    await schedules.finishStart(redis as never, true);
+    expect(pipelined.map(([markKey]) => markKey)).toEqual(['breeze:job-schedulers:removed:sweeps:dropped']);
+    await schedules.finishStart(redis as never, true);
+    expect(pipelined).toHaveLength(1);
+  });
+
+  it('forgets a schedule for which BullMQ found no run', async () => {
+    const { queue, schedules } = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(queue.add('never', {}, { repeat: { pattern: 'never' } })).resolves.toBeUndefined();
+    expect(schedules.all()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('sweeps:never has no next run'));
+    warn.mockRestore();
   });
 
   it('never fails the call because its own bookkeeping failed', async () => {

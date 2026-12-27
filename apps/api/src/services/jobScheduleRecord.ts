@@ -39,6 +39,8 @@ export interface RecordedSchedule {
   readonly definition: string | null;
   /** The call has not returned yet. */
   registering: boolean;
+  /** Redis has taken it from this process at least once. */
+  registered: boolean;
   /** Makes the same call again. `clearMark` ends a removal that another process did not finish. */
   register(clearMark: boolean): Promise<void>;
 }
@@ -47,10 +49,13 @@ export interface ScheduleRecord {
   all(): RecordedSchedule[];
   has(schedule: RecordedSchedule): boolean;
   forget(schedule: RecordedSchedule): void;
+  /** This process removed it at its start, and its registration has not succeeded since. */
+  isRemovedHere(schedule: RecordedSchedule): boolean;
   /**
    * Startup is over: what it removed and did not register again is gone for good.
-   * With `failed`, some worker did not get to register its jobs. A queue without
-   * any registration may be that worker's, so its removals stay undecided.
+   * Undecided, and left for the next call, are the removals in a queue with a
+   * registration that has not succeeded yet, and with `failed` (some worker did
+   * not get to register its jobs) those in a queue without any.
    */
   finishStart(redis: Redis, failed: boolean): Promise<void>;
 }
@@ -86,6 +91,10 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
   const removedInStart = new Map<string, Queue>();
   let starting = true;
 
+  const forget = (schedule: RecordedSchedule): void => {
+    if (schedules.get(schedule.id) === schedule) schedules.delete(schedule.id);
+  };
+
   /** Bookkeeping never fails the call it accompanies. */
   const mark = async (queue: Queue, key: string, removed: boolean): Promise<void> => {
     const markKey = removalMarkKey(queue.name, key);
@@ -99,22 +108,31 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
     }
   };
 
-  const register = (schedule: Omit<RecordedSchedule, 'registering' | 'register'>, call: () => Promise<unknown>): Promise<unknown> => {
+  const register = (schedule: Omit<RecordedSchedule, 'registering' | 'registered' | 'register'>, call: () => Promise<unknown>): Promise<unknown> => {
     // Recorded before the write: one that fails is then missing, not unknown.
     const entry: RecordedSchedule = {
       ...schedule,
       registering: false,
+      registered: false,
       register: async (clearMark) => void (await run(clearMark)),
     };
     const run = async (clearMark: boolean): Promise<unknown> => {
       entry.registering = true;
       try {
         const job = await call();
-        entry.key ??= (job as { repeatJobKey?: string } | undefined)?.repeatJobKey ?? null;
-        if (entry.key !== null && clearMark) {
+        if (!job) {
+          // BullMQ answers so when the pattern has no run at all, and stores nothing.
+          forget(entry);
+          console.warn(`[jobScheduleRecord] ${entry.label} has no next run, so it is not scheduled`);
+          return job;
+        }
+        entry.key ??= (job as { repeatJobKey?: string }).repeatJobKey ?? null;
+        // The first success ends the removal that this process's own start made just before.
+        if (entry.key !== null && (clearMark || !entry.registered)) {
           removedInStart.delete(removalMarkKey(entry.queue.name, entry.key));
           await mark(entry.queue, entry.key, false);
         }
+        entry.registered = true;
         return job;
       } finally {
         entry.registering = false;
@@ -170,20 +188,23 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
   return {
     all: () => [...schedules.values()],
     has: (schedule) => schedules.get(schedule.id) === schedule,
-    forget: (schedule) => {
-      if (schedules.get(schedule.id) === schedule) schedules.delete(schedule.id);
-    },
+    forget,
+    isRemovedHere: ({ queue, key }) => key !== null && removedInStart.has(removalMarkKey(queue.name, key)),
     async finishStart(redis, failed): Promise<void> {
       starting = false;
-      const registered = new Set([...schedules.values()].map(({ queue }) => queue.name));
-      const gone = [...removedInStart].filter(([, queue]) => !failed || registered.has(queue.name)).map(([markKey]) => markKey);
-      if (gone.length > 0) {
-        // XX: another process that registered it meanwhile deleted the mark, and has the last word.
-        const marks = redis.pipeline();
-        for (const markKey of gone) marks.set(markKey, 'final' satisfies RemovalMark, 'EX', REMOVAL_MARK_TTL_SECONDS, 'XX');
-        for (const [error] of (await marks.exec()) ?? []) if (error) throw error;
-      }
-      removedInStart.clear();
+      if (removedInStart.size === 0) return;
+      const entries = [...schedules.values()];
+      const registered = new Set(entries.filter((entry) => entry.registered).map(({ queue }) => queue.name));
+      const pending = new Set(entries.filter((entry) => !entry.registered).map(({ queue }) => queue.name));
+      const gone = [...removedInStart]
+        .filter(([, queue]) => !pending.has(queue.name) && (!failed || registered.has(queue.name)))
+        .map(([markKey]) => markKey);
+      if (gone.length === 0) return;
+      // XX: another process that registered it meanwhile deleted the mark, and has the last word.
+      const marks = redis.pipeline();
+      for (const markKey of gone) marks.set(markKey, 'final' satisfies RemovalMark, 'EX', REMOVAL_MARK_TTL_SECONDS, 'XX');
+      for (const [error] of (await marks.exec()) ?? []) if (error) throw error;
+      for (const markKey of gone) removedInStart.delete(markKey);
     },
   };
 }
