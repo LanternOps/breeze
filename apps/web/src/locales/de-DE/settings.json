@@ -14,7 +14,9 @@
       },
       "showCost": "Kosten anzeigen",
       "hideCost": "Kosten ausblenden",
-      "notStarted": "Nicht gestartet"
+      "notStarted": "Nicht gestartet",
+      "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt die Läufe mit Stand {{time}}.",
+      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
     },
     "detail": {
       "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",

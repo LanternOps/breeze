@@ -14,7 +14,9 @@
       },
       "showCost": "Show cost",
       "hideCost": "Hide cost",
-      "notStarted": "Not started"
+      "notStarted": "Not started",
+      "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
+      "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",

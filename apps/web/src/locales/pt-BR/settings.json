@@ -14,7 +14,9 @@
       },
       "showCost": "Mostrar custo",
       "hideCost": "Ocultar custo",
-      "notStarted": "Não iniciada"
+      "notStarted": "Não iniciada",
+      "refreshFailed": "Não foi possível atualizar a lista. Ela mostra as execuções como estavam em {{time}}.",
+      "agentsFailed": "Não foi possível ler os agentes, por isso este filtro não está completo."
     },
     "detail": {
       "notFoundDescription": "Esta execução pode ter sido excluída, ou o link pode estar desatualizado.",

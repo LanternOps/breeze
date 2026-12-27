@@ -14,7 +14,9 @@
       },
       "showCost": "Maliyeti göster",
       "hideCost": "Maliyeti gizle",
-      "notStarted": "Başlamadı"
+      "notStarted": "Başlamadı",
+      "refreshFailed": "Liste güncellenemedi. Çalıştırmaların {{time}} itibarıyla durumunu gösteriyor.",
+      "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
     },
     "detail": {
       "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
