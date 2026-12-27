@@ -8,7 +8,7 @@ const POLL_MS = 60_000;
 /** Opening a page or coming back to the tab asks again, but not more often than this. */
 const MIN_GAP_MS = 10_000;
 
-/** Absent: this user may not read it, or it is not known (see `failed`). */
+/** Absent: this user may not read it, or it is not known. */
 export interface NavCounts {
   alerts?: number;
   tickets?: number;
@@ -18,13 +18,14 @@ const numberOrNothing = (value: unknown): number | undefined => (typeof value ==
 
 /**
  * What waits behind Alerts and Tickets, for the organization chosen at the top.
- * `failed` says that the last read failed and no earlier number is left to show.
+ * `failed`: the last read did not work, so a number may be old and a missing one
+ * does not mean that nothing waits.
  */
 export function useNavCounts(enabled: boolean, currentPath: string): { counts: NavCounts; failed: boolean } {
   // Null until the choice is known: a number for everything must not flash first.
   const scope = useOrgStore((s) => s.currentOrgId ?? (s.allOrgs ? 'all' : null));
   const active = enabled && scope !== null;
-  const [counts, setCounts] = useState<NavCounts | null>(null);
+  const [counts, setCounts] = useState<NavCounts>({});
   const [failed, setFailed] = useState(false);
   const lastRead = useRef(0);
   // Only the newest request may answer: a slow one can be of another organization.
@@ -34,11 +35,13 @@ export function useNavCounts(enabled: boolean, currentPath: string): { counts: N
     const mine = (newest.current += 1);
     lastRead.current = Date.now();
     try {
-      const response = await fetchWithAuth('/nav/counts');
-      // 4xx: signed out, or a server without this endpoint. Nothing to say.
-      if (!response.ok && response.status < 500) return;
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body = await response.json() as Record<string, unknown>;
+      // Named here: on Scripts and other pages for all organizations a request
+      // carries none by itself, and the menu would show the sum of all of them.
+      const response = await fetchWithAuth('/nav/counts', { orgIdOverride: useOrgStore.getState().currentOrgId });
+      // Signed out, not allowed, or a server without this endpoint: no number.
+      const refused = [401, 403, 404].includes(response.status);
+      if (!response.ok && !refused) throw new Error(`HTTP ${response.status}`);
+      const body = refused ? {} : await response.json() as Record<string, unknown>;
       if (newest.current !== mine) return;
       setCounts({ alerts: numberOrNothing(body.alerts), tickets: numberOrNothing(body.tickets) });
       setFailed(false);
@@ -61,7 +64,7 @@ export function useNavCounts(enabled: boolean, currentPath: string): { counts: N
     return () => {
       window.clearInterval(timer);
       newest.current += 1;
-      setCounts(null); // a number of another organization must not stay
+      setCounts({}); // a number of another organization must not stay
       setFailed(false);
     };
   }, [active, scope, read]);
@@ -69,5 +72,5 @@ export function useNavCounts(enabled: boolean, currentPath: string): { counts: N
   useEffect(() => { if (active) readIfOld(); }, [active, currentPath, readIfOld]);
   useOnWindowReturn(() => { if (active) readIfOld(); });
 
-  return { counts: counts ?? {}, failed: failed && counts === null };
+  return { counts, failed };
 }

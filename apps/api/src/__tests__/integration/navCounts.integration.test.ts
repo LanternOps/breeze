@@ -1,8 +1,8 @@
 /**
  * `GET /nav/counts` puts a number beside Alerts and Tickets in the web menu. It
- * must say what those pages say to the same caller, so every case here compares
- * it with `/alerts/summary` and `/tickets/stats` as well as with the seeded
- * rows. Runs as `breeze_app` under forced RLS with real JWTs.
+ * must say what those pages say to the same caller, so the cases about who sees
+ * what compare it with `/alerts/summary` and `/tickets/stats` as well as with
+ * the seeded rows. Runs as `breeze_app` under forced RLS with real JWTs.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -97,7 +97,14 @@ describe('GET /nav/counts', () => {
 
   runDb('follows a site limit, down to a user with no site at all', async () => {
     const client = await createIntegrationTestClient(app, { scope: 'organization' });
-    const { siteA } = await seed(client);
+    const { org, siteA } = await seed(client);
+    // An alert without a device: seen by the organization, not by a site-limited user.
+    await getTestDb().insert(alerts).values({
+      orgId: org.id, status: 'active', severity: 'high', title: 'nav no device', message: 'nav counts',
+      ownerKind: 'backup_workload', ownerRef: `nav-${randomUUID()}`,
+    });
+    expect((await counts(client)).body).toEqual({ alerts: 4, tickets: 4 });
+    expect(await pages(client)).toEqual({ alerts: 4, tickets: 4 });
 
     await limitToSites(client, [siteA.id]);
     expect((await counts(client)).body).toEqual({ alerts: 2, tickets: 3 });
@@ -118,10 +125,23 @@ describe('GET /nav/counts', () => {
     const foreign = await createIntegrationTestClient(app, { scope: 'partner' });
     await seed(foreign);
 
-    expect((await counts(client)).body).toEqual({ alerts: 4, tickets: 5 });
-    expect((await counts(client, `?orgId=${org.id}`)).body).toEqual({ alerts: 3, tickets: 4 });
-    expect((await counts(client, `?orgId=${second.id}`)).body).toEqual({ alerts: 1, tickets: 1 });
+    for (const [query, expected] of [
+      ['', { alerts: 4, tickets: 5 }],
+      [`?orgId=${org.id}`, { alerts: 3, tickets: 4 }],
+      [`?orgId=${second.id}`, { alerts: 1, tickets: 1 }],
+    ] as const) {
+      expect((await counts(client, query)).body).toEqual(expected);
+      expect(await pages(client, query)).toEqual(expected);
+    }
     expect((await counts(client, `?orgId=${foreign.env.organization.id}`)).status).toBe(403);
+
+    // The same user, allowed only the second organization.
+    await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [second.id] })
+      .where(eq(partnerUsers.userId, client.env.user.id));
+    await clearPermissionCache(client.env.user.id);
+    expect((await counts(client)).body).toEqual({ alerts: 1, tickets: 1 });
+    expect(await pages(client)).toEqual({ alerts: 1, tickets: 1 });
+    expect((await counts(client, `?orgId=${org.id}`)).status).toBe(403);
   });
 
   runDb('gives a partner user without any organization zero, not everything', async () => {

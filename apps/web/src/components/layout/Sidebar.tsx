@@ -1239,8 +1239,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     switch (kind) {
       case 'deletion-requests': return badge(deletionRequestsCount ?? undefined, ({ count }) => `${count} pending`);
       case 'approvals': return badge(pendingApprovalsCount ?? undefined, ({ count }) => t('nav.pendingApprovals', { count }), approvalsCountFailed && t('layout.sidebar.approvalsUnknown'));
-      case 'alerts': return badge(counts.alerts, (value) => t('nav.activeAlerts', value), countsFailed && t('layout.sidebar.alertsUnknown'));
-      case 'tickets': return badge(counts.tickets, (value) => t('nav.myOpenTickets', value), countsFailed && t('layout.sidebar.ticketsUnknown'));
+      case 'alerts': return badge(counts.alerts, (value) => t('nav.activeAlerts', value), countsFailed && !counts.alerts && t('layout.sidebar.alertsUnknown'));
+      case 'tickets': return badge(counts.tickets, (value) => t('nav.myOpenTickets', value), countsFailed && !counts.tickets && t('layout.sidebar.ticketsUnknown'));
       default: return {};
     }
   };
@@ -1323,7 +1323,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         {placement !== 'section' && <item.icon className={cn('shrink-0', labels ? ROW_ICON : 'h-5 w-5', !isFilled && 'text-muted-foreground')} aria-hidden="true" />}
         {/* The icon rail still names every link: the tooltip (`title`) is not
             reliably announced, and is absent on touch. */}
-        {labels ? <span data-nav-label="" className="truncate flex-1">{label}</span> : <span className="sr-only">{railLabel}</span>}
+        {labels ? <span data-nav-label="" className="truncate flex-1">{label}</span> : <span className="sr-only">{railTitle}</span>}
         {/* #12310: `currentColor` keeps the tag legible on the active (primary) row too. */}
         {item.previewTag && labels && (
           <span
@@ -1380,8 +1380,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             <CircleAlert className={labels ? 'h-4 w-4' : 'h-3.5 w-3.5'} aria-hidden="true" />
           </span>
         )}
-        {/* The rail has no room for the number; a dot says something waits. */}
-        {!labels && showBadge && isQuietBadge && <span className="sr-only">{badgeLabel}</span>}
+        {/* The rail has no room for the number; a dot says something waits. A
+            quiet count is in the link's name and tooltip only. */}
         {!labels && showBadge && !isQuietBadge && (
           <span
             data-testid={`nav-rail-badge-${item.badgeKind}`}

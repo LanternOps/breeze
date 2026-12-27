@@ -36,6 +36,15 @@ describe('useNavCounts', () => {
     expect(view.result.current.counts).toEqual({ alerts: undefined, tickets: 1 });
   });
 
+  it('names the chosen organization itself: on Scripts and the like requests carry none', async () => {
+    start();
+    await settle();
+    expect(h.fetchWithAuth).toHaveBeenLastCalledWith('/nav/counts', { orgIdOverride: 'org-a' });
+    act(() => { useOrgStore.setState({ currentOrgId: null, allOrgs: true }); });
+    await settle();
+    expect(h.fetchWithAuth).toHaveBeenLastCalledWith('/nav/counts', { orgIdOverride: null });
+  });
+
   it('asks nothing for a user who can open neither page', async () => {
     start(false);
     await wait(120_000);
@@ -81,12 +90,12 @@ describe('useNavCounts', () => {
     expect(view.result.current.counts).toEqual({ alerts: 1, tickets: 0 });
   });
 
-  it('keeps the last numbers when a read fails, and says so only when there are none', async () => {
+  it('keeps the last numbers when a read fails, and says that it failed', async () => {
     const view = start();
     await settle();
     h.fetchWithAuth.mockResolvedValue(answer({}, 500));
     await wait(60_000);
-    expect(view.result.current).toEqual({ counts: { alerts: 3, tickets: 4 }, failed: false });
+    expect(view.result.current).toEqual({ counts: { alerts: 3, tickets: 4 }, failed: true });
     act(() => { useOrgStore.setState({ currentOrgId: 'org-b' }); });
     await settle();
     expect(view.result.current).toEqual({ counts: {}, failed: true });
@@ -95,10 +104,13 @@ describe('useNavCounts', () => {
     expect(view.result.current).toMatchObject({ counts: { alerts: 2 }, failed: false });
   });
 
-  it.each([401, 403, 404])('stays quiet on %i', async (status) => {
-    h.fetchWithAuth.mockResolvedValue(answer({}, status));
+  it.each([401, 403, 404])('has nothing to say on %i, and drops the numbers from before', async (status) => {
     const view = start();
     await settle();
+    h.fetchWithAuth.mockResolvedValue(answer({}, 500));
+    await wait(60_000);
+    h.fetchWithAuth.mockResolvedValue(answer({}, status));
+    await wait(60_000);
     expect(view.result.current).toEqual({ counts: {}, failed: false });
   });
 });

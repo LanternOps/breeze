@@ -96,8 +96,10 @@ describe('the counts on Alerts and Tickets', () => {
   it('puts the count in the tooltip and the name on the icon rail, without a dot', async () => {
     h.counts = { alerts: 3 };
     await show('collapsed');
-    const alerts = await screen.findByRole('link', { name: named('Alerts', '3 active alerts') });
+    const alerts = await screen.findByRole('link', { name: 'Alerts: 3 active alerts' });
     expect(alerts.title).toBe('Alerts: 3 active alerts');
+    // The same words, or a screen reader reads the tooltip after the name.
+    expect(alerts.textContent).toBe(alerts.title);
     expect(alerts.querySelector('[data-testid^="nav-rail-badge"]')).toBeNull();
   });
 
@@ -106,6 +108,17 @@ describe('the counts on Alerts and Tickets', () => {
     await show();
     expect(await screen.findByRole('link', { name: named('Alerts', 'Could not check for alerts') })).toBeTruthy();
     expect(screen.getByRole('link', { name: named('Tickets', 'Could not check for tickets') })).toBeTruthy();
+  });
+
+  it('says so too when the last number was zero, but not beside a number', async () => {
+    vi.useFakeTimers();
+    h.counts = { alerts: 0, tickets: 2 };
+    await show();
+    h.status = 500;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    vi.useRealTimers();
+    expect(screen.getByRole('link', { name: named('Alerts', 'Could not check for alerts') })).toBeTruthy();
+    expect(screen.getByRole('link', { name: named('Tickets', '2 open tickets assigned to you') })).toBeTruthy();
   });
 
   it('does not ask for a user who can open neither page', async () => {
