@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "„{{name}}“ aktiviert",
       "disabled": "„{{name}}“ deaktiviert",
-      "deleted": "„{{name}}“ gelöscht"
+      "deleted": "„{{name}}“ gelöscht",
+      "deletedWithFlow_one": "„{{name}}“ gelöscht. Der Ablauf, von dem der Auftrag zurückverschoben wurde, ist deaktiviert.",
+      "deletedWithFlow_other": "„{{name}}“ gelöscht. Die {{count}} Abläufe, von denen der Auftrag zurückverschoben wurde, sind deaktiviert."
     }
   },
   "executionDetails": {

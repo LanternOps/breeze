@@ -85,6 +85,7 @@
     "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
     "openInApprovals": "In Genehmigungen öffnen",
     "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "noApproverDevice": "Zum Genehmigen der eigenen Anfrage ist Touch ID / Windows Hello erforderlich.",
     "freshFactorRequired": "Diese Prüfung erfordert eine neue Passkey-Bestätigung (Touch ID, Windows Hello oder ein Hardwareschlüssel) für genau diese Freigabe. Versuchen Sie es erneut.",

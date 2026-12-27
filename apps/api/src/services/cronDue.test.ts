@@ -18,7 +18,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isCronDue, resetCronDueFormatterCache } from './cronDue';
+import { cronScheduleFault, isCronDue as evaluate, resetCronDueFormatterCache } from './cronDue';
+
+/** `isCronDue` for a known zone, and a RangeError for any other, so that a case can tell the two answers apart. */
+function isCronDue(cron: string, zone: string, date: Date): boolean {
+  if (cronScheduleFault(cron, zone) === 'unknown_time_zone') throw new RangeError('unknown time zone');
+  return evaluate(cron, zone, date);
+}
 
 // A fixed instant so every case below is deterministic regardless of the CI
 // machine's own zone. 2026-03-02T14:30:00Z is a Monday, 09:30 in New York.
@@ -125,5 +131,49 @@ describe('isCronDue — zoned formatter memoisation (#4450)', () => {
     expect(isCronDue('29 23 * * *', 'Asia/Tokyo', NOW)).toBe(false);
     expect(isCronDue('30 15 * * *', 'Europe/Berlin', NOW)).toBe(true);
     expect(isCronDue('30 14 * * *', 'Europe/Berlin', NOW)).toBe(false);
+  });
+});
+
+describe('a schedule that cannot be evaluated', () => {
+  it('is never due, and cronScheduleFault says why', () => {
+    expect(evaluate('* * * * *', 'Not/AZone', NOW)).toBe(false);
+    expect(cronScheduleFault('* * * * *', 'Not/AZone')).toBe('unknown_time_zone');
+    expect(evaluate('* * * * *', '', NOW)).toBe(false);
+    expect(cronScheduleFault('* * * * *', '')).toBe('unknown_time_zone');
+    expect(evaluate('0 * * * * *', 'UTC', NOW)).toBe(false);
+    expect(cronScheduleFault('0 * * * * *', 'UTC')).toBe('invalid_cron');
+    expect(cronScheduleFault('', 'UTC')).toBe('invalid_cron');
+  });
+
+  it('is told apart from one that is not due', () => {
+    expect(evaluate('0 3 * * *', 'UTC', NOW)).toBe(false);
+    expect(cronScheduleFault('0 3 * * *', 'UTC')).toBeNull();
+  });
+
+  it.each([
+    '99 99 * * *', 'a b c d e', '60 * * * *', '* 24 * * *', '* * 0 * *', '* * 32 * *', '* * * 13 *', '* * * * 8',
+    '* * * JANUARY *', '50-40 * * * *', ', * * * *', '0 0 30 2 *', '0 0 31 4,6,9,11 *',
+  ])('five fields that never match are an invalid cron: %s', (cron) => {
+    expect(cronScheduleFault(cron, 'UTC')).toBe('invalid_cron');
+    expect(evaluate(cron, 'UTC', NOW)).toBe(false);
+  });
+
+  it.each([
+    '* * * * *', '*/5 * * * *', '59 23 31 12 *', '0 0 29 2 *', '0 0 31 4,5 *', '0 0 * * 0', '0 0 * * 7', '0 0 * * 1-5',
+    '99,30 14 * * *', '0-10/3 0 1 1 *',
+    // A day of the month or a weekday: the weekday alone makes this one run.
+    '0 0 30 2 1', '0 0 * * 9,3', '0 0 99 * 1',
+  ])('a cron that matches some minute is not: %s', (cron) => {
+    expect(cronScheduleFault(cron, 'UTC')).toBeNull();
+  });
+
+  it.each([null, undefined, 5, ['* * * * *'], {}])('a stored cron that is %j is an invalid cron, and never due', (cron) => {
+    expect(cronScheduleFault(cron as never, 'UTC')).toBe('invalid_cron');
+    expect(evaluate(cron as never, 'UTC', NOW)).toBe(false);
+  });
+
+  it.each(['US/Mountain', 'Etc/GMT+7', 'utc', 'Asia/Calcutta'])('evaluates the alias %s', (zone) => {
+    expect(cronScheduleFault('* * * * *', zone)).toBeNull();
+    expect(evaluate('* * * * *', zone, NOW)).toBe(true);
   });
 });

@@ -12,11 +12,13 @@ import {
   warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
   inlineFilterHasExecutionRefusedFields,
+  type ExecutionTargetScan,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 import { readExecutionGroupMembers } from './executionGroupMembers';
 import { collectGroupRefs } from './groupFilterRefs';
 import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
+import { refusedFilterFieldsReason } from './targetFilterRefusal';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 
 export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
@@ -31,6 +33,8 @@ export interface ResolveTargetOptions {
    * as without it. The result is the full result restricted to the device.
    */
   onlyDeviceId?: string;
+  /** `groups` only: the judge's group reads, shared with the caller's other judgements of one request. */
+  scan?: ExecutionTargetScan;
 }
 
 export interface ResolvedDeploymentTargets {
@@ -55,6 +59,11 @@ export interface ResolvedDeploymentTargets {
    * counts without reading membership itself.
    */
   groupMembers?: Array<{ groupId: string; deviceIds: string[] }>;
+  /**
+   * `filter` target only: the whole filter was refused, so `deviceIds` is empty
+   * whatever the filter matches. The reason is the one entry of `warnings`.
+   */
+  filterRefused?: true;
 }
 
 const NONE_REFUSED: RefusedExecutionGroup[] = [];
@@ -101,7 +110,7 @@ export async function resolveDeploymentTargetsWithWarnings(
       if (orgGroupIds.length === 0) return { deviceIds: [], warnings: partnerGroupWarnings, refusedGroups: NONE_REFUSED };
       // The shared execution member reader judges the groups (pinned to this
       // org) and reads the members of those that run.
-      const { groups, refusedGroups } = await filterOutExecutionRefusedGroups(orgId, orgGroupIds, onlyDeviceId);
+      const { groups, refusedGroups } = await filterOutExecutionRefusedGroups(orgId, orgGroupIds, onlyDeviceId, options.scan);
       const warnings = [...partnerGroupWarnings, ...warningsForRefusedExecutionGroups(refusedGroups)];
       const memberIds = [...new Set(groups.flatMap((group) => group.deviceIds))];
       if (memberIds.length === 0) {
@@ -144,6 +153,7 @@ export async function resolveDeploymentTargetsWithWarnings(
           deviceIds: [],
           warnings: ['This inline filter target was refused because its rules cannot be read; edit the filter and save it again.'],
           refusedGroups: NONE_REFUSED,
+          filterRefused: true,
         };
       }
 
@@ -156,10 +166,9 @@ export async function resolveDeploymentTargetsWithWarnings(
         auditRefusedInlineFilter(orgId, { refusedFields });
         return {
           deviceIds: [],
-          warnings: [
-            `This inline filter target was refused because it matches on agent-reported field(s) (${refusedFields.join(', ')}) that the device reports about itself.`,
-          ],
+          warnings: [refusedFilterFieldsReason(refusedFields)],
           refusedGroups: NONE_REFUSED,
+          filterRefused: true,
         };
       }
 
@@ -172,7 +181,7 @@ export async function resolveDeploymentTargetsWithWarnings(
         const refused = refusedGroups[0];
         if (refused) {
           auditRefusedInlineFilter(orgId, { refusedFields: refused.refusedFields, reason: refused.reason, causeGroupId: refused.causeGroupId });
-          return { deviceIds: [], warnings: [warningForRefusedInlineFilter(refused)], refusedGroups: NONE_REFUSED };
+          return { deviceIds: [], warnings: [warningForRefusedInlineFilter(refused)], refusedGroups: NONE_REFUSED, filterRefused: true };
         }
       }
 
@@ -279,6 +288,7 @@ async function filterOutExecutionRefusedGroups(
   orgId: string,
   requestedGroupIds: string[],
   onlyDeviceId: string | undefined,
+  scan: ExecutionTargetScan | undefined,
 ): Promise<{ groups: Array<{ groupId: string; deviceIds: string[] }>; refusedGroups: RefusedExecutionGroup[] }> {
   // The requested groups are judged within this org — a group id from another
   // org simply won't be found and is dropped, matching the pre-existing
@@ -287,6 +297,7 @@ async function filterOutExecutionRefusedGroups(
   // device's rows only; the groups are still judged whole.
   const read = await readExecutionGroupMembers(requestedGroupIds, {
     orgId,
+    ...(scan ? { scan } : {}),
     ...(onlyDeviceId === undefined ? {} : { deviceIds: [onlyDeviceId] }),
   });
   const refusedGroups = read.refusedGroups.filter((group) => !isMissingRequestedGroup(group));

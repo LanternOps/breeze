@@ -8,7 +8,7 @@ import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
-import { auditLogReadCondition, auditPartnerScopeId } from '../services/auditReadScope';
+import { auditLogReadCondition, auditPartnerRowCondition, auditPartnerScopeId } from '../services/auditReadScope';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
@@ -518,7 +518,9 @@ async function queryLatestPerOrg(
   // Partner-scope callers only (auditPartnerScopeId): also merge in the newest
   // partner-scoped rows (org_id NULL, partner_id = this) via their own partial
   // index (audit_logs_partner_scope_idx, #7696).
-  partnerId: string | null = null
+  partnerId: string | null = null,
+  /** `auditPartnerRowCondition` for that caller. */
+  partnerRowCondition?: SQL
 ): Promise<DbRow[]> {
   const orgIdsSql = sql.join(orgIds.map((id) => sql`${id}::uuid`), sql`, `);
   // Apply the exclude filter INSIDE the LATERAL subquery so the per-org
@@ -533,7 +535,7 @@ async function queryLatestPerOrg(
       (
         SELECT * FROM audit_logs
         WHERE audit_logs.org_id IS NULL
-          AND audit_logs.partner_id = ${partnerId}::uuid${excludeFilter}
+          AND audit_logs.partner_id = ${partnerId}::uuid${excludeFilter}${partnerRowCondition ? sql` AND ${partnerRowCondition}` : sql``}
         ORDER BY timestamp DESC
         LIMIT ${limit}
       )`
@@ -810,7 +812,7 @@ function paginatedListHandler(
     const [total, rows] = await Promise.all([
       skipCount ? Promise.resolve(-1) : countRows(where),
       canUseFastPath
-        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId)
+        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId, auditPartnerRowCondition(auth))
         : queryRows(where, limit, offset)
     ]);
 

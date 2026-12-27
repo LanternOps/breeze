@@ -92,7 +92,7 @@ import {
 } from './actionIntents/intentService';
 import { closeOutUndecidedIntent, type IntentCloseOut } from './actionIntents/intentExpiry';
 import { buildActionLabel, hasDeviceIdStub } from './actionIntents/actionLabel';
-import { argumentTicketId, nameApprovalCardTargets, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
+import { argumentTicketId, nameApprovalCardTargets, resolveApprovalOrgName, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
 import { resolveCallerRemovalDeviceList } from './approvals/removalDeviceList';
 import { argumentDeviceId } from './actionIntents/approvalDeviceName';
 import { publishIntentTerminalOutbox } from './aiOperator/taskOutbox';
@@ -115,7 +115,9 @@ import {
   type ToolHandoffStatus,
 } from './aiToolHandoff';
 import { computeEffectDigestForRelease, hasPinnedDigest } from './actionIntents/effectDigest';
-import { decideIntentOrg, resolveIntentTarget, type IntentTarget } from './actionIntents/intentTargetOrg';
+import { CHAT_ONLY_INTENT_ORG_ARGUMENT, decideIntentOrg, resolveIntentTarget, type IntentTarget } from './actionIntents/intentTargetOrg';
+import { aiSessionRecordOwner, resolveAiRecordOwner } from './aiRecordOwner';
+import { decideIntentDeviceOrg, devicesBindOrg, resolveIntentDeviceTarget } from './actionIntents/intentDeviceTarget';
 import { requiresPinnedEffectDigest } from './actionIntents/pinnedEffectPolicy';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import {
@@ -439,7 +441,7 @@ function createPerCallStore<T extends { toolName: string }>() {
  * first one's entry, and let any tier>=2 call that finished first complete
  * the intent with its own output.
  */
-const releasedIntents = createPerCallStore<{ toolName: string; intentId: string; orgId: string }>();
+const releasedIntents = createPerCallStore<{ toolName: string; intentId: string; orgId: string; targetOrgId: string | null }>();
 
 /**
  * The ai_tool_executions row the gate left `executing` for an allowed tier>=2
@@ -820,7 +822,7 @@ async function runPreFlightAdmission(
     console.warn('[AI-SDK] Input sanitization flags:', sanitizeFlags, 'session:', sessionId);
     if (requestContext) {
       writeAuditEvent(requestContext, {
-        orgId,
+        ...aiSessionRecordOwner(auth),
         action: 'ai.security.prompt_injection_detected',
         resourceType: 'ai_session',
         resourceId: sessionId,
@@ -846,7 +848,7 @@ async function runPreFlightAdmission(
     sanitizedPageContext = undefined;
     if (requestContext) {
       writeAuditEvent(requestContext, {
-        orgId,
+        ...aiSessionRecordOwner(auth),
         action: 'ai.security.page_context_sanitization_failed',
         resourceType: 'ai_session',
         resourceId: sessionId,
@@ -1326,7 +1328,7 @@ function auditWispRefusal(
 ): void {
   if (!session.auditSnapshot || !session.wispGrant) return;
   writeAuditEvent(requestLikeFromSnapshot(session.auditSnapshot), {
-    orgId: session.orgId,
+    ...aiSessionRecordOwner(session.toolAuth ?? session.auth),
     action: 'wisp.ceiling_refused',
     resourceType: 'ai_session',
     resourceId: session.breezeSessionId,
@@ -1792,7 +1794,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     // set these and fall through to the terminal allowed `return`, which
     // records the row (and the released intent) for postToolUse.
     let executingRowId: string | undefined;
-    let releasedIntent: { intentId: string; orgId: string } | undefined;
+    let releasedIntent: { intentId: string; orgId: string; targetOrgId: string | null } | undefined;
     // Set only by the tier-3 branch below when it creates a durable intent;
     // carried on the terminal `return` so postToolUse can seal against the
     // right intent (the sealed carrier names it as well as releasedIntents).
@@ -1932,6 +1934,8 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       ? await loadProposalGuardrailContextInReach(input, (orgId) => proposalReach.canAccessOrg(orgId))
       : null;
     if (runScriptProposal?.proposalOrgId) intentOrgId = runScriptProposal.proposalOrgId;
+    // The org the call was found to act on, as opposed to the session org an intent defaults to.
+    let targetOrgId: string | null = runScriptProposal?.proposalOrgId ?? null;
     // #11181 (generalising W16 PR A and PR B, #6786): a call that changes another org in
     // reach files its intent in THAT org, as a proposal does above. The approvers, the
     // stored reason and a durable release's rebuilt authority are all keyed on
@@ -1947,6 +1951,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     // so no intent is filed; a schedule's handler answers not found or refuses at release.
     let designCardDetail: string | undefined;
     let intentOrgRefusal: string | undefined;
+    // Whether the devices the call names bind its org, and the org it already names, if any (asked at Tier 3 only, below).
+    let devicesPickOrg = false;
+    let boundOrgId: string | null = runScriptProposal?.proposalOrgId ?? null;
     if (!flowTool && !tenant) {
       // Only a design tool's row read can throw: an argument target is read from the input
       // alone, and a row-identified write's failed read comes back refused, so the fail-open
@@ -1962,10 +1969,13 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       }
       if (target) {
         const decision = decideIntentOrg(target, reach);
-        if (decision.kind === 'target') intentOrgId = decision.orgId;
+        if (decision.kind === 'target') targetOrgId = intentOrgId = decision.orgId;
         if (decision.kind === 'refuse') intentOrgRefusal = decision.error;
         else designCardDetail = decision.cardDetail;
       }
+      // A Helper session's call is forced onto its own device and files no intent, so the raw id decides nothing.
+      devicesPickOrg = !session.auth.helperDeviceId && !intentOrgRefusal && !designCardDetail && devicesBindOrg(toolName, input, target);
+      if (target && !target.fromRow) boundOrgId ??= target.orgId;
     }
     const unattendedReads = unattendedReadsApply(session, wispCall.current, Boolean(flowTool || tenant));
     const unattendedEventLogs = unattendedReads && wispCall.current?.ceiling.unattendedEventLogs === true;
@@ -2021,6 +2031,18 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     // in the session org instead (see the target resolution above).
     if (intentOrgRefusal && guardrailCheck.tier === 3) {
       return { allowed: false, error: intentOrgRefusal };
+    }
+    // The same for a call that names its target as a DEVICE (`actionIntents/intentDeviceTarget.ts`):
+    // the intent is filed in the device's org, whose people decide it, and never in the session org
+    // instead. Tier 3 only: nothing below it files an intent, and this costs a read.
+    if (devicesPickOrg && guardrailCheck.tier === 3) {
+      const decision = decideIntentDeviceOrg(await resolveIntentDeviceTarget(toolName, input), {
+        reach: callReach(session, wispCall.current),
+        approvalScope: guardrailCheck.approvalScope,
+        boundOrgId,
+      });
+      if (decision.kind === 'refuse') return { allowed: false, error: decision.error };
+      if (decision.kind === 'target') targetOrgId = intentOrgId = decision.orgId;
     }
 
     // #7906: a read-only event_logs_query was classified on a strictly-parsed
@@ -2127,7 +2149,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           if (!live.ok) {
             if (session.auditSnapshot) {
               writeAuditEvent(requestLikeFromSnapshot(session.auditSnapshot), {
-                orgId: session.orgId,
+                ...aiSessionRecordOwner(session.toolAuth ?? session.auth),
                 action: 'ai.security.tool_authority_changed',
                 resourceType: 'ai_session',
                 resourceId: session.breezeSessionId,
@@ -2156,7 +2178,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           console.error('[AI-SDK] Live Tier-2 authority revalidation failed:', toolName, err);
           if (session.auditSnapshot) {
             writeAuditEvent(requestLikeFromSnapshot(session.auditSnapshot), {
-              orgId: session.orgId,
+              ...aiSessionRecordOwner(session.toolAuth ?? session.auth),
               action: 'ai.security.tool_authority_changed',
               resourceType: 'ai_session',
               resourceId: session.breezeSessionId,
@@ -2740,8 +2762,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         : undefined;
       if (deviceId) {
         try {
-          const [[dev], sessions] = await withDbAccessContext(
-            { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+          // Under the call's own reach: the device may be in another org than the session's.
+          const [[dev], sessions] = await withAuthDbAccessContext(
+            callReach(session, wispCall.current),
             () =>
               Promise.all([
                 db.select({
@@ -2794,7 +2817,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         scriptRunContext = await resolveScriptRunContextForApproval(
           toolName,
           input as Record<string, unknown>,
-          session.orgId,
+          intentOrgId,
         );
       } catch (err) {
         // Reported, not just logged: `resolveScriptRunContextForApproval`
@@ -2861,9 +2884,16 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>, { orgName: cardOrgName },
       );
       // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
-      const cardDescription = cardDetail
+      const detailedCardDescription = cardDetail
         ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
         : namedCardDescription;
+      // An approval that goes to another org than the one this chat is open on says so.
+      const otherOrgName = intentOrgId !== session.orgId
+        ? await resolveApprovalOrgName(intentOrgId, callReach(session, wispCall.current))
+        : null;
+      const cardDescription = otherOrgName
+        ? `${detailedCardDescription}${/[.!?:]$/.test(detailedCardDescription.trim()) ? '' : '.'} Organization: ${otherOrgName}.`
+        : detailedCardDescription;
 
       // #11990 W01: why this card asks, for both cards below. It explains a card
       // already decided on, so a failure here costs the line and nothing else.
@@ -2919,8 +2949,14 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           // the default description rather than throwing into the approval path.
           let m365Summary: string | null = null;
           try {
-            const sessRow = await loadSession(session.breezeSessionId);
-            if (sessRow?.delegantM365ConnectionId) {
+            // The control-plane writes resolve the customer from their own org argument and never
+            // use the chat's selected connection, so its customer name would be a guess for them.
+            const ownConnection = toolName in CHAT_ONLY_INTENT_ORG_ARGUMENT;
+            const sessRow = ownConnection ? null : await loadSession(session.breezeSessionId);
+            if (ownConnection) {
+              const customer = otherOrgName ?? await resolveApprovalOrgName(intentOrgId, callReach(session, wispCall.current));
+              m365Summary = buildM365RiskSummary(toolName, input as Record<string, unknown>, customer ? { customerDisplayName: customer } : null);
+            } else if (sessRow?.delegantM365ConnectionId) {
               const conn = await loadConnection(sessRow.delegantM365ConnectionId);
               m365Summary = buildM365RiskSummary(toolName, input as Record<string, unknown>, conn);
             }
@@ -3591,7 +3627,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           // Won the release: the terminal `return` records the intent for this
           // call, so its own createSessionPostToolUse can CAS it executing ->
           // completed|failed once the tool actually finishes (releasedIntents).
-          releasedIntent = { intentId: intent.id, orgId: intentOrgId };
+          releasedIntent = { intentId: intent.id, orgId: intentOrgId, targetOrgId };
           createdIntentId = intent.id;
 
           // The step is now genuinely authorized: the intent was approved, we
@@ -4790,8 +4826,12 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
     // "routine authorized hand-off" audit row.
     const handoffStatus = handoff;
     if (session.auditSnapshot) {
+      // A refused call is recorded here too, with its arguments, so it takes the same owner.
+      const owner = await resolveAiRecordOwner({
+        auth: session.toolAuth ?? session.auth, toolName, input, provenOrgId: releasedIntent?.targetOrgId,
+      });
       writeAuditEvent(requestLikeFromSnapshot(session.auditSnapshot), {
-        orgId,
+        ...owner,
         action: `ai.tool.${toolName}`,
         resourceType: 'ai_session',
         resourceId: sessionId,

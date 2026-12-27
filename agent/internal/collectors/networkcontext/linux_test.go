@@ -34,6 +34,17 @@ func TestLinuxScopedRoutes(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+// The kernel adds what it learned about single hosts (path MTU, redirects) to a
+// route dump, marked as cloned. Only configured routes belong in the report.
+func TestLinuxRoutesLeaveOutClonedRoutes(t *testing.T) {
+	cloned := linuxRouteFixture(2, 2)
+	binary.NativeEndian.PutUint32(cloned.Data[8:], 0x200)
+	rows, e := parseLinuxRoutes([]syscall.NetlinkMessage{linuxRouteFixture(2, 1), cloned}, map[int]string{2: "if2"})
+	if e != nil || len(rows) != 1 || rows[0].OSFlags != 0 {
+		t.Fatal(rows, e)
+	}
+}
 func TestMalformedNetlinkNeverComplete(t *testing.T) {
 	for _, raw := range [][]byte{{1}, {0, 0, 1, 0}, {8, 0, 1, 0}} {
 		if _, e := linuxAttrs(raw); e == nil {
@@ -101,5 +112,41 @@ func TestLinuxReaderReportsInterfaceKind(t *testing.T) {
 	s, e := reader.Interfaces(context.Background(), Context{})
 	if e != nil || len(s.Rows) != 1 || s.Rows[0].Kind != "tunnel" {
 		t.Fatal(s.Rows, e)
+	}
+}
+
+// On a link that resolves no addresses (WireGuard, tun, ARP off) the kernel keeps an
+// entry for each host the computer talks to. Those are no neighbors.
+func TestLinuxNeighborsLeaveOutHostsWithoutResolution(t *testing.T) {
+	neighbor := func(state uint16, host byte, mac []byte) syscall.NetlinkMessage {
+		h := make([]byte, 12)
+		h[0] = syscall.AF_INET6
+		binary.NativeEndian.PutUint32(h[4:], 4)
+		binary.NativeEndian.PutUint16(h[8:], state)
+		ip := make([]byte, 16)
+		ip[0], ip[1], ip[15] = 0x20, 0x01, host
+		h = appendLinuxAttr(h, 1, ip)
+		if mac != nil {
+			h = appendLinuxAttr(h, 2, mac)
+		}
+		return syscall.NetlinkMessage{Header: syscall.NlMsghdr{Type: syscall.RTM_NEWNEIGH}, Data: h}
+	}
+	mac := []byte{0, 0, 0x5e, 0, 0x53, 1}
+	reader := &LinuxReader{Identities: NewInterfaceIdentities(func(string) (string, error) { return "key-1", nil }),
+		InterfacesOS: func() ([]net.Interface, error) {
+			return []net.Interface{{Index: 4, Name: "wg0", Flags: net.FlagUp}}, nil
+		},
+		InterfaceAddrs: func(net.Interface) ([]net.Addr, error) { return nil, nil },
+		InterfaceKind:  func(net.Interface) string { return "tunnel" },
+		Dump: func(context.Context, uint16) ([]syscall.NetlinkMessage, error) {
+			return []syscall.NetlinkMessage{neighbor(0x40, 1, nil), neighbor(0x40, 2, []byte{}), neighbor(0x40, 3, mac), neighbor(0x20, 4, nil), neighbor(2, 5, mac)}, nil
+		}}
+	s, e := reader.Neighbors(context.Background(), Context{Families: []string{"ipv6"}})
+	var got []string
+	for _, row := range s.Rows {
+		got = append(got, row.Address)
+	}
+	if e != nil || len(got) != 2 || got[0] != "2001::4" || got[1] != "2001::5" {
+		t.Fatal(got, e)
 	}
 }

@@ -9,6 +9,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),
@@ -59,6 +60,15 @@ const open = (tab: string) => {
 };
 
 describe('RemoteToolsPage registry', () => {
+  it.each(['keys', 'values'])('a session without a second factor that reads %s is told what to do', async (part) => {
+    on((url) => (url.pathname.endsWith(`/registry/${part}`) ? answer({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403) : undefined));
+    open('registry');
+    await screen.findByTitle('New Key');
+    if (part === 'keys') fireEvent.click(screen.getAllByRole('button').find((button) => button.className.includes('h-4 w-4'))!);
+    expect(await screen.findByText(/Sign out and sign in again with your second factor/)).toBeInTheDocument();
+    expect(screen.queryByText(/MFA required/)).toBeNull();
+  });
+
   it('sends a 64-bit edit as text, with the value it started from', async () => {
     on((url) => (url.pathname.endsWith('/registry/values')
       ? answer({ data: [{ name: 'Counter', type: 'REG_QWORD', data: '9007199254740993', dataText: '9007199254740993', exact: true }] })

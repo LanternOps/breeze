@@ -8,8 +8,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEventMock, managePolicyRef } = vi.hoisted(() => ({
+const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEventMock, managePolicyRef, devicesExecuteRef } = vi.hoisted(() => ({
   managePolicyRef: { current: true },
+  devicesExecuteRef: { current: true },
   insertMock: vi.fn(),
   updateMock: vi.fn(),
   selectMock: vi.fn(),
@@ -17,7 +18,7 @@ const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEve
   writeAuditEventMock: vi.fn(),
 }));
 
-vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock }, hasDbAccessContext: () => false }));
+vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock, transaction: async (fn: (tx: unknown) => unknown) => fn({}) }, hasDbAccessContext: () => false }));
 // Cut middleware/auth's transitive pull on the full schema barrel (via the
 // MFA gate). The gate itself is covered by aiToolMfaGate.routeParity.contract.test.ts.
 vi.mock('../middleware/auth', () => ({ hasSatisfiedMfa: () => true }));
@@ -47,12 +48,16 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
-vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock }));
+vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock, cleanupSoftwarePolicyElevations: vi.fn(async () => 0) }));
 vi.mock('./permissions', () => ({
-  PERMISSIONS: { PAM_MANAGE_POLICY: { resource: 'pam', action: 'manage_policy' } },
+  PERMISSIONS: {
+    PAM_MANAGE_POLICY: { resource: 'pam', action: 'manage_policy' },
+    DEVICES_EXECUTE: { resource: 'devices', action: 'execute' },
+  },
   getUserPermissions: vi.fn(async () => ({ permissions: [], scope: 'organization' })),
   hasPermission: vi.fn((_perms: unknown, resource: string, action: string) =>
-    resource === 'pam' && action === 'manage_policy' ? managePolicyRef.current : true),
+    resource === 'pam' && action === 'manage_policy' ? managePolicyRef.current
+      : resource === 'devices' && action === 'execute' ? devicesExecuteRef.current : true),
 }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
@@ -118,6 +123,7 @@ beforeEach(() => {
   recordPolicyAuditMock.mockClear();
   writeAuditEventMock.mockClear();
   managePolicyRef.current = true;
+  devicesExecuteRef.current = true;
 });
 
 const EXECUTABLE = [{ sha256: 'a'.repeat(64) }];
@@ -203,5 +209,130 @@ describe('manage_software_policies update — the gate and the write judge one l
     }, makeOrgAuth()));
     expect(out.error).toBeUndefined();
     expect(locks).toEqual(['update']);
+  });
+});
+
+describe('manage_software_policies update: rules the call leaves out', () => {
+  const stored = (over: Record<string, unknown> = {}) => governed({
+    mode: 'blocklist', rules: { software: [{ name: 'Acme' }, { name: 'Contoso' }], allowUnknown: true }, ...over,
+  });
+  const update = async (row: unknown, input: Record<string, unknown>) => {
+    mockSelectReturns([row]);
+    const { set } = mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, ...input }, makeOrgAuth()));
+    return { out, written: set.mock.calls[0]?.[0] as Record<string, unknown> | undefined };
+  };
+
+  it('keeps the software list when only allowUnknown is given', async () => {
+    const { out, written } = await update(stored(), { rules: { allowUnknown: false } });
+    expect(out.success).toBe(true);
+    expect(written!.rules).toEqual({ software: [{ name: 'Acme' }, { name: 'Contoso' }], allowUnknown: false });
+  });
+
+  it('keeps allowUnknown when only the software list is given', async () => {
+    const { written } = await update(stored(), { rules: { software: [{ name: 'Fabrikam' }] } });
+    expect(written!.rules).toEqual({ software: [{ name: 'Fabrikam' }], allowUnknown: true });
+  });
+
+  it('changes nothing in the rules when none is named', async () => {
+    const { written } = await update(stored(), { name: 'New name', rules: {} });
+    expect(written!.rules).toEqual({ software: [{ name: 'Acme' }, { name: 'Contoso' }], allowUnknown: true });
+  });
+
+  it('clears the software list when an empty one is given', async () => {
+    const { written } = await update(stored(), { rules: { software: [] } });
+    expect(written!.rules).toEqual({ software: [], allowUnknown: true });
+  });
+
+  it('keeps the executable rules beside a kept software list', async () => {
+    const row = stored({ mode: 'allowlist', rules: { software: [{ name: 'Acme' }], executable: EXECUTABLE } });
+    const { written } = await update(row, { rules: { allowUnknown: true } });
+    expect(written!.rules).toEqual({ software: [{ name: 'Acme' }], allowUnknown: true, executable: EXECUTABLE });
+  });
+
+  it('judges the options of the kept software list under a new mode', async () => {
+    const row = stored({ mode: 'allowlist', rules: { software: [{ name: 'Acme', permittedOnly: true }] } });
+    const { out, written } = await update(row, { mode: 'blocklist', rules: { allowUnknown: true } });
+    expect(out.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(written).toBeUndefined();
+  });
+
+  // The same titles are what an allowlist keeps and what a blocklist removes.
+  it.each([
+    ['blocklist', 'allowlist', { allowUnknown: false }],
+    ['blocklist', 'allowlist', {}],
+    ['audit', 'allowlist', { allowUnknown: true }],
+    ['allowlist', 'blocklist', { allowUnknown: false }],
+    ['blocklist', 'allowlist', undefined],
+    ['allowlist', 'audit', undefined],
+  ])('does not carry the %s list over into %s mode when the call gives no list (rules %j)', async (from, to, rules) => {
+    const row = stored({ mode: from, enforceMode: true, remediationOptions: { autoUninstall: true } });
+    const { out, written } = await update(row, { mode: to, ...(rules ? { rules } : {}) });
+    expect(out.code).toBe('SOFTWARE_LIST_REQUIRED_FOR_MODE');
+    expect(written).toBeUndefined();
+  });
+
+  it.each([
+    ['a list for the new mode', { mode: 'allowlist', rules: { software: [{ name: 'Fabrikam' }] } }, [{ name: 'Fabrikam' }]],
+    ['a mode that reads the list the same way', { mode: 'audit', rules: { allowUnknown: false } }, [{ name: 'Acme' }, { name: 'Contoso' }]],
+    ['the mode it already has', { mode: 'blocklist', rules: { allowUnknown: false } }, [{ name: 'Acme' }, { name: 'Contoso' }]],
+  ])('takes %s', async (_name, input, software) => {
+    const { out, written } = await update(stored(), input);
+    expect(out.success).toBe(true);
+    expect(written!.rules).toMatchObject({ software });
+  });
+
+  it.each([
+    ['a mode change of a policy that has no list', { mode: 'allowlist' }, { rules: { software: [], allowUnknown: true } }],
+    ['blocklist to audit alone', { mode: 'audit' }, {}],
+  ])('takes %s', async (_name, input, over) => {
+    const { out } = await update(stored(over), input);
+    expect(out.success).toBe(true);
+  });
+
+  const INSTALLS = { mode: 'allowlist', remediationOptions: { autoInstall: true }, isActive: true };
+  it.each([
+    ['new rules on a policy that installs by itself', { enforceMode: true }, { rules: { software: [{ name: 'Acme', catalogId: 'c-1' }] } }],
+    ['a rename of a policy that installs by itself', { enforceMode: true }, { name: 'New' }],
+    ['enforcement on for a policy with stored automatic install', { enforceMode: false }, { enforceMode: true }],
+    ['a deactivation together with new rules', { enforceMode: true }, { isActive: false, rules: { software: [{ name: 'Acme' }] } }],
+  ])('refuses %s', async (_name, over, input) => {
+    const { out, written } = await update(stored({ ...INSTALLS, ...over }), input);
+    expect(out.error).toMatch(/armed for automatic install/);
+    expect(written).toBeUndefined();
+  });
+
+  it.each([
+    ['switching it off', { isActive: false }],
+    ['turning enforcement off', { enforceMode: false }],
+    ['options without automatic install', { remediationOptions: { autoInstall: false } }],
+  ])('takes %s for a policy that installs by itself', async (_name, input) => {
+    const { out } = await update(stored({ ...INSTALLS, enforceMode: true }), input);
+    expect(out.success).toBe(true);
+  });
+
+  it('judges what the kept software list removes, not only the rules in the call', async () => {
+    devicesExecuteRef.current = false;
+    const { out, written } = await update(stored({ rules: { software: [{ name: 'Acme', autoRemove: true }] } }), { enforceMode: true, rules: { allowUnknown: true } });
+    expect(out.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(written).toBeUndefined();
+  });
+});
+
+describe('manage_software_policies update: protected titles', () => {
+  const flagged = { software: [{ name: 'Breeze Agent', autoRemove: true }], allowUnknown: true };
+  const run = (rules: Record<string, unknown>) => {
+    mockSelectReturns([governed({ mode: 'blocklist', rules: flagged })]);
+    mockUpdate();
+    return tool().handler({ action: 'update', policyId: POLICY_ID, rules }, makeOrgAuth()).then(JSON.parse);
+  };
+
+  it('a stored rule does not block a change of allowUnknown', async () => {
+    expect((await run({ allowUnknown: false })).success).toBe(true);
+  });
+
+  it('a given rule is refused', async () => {
+    expect((await run({ software: flagged.software })).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(updateMock).not.toHaveBeenCalled();
   });
 });

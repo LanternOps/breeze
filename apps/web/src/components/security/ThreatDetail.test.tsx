@@ -97,6 +97,47 @@ describe('ThreatDetail', () => {
     expect(screen.getByText('Emotet was detected on Front desk.')).toBeInTheDocument();
   });
 
+  describe('an action that the device could not do', () => {
+    const failure = { action: 'restore', error: 'there is already a file at C:\\temp\\evil.exe', at: '2026-06-21T00:00:00Z' };
+    const show = async (threat: Record<string, unknown>, lastActionFailure: unknown) => {
+      route({ details: ok({ data: { threat, rule: yaraRule, lastActionFailure } }), list: ok({ data: [threat] }) });
+      render(<ThreatDetail threatId="t1" />);
+      await settle();
+      return screen.queryByTestId('security-threat-action-failure')?.textContent ?? null;
+    };
+
+    it('says which one and why', async () => {
+      const text = await show(quarantinedThreat, failure);
+      expect(text).toContain('The device could not restore this file.');
+      expect(text).toContain('there is already a file at C:\\temp\\evil.exe');
+    });
+
+    it('without a reason it says that the device gave none', async () => {
+      expect(await show(quarantinedThreat, { ...failure, error: '' })).toContain('The device gave no reason.');
+    });
+
+    it('is not shown once the action is no longer offered, or when there was none', async () => {
+      expect(await show({ ...quarantinedThreat, status: 'removed' }, failure)).toBeNull();
+      expect(await show(quarantinedThreat, null)).toBeNull();
+    });
+  });
+
+  it('a restore that needs a newer agent says so in plain words', async () => {
+    detailsFor(quarantinedThreat);
+    render(<ThreatDetail threatId="t1" />);
+    await settle();
+    fetchWithAuth.mockResolvedValueOnce({
+      ok: false, status: 409, statusText: 'Conflict',
+      json: async () => ({ error: 'server text', code: 'RESTORE_AGENT_UPDATE_REQUIRED', minAgentVersion: '0.134.0' }),
+    } as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await settle();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: 'The Breeze agent on this device is too old to restore a quarantined file. Update the agent first, then restore the file.',
+    }));
+  });
+
   it('renders a threat that is not in the first 100 list items, with its rule panel', async () => {
     const others = Array.from({ length: 100 }, (_, i) => ({ ...quarantinedThreat, id: `other-${i}`, name: `Other ${i}` }));
     route({ details: ok({ data: { threat: quarantinedThreat, rule: yaraRule } }), list: ok({ data: others }) });
@@ -246,6 +287,21 @@ describe('ThreatDetail', () => {
     expect(entry.querySelectorAll('p')[2].textContent).not.toBe(detected.querySelectorAll('p')[2].textContent);
   });
 
+  // The file is back on the device: "Removed" would say the opposite.
+  it('a restored threat says Restored and when, not that its file was removed', async () => {
+    detailsFor({ ...quarantinedThreat, status: 'restored', removedAt: null, restoredAt: '2026-06-21T12:00:00Z' });
+    render(<ThreatDetail threatId="t1" />);
+    await screen.findByText('Emotet');
+
+    // The badge and the facts.
+    expect(screen.getAllByText('Restored')).toHaveLength(2);
+    const entry = screen.getByText('File restored').parentElement as HTMLElement;
+    expect(entry).toHaveTextContent('The file was put back where the threat was found.');
+    expect(entry.querySelectorAll('p')).toHaveLength(3);
+    expect(screen.queryByText('Removed')).toBeNull();
+    expect(screen.queryByText('Threat removed')).toBeNull();
+  });
+
   it('shows the catalog provider name instead of the raw id', async () => {
     detailsFor({
       ...quarantinedThreat,
@@ -288,9 +344,27 @@ describe('ThreatDetail', () => {
   });
 
   it.each([
+    ['THREAT_NOT_QUARANTINED', 'This threat is not in quarantine, so there is no file to restore.'],
+    ['QUARANTINED_FILE_LOCATION_UNKNOWN', 'Breeze does not know where the device keeps this quarantined file, so it cannot restore it. The file stays in quarantine on the device.'],
+  ])('a restore refused with %s says why', async (code, message) => {
+    detailsFor(quarantinedThreat);
+    const reads = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? ({ ok: false, status: 409, statusText: 'Conflict', json: async () => ({ error: 'raw', code }) } as Response)
+        : reads(url, init));
+    render(<ThreatDetail threatId="t1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
     ['active', ['Quarantine', 'Remove']],
     ['quarantined', ['Restore']],
     ['removed', []],
+    ['restored', []],
   ])('offers for a threat that is %s only what the device can still do', async (status, offered) => {
     route({ details: ok({ data: { threat: { ...quarantinedThreat, status }, rule: null } }), list: ok({ data: [], pagination: { total: 0 } }) });
     render(<ThreatDetail threatId="t1" />);

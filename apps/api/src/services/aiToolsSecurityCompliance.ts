@@ -122,6 +122,7 @@ async function aggregateView(view: 'dashboard' | 'score_breakdown' | 'trends', i
       active: threats.filter((t) => t.status === 'active').length,
       quarantined: threats.filter((t) => t.status === 'quarantined').length,
       removed: threats.filter((t) => t.status === 'removed').length,
+      restored: threats.filter((t) => t.status === 'restored').length,
     },
     antivirus: { protected: av.on, unprotected: av.off, unknown: av.unknown },
     firewall: { enabled: fw.on, disabled: fw.off, unknown: fw.unknown },

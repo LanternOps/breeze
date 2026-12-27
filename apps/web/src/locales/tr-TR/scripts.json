@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "“{{name}}” etkinleştirildi",
       "disabled": "“{{name}}” devre dışı bırakıldı",
-      "deleted": "“{{name}}” silindi"
+      "deleted": "“{{name}}” silindi",
+      "deletedWithFlow_one": "“{{name}}” silindi. İşin geri taşındığı akış devre dışı bırakıldı.",
+      "deletedWithFlow_other": "“{{name}}” silindi. İşin geri taşındığı {{count}} akış devre dışı bırakıldı."
     }
   },
   "executionDetails": {

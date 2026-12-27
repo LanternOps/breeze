@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { matchesCronField, isCronDue } from './automationRuntime';
+import { cronScheduleFault } from './cronDue';
 
 describe('matchesCronField (extended)', () => {
   // ============================================
@@ -190,24 +191,15 @@ describe('isCronDue (extended)', () => {
   // Invalid cron
   // ============================================
 
-  it('returns false for too few fields and logs a warning', () => {
+  it.each([
+    ['too few fields', '30 14 * *'],
+    ['too many fields', '30 14 * * * *'],
+    ['an empty string', ''],
+  ])('returns false for %s; cronScheduleFault says why, and nothing logs the stored text', (_label, cron) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('30 14 * *', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
-    warnSpy.mockRestore();
-  });
-
-  it('returns false for too many fields and logs a warning', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('30 14 * * * *', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
-    warnSpy.mockRestore();
-  });
-
-  it('returns false for empty string and logs a warning', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(isCronDue('', 'UTC', new Date())).toBe(false);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid cron expression'));
+    expect(isCronDue(cron, 'UTC', new Date())).toBe(false);
+    expect(cronScheduleFault(cron, 'UTC')).toBe('invalid_cron');
+    expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });
 

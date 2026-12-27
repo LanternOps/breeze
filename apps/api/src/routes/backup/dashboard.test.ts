@@ -1225,6 +1225,18 @@ describe('backup dashboard routes', () => {
       expect(data).toMatchObject({lastJob: {laterSeries: true}, lastFinishedJob: {laterSeries: true}});
     });
 
+    it.each([
+      [{ windowStart: 600, windowEnd: '05:00' }, null], [{ timezone: 7 }, null], [{ time: 200 }, null], [{}, expect.stringMatching(/T02:00:00\.000Z$/)],
+    ])('the next run of a schedule with %j is %j', async (over, expected) => {
+      mockStatusQueries(makeJob());
+      resolveBackupConfigForDeviceMock.mockReset().mockResolvedValueOnce({
+        settings: { schedule: { frequency: 'daily', time: '02:00', ...over } }, resolvedTimezone: 'UTC',
+      });
+      const res = await app.request(`/backup/status/${DEVICE_ID}`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.nextScheduledAt).toEqual(expected);
+    });
+
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();

@@ -77,6 +77,11 @@ vi.mock('../../middleware/auth', () => ({
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: vi.fn(async () => false),
 }));
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 
 import { featureLinkRoutes } from './featureLinks';
 
@@ -1852,6 +1857,25 @@ describe('featureLinks routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe('an unknown time zone in an inline schedule', () => {
+    it.each([['POST', `/${POLICY_ID}/features`], ['PATCH', `/${POLICY_ID}/features/${LINK_ID}`]])('answers 400 on the field (%s)', async (method, path) => {
+      const { ScheduleTimeZoneError } = await import('../../services/scheduleTimeZone');
+      (method === 'POST' ? addFeatureLinkMock : updateFeatureLinkMock).mockRejectedValueOnce(new ScheduleTimeZoneError(['schedule', 'timezone']));
+
+      const res = await app.request(path, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(method === 'POST' ? { featureType: 'backup' } : {}), inlineSettings: {} }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        details: { fieldErrors: { 'schedule.timezone': ['Invalid IANA timezone'] } },
+        issues: [{ path: ['schedule', 'timezone'], message: 'Invalid IANA timezone' }],
+      });
     });
   });
 

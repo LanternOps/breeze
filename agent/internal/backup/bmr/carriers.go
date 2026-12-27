@@ -246,7 +246,8 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 			c.state = carries // The link and its content are refused in their turn.
 		case !c.stood && r.otherLinkStays(&c.recordedLink):
 			c.state = carries // The content goes through the other one.
-		case c.stood && !r.follows(r.realPath(c.dest), r.putLinkAt):
+		case c.stood && (!r.follows(r.realPath(c.dest), r.putLinkAt) || !r.follows(r.realPath(c.dest), r.passes)):
+			// Asked twice, as links that are put on the way can change the answer.
 			c.state = carries // It stays, and its content is refused (look).
 		case !c.stood && !r.mayCarry(&c.recordedLink):
 			// Like the link, the folder takes the place of a file.
@@ -316,8 +317,17 @@ func (r *recoveryLinks) create(l *recordedLink) error {
 		return errors.New("another recorded link stands there, with files of this recovery behind it")
 	}
 	r.enter(filepath.Dir(filepath.Clean(l.dest)))
-	defer r.linkPut(l.dest, false)
-	return recreateSymlink(l.target, l.dest)
+	followed := r.followed
+	_, stood := os.Lstat(l.dest)
+	err := recreateSymlink(l.target, l.dest)
+	_, stands := os.Lstat(l.dest)
+	r.linkPut(l.dest, false)
+	if err != nil && (stood == nil) == (stands == nil) {
+		// Nothing changed. A link that is just being followed can lead here, and
+		// would be followed again without end.
+		r.followed = followed
+	}
+	return err
 }
 
 // putAt creates the link l at place, if the path it is recorded at still leads
@@ -456,7 +466,7 @@ func (r *recoveryLinks) openFolders() {
 // later and finds it done. A link that content may not pass is an error.
 func (r *recoveryLinks) putLinkAt(place string) error {
 	l := r.missingAt(place)
-	if l == nil {
+	if l == nil || l.early == maxLinkHops {
 		return r.pass(place, r.putLinkAt)
 	}
 	info, err := os.Lstat(l.dest)
@@ -480,6 +490,7 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 		}
 		return err
 	}
+	l.early++
 	return nil
 }
 

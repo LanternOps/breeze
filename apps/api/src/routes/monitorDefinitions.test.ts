@@ -471,6 +471,10 @@ describe('POST /monitor-definitions', () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Partner-wide monitors require partner scope' });
+
+    createMonitorDefinitionMock.mockRejectedValue(Object.assign(new MonitorOwnershipError('Not yours to choose'), { code: 'SOME_CODE' }));
+    expect(await (await jsonRequest(buildApp(), 'POST', '', validCreateBody())).json())
+      .toEqual({ error: 'Not yours to choose', code: 'SOME_CODE' });
   });
 
   it('maps a MonitorValidationError to 400 { error: INVALID_MONITOR, details }', async () => {

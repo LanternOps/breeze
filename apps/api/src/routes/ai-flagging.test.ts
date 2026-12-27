@@ -132,6 +132,15 @@ import { writeRouteAudit } from '../services/auditEvents';
 
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
 
+/** The routes hand on the real content condition for an organization login, not "everything". */
+const isOrgLoginContentCondition = {
+  asymmetricMatch: (value: unknown) => {
+    const text = JSON.stringify((value as { queryChunks?: unknown })?.queryChunks ?? null);
+    return text.includes('session_user') && text.includes('topology_site_id');
+  },
+  toString: () => 'OrgLoginContentCondition',
+};
+
 describe('AI flagging routes', () => {
   let app: Hono;
 
@@ -289,6 +298,8 @@ describe('GET /ai/admin/sessions?flagged filter', () => {
       '11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ flagged: true }),
       { kind: 'all' },
+      isOrgLoginContentCondition,
+      expect.any(String),
     );
   });
 
@@ -304,6 +315,8 @@ describe('GET /ai/admin/sessions?flagged filter', () => {
       '11111111-1111-1111-1111-111111111111',
       expect.objectContaining({ flagged: undefined }),
       { kind: 'all' },
+      isOrgLoginContentCondition,
+      expect.any(String),
     );
   });
 });

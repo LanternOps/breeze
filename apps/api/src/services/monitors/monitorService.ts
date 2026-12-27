@@ -19,6 +19,7 @@ import { assertNetworkCheckAssetOwner, NetworkCheckAssetError } from './networkC
 import { presentEndpointTarget } from '../../utils/endpointDisplay';
 import { isPgForeignKeyViolation, pgErrorConstraint } from '../../utils/pgErrors';
 import { validateConditions } from '../alertConditions';
+import { callerMayChooseRunAs, newRunAsChoices, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from '../scriptRunAsAuthority';
 import { assertChannelsWritable, DeliveryWriteError } from '../delivery/routingRuleWrites';
 import {
   isLegacyRecoveryCondition,
@@ -42,9 +43,17 @@ export class MonitorNotFoundError extends Error {
 
 /** 403 at the route layer: the caller may not write in this ownership axis. */
 export class MonitorOwnershipError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code?: string) {
     super(message);
     this.name = 'MonitorOwnershipError';
+  }
+}
+
+/** 403 like its parent: a response names the identity a script runs as, and the caller may not edit scripts. */
+export class MonitorRunAsError extends MonitorOwnershipError {
+  constructor() {
+    super(RUN_AS_CHOICE_MESSAGE, RUN_AS_CHOICE_CODE);
+    this.name = 'MonitorRunAsError';
   }
 }
 
@@ -336,6 +345,22 @@ function validateDefinitionShape(args: {
   return { condition: parsed.data as Record<string, unknown>, responses, recurrenceActions };
 }
 
+const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/**
+ * A monitor's responses run scripts long after it is saved. Naming the identity
+ * a script runs as needs `scripts:write` (scriptRunAsAuthority.ts); one the
+ * monitor, or the source it is converted from, already held stays.
+ */
+async function assertRunAsChoicesAllowed(
+  shape: { responses: readonly unknown[]; recurrenceActions: readonly unknown[] },
+  held: readonly unknown[],
+  auth: AuthContext,
+): Promise<void> {
+  if (!newRunAsChoices([...shape.responses, ...shape.recurrenceActions], held)) return;
+  if (!(await callerMayChooseRunAs(auth))) throw new MonitorRunAsError();
+}
+
 type MonitorListFilters = {
   kind?: MonitorKind;
   enabled?: boolean;
@@ -441,7 +466,11 @@ export async function getMonitorDefinition(
  * (a conversion carries a legacy rule's own channels), kept valid like the
  * ids an edited monitor already holds.
  */
-export type CreateMonitorOptions = CompileOptions & { heldDeliveryChannelIds?: readonly string[] };
+export type CreateMonitorOptions = CompileOptions & {
+  heldDeliveryChannelIds?: readonly string[];
+  /** The actions the definition's source already held: an identity named there was chosen there. */
+  heldActions?: readonly unknown[];
+};
 
 export async function createMonitorDefinition(
   input: CreateMonitorDefinitionInput,
@@ -460,6 +489,7 @@ export async function createMonitorDefinition(
     recurrenceActions: input.recurrenceActions,
     aiAgentId: input.aiAgentId ?? null,
   });
+  await assertRunAsChoicesAllowed(shape, options.heldActions ?? [], auth);
   assertRecoveryCondition(input.kind, input.autoResolveConditions, { allowLegacy: false });
 
   try {
@@ -542,6 +572,7 @@ export async function updateMonitorDefinition(
     aiAgentId: input.aiAgentId !== undefined ? input.aiAgentId : existing.aiAgentId,
   };
   const shape = validateDefinitionShape(merged);
+  await assertRunAsChoicesAllowed(shape, [...asList(existing.responses), ...asList(existing.recurrenceActions)], auth);
   // The schema cannot see the stored kind on a recovery-only patch, nor the
   // stored recovery condition on a kind-only one. A patch touching neither leaves
   // the stored value alone, so a row that could not be saved today can still be

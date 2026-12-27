@@ -188,7 +188,7 @@ function safeHandler(toolName: string, fn: Handler): Handler {
     try {
       return await fn(input, auth);
     } catch (err) {
-      if (err instanceof MonitorOwnershipError) return JSON.stringify({ error: err.message });
+      if (err instanceof MonitorOwnershipError) return JSON.stringify({ error: err.message, ...(err.code ? { code: err.code } : {}) });
       if (err instanceof MonitorNotFoundError) return JSON.stringify({ error: 'Monitor not found' });
       if (err instanceof MonitorValidationError) return JSON.stringify({ error: err.message });
       return toolErrorResult(`monitors:${toolName}`, err, { action: (input as { action?: unknown }).action });

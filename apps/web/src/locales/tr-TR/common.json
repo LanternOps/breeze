@@ -224,6 +224,7 @@
     "required": "Gerekli"
   },
   "runContext": {
+    "needsScriptWrite": "Bir betiği kayıtlı olandan farklı bir kimlikle çalıştırmak için betikleri düzenleme izniniz olmalıdır.",
     "label": "Farklı Çalıştır",
     "scriptDefault": "Komut dosyası varsayılanı",
     "scriptDefaultNamed": "Komut dosyası varsayılanı ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Oturum açmış kullanıcı (oturum {{session}})",
     "sessionLabel": "Hedef oturum",
     "sessionAny": "Herhangi bir etkin oturum",
+    "sessionForUserScripts": "Oturum, oturum açmış kullanıcı olarak çalışmak üzere kaydedilmiş betikler için geçerlidir.",
     "effectiveLabel": "Çalıştırma bağlamı"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: bir çalıştırmanın hedefi olamayacak bir cihaz grubu kullanıyor.",
         "runReaches": "Şimdi başlatılan bir çalıştırma şuna ulaşır:"
       },
+      "refusedFilter": "Bu filtre hedef olarak kullanılamaz: bir cihazın kendisi hakkında bildirdiği bilgilere dayanır ({{fields}}), bu nedenle bir cihaz hedef olup olmadığına kendi başına karar verebilir. Bunun yerine site veya işletim sistemi gibi başka alanlar kullanın ya da bir cihaz grubu seçin.",
       "groupsLoading": "Cihaz grupları yükleniyor…",
       "groupsFailed": "Cihaz grupları yüklenemedi",
       "ownerChange": {

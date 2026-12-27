@@ -40,9 +40,11 @@ const orgId = '22222222-2222-2222-2222-222222222222';
 
 describe('DeviceSecurityTab', () => {
   let deviceDisplayName: string | null = null;
+  let threatStatus = 'active';
 
   afterEach(() => {
     deviceDisplayName = null;
+    threatStatus = 'active';
     edrFlagOn = true;
   });
 
@@ -81,7 +83,7 @@ describe('DeviceSecurityTab', () => {
               id: 'thr-1',
               name: 'Trojan:Win32/Emotet',
               severity: 'critical',
-              status: 'active',
+              status: threatStatus,
               detectedAt: new Date().toISOString(),
               filePath: 'C:\\malware.exe'
             }
@@ -128,6 +130,15 @@ describe('DeviceSecurityTab', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/scans/${deviceId}?limit=10`);
     // The TPM key panel (#8318 wave T2) is on the tab, for this device.
     expect(screen.getByTestId('tpm-key-panel-stub').textContent).toBe(deviceId);
+  });
+
+  it('a restored threat is Restored and offers no action', async () => {
+    threatStatus = 'restored';
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    await screen.findByText('Trojan:Win32/Emotet');
+    expect(screen.getByText('Restored')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-threat-quarantine-thr-1')).toBeNull();
+    expect(screen.queryByTestId('device-threat-restore-thr-1')).toBeNull();
   });
 
   it('names the device by its display name with the hostname beside it (#14760)', async () => {

@@ -235,10 +235,11 @@ func (r *recoveryLinks) mayCarry(l *recordedLink) bool {
 // place, its real place. at is for the links on the way there.
 func (r *recoveryLinks) follows(place string, at func(place string) error) bool {
 	k := r.key(longNames(place))
-	if may, known := r.followed[k]; known {
+	followed := r.followed
+	if may, known := followed[k]; known {
 		return may
 	}
-	r.followed[k] = true // A link that leads back to itself leads nowhere.
+	followed[k] = true // A link that leads back to itself leads nowhere.
 	makers, recorded := []maker(nil), false
 	for _, l := range r.belongAt(place) {
 		if l.standsAt(place) {
@@ -260,8 +261,9 @@ func (r *recoveryLinks) follows(place string, at func(place string) error) bool 
 	}
 	users = slices.DeleteFunc(users, func(u string) bool { return u == systemOwner })
 	target, err := os.Readlink(place)
-	r.followed[k] = err == nil && r.leadsHome(place, target, users, at)
-	return r.followed[k]
+	may := err == nil && r.leadsHome(place, target, users, at)
+	followed[k] = may // Not kept if links changed on the way: r.followed is new then.
+	return may
 }
 
 // passes is for follow: it stops at a link that content may not go through.
@@ -274,10 +276,19 @@ func (r *recoveryLinks) pass(place string, at func(place string) error) error {
 	return nil
 }
 
+// maxNested bounds how many links are followed for one another, so that no
+// chain uses up the stack. The system gives up long before (maxLinkHops).
+const maxNested = 1000
+
 // leadsHome reports whether the link at dest with the given target leads, at
 // the end of all links, to an existing folder of the one user in users. A link
 // without users only must not lead through one that content may not pass.
 func (r *recoveryLinks) leadsHome(dest, target string, users []string, at func(place string) error) bool {
+	if r.nested == maxNested {
+		return false
+	}
+	r.nested++
+	defer func() { r.nested-- }()
 	target = withVolume(filepath.FromSlash(target), dest)
 	if !filepath.IsAbs(target) {
 		// Not cleaned: `..` counts from where a link before it leads.

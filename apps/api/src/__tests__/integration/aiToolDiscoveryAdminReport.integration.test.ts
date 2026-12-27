@@ -11,12 +11,12 @@ import { aiRoutes } from '../../routes/ai';
 import { TOOL_DISCOVERY_READ_TIMEOUT_MS } from '../../routes/aiToolDiscovery';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { getDbPoolMax } from '../../db/poolSize';
-import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizationUsers } from '../../db/schema';
+import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizationUsers, organizations } from '../../db/schema';
 import { discoveryReadTestSeam, readDiscoveryRows, type DiscoveryRows } from '../../services/aiToolDiscoveryInputs';
 import { loadDiscoveryInput } from '../../services/llm/__scripts__/discovery-report.loader';
 import { clearPermissionCache } from '../../services/permissions';
 import { createAccessToken } from '../../services/jwt';
-import { createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { createOrganization, createPartner, createSite, createUser, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 /**
@@ -53,8 +53,11 @@ async function seedQuestion(orgId: string, opts: {
 }): Promise<Seeded> {
   const admin = getTestDb() as any;
   const at = opts.at ?? new Date(Date.now() - 60_000);
+  // A user of the organization: its administrators may read the words of this session.
+  const [org] = await admin.select({ partnerId: organizations.partnerId }).from(organizations).where(eq(organizations.id, orgId));
+  const asker = await createUser({ partnerId: org!.partnerId, orgId, email: `asker-${randomUUID()}@example.com` });
   const [session] = await admin.insert(aiSessions).values({
-    orgId, model: 'claude-test', sdkSessionId: `sdk-${randomUUID()}`,
+    orgId, userId: asker.id, model: 'claude-test', sdkSessionId: `sdk-${randomUUID()}`,
     type: opts.topologySiteId ? 'topology' : 'general', topologySiteId: opts.topologySiteId ?? null,
   }).returning({ id: aiSessions.id });
   const sessionId = session!.id as string;

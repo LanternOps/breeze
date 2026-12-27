@@ -32,20 +32,20 @@ describe('convertAutomation — triggers and targets', () => {
   });
 
   it('event automation binds trigger.device.id', () => {
-    const r = convertAutomation(row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), ctx({ currentTargets: null }));
+    const r = convertAutomation(row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), ctx({ currentTargets: null }));
     expect(r.document!.trigger).toEqual({ type: 'event', event: 'alert.triggered', filter: { severity: 'critical' } });
     expect(stepsOf(r)[0]!.input).toMatchObject({ deviceIds: ['{{trigger.device.id}}'] });
     expect(r.preApprovalCandidates).toEqual([{ stepId: 'a0_run_script', currentTargetCount: null }]);
   });
 
   it('string filter is review', () => {
-    const r = convertAutomation(row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), ctx({ currentTargets: null }));
+    const r = convertAutomation(row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), ctx({ currentTargets: null }));
     expect(has(r, 'event_filter_string_coercion')).toBe(true);
     expect(r.fidelity).toBe('needs_review');
   });
 
   it('number and boolean filters are exact', () => {
-    const r = convertAutomation(row({ trigger: { type: 'event', eventType: 'device.updated', filter: { count: 5, online: true } } }), ctx({ currentTargets: null }));
+    const r = convertAutomation(row({ conditions: null, trigger: { type: 'event', eventType: 'device.updated', filter: { count: 5, online: true } } }), ctx({ currentTargets: null }));
     expect(r.fidelity).toBe('exact');
   });
 
@@ -120,6 +120,60 @@ describe('convertAutomation — triggers and targets', () => {
     expect(has(convertAutomation(row({ conditions: [{ type: 'hostname', value: 'x' }] }), ctx()), 'condition_unknown_type')).toBe(true);
     const r = convertAutomation(row({ conditions: [{ type: 'os', operator: 'is', value: '' }, { type: 'tag', value: 'prod' }] }), ctx());
     expect(stepsOf(r)[0]!.input.conditions).toEqual([{ type: 'tag', operator: 'is', value: 'prod' }]);
+  });
+
+  it('a target filter on fields the device reports about itself is a blocker that names them, for an event Job too', () => {
+    const conditions = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'secret-name' }, { field: 'tags', operator: 'contains', value: 'x' }] } };
+    for (const r of [
+      convertAutomation(row({ conditions }), ctx()),
+      convertAutomation(row({ conditions, trigger: { type: 'event', eventType: 'x.y' } }), ctx({ currentTargets: null })),
+    ]) {
+      expect(r.fidelity).toBe('unconvertible');
+      expect(r.findings).toContainEqual({ code: 'target_filter_refused', severity: 'blocker', actionIndex: null, detail: 'conditions.filter: hostname, tags' });
+    }
+    const usable = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } };
+    expect(has(convertAutomation(row({ conditions: usable }), ctx()), 'target_filter_refused')).toBe(false);
+  });
+
+  describe('an event Job\'s device target (event_target_not_carried)', () => {
+    const event = { type: 'event', eventType: 'device.offline' };
+    const DEVICE = '88888888-8888-4888-8888-888888888888';
+    const convert = (over: Parameters<typeof row>[0]) => convertAutomation(row({ trigger: event, ...over }), ctx({ currentTargets: null }));
+    const filter = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
+
+    it.each<[string, Parameters<typeof row>[0], string]>([
+      ['a device list', { conditions: { type: 'devices', deviceIds: [DEVICE] } }, 'conditions.type devices'],
+      ['a group', { conditions: { type: 'groups', groupIds: [GROUP] } }, 'conditions.type groups'],
+      ['a filter', { conditions: { type: 'filter', filter } }, 'conditions.type filter'],
+      ['conditions, naming only those the run applies', { conditions: [{ type: 'os', value: '' }, { type: 'os', value: 'windows' }, { type: 'tag', operator: 'is_not', value: 'secret-tag' }] }, 'conditions[1].type os, conditions[2].type tag'],
+      ['the trigger\'s device list', { conditions: null, trigger: { ...event, deviceIds: [DEVICE] } }, 'trigger.deviceIds'],
+      ['a partner-wide Job on a group', { orgId: null, partnerId: PARTNER, conditions: { type: 'groups', groupIds: [GROUP] } }, 'conditions.type groups'],
+    ])('%s is a blocker that names the field, never a value', (_label, over, detail) => {
+      const r = convert(over);
+      expect(r.findings).toContainEqual({ code: 'event_target_not_carried', severity: 'blocker', actionIndex: null, detail });
+      expect(r.fidelity).toBe('unconvertible');
+      expect(r.document).toBeNull();
+    });
+
+    it.each<[string, Parameters<typeof row>[0]]>([
+      ['no target', { conditions: null }],
+      ['an empty target object', { conditions: {} }],
+      ['all devices', { conditions: { type: 'all' } }],
+      ['an empty condition list, whatever the trigger lists', { conditions: [], trigger: { ...event, deviceIds: [DEVICE] } }],
+      ['conditions the run does not apply', { conditions: [{ type: 'os', value: '' }, { value: 'x' }, { type: 'hostname', value: 'x' }] }],
+      ['a partner-wide Job for all devices', { orgId: null, partnerId: PARTNER, conditions: { type: 'all' } }],
+    ])('%s is every device of the owner and moves as before', (_label, over) => {
+      const r = convert(over);
+      expect(codes(r)).not.toContain('event_target_not_carried');
+      expect(r.fidelity).not.toBe('unconvertible');
+      expect(stepsOf(r)[0]!.input).toMatchObject({ deviceIds: ['{{trigger.device.id}}'] });
+    });
+
+    it('a schedule, webhook or manual Job carries its target, so it has no such finding', () => {
+      for (const trigger of [{ type: 'schedule', cronExpression: '0 2 * * *', timezone: 'UTC' }, { type: 'webhook', secret: 's' }, { type: 'manual' }]) {
+        expect(codes(convertAutomation(row({ trigger }), ctx()))).not.toContain('event_target_not_carried');
+      }
+    });
   });
 
   it('more than 400 current targets is targets_over_cap', () => {
@@ -294,13 +348,13 @@ describe('convertAutomation — rows it never converts', () => {
 describe('convertAutomation — output contract', () => {
   const cases = [
     row(),
-    row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }),
+    row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }),
     row({ trigger: { type: 'webhook', secret: 's' }, actions: [{ type: 'create_alert', alertSeverity: 'low', alertMessage: 'x' }] }),
     row({ trigger: { type: 'manual' }, actions: [{ type: 'execute_command', command: 'Get-Date', shell: 'powershell' }], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL] } }),
     row({ actions: [{ type: 'run_script', scriptId: SCRIPT }, { type: 'send_notification', notificationChannelId: CHANNEL_PD }], conditions: [{ type: 'os', value: 'windows' }] }),
     // An event Job whose first action is not a device action resolves the triggering device first (B7 parity).
-    row({ trigger: { type: 'event', eventType: 'alert.triggered' }, actions: [{ type: 'send_notification', notificationChannelId: CHANNEL }] }),
-    row({ trigger: { type: 'event', eventType: 'alert.triggered' }, actions: [{ type: 'create_alert', alertSeverity: 'high', alertMessage: 'x' }] }),
+    row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered' }, actions: [{ type: 'send_notification', notificationChannelId: CHANNEL }] }),
+    row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered' }, actions: [{ type: 'create_alert', alertSeverity: 'high', alertMessage: 'x' }] }),
   ];
 
   it('every exact or needs_review document is a valid flow document', () => {

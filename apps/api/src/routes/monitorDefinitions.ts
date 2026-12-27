@@ -86,7 +86,9 @@ const requireAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PER
 const requireAlertWrite = requirePermission(PERMISSIONS.ALERTS_WRITE.resource, PERMISSIONS.ALERTS_WRITE.action);
 
 function errorResponse(error: unknown): { body: Record<string, unknown>; status: 400 | 403 | 404 | 409 } | null {
-  if (error instanceof MonitorOwnershipError) return { body: { error: error.message }, status: 403 };
+  if (error instanceof MonitorOwnershipError) {
+    return { body: { error: error.message, ...(error.code ? { code: error.code } : {}) }, status: 403 };
+  }
   if (error instanceof MonitorNotFoundError) return { body: { error: 'Monitor not found' }, status: 404 };
   if (error instanceof MonitorValidationError) {
     return { body: { error: 'INVALID_MONITOR', details: error.message }, status: 400 };

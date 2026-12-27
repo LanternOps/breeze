@@ -59,6 +59,8 @@ export interface ToolExecution {
   completedAt: string | null;
   intentId: string | null;
   tempPasswordState: "available" | "revealed" | "expired" | null;
+  /** The API left out the arguments and the error; absent from an API that predates it. */
+  contentWithheld?: boolean;
 }
 export interface SecurityEvent {
   id: string;

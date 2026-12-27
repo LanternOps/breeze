@@ -35,7 +35,7 @@ import { normalizeSiteAllowlist } from './siteAllowlist';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from './unassignedPool/orgType';
 import { describePamRuleTierDrift } from './pamRuleTierDrift';
-import { cleanupPamRuleActuations, pamRuleInsertValues, pamRuleUpdateSet, tierDriftResponse, type PamTx } from './pamPolicyAdmin';
+import { cleanupPamRuleActuations, pamRuleInsertValues, pamRuleTimeZoneRefusal, pamRuleUpdateSet, tierDriftResponse, type PamTx } from './pamPolicyAdmin';
 import {
   createRuleSchema, createSignerGroupSchema, updateConfigSchema, updateRuleSchema, updateSignerGroupSchema, validateRuleShape,
 } from './pamPolicySchemas';
@@ -253,6 +253,8 @@ async function writes(action: Action, input: Record<string, unknown>, auth: Auth
     if (ruleSiteDenied(auth, payload.siteId)) return jsonError('Site access denied', 'ACCESS_DENIED');
     const org = await writeOrg(auth, str(input.orgId));
     if (typeof org === 'string') return org;
+    const timeZone = pamRuleTimeZoneRefusal(payload);
+    if (timeZone) return jsonError(timeZone.message, 'VALIDATION_ERROR');
     const drift = tierDriftResponse(payload);
     if (drift) return jsonError(drift.error, drift.code);
     if (payload.matchSignerGroupId && !(await signerGroupInOrg(db, payload.matchSignerGroupId, org.orgId))) return notFound('Signer group');
@@ -301,6 +303,8 @@ async function writes(action: Action, input: Record<string, unknown>, auth: Auth
         const merged = { ...existing, ...update };
         const shape = validateRuleShape(merged);
         if (shape) throw new Refusal(jsonError(shape, 'VALIDATION_ERROR'));
+        const timeZone = pamRuleTimeZoneRefusal(update as { timeWindow?: unknown; enabled?: boolean }, existing);
+        if (timeZone) throw new Refusal(jsonError(timeZone.message, 'VALIDATION_ERROR'));
         const drift = tierDriftResponse(merged);
         if (drift) throw new Refusal(jsonError(drift.error, drift.code));
         if (update.matchSignerGroupId && !(await signerGroupInOrg(tx, update.matchSignerGroupId, existing.orgId))) throw new Refusal(notFound('Signer group'));

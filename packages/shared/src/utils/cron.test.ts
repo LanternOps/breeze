@@ -1,8 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { isStructurallyValidCron, nextCronOccurrence, nextCronOccurrenceAt, parseFiveFieldCron } from './cron';
+import { fiveCronFields, isStructurallyValidCron, nextCronOccurrence, nextCronOccurrenceAt, parseFiveFieldCron, readCronItem } from './cron';
 describe('isStructurallyValidCron', () => {
   it.each(['0 6 * * 1-5', '*/15 * * * *', '0 0 6 * * *'])('accepts %s', (p) => expect(isStructurallyValidCron(p)).toBe(true));
   it.each(['', '0 6 * *', 'every morning', '60 6 * * *'])('rejects %s', (p) => expect(isStructurallyValidCron(p)).toBe(false));
+});
+
+describe('a `?` in a day field', () => {
+  it.each(['0 9 ? * 1', '0 9 1 * ?', '0 9 ? * ?', '0 0 9 ? * MON'])('is accepted: %s', (p) => expect(isStructurallyValidCron(p)).toBe(true));
+  it.each(['? 9 * * *', '0 ? * * *', '0 9 * ? *', '? 0 9 * * *', '0 9 1,? * *', '0 9 ?/2 * *', '0 9 * * ?-3'])(
+    'is refused anywhere else, and as a part of a field: %s', (p) => {
+      expect(isStructurallyValidCron(p)).toBe(false);
+      expect(parseFiveFieldCron(p)).toBeNull();
+    });
+  it.each([['0 9 ? * 1', '0 9 * * 1'], ['0 9 1 * ?', '0 9 1 * *'], ['0 9 ? * ?', '0 9 * * *']])('%s is %s', (p, star) => {
+    expect(parseFiveFieldCron(p)).toEqual(parseFiveFieldCron(star));
+    expect(parseFiveFieldCron(p)).not.toBeNull();
+  });
+});
+
+describe('fiveCronFields', () => {
+  it('splits on any white space and writes a day field `?` as `*`', () => {
+    expect(fiveCronFields('  0\t9  ? * ? ')).toEqual(['0', '9', '*', '*', '*']);
+    expect(fiveCronFields('? ? 1 ? 1')).toEqual(['?', '?', '1', '?', '1']);
+  });
+  it.each(['', '0 9 * *', '0 0 9 * * *'])('is null when there are not five: "%s"', (p) => expect(fiveCronFields(p)).toBeNull());
+});
+
+describe('readCronItem', () => {
+  it.each([
+    ['*', 0, { from: 0, to: 59, step: 1 }], ['*/15', 0, { from: 0, to: 59, step: 15 }], ['5', 1, { from: 5, to: 5, step: 1 }],
+    ['5/15', 0, { from: 5, to: 59, step: 15 }], ['8-18/2', 1, { from: 8, to: 18, step: 2 }],
+    ['JAN', 3, { from: 1, to: 1, step: 1 }], ['mar-Oct/3', 3, { from: 3, to: 10, step: 3 }],
+    ['SUN', 4, { from: 0, to: 0, step: 1 }], ['Mon-FRI', 4, { from: 1, to: 5, step: 1 }], ['fri-7', 4, { from: 5, to: 7, step: 1 }],
+  ] as const)('%s in field %i', (item, field, read) => expect(readCronItem(item, field)).toEqual(read));
+
+  it.each([['', 0], ['60', 0], ['mon', 3], ['jan', 4], ['mon', 2], ['monday', 4], ['5-1', 0], ['fri-sun', 4], ['*/0', 0], ['1-2-3', 0], ['1/2/3', 0], ['*-3', 0], ['?', 4]] as const)(
+    'refuses "%s" in field %i', (item, field) => expect(readCronItem(item, field)).toBeNull());
 });
 
 // AI patch agent W01 (#5747) — these three moved here from

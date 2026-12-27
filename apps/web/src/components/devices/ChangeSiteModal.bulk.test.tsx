@@ -108,7 +108,7 @@ describe('ChangeSiteModal — bulk variant', () => {
     await screen.findByRole('option', { name: 'Branch' });
     fireEvent.change(screen.getByLabelText(/New site/), { target: { value: 'site-branch' } });
     fireEvent.click(screen.getByTestId('change-site-submit'));
-    expect(await screen.findByText('Multi-factor authentication is required')).toBeTruthy();
+    expect(await screen.findByText('Multi-factor authentication is required. Sign out and sign in again with your second factor.')).toBeTruthy();
   });
 
   it('a 401 is left to the session-expiry path: no inline error, no toast, dialog untouched', async () => {
