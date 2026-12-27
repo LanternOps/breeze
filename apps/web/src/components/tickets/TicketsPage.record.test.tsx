@@ -603,3 +603,88 @@ it('Assign to me that fails when the next ticket is open names the ticket', asyn
   await act(async () => answer(json({ error: 'Not now' }, 409)));
   expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Ticket T-1001: Not now' }));
 });
+
+describe('going back while another step is under way', () => {
+  const openDetails = async () => {
+    window.location.hash = '#sort=due';
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await subject('Printer');
+    fireEvent.click(detailsTab());
+    shows('details');
+  };
+  const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  const board = () => {
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+    expect(address()).toBe('/tickets#sort=due');
+  };
+
+  it.each([
+    ['Esc, Esc', ['Escape', 'Escape']],
+    ['Esc, j', ['Escape', 'j']],
+    ['j, Esc, Esc', ['j', 'Escape', 'Escape']],
+    ['j, Esc, j', ['j', 'Escape', 'j']],
+  ])('%s from Details ends on the board, one step per entry', async (_keys, keys) => {
+    // Entries before the board: a step too many would land there.
+    history.replaceState(null, '', '/tickets#type=problem');
+    for (let i = 0; i < 4; i += 1) history.pushState(null, '', '/tickets#type=problem');
+    history.pushState(null, '', '/tickets');
+    await openDetails();
+    for (const key of keys) press(key);
+    await settled();
+    board();
+  });
+
+  const notGoingBack = () => {
+    const spies = [vi.spyOn(history, 'go').mockImplementation(() => {}), vi.spyOn(history, 'back').mockImplementation(() => {})];
+    return () => spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+  };
+
+  it('a browser that does not go back: the next ticket opens in place, Esc closes it, and the board writes its address at once', async () => {
+    await openDetails();
+    const went = notGoingBack();
+    press('j');
+    await subject('VPN');
+    await waitFor(() => expect(address()).toBe('/tickets#T-1002&sort=due'), { timeout: 3000 });
+    expect(went()).toBe(1);
+    press('Escape');
+    await waitFor(board);
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
+    await waitFor(() => expect(address()).toBe('/tickets#sort=due&q=vpn'));
+    expect(went()).toBe(1);
+    vi.mocked(history.go).mockRestore();
+    vi.mocked(history.back).mockRestore();
+  });
+
+  it('a browser that does not go back: Esc closes the ticket all the same', async () => {
+    await openDetails();
+    const went = notGoingBack();
+    press('Escape');
+    await waitFor(board, { timeout: 3000 });
+    expect(went()).toBe(1);
+    vi.mocked(history.go).mockRestore();
+    vi.mocked(history.back).mockRestore();
+  });
+});
+
+it('a ticket resolved while it was closed and opened again says so once', async () => {
+  const usual = fetchMock.getMockImplementation()!;
+  let answer!: (r: Response) => void;
+  fetchMock.mockImplementation(async (input, init) => (String(input).endsWith('/status') && init?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : usual(input, init)));
+  render(<TicketsPage />);
+  fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+  await subject('Printer');
+  fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+  fireEvent.change(screen.getByTestId('ticket-workbench-resolve-note'), { target: { value: 'Done' } });
+  fireEvent.click(screen.getByTestId('ticket-workbench-resolve-submit'));
+  await waitFor(() => expect(answer).toBeDefined());
+  history.back();
+  await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+  fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
+  await subject('Printer');
+  vi.mocked(showToast).mockClear();
+  await act(async () => answer(json({ success: true })));
+  // The offer of the next ticket says it, as when the ticket had stayed open.
+  expect(await screen.findByTestId('ticket-next-offer')).toBeInTheDocument();
+  expect(vi.mocked(showToast)).not.toHaveBeenCalled();
+});

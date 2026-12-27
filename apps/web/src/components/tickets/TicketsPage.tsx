@@ -446,10 +446,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // The workbench asks, once a resolve has landed and before the row is
   // patched, whether to toast "Ticket resolved": not when the next-ticket
-  // offer is about to say so, otherwise (nothing left to offer, a ticket that
+  // offer is about to say so, otherwise (another ticket or the board on screen, nothing left to offer, a ticket that
   // was already closed) yes.
+  const openTicketId = useRef<string | null>(null);
   const resolveToastFor = useCallback(
-    (id: string): boolean => wasClosed(id) || nextOpenAfter(ticketsRef.current, id) === null,
+    (id: string): boolean => id !== openTicketId.current || wasClosed(id) || nextOpenAfter(ticketsRef.current, id) === null,
     [wasClosed]
   );
 
@@ -544,6 +545,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const inFocus = focusKey !== null && !siteHeld;
   // A route/hash id renders at once; a number waits for the list or the lookup.
   const focusTicketId = focused?.id ?? (inFocus && focusKey && isUuid(focusKey) ? focusKey : null);
+  openTicketId.current = focusTicketId;
 
   // Release the hold once the user moves on: another ticket, or a tab switch.
   // Switching to Closed keeps a resolved/closed hold — that is where the
@@ -696,16 +698,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // (by number when the dialog knew it, else by id).
   // The answer to a merge or a delete can come after the person has moved on,
   // also from a view that is gone: the page moves only from the ticket it is about.
-  const now = useRef({ focusTicketId, backToTriage });
-  now.current = { focusTicketId, backToTriage };
+  const latestBack = useRef(backToTriage);
+  latestBack.current = backToTriage;
   const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null, sourceId: string) => {
-    if (now.current.focusTicketId === sourceId) writeHash({ selection: survivorNumber ?? survivorId });
+    if (openTicketId.current === sourceId) writeHash({ selection: survivorNumber ?? survivorId });
     scheduleReconcile();
   }, [writeHash, scheduleReconcile]);
 
   const onWorkbenchDeleted = useCallback((id: string) => {
     setHeldTicket((prev) => (prev?.id === id ? null : prev));
-    if (now.current.focusTicketId === id) now.current.backToTriage();
+    if (openTicketId.current === id) latestBack.current();
   }, []);
 
   // The board's rows as they are on screen. An error, a held list or another
@@ -737,7 +739,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     }
     const assigned = t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) });
     // Pressed over the open ticket: a refusal that comes when another is open names it.
-    const named = (message: string) => (inFocus && now.current.focusTicketId !== target.id
+    const named = (message: string) => (inFocus && openTicketId.current !== target.id
       ? t('ticketRecord.message', { number: ticketDisplayNumber(target), message })
       : message);
     try {

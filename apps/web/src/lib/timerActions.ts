@@ -61,8 +61,10 @@ export function onTimerChanged(cb: () => void): () => void {
 export async function startTimerAction(
   input: { ticketId?: string; description?: string; workTypeId?: string | null; isBillable?: boolean } = {},
   friendlyOverride?: (code: string) => string | undefined,
+  toastText?: (message: string) => string,
 ): Promise<void> {
   await runAction({
+    toastText,
     request: () => fetchWithAuth('/time-entries/start', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: 'Failed to start timer',
     successMessage: 'Timer started',
@@ -101,10 +103,12 @@ export async function deleteTimeEntryAction(
   entry: { id: string; endedAt: string | null },
   messages: { errorFallback: string; successMessage: string },
   friendlyOverride?: (code: string) => string | undefined,
+  toastText?: (message: string) => string,
 ): Promise<void> {
-  const outcome = watchOutcome();
+  const outcome = watchOutcome(toastText);
   try {
     await runAction({
+      toastText,
       request: () => fetchWithAuth(`/time-entries/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }),
       errorFallback: messages.errorFallback,
       successMessage: messages.successMessage,

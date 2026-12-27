@@ -229,7 +229,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     currentTicketIdRef.current = ticketId;
     return () => { currentTicketIdRef.current = null; };
   }, [ticketId]);
-  const { messageText, runAction } = useTicketMessages({ ticketId, ticket, onScreenId: currentTicketIdRef, t: stableT });
+  const ticketAction = useTicketMessages({ ticketId, ticket, onScreenId: currentTicketIdRef, t: stableT });
+  const { messageText, runAction } = ticketAction;
   const mutationEpochRef = useRef(0);
   const askedRef = useRef(0);
   const answeredRef = useRef(0);
@@ -702,8 +703,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         errorFallback: t('ticketWorkbench.toast.resolveFailed'),
         // Asked once the POST has landed: the host knows by then whether its
         // next-ticket offer will say "resolved" instead.
-        // There is no such offer for a ticket left since.
-        successMessage: () => (currentTicketIdRef.current !== ticketId || (typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : ''),
+        successMessage: () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : ''),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
     } catch (err) {
@@ -879,7 +879,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   ];
 
   return (
-    <TicketActionProvider value={runAction}>
+    <TicketActionProvider value={ticketAction}>
     <StateRegion label={ticket.subject} className="h-full min-h-0">
     {/* Below 640px the whole view scrolls: the header goes away with the thread,
         while the tab bar (sticky top) and the composer (sticky bottom) stay. */}

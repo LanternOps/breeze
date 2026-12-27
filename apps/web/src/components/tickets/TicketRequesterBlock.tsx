@@ -132,7 +132,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     } finally {
       setConfirming(false);
     }
-  }, [confirming, ticket.requesterContactId, t, onContactConfirmed]);
+  }, [confirming, ticket.requesterContactId, runAction, t, onContactConfirmed]);
 
   return (
     <section aria-labelledby="ticket-requester-heading">

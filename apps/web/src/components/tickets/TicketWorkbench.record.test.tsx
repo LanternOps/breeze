@@ -406,17 +406,21 @@ describe('a status saved while the next ticket is opened', () => {
       if (reads(url, init)) { const id = url.split('/')[2]!; return json({ data: makeTicket({ id, internalNumber: id === 'tk-a' ? 'T-7' : 'T-8', subject: id }) }); }
       return init?.method === 'POST' && url.endsWith('/status') ? new Promise<Response>((r) => { answer = r; }) : undefined;
     });
-    // As in the queue: the page expects to offer the next ticket, so it asks for no toast.
-    const view = render(<TicketWorkbench ticketId="tk-a" assignees={[]} resolveToast={() => false} />);
+    // As in the queue: for the ticket in focus the page offers the next one in place of the toast.
+    let inFocus: string | null = 'tk-a';
+    const resolveToast = (id: string) => id !== inFocus;
+    const view = render(<TicketWorkbench ticketId="tk-a" assignees={[]} resolveToast={resolveToast} />);
     fireEvent.change(await screen.findByTestId('ticket-workbench-status'), { target: { value: status } });
     fireEvent.change(screen.getByTestId(field), { target: { value: 'Because' } });
     fireEvent.click(screen.getByTestId(submit));
     await waitFor(() => expect(answer).toBeDefined());
     const next = async () => {
-      view.rerender(<TicketWorkbench ticketId="tk-b" assignees={[]} resolveToast={() => false} />);
+      inFocus = 'tk-b';
+      view.rerender(<TicketWorkbench ticketId="tk-b" assignees={[]} resolveToast={resolveToast} />);
       await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('tk-b'));
     };
-    return { ...view, next, answer: (r: Response) => act(async () => answer(r)) };
+    const close = () => { inFocus = null; view.unmount(); };
+    return { ...view, close, next, answer: (r: Response) => act(async () => answer(r)) };
   };
   const toasts = () => showToast.mock.calls.map(([toast]) => toast as { type: string; message: string });
 
@@ -430,7 +434,7 @@ describe('a status saved while the next ticket is opened', () => {
 
   it.each(FORMS)('%s: the same when the ticket was closed', async (_kind, status, field, submit, saved) => {
     const view = await start(status, field, submit);
-    view.unmount();
+    view.close();
     expect(toasts()).toEqual([]);
     await view.answer(json({ success: true }));
     expect(toasts()).toEqual([{ type: 'success', message: `Ticket T-7: ${saved}` }]);
@@ -527,4 +531,19 @@ it('the subject asks for the smaller size on a phone', async () => {
   api((url, init) => (reads(url, init) ? json({ data: makeTicket() }) : undefined));
   render(<TicketWorkbench ticketId="tk-1" />);
   expect(await screen.findByTestId('ticket-workbench-subject')).toHaveClass('max-sm:text-base');
+});
+
+it('a file the server refuses late, and a reply sent late, name their ticket', async () => {
+  let answer!: (r: Response) => void;
+  api((url, init) => {
+    if (reads(url, init)) { const id = url.split('/')[2]!; return json({ data: makeTicket({ id, internalNumber: id === 'tk-a' ? 'T-7' : 'T-8', subject: id }) }); }
+    return url === '/tickets/tk-a/attachments' && init?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : undefined;
+  });
+  const { rerender } = render(<TicketWorkbench ticketId="tk-a" />);
+  fireEvent.change(await screen.findByTestId('ticket-composer-file-input'), { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+  await waitFor(() => expect(answer).toBeDefined());
+  rerender(<TicketWorkbench ticketId="tk-b" />);
+  await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('tk-b'));
+  await act(async () => answer(json({ error: 'Too large' }, 413)));
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/^Ticket T-7: /) })));
 });

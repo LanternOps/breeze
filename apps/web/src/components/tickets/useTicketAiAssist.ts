@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatc
 import type { AiAgentRunTicketProposalDto, TicketReplyHoldCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '../../lib/runAction';
-import type { RunAction } from './ticketActionContext';
+import type { MessageText, RunAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { getApprovalAssertion } from '../../stores/authenticator';
@@ -27,7 +27,7 @@ interface Args {
   setResolveDraftId: Dispatch<SetStateAction<string | null>>;
   /** The open ticket's: its messages name it once it is no longer on screen. */
   runAction: RunAction;
-  messageText: () => (message: string) => string;
+  messageText: MessageText;
   t: TFunction;
 }
 
