@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}} wurde von {{source}} nach {{target}} verschoben.",
       "notKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{device}} von {{source}} nach {{target}} verschoben wurde. Die Gruppen werden neu gelesen.",
-      "inBoth": "{{device}} ist jetzt in {{target}} und noch in {{source}}: {{reason}}"
+      "inBoth": "{{device}} ist jetzt in {{target}} und noch in {{source}}: {{reason}}",
+      "menuLabel": "{{device}} in eine andere Gruppe verschieben"
     },
     "loadingGroupMembership": "Gruppenmitgliedschaft wird geladen...",
     "failedToLoadGroupMembership": "Gruppenmitgliedschaft konnte nicht geladen werden",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Gruppe löschen",
     "applyPolicyToGroups": "Richtlinien auf Gruppen anwenden",
     "policy2": "Richtlinie",
+    "noPolicy": "Keine Richtlinie",
     "selectAPolicy": "Wählen Sie eine Richtlinie aus",
     "applying": "Wird angewendet...",
     "ownerFilterAll": "Alle Gruppen",

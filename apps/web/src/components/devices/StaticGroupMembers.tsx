@@ -1,12 +1,19 @@
 import type { DragEvent } from "react";
+import { FolderInput } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "@/stores/auth";
 import { acquire } from "@/lib/fetchLimiter";
 import { deviceDisplayLabel } from "@/lib/deviceDisplayLabel";
+import { ActionMenu } from "../shared/ActionMenu";
 import { EntityLink } from "../shared/EntityLink";
 import { LoadErrorState, StateRegion, readBody, useRead } from "../shared/states";
+import { DeviceMenuOnDemand } from "./DeviceMenu";
 import { formatOsLabel } from "./formatOsLabel";
+import type { DeviceRegistryActionId } from "./list/deviceActions";
 import "../../lib/i18n";
+
+/** The groups on this page change through Move, which reads them again. */
+const NOT_BESIDE_MOVE: readonly DeviceRegistryActionId[] = ["add-to-group"];
 
 export type GroupMember = {
   id: string;
@@ -33,7 +40,7 @@ async function readMembers(groupId: string, signal: AbortSignal): Promise<GroupM
 
 /**
  * The devices of a static group, each a link and each to be dragged to another
- * static group. The page's own device read holds the first devices only: when
+ * static group, moved from its menu, or acted on. The page's own device read holds the first devices only: when
  * members are missing from it, the group says so and reads them itself.
  */
 export function StaticGroupMembers({
@@ -45,6 +52,9 @@ export function StaticGroupMembers({
   draggable,
   onDragStart,
   onDragEnd,
+  moveTargets,
+  onMove,
+  onRemoved,
 }: {
   groupId: string;
   deviceIds: string[];
@@ -57,6 +67,11 @@ export function StaticGroupMembers({
   draggable: boolean;
   onDragStart: (event: DragEvent, member: GroupMember) => void;
   onDragEnd: () => void;
+  /** The groups a device can be moved to without dragging it. */
+  moveTargets: ReadonlyArray<{ id: string; name: string }>;
+  onMove: (member: GroupMember, targetGroupId: string) => void;
+  /** A device's own menu took it out of the fleet. */
+  onRemoved: () => void;
 }) {
   const { t } = useTranslation("devices");
   const total = Math.max(count, deviceIds.length);
@@ -89,6 +104,27 @@ export function StaticGroupMembers({
                 className="font-medium"
               />
               {member.osType && <span className="shrink-0">{formatOsLabel(member.osType, null)}</span>}
+              {moveTargets.length > 0 && (
+                <ActionMenu
+                  label={t("deviceGroupsPage.move.menuLabel", { device: deviceDisplayLabel(member.displayName, member.hostname, member.id) })}
+                  testId={`group-member-move-${groupId}-${member.id}`}
+                  trigger={<FolderInput className="h-4 w-4" aria-hidden="true" />}
+                  triggerClassName="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition hover:bg-muted pointer-coarse:h-11 pointer-coarse:w-11"
+                  items={moveTargets.map((target) => ({
+                    id: target.id,
+                    label: target.name,
+                    disabled: !draggable,
+                    onSelect: () => onMove(member, target.id),
+                  }))}
+                />
+              )}
+              <DeviceMenuOnDemand
+                deviceId={member.id}
+                name={deviceDisplayLabel(member.displayName, member.hostname, member.id)}
+                testId={`group-member-actions-${groupId}-${member.id}`}
+                leaveOut={NOT_BESIDE_MOVE}
+                onRead={(device) => { if (!device || device.status === "decommissioned") onRemoved(); }}
+              />
             </div>
           ))}
         </div>

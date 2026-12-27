@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}} foi movido de {{source}} para {{target}}.",
       "notKnown": "Nenhuma resposta chegou, então não se sabe se {{device}} foi movido de {{source}} para {{target}}. Os grupos estão sendo lidos de novo.",
-      "inBoth": "{{device}} agora está em {{target}} e continua em {{source}}: {{reason}}"
+      "inBoth": "{{device}} agora está em {{target}} e continua em {{source}}: {{reason}}",
+      "menuLabel": "Mover {{device}} para outro grupo"
     },
     "loadingGroupMembership": "Carregando os membros do grupo...",
     "failedToLoadGroupMembership": "Falha ao carregar os membros do grupo",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Excluir grupo",
     "applyPolicyToGroups": "Aplicar política a grupos",
     "policy2": "Política",
+    "noPolicy": "Nenhuma política",
     "selectAPolicy": "Selecione uma política",
     "applying": "Aplicando...",
     "ownerFilterAll": "Todos os grupos",

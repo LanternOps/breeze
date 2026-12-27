@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}} spostato da {{source}} a {{target}}.",
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{device}} è stato spostato da {{source}} a {{target}}. I gruppi vengono riletti.",
-      "inBoth": "{{device}} ora è in {{target}} ed è ancora in {{source}}: {{reason}}"
+      "inBoth": "{{device}} ora è in {{target}} ed è ancora in {{source}}: {{reason}}",
+      "menuLabel": "Sposta {{device}} in un altro gruppo"
     },
     "loadingGroupMembership": "Caricamento dei membri del gruppo...",
     "failedToLoadGroupMembership": "Impossibile caricare i membri del gruppo",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Elimina gruppo",
     "applyPolicyToGroups": "Applica criterio ai gruppi",
     "policy2": "Criterio",
+    "noPolicy": "Nessun criterio",
     "selectAPolicy": "Seleziona un criterio",
     "applying": "Applicazione...",
     "ownerFilterAll": "Tutti i gruppi",

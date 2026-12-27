@@ -7,6 +7,7 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
+import { deviceGroupDevicesHref } from './list/devicesHref';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -64,6 +65,39 @@ const memberReads = () => mockFetch.mock.calls.filter(([url, init]) =>
   /^\/device-groups\/[^/]+\/devices$/.test(String(url)) && !(init as RequestInit)?.method).length;
 
 describe('members of a static group', () => {
+  it('moves a device to another group from its menu, without dragging', async () => {
+    serve = (_url, init) => (init?.method === 'POST' || init?.method === 'DELETE') ? json({ data: {} }) : undefined;
+    groups.push(staticGroup('g3', 'Of another customer', [], { orgId: 'org-2' }));
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await (await card('g1')).findByRole('button', { name: 'Move Front desk to another group' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Spares']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Spares' }));
+    await waitFor(() => expect(writes()).toEqual(['POST /device-groups/g2/devices', 'DELETE /device-groups/g1/devices/d1']));
+    expect(await (await card('g2')).findByRole('link', { name: 'Front desk' })).toBeInTheDocument();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Front desk moved from Servers to Spares.' }));
+  });
+
+  it('gives every device its own actions, and nothing to a person who may only read', async () => {
+    const { unmount } = render(<DeviceGroupsPage />);
+    expect(await (await card('g1')).findByRole('button', { name: 'Actions for db-01' })).toBeInTheDocument();
+    unmount();
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    render(<DeviceGroupsPage />);
+    const servers = await card('g1');
+    await servers.findByRole('link', { name: 'db-01' });
+    expect(servers.queryByRole('button', { name: 'Actions for db-01' })).toBeNull();
+    expect(servers.queryByRole('button', { name: /Move db-01/ })).toBeNull();
+  });
+
+  it('the number of devices opens the device list on that group, and the policy line says what it is', async () => {
+    groups = [staticGroup('g1', 'Servers', ['d1', 'd2'], { policy: { id: 'p1', name: 'Baseline' } }), staticGroup('g2', 'Spares', [])];
+    render(<DeviceGroupsPage />);
+    const servers = await card('g1');
+    expect(servers.getByRole('link', { name: '2 devices' })).toHaveAttribute('href', deviceGroupDevicesHref('g1'));
+    expect(servers.getByText(/^Policy:/)).toHaveTextContent('Policy: Baseline');
+    expect((await card('g2')).getByText('No policy')).toBeInTheDocument();
+  });
+
   it('links every device to its page, by its display name', async () => {
     render(<DeviceGroupsPage />);
     const servers = await card('g1');

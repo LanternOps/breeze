@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}} a été déplacé de {{source}} vers {{target}}.",
       "notKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{device}} a été déplacé de {{source}} vers {{target}}. Les groupes sont en cours de relecture.",
-      "inBoth": "{{device}} est maintenant dans {{target}} et toujours dans {{source}} : {{reason}}"
+      "inBoth": "{{device}} est maintenant dans {{target}} et toujours dans {{source}} : {{reason}}",
+      "menuLabel": "Déplacer {{device}} vers un autre groupe"
     },
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Supprimer le groupe",
     "applyPolicyToGroups": "Appliquer la politique aux groupes",
     "policy2": "Politique",
+    "noPolicy": "Aucune politique",
     "selectAPolicy": "Sélectionnez une stratégie",
     "applying": "En postulant...",
     "ownerFilterAll": "Tous les groupes",

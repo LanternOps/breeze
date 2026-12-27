@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}}, {{source}} grubundan {{target}} grubuna taşındı.",
       "notKnown": "Yanıt gelmedi, bu nedenle {{device}} cihazının {{source}} grubundan {{target}} grubuna taşınıp taşınmadığı bilinmiyor. Gruplar yeniden okunuyor.",
-      "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}"
+      "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}",
+      "menuLabel": "{{device}} cihazını başka bir gruba taşı"
     },
     "loadingGroupMembership": "Grup üyeliği yükleniyor...",
     "failedToLoadGroupMembership": "Grup üyeliği yüklenemedi",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Grubu sil",
     "applyPolicyToGroups": "Politikayı Gruplara Uygula",
     "policy2": "Politika",
+    "noPolicy": "Politika yok",
     "selectAPolicy": "Bir politika seçin",
     "applying": "Başvuruluyor...",
     "ownerFilterAll": "Tüm gruplar",

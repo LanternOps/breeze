@@ -1569,7 +1569,8 @@
     "move": {
       "done": "{{device}} moved from {{source}} to {{target}}.",
       "notKnown": "No answer came back, so it is not known whether {{device}} was moved from {{source}} to {{target}}. The groups are being read again.",
-      "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}"
+      "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}",
+      "menuLabel": "Move {{device}} to another group"
     },
     "loadingGroupMembership": "Loading group membership...",
     "failedToLoadGroupMembership": "Failed to load group membership",
@@ -1639,6 +1640,7 @@
     "deleteGroup2": "Delete group",
     "applyPolicyToGroups": "Apply Policy to Groups",
     "policy2": "Policy",
+    "noPolicy": "No policy",
     "selectAPolicy": "Select a policy",
     "applying": "Applying...",
     "ownerFilterAll": "All groups",

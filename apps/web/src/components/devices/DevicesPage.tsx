@@ -298,6 +298,7 @@ export interface HostedDeviceListProps {
     | 'hashPrefix'
     | 'label'
     | 'preset'
+    | 'scopeGroupIds'
     | 'agentOnly'
     | 'include'
     | 'extraColumns'
