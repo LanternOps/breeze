@@ -1273,6 +1273,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/patchAdvisories/feedConfig.ts#warnedFlags': LOG_DEDUPE,
   'apps/api/src/routes/internal/patchAdvisoryExport.ts#warnedShortToken': LOG_DEDUPE,
   'apps/api/src/services/patchAdvisories/thresholds.ts#warned': LOG_DEDUPE,
+  'apps/api/src/services/patchSettledInstalls.ts#resumeAfter': { kind: 'per-process-ok', reason: 'rotation hint for the capped settled-install pass; closing a device is a compare-and-set, so cursors split across processes only repeat reads and tries, and each still walks to the end' },
   'apps/api/src/services/permissions.ts#permissionChangeListeners': { kind: 'constant', reason: 'listener registry filled at boot by code (onPermissionAuthorityChanged); the listener acts on shared Postgres state in the process that handled the change' },
   'apps/api/src/services/pngDecodeLimits.ts#slotHeld': { kind: 'per-process-ok', reason: 'single-flight slot for very large PNG decodes; protects this process\'s memory, so with N processes up to N large decodes run at once' },
   'apps/api/src/services/pngDecodeLimits.ts#slotQueue': { kind: 'per-process-ok', reason: 'wait queue for the per-process large-decode slot; protects this process\'s memory' },
