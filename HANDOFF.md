@@ -118,3 +118,38 @@ The first run of `src/lib/i18n` had one failure: the key check could not tell th
 - The settings dialog still reads its own form again after a save. "Once" in point 8 is about the page.
 - A click on the Monitoring tab reads the monitoring again, as before. Back and Forward to that tab do not; they show the page's last read with its age.
 - The site move counts as a save that changes monitoring because the server changes the checks of the asset with it.
+
+## Round 3: found in a browser
+
+Commit `c27a8768d3`, the head of the PR. `main` had not moved. All four points held in the code. No review was asked for, as the message says.
+
+| Point | What changed | Test, and red first |
+|---|---|---|
+| 1 | `monitoring/MonitorEditor.tsx`: values filled in from the address or from the device are the starting state of a new monitor. What the person changed before the device was read stays, and still counts as unsaved. The "watch this service / process" links use the same form and are fixed with it | `MonitorEditor.leave.test.tsx`: 5 new. Red: the device check and the service. The other 3 (device not readable, a name or a timeout changed before the device was read) guard what was right already |
+| 2 | `discovery/NetworkChangesPanel.tsx`: with a site, profile, type, state, "Since" or baseline filter it says "No change events match the selected filters." with a button "Clear filters", which does the same as "Reset filters". The hint that a profile records no changes stays below it | `NetworkChangesPanel.filters.test.tsx`: 9 new, 8 red. The ninth guards the hint |
+| 3 | `devices/networkDevice/NetworkChecksSection.tsx`: "ICMP ping", "TCP port", "HTTP check", "DNS check", the texts the monitor form has. An unknown type is shown as it was sent | `NetworkChecksSection.test.tsx`: 4 new, all red |
+| 4 | `discovery/DiscoveryProfileForm.tsx`: daily, weekly and monthly are not saved while the time is empty. "Enter a start time." is beside the field, which gets the focus | `DiscoveryProfileForm.test.tsx`: 4 new, all red |
+
+Two new texts ("Clear filters", "Enter a start time.") are in all 8 locales.
+
+### Results
+
+| Check | Result |
+|---|---|
+| `src/components/discovery`, `monitoring`, `shared` | 181 files, 2550 passed |
+| `src/components/devices/networkDevice`, `NetworkDeviceDetailPage`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 139 files, 2278 passed, 1 todo |
+| `pnpm pre-pr`, with lint and type check of the web app | 57 passed, 0 failed, 0 skipped |
+
+Point 1 was also tried in Chromium with made-up API answers: the old form asks on Back without a change, the new one does not, and it asks after the name was changed.
+
+### Not verified
+
+- Points 2, 3 and 4 were not seen in a browser. Point 1 was not tried against a real API.
+- The other tests of `src/components/devices` and the API contract tests were not run by hand again; nothing they cover was changed.
+- CI had no failure but had not finished when this was written.
+- The new translations were not read by a native speaker.
+
+### Left, not asked for
+
+- Without a filter the tab shows only unacknowledged changes. When no profile records changes it then says "No change events recorded yet.", also if acknowledged ones exist.
+- An emptied "Day of month" in the discovery profile is saved as day 1 without a message, like the start time was.
