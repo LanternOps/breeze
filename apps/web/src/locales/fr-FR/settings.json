@@ -8100,7 +8100,7 @@
       "invite": "Inviter l’utilisateur",
       "resendInvite": "Réenvoyer l’invitation",
       "manageMobileDevices": "Gérez les appareils mobiles de cet utilisateur",
-      "devices": "Dispositifs",
+      "mobileDevices": "Appareils mobiles",
       "resetMfa": "Réinitialiser la MFA"
     },
     "searchLabel": "Rechercher des utilisateurs",
@@ -8110,6 +8110,12 @@
       "all": "Tous les sites",
       "count_one": "{{count}} site",
       "count_other": "{{count}} sites"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organisation",
+      "count_other": "{{count}} organisations",
+      "unnamed_one": "{{count}} absente de votre liste",
+      "unnamed_other": "{{count}} absentes de votre liste"
     },
     "columns": {
       "siteAccess": "Accès aux sites",
@@ -8128,8 +8134,7 @@
     "status": {
       "active": "Actif",
       "invited": "Invité",
-      "suspended": "Suspendu",
-      "pending": "En attente"
+      "disabled": "Désactivé"
     },
     "empty": "Aucun utilisateur ne correspond à votre recherche.",
     "partnerTitle": "Personnel du partenaire",
@@ -8147,9 +8152,7 @@
     "never": "Jamais",
     "actions": {
       "tryAgain": "Réessayer",
-      "saveChanges": "Enregistrer les modifications",
-      "removing": "Enlèvement...",
-      "resetting": "Réinitialisation..."
+      "saveChanges": "Enregistrer les modifications"
     },
     "errors": {
       "fetchUsers": "Impossible de récupérer les utilisateurs",
@@ -8177,8 +8180,7 @@
     },
     "remove": {
       "title": "Supprimer l’utilisateur",
-      "messagePrefix": "Êtes-vous sûr de vouloir retirer",
-      "messageSuffix": " Ils perdront immédiatement l’access."
+      "message": "Supprimer {{name}} ({{email}}) ? Cette personne perd l’accès immédiatement."
     },
     "toasts": {
       "noInviteLink": "Aucune invitation n’a été envoyée à {{email}} : le lien n’a pas pu être créé. Renvoyez l’invitation plus tard.",
@@ -8195,8 +8197,7 @@
     },
     "resetMfa": {
       "title": "Réinitialiser la MFA ?",
-      "messagePrefix": "Cela supprime le second facteur de",
-      "messageSuffix": " La connexion se fera avec le seul mot de passe, la MFA devra être reconfigurée, et les sessions actives seront déconnectées.",
+      "message": "Cela supprime le second facteur de {{name}} ({{email}}). La connexion se fera avec le seul mot de passe, la MFA devra être reconfigurée, et les sessions actives seront déconnectées.",
       "confirm": "Réinitialiser la MFA"
     }
   },

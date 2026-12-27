@@ -8100,7 +8100,7 @@
       "invite": "Benutzer einladen",
       "resendInvite": "Einladung erneut senden",
       "manageMobileDevices": "Verwalten Sie die Mobilgeräte dieses Benutzers",
-      "devices": "Geräte",
+      "mobileDevices": "Mobilgeräte",
       "resetMfa": "MFA zurücksetzen"
     },
     "searchLabel": "Benutzer suchen",
@@ -8110,6 +8110,12 @@
       "all": "Alle Standorte",
       "count_one": "{{count}} Standort",
       "count_other": "{{count}} Standorte"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} Organisation",
+      "count_other": "{{count}} Organisationen",
+      "unnamed_one": "{{count}}, die nicht in Ihrer Liste steht",
+      "unnamed_other": "{{count}}, die nicht in Ihrer Liste stehen"
     },
     "columns": {
       "siteAccess": "Standortzugriff",
@@ -8128,8 +8134,7 @@
     "status": {
       "active": "Aktiv",
       "invited": "Eingeladen",
-      "suspended": "Suspendiert",
-      "pending": "Ausstehend"
+      "disabled": "Deaktiviert"
     },
     "empty": "Keine Benutzer entsprechen Ihrer Suche.",
     "partnerTitle": "Partner-Mitarbeiter",
@@ -8147,9 +8152,7 @@
     "never": "Niemals",
     "actions": {
       "tryAgain": "Versuchen Sie es erneut",
-      "saveChanges": "Änderungen speichern",
-      "removing": "Entfernen...",
-      "resetting": "Wird zurückgesetzt..."
+      "saveChanges": "Änderungen speichern"
     },
     "errors": {
       "fetchUsers": "Benutzer konnten nicht abgerufen werden",
@@ -8177,8 +8180,7 @@
     },
     "remove": {
       "title": "Benutzer entfernen",
-      "messagePrefix": "Sind Sie sicher, dass Sie es entfernen möchten?",
-      "messageSuffix": "Sie verlieren sofort den Zugriff."
+      "message": "{{name}} ({{email}}) entfernen? Der Zugriff endet sofort."
     },
     "toasts": {
       "noInviteLink": "An {{email}} wurde keine Einladung gesendet: Es konnte kein Einladungslink erstellt werden. Senden Sie die Einladung später erneut.",
@@ -8195,8 +8197,7 @@
     },
     "resetMfa": {
       "title": "MFA zurücksetzen?",
-      "messagePrefix": "Dies entfernt den zweiten Faktor für",
-      "messageSuffix": " Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
+      "message": "Dies entfernt den zweiten Faktor für {{name}} ({{email}}). Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
       "confirm": "MFA zurücksetzen"
     }
   },

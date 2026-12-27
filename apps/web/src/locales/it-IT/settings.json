@@ -8153,7 +8153,7 @@
       "invite": "Invita utente",
       "resendInvite": "Reinvia invito",
       "manageMobileDevices": "Gestisci i dispositivi mobili di questo utente",
-      "devices": "Dispositivi",
+      "mobileDevices": "Dispositivi mobili",
       "resetMfa": "Reimposta MFA"
     },
     "searchLabel": "Cerca utenti",
@@ -8163,6 +8163,12 @@
       "all": "Tutti i siti",
       "count_one": "{{count}} sito",
       "count_other": "{{count}} siti"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organizzazione",
+      "count_other": "{{count}} organizzazioni",
+      "unnamed_one": "{{count}} che non è nel tuo elenco",
+      "unnamed_other": "{{count}} che non sono nel tuo elenco"
     },
     "columns": {
       "siteAccess": "Accesso ai siti",
@@ -8181,8 +8187,7 @@
     "status": {
       "active": "Attivo",
       "invited": "Invitato",
-      "suspended": "Sospeso",
-      "pending": "In sospeso"
+      "disabled": "Disabilitato"
     },
     "empty": "Nessun utente corrisponde alla ricerca.",
     "partnerTitle": "Personale del partner",
@@ -8200,9 +8205,7 @@
     "never": "Mai",
     "actions": {
       "tryAgain": "Riprova",
-      "saveChanges": "Salva modifiche",
-      "removing": "Rimozione...",
-      "resetting": "Reimpostazione..."
+      "saveChanges": "Salva modifiche"
     },
     "errors": {
       "fetchUsers": "Impossibile recuperare gli utenti",
@@ -8230,8 +8233,7 @@
     },
     "remove": {
       "title": "Rimuovi utente",
-      "messagePrefix": "Vuoi davvero rimuovere",
-      "messageSuffix": " Perderà immediatamente l'accesso."
+      "message": "Rimuovere {{name}} ({{email}})? Perde subito l'accesso."
     },
     "toasts": {
       "noInviteLink": "Nessun invito è stato inviato a {{email}}: non è stato possibile creare il link. Reinvia l'invito più tardi.",
@@ -8248,8 +8250,7 @@
     },
     "resetMfa": {
       "title": "Reimpostare MFA?",
-      "messagePrefix": "Questo rimuove il secondo fattore per",
-      "messageSuffix": " Accederà solo con la password, gli verrà richiesto di configurare di nuovo l'MFA e tutte le sessioni attive verranno disconnesse.",
+      "message": "Questo rimuove il secondo fattore per {{name}} ({{email}}). Accederà solo con la password, gli verrà richiesto di configurare di nuovo l'MFA e tutte le sessioni attive verranno disconnesse.",
       "confirm": "Reimposta MFA"
     }
   },

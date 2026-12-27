@@ -8163,7 +8163,7 @@
       "invite": "Kullanıcıyı davet et",
       "resendInvite": "Daveti yeniden gönder",
       "manageMobileDevices": "Bu kullanıcının mobil cihazlarını yönetin",
-      "devices": "Cihazlar",
+      "mobileDevices": "Mobil cihazlar",
       "resetMfa": "MFA'yı sıfırla"
     },
     "searchLabel": "Kullanıcıları arayın",
@@ -8173,6 +8173,12 @@
       "all": "Tüm siteler",
       "count_one": "{{count}} site",
       "count_other": "{{count}} site"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} kuruluş",
+      "count_other": "{{count}} kuruluş",
+      "unnamed_one": "listenizde olmayan {{count}}",
+      "unnamed_other": "listenizde olmayan {{count}}"
     },
     "columns": {
       "siteAccess": "Site erişimi",
@@ -8191,8 +8197,7 @@
     "status": {
       "active": "Aktif",
       "invited": "Davet edildi",
-      "suspended": "Askıya alındı",
-      "pending": "Beklemede"
+      "disabled": "Devre dışı"
     },
     "empty": "Aramanızla eşleşen kullanıcı yok.",
     "partnerTitle": "İş ortağı personeli",
@@ -8210,9 +8215,7 @@
     "never": "Hiçbir zaman",
     "actions": {
       "tryAgain": "Tekrar deneyin",
-      "saveChanges": "Değişiklikleri kaydet",
-      "removing": "Kaldırılıyor...",
-      "resetting": "Sıfırlanıyor..."
+      "saveChanges": "Değişiklikleri kaydet"
     },
     "errors": {
       "fetchUsers": "Kullanıcılar getirilemedi",
@@ -8240,8 +8243,7 @@
     },
     "remove": {
       "title": "Kullanıcıyı Kaldır",
-      "messagePrefix": "Kaldırmak istediğinizden emin misiniz?",
-      "messageSuffix": "Erişimi hemen kaybedecekler."
+      "message": "{{name}} ({{email}}) kaldırılsın mı? Erişimini hemen kaybeder."
     },
     "toasts": {
       "noInviteLink": "{{email}} adresine davet gönderilmedi: davet bağlantısı oluşturulamadı. Daveti daha sonra yeniden gönderin.",
@@ -8258,8 +8260,7 @@
     },
     "resetMfa": {
       "title": "MFA sıfırlansın mı?",
-      "messagePrefix": "Bu, ikinci faktörü ortadan kaldırır.",
-      "messageSuffix": "Yalnızca parolalarıyla oturum açacaklar, MFA'yı yeniden kurmaları istenecek ve tüm etkin oturumların oturumları kapatılacak.",
+      "message": "Bu, {{name}} ({{email}}) için ikinci faktörü kaldırır. Yalnızca parolasıyla oturum açar, MFA'yı yeniden kurması istenir ve etkin oturumları kapatılır.",
       "confirm": "MFA'yı sıfırla"
     }
   },

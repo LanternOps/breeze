@@ -8158,7 +8158,7 @@
       "invite": "Invite user",
       "resendInvite": "Resend invite",
       "manageMobileDevices": "Manage this user's mobile devices",
-      "devices": "Devices",
+      "mobileDevices": "Mobile devices",
       "resetMfa": "Reset MFA"
     },
     "searchLabel": "Search users",
@@ -8168,6 +8168,12 @@
       "all": "All sites",
       "count_one": "{{count}} site",
       "count_other": "{{count}} sites"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organization",
+      "count_other": "{{count}} organizations",
+      "unnamed_one": "{{count}} that is not in your list",
+      "unnamed_other": "{{count}} that are not in your list"
     },
     "columns": {
       "siteAccess": "Site access",
@@ -8179,8 +8185,7 @@
     "status": {
       "active": "Active",
       "invited": "Invited",
-      "suspended": "Suspended",
-      "pending": "Pending"
+      "disabled": "Disabled"
     },
     "mfaStatus": {
       "enrolled": "Enrolled",
@@ -8205,9 +8210,7 @@
     "never": "Never",
     "actions": {
       "tryAgain": "Try again",
-      "saveChanges": "Save changes",
-      "removing": "Removing...",
-      "resetting": "Resetting..."
+      "saveChanges": "Save changes"
     },
     "errors": {
       "fetchUsers": "Failed to fetch users",
@@ -8235,8 +8238,7 @@
     },
     "remove": {
       "title": "Remove User",
-      "messagePrefix": "Are you sure you want to remove",
-      "messageSuffix": " They will lose access immediately."
+      "message": "Remove {{name}} ({{email}})? They lose access immediately."
     },
     "toasts": {
       "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
@@ -8253,8 +8255,7 @@
     },
     "resetMfa": {
       "title": "Reset MFA?",
-      "messagePrefix": "This removes the second factor for",
-      "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
+      "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
     }
   },

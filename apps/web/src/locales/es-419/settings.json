@@ -8100,7 +8100,7 @@
       "invite": "Invitar usuario",
       "resendInvite": "Reenviar invitación",
       "manageMobileDevices": "Administrar los dispositivos móviles de este usuario",
-      "devices": "Dispositivos",
+      "mobileDevices": "Dispositivos móviles",
       "resetMfa": "Restablecer MFA"
     },
     "searchLabel": "Buscar usuarios",
@@ -8110,6 +8110,12 @@
       "all": "Todos los sitios",
       "count_one": "{{count}} sitio",
       "count_other": "{{count}} sitios"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organización",
+      "count_other": "{{count}} organizaciones",
+      "unnamed_one": "{{count}} que no está en su lista",
+      "unnamed_other": "{{count}} que no están en su lista"
     },
     "columns": {
       "siteAccess": "Acceso a sitios",
@@ -8128,8 +8134,7 @@
     "status": {
       "active": "Activo",
       "invited": "Invitado",
-      "suspended": "Suspendido",
-      "pending": "Pendiente"
+      "disabled": "Deshabilitado"
     },
     "empty": "Ningún usuario coincide con su búsqueda.",
     "partnerTitle": "Personal del partner",
@@ -8147,9 +8152,7 @@
     "never": "Nunca",
     "actions": {
       "tryAgain": "Intentar otra vez",
-      "saveChanges": "Guardar cambios",
-      "removing": "Eliminando...",
-      "resetting": "Restableciendo..."
+      "saveChanges": "Guardar cambios"
     },
     "errors": {
       "fetchUsers": "No se pudieron recuperar los usuarios",
@@ -8177,8 +8180,7 @@
     },
     "remove": {
       "title": "Eliminar usuario",
-      "messagePrefix": "¿Está seguro de que desea eliminar?",
-      "messageSuffix": "Perderán el acceso inmediatamente."
+      "message": "¿Eliminar a {{name}} ({{email}})? Pierde el acceso de inmediato."
     },
     "toasts": {
       "noInviteLink": "No se envió ninguna invitación a {{email}}: no se pudo crear el enlace. Reenvíe la invitación más tarde.",
@@ -8195,8 +8197,7 @@
     },
     "resetMfa": {
       "title": "¿Restablecer MFA?",
-      "messagePrefix": "Esto elimina el segundo factor de",
-      "messageSuffix": " Iniciará sesión solo con su contraseña, se le pedirá configurar MFA de nuevo y se cerrarán las sesiones activas.",
+      "message": "Esto elimina el segundo factor de {{name}} ({{email}}). Iniciará sesión solo con su contraseña, se le pedirá configurar MFA de nuevo y se cerrarán las sesiones activas.",
       "confirm": "Restablecer MFA"
     }
   },

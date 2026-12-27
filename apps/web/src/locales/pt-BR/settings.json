@@ -8163,7 +8163,7 @@
       "invite": "Convidar usuário",
       "resendInvite": "Reenviar convite",
       "manageMobileDevices": "Gerenciar os dispositivos móveis deste usuário",
-      "devices": "Dispositivos",
+      "mobileDevices": "Dispositivos móveis",
       "resetMfa": "Redefinir MFA"
     },
     "searchLabel": "Pesquisar usuários",
@@ -8173,6 +8173,12 @@
       "all": "Todos os locais",
       "count_one": "{{count}} local",
       "count_other": "{{count}} locais"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} organização",
+      "count_other": "{{count}} organizações",
+      "unnamed_one": "{{count}} que não está na sua lista",
+      "unnamed_other": "{{count}} que não estão na sua lista"
     },
     "columns": {
       "siteAccess": "Acesso aos locais",
@@ -8191,8 +8197,7 @@
     "status": {
       "active": "Ativo",
       "invited": "Convidado",
-      "suspended": "Suspenso",
-      "pending": "Pendente"
+      "disabled": "Desativado"
     },
     "empty": "Nenhum usuário corresponde à sua pesquisa.",
     "partnerTitle": "Equipe do parceiro",
@@ -8210,9 +8215,7 @@
     "never": "Nunca",
     "actions": {
       "tryAgain": "Tente novamente",
-      "saveChanges": "Salvar alterações",
-      "removing": "Removendo...",
-      "resetting": "Redefinindo..."
+      "saveChanges": "Salvar alterações"
     },
     "errors": {
       "fetchUsers": "Falha ao buscar usuários",
@@ -8240,8 +8243,7 @@
     },
     "remove": {
       "title": "Remover usuário",
-      "messagePrefix": "Tem certeza de que deseja remover",
-      "messageSuffix": "Eles perderão o acesso imediatamente."
+      "message": "Remover {{name}} ({{email}})? A pessoa perde o acesso imediatamente."
     },
     "toasts": {
       "noInviteLink": "Nenhum convite foi enviado para {{email}}: não foi possível criar o link. Reenvie o convite mais tarde.",
@@ -8258,8 +8260,7 @@
     },
     "resetMfa": {
       "title": "Redefinir MFA?",
-      "messagePrefix": "Isso remove o segundo fator de",
-      "messageSuffix": " O login passará a exigir apenas a senha, será solicitada a configuração da MFA novamente e as sessões ativas serão encerradas.",
+      "message": "Isso remove o segundo fator de {{name}} ({{email}}). O login passará a exigir apenas a senha, será solicitada a configuração da MFA novamente e as sessões ativas serão encerradas.",
       "confirm": "Redefinir MFA"
     }
   },

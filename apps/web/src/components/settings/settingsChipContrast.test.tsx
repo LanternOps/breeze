@@ -132,8 +132,7 @@ describe('chips of the users, roles and API keys pages clear 4.5:1 in both theme
   it.each([
     ['active', 'Active'],
     ['invited', 'Invited'],
-    ['suspended', 'Suspended'],
-    ['pending', 'Pending'],
+    ['disabled', 'Disabled'],
   ])('user status: %s', (status, label) => {
     render(<UserList users={[{ ...user, status }]} />);
     expectReadable(chip(label));
