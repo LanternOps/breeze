@@ -1,0 +1,223 @@
+/**
+ * The detector and the reviewed list behind the device run ledger guard:
+ * deviceRunLedger.contract.test.ts (Drizzle schema, no database) and
+ * integration/deviceRunLedger.integration.test.ts (the migrated database).
+ * What the rule is, and what it cannot see, is in the header of the first.
+ */
+import { is } from 'drizzle-orm';
+import { getTableConfig, PgTable } from 'drizzle-orm/pg-core';
+
+/** What the detector needs to know about a table, wherever it was read from. */
+export interface TableDescription {
+  name: string;
+  /** SQL names and SQL types (`uuid`, `character varying(20)`, ...). */
+  columns: ReadonlyArray<{ name: string; type: string }>;
+  /** Names of the tables its foreign keys reference. */
+  references: readonly string[];
+}
+
+const DEVICE_SUFFIX = /device_(?:id|uuid)$/;
+const STATE = /^(?:status|state)$|_status$/;
+const COMMAND_LINK = /(?:^|_)(?:command|execution)_id$/;
+const PARENT_LINK = /(?:^|_)(?:run|job|batch|sweep|deployment|request)_id$/;
+const PARENT_TABLE = /(?:^|_)(?:runs?|jobs?|batch(?:es)?|sweeps?|deployments?|requests?)$/;
+
+/** True when the table has a device, a state, and a link to a command or a parent run. */
+export function isDeviceRunLedger(table: TableDescription): boolean {
+  const device = table.columns.some(
+    ({ name, type }) => name === 'device_id' || (type === 'uuid' && DEVICE_SUFFIX.test(name)),
+  );
+  const state = table.columns.some(({ name }) => STATE.test(name));
+  const link = table.columns.some(({ name }) => COMMAND_LINK.test(name) || PARENT_LINK.test(name))
+    || table.references.some((name) => name !== table.name && PARENT_TABLE.test(name));
+  return device && state && link;
+}
+
+export function findDeviceRunLedgers(tables: readonly TableDescription[]): string[] {
+  return [...new Set(tables.filter(isDeviceRunLedger).map((table) => table.name))].sort();
+}
+
+export function describeDrizzleTable(table: PgTable): TableDescription {
+  const config = getTableConfig(table);
+  return {
+    name: config.name,
+    columns: config.columns.map((column) => ({ name: column.name, type: column.getSQLType() })),
+    references: config.foreignKeys.map((key) => getTableConfig(key.reference().foreignTable).name),
+  };
+}
+
+/** Every table among a schema module's exports. */
+export function describeDrizzleSchema(schema: Record<string, unknown>): TableDescription[] {
+  return Object.values(schema)
+    .filter((value): value is PgTable => is(value, PgTable))
+    .map(describeDrizzleTable);
+}
+
+export const LEDGER_CLASSES = ['may share later', 'one device', 'separate'] as const;
+
+export interface ReviewedLedger {
+  /**
+   * - `may share later`: one request, many devices, and nothing special about it;
+   * - `one device`: a record about a single device or a single command;
+   * - `separate`: one request, many devices, with a real difference (the reason says which).
+   */
+  class: (typeof LEDGER_CLASSES)[number];
+  /** One sentence, checked against the table and its writer. */
+  reason: string;
+  /** The table exists only in a migration, so only the database test can see it. */
+  sqlOnly?: true;
+}
+
+export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
+  action_intents: {
+    class: 'one device',
+    reason: 'One proposed action that waits for approval; its scope names at most one device.',
+  },
+  agent_rollback_directives: {
+    class: 'one device',
+    reason: 'One signed agent rollback of one device with one command, and the writer refuses a second while one is active.',
+  },
+  ai_agent_fix_watches: {
+    class: 'one device',
+    reason: 'Watches whether one fix on one device held; it sends no work to a set of devices.',
+  },
+  ai_agent_runs: {
+    class: 'one device',
+    reason: 'One run of an AI agent, about at most one device.',
+  },
+  ai_operator_tasks: {
+    class: 'one device',
+    reason: 'One AI operator task whose row names at most one device.',
+  },
+  approval_requests: {
+    class: 'one device',
+    reason: "One approver's decision on one request; its device column is the authenticator that signed the decision, not a managed device.",
+  },
+  automation_action_results: {
+    class: 'separate',
+    reason: 'One row for each action on each device, because an automation runs an ordered list of actions and each settles on its own.',
+  },
+  automation_run_device_results: {
+    class: 'separate',
+    reason: 'One row for each device of an automation run, which sums up several actions whose own results are in automation_action_results.',
+  },
+  backup_snapshot_attestations: {
+    class: 'one device',
+    reason: 'One integrity statement about one snapshot, reported by the device that made it.',
+  },
+  backup_snapshot_id_reservations: {
+    class: 'one device',
+    reason: 'Reserves one snapshot id for one device and backup job; its state is the life of the id, not of an operation.',
+  },
+  backup_snapshots: {
+    class: 'one device',
+    reason: 'One stored snapshot from one backup job of one device; its status columns describe the file index and integrity.',
+  },
+  backup_verifications: {
+    class: 'one device',
+    reason: 'The result of one check of one backup job of one device.',
+  },
+  bare_metal_recoveries: {
+    class: 'one device',
+    reason: 'One recovery of one device with its own code, plan and phases, and a unique index allows one in flight for each device.',
+  },
+  cis_remediation_actions: {
+    class: 'one device',
+    reason: 'One remediation of one failed check on one device; both writers take a single device for each request.',
+  },
+  deployment_devices: {
+    class: 'separate',
+    reason: 'One row for each device of a rollout, with a batch number and a retry limit taken from the rollout configuration.',
+  },
+  deployment_results: {
+    class: 'separate',
+    reason: 'One row for each device of a software deployment, which can start later on a schedule or in a maintenance window and retries failed devices on the same row.',
+  },
+  device_commands: {
+    class: 'one device',
+    reason: 'One command for one device; this is the queue that the run features send their work through.',
+  },
+  device_filesystem_cleanup_runs: {
+    class: 'one device',
+    reason: 'One disk cleanup of one device, with its own plan, executed actions and bytes reclaimed.',
+  },
+  device_network_isolations: {
+    class: 'one device',
+    reason: 'One isolation episode of one device, and a unique index allows one unresolved episode for each device.',
+  },
+  device_restore_point_attempts: {
+    class: 'one device',
+    reason: 'One restore point requested before one risky action on one device; the links name that action.',
+  },
+  discovered_assets: {
+    class: 'one device',
+    reason: 'One network asset found by discovery or added by hand; the device link and the last job are facts about the asset.',
+  },
+  elevation_requests: {
+    class: 'one device',
+    reason: 'One request to elevate on one device, with its own approval and expiry.',
+  },
+  endpoint_conversations: {
+    class: 'one device',
+    reason: 'One chat between a technician and the user of one device.',
+  },
+  endpoint_message_deliveries: {
+    class: 'separate',
+    reason: 'One row for each device of a message, whose states continue after the command: displayed, acknowledged, dismissed or retracted by the sender.',
+  },
+  fix_outcomes: {
+    class: 'one device',
+    reason: 'The outcome of one fix attempt on one device.',
+  },
+  fleet_remediation_run_targets: {
+    class: 'may share later',
+    reason: 'One request runs a script or a command on many devices, with one row for each device and one command for each device that is not skipped.',
+  },
+  patch_job_results: {
+    class: 'separate',
+    reason: 'A result for each patch and not for each device: a device has one row for every approved patch, or one summary row without a patch.',
+  },
+  patch_rollbacks: {
+    class: 'may share later',
+    reason: 'One request sends a rollback command for one patch to many devices and writes one row for each device whose command was queued.',
+  },
+  remediation_suggestions: {
+    class: 'one device',
+    reason: 'One suggested fix for one alert or anomaly; both writers name a single device.',
+  },
+  remote_sessions: {
+    class: 'one device',
+    reason: 'One remote session of one user on one device.',
+  },
+  restore_jobs: {
+    class: 'one device',
+    reason: 'One restore of one snapshot to one device.',
+  },
+  script_executions: {
+    class: 'separate',
+    reason: 'One script run on one device, with no parent batch on the row, because automations, monitors and approved proposals write the same rows.',
+  },
+  security_scans: {
+    class: 'separate',
+    reason: 'One scan of one device; a sweep queues many that wait for a claim with limits for each device, organization and partner, and scheduled and manual scans use the same rows.',
+  },
+  software_removal_run_targets: {
+    class: 'may share later',
+    reason: 'One request removes a title from many devices, with one row for each device and one command for each device that is not skipped.',
+  },
+};
+
+const RULE = 'A table with a device, a state and a link to a command or a parent run tracks an operation on devices. '
+  + 'Several features already have their own, and each has its own status words, timeout and stop.';
+const LIST = 'REVIEWED_LEDGERS in apps/api/src/__tests__/helpers/deviceRunLedger.ts';
+
+/** One message per difference between the tables found and the reviewed list; empty when they agree. */
+export function ledgerProblems(found: readonly string[], reviewed: Record<string, ReviewedLedger>): string[] {
+  const unreviewed = found.filter((name) => !Object.hasOwn(reviewed, name)).map((name) =>
+    `${name}: not reviewed. ${RULE} Reuse an existing run feature, or add "${name}" to ${LIST} `
+    + 'with a class and a one-sentence reason that a reviewer accepts.');
+  const stale = Object.keys(reviewed).filter((name) => !found.includes(name)).map((name) =>
+    `${name}: stale entry. No such table matches the rule any more. Remove "${name}" from ${LIST}, `
+    + 'or, if the table still tracks an operation on devices under other column names, extend the detector.');
+  return [...unreviewed, ...stale];
+}
