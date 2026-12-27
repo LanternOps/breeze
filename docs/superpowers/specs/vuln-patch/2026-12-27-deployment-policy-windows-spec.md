@@ -11,7 +11,7 @@ related: "#13183 (one deployment request over several organizations), #5128 (del
 
 API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`,
 `docs/` or `packages/`. Facts about today were read in the code at `74630a2882` and checked again at
-`37817382335a` (2026-12-27).
+`29007a9cdecd` (2026-12-27).
 
 **The owner's ruling (2026-12-26).** A software deployment that waits for a maintenance window accepts the
 windows of Configuration Policies. There is no second page for windows.
@@ -110,7 +110,7 @@ waves (section 9).
 | `window_next_check_at` | the scheduler looks at this row at this time. **A row waits when it is `pending` and this is set.** |
 | `window_opens_at` | the opening found at the last check; empty when the device has no window. Later than `window_wait_until` means "opens too late". For display, and for the next check. |
 | `window_closes_at` | the end of that window |
-| `window_wait_until` | when the device stops waiting (section 4) |
+| `window_wait_until` | when the device stops waiting (section 4). Set when the row is made and never emptied, so it also tells that the row belongs to a `policy_window` deployment, without a read of the deployment. |
 | `dispatched_at` | when an install was last queued for this device since the deployment was created or the device was retried; empty when none was. A retry empties it. |
 | `cancel_requested_at` | a person cancelled while the install was already handed over (section 2.6) |
 
@@ -321,11 +321,12 @@ When a success of an earlier attempt completes the row, the same transaction loo
 **A command that was given back.** When a push is reported as failed, the command goes back to the queue, and in
 rare cases the agent has it all the same. The same holds when the push went through another API process that ended
 before it confirmed: the relay is withdrawn and the command goes back. The release notes on the command that it was
-sent once. A release because the preparation failed notes nothing, since nothing was sent. When such an
-install is closed later, by its deadline, by a cancel, by a newer success or by a failed sending after a cancel, it
-is closed as a server timeout, with the marker with which a late answer is accepted today
+sent once. A release because the preparation failed notes nothing, since nothing was sent. When such an install is
+closed later, by its deadline, by a cancel, by a newer success or by a failed sending after a cancel, it is closed
+as a server timeout, with the marker with which a late answer is accepted today
 (`services/commandResultAcceptance.ts`), and not as `cancelled`, which accepts none. The row still reads as
-cancelled until such an answer comes.
+cancelled until such an answer comes. When the device leaves the deployment (move, decommission, deletion), the
+command is closed as today.
 
 **How a second install is avoided.** An attempt starts by itself only when the one before was never handed over, or
 when the agent answered `window_passed` and so changed nothing. In the rare case that such a command did reach the
@@ -334,6 +335,10 @@ section 2.7 holds it until the first installer is over. What is left is one case
 its answer never came back. Then the agent's detection rule decides: an installed version is reported as a success
 without an install. Without a detection rule, or with **Force reinstall**, the installer runs again, as with every
 retry today. The retry dialog says this for devices that never answered.
+
+**The person who started the deployment** is checked again each time an install is handed over, as today, also after
+weeks of waiting. If that person is no longer active or lost the permission, the device ends as cancelled and the
+page shows why. A person who has the permission deploys again.
 
 ### 2.6 Cancel
 
@@ -399,7 +404,7 @@ several rows of one table in the order of their ids. A path can leave steps out,
 | New check time, end of the wait | – | – | 1. with skip | – | new, in wave 2b |
 | Cancel | 1. no-key update | – | 2. update | 3. update | takes the deployment also after the first start; reads the commands under a lock before it decides |
 | Retry of a `policy_window` deployment | 1. no-key update | – | 2. update | – | takes the deployment first |
-| Reaper: a command that ran out of time | – | – | 1. with skip | 2. update | locks the row of an install before its command |
+| Reaper: a command that ran out of time | – | – | 1. with skip | 2. with skip | locks the row of an install before its command, in a transaction for installs only |
 | Reaper: rows (section 2.9) | – | – | 1. with skip | 2. update | same |
 | Answer of the agent | – | – | 1. update | 2. update | same |
 | Claim by push or heartbeat | – | – | only for a refusal: with skip | with skip, first | a refused install whose row is busy stays queued until the next claim |
@@ -678,7 +683,7 @@ of the Maintenance tab (alerts, automations, scripts) play no part either.
 
 ## 9. Waves
 
-Sizes: S is up to about 300 changed lines with tests, M up to about 800, L more.
+Sizes: S is up to about 300 changed lines with tests, M up to about 800.
 
 | Wave | Content | Size | Migration | Permissions or tenancy |
 |---|---|---|---|---|
@@ -690,8 +695,9 @@ Sizes: S is up to about 300 changed lines with tests, M up to about 800, L more.
 | **1b-5. Back to waiting** | Return to waiting, the guard on every write from a command to its row, which answer counts, `window_passed` as an answer the server knows. | M | no | no |
 | **1b-6. Every wait ends** | The clocks, the sweep and the last limit of section 2.9. | M | no | no |
 | **1b-7. Cancel and retry** | Sections 2.6 and 2.7. | M | no | the existing gates; two actions of a person |
+| **1c. Fan-out for a part of the devices** | A deadline and a savepoint per device; failures only for the devices that start. | S | no | no |
 | **2a. Windows of many devices** | The batch read of the open or next window and the end of the open part. | M | no | no |
-| **2b. Scheduler** | The step of section 2.2; the start with its second look at the window; the end of the wait. | L | no | tenancy: a background job with system access; it checks each device's organization at the start |
+| **2b. Scheduler** | The step of section 2.2; the start with its second look at the window; the end of the wait. | M | no | tenancy: a background job with system access; it checks each device's organization at the start |
 | **3a. Preview** | The preview and the projection of the device list. | M | no | permissions: a new route |
 | **3b. Create and reads** | `policy_window` with the check of the running servers, the reads, the API docs. | M | no | the existing gates for create, cancel and retry |
 | **3c. Assistant** | The tool and the approval text. | S | no | permissions: a new tool action |
@@ -701,13 +707,13 @@ Sizes: S is up to about 300 changed lines with tests, M up to about 800, L more.
 | **6. Agent** | The agent looks at the time right before its first change; the server adds the seconds. | S | no | no; it is code that ships to devices, so it gets the full agent suite |
 
 The plan (`docs/superpowers/plans/vuln-patch/2026-12-27-deployment-policy-windows.md`) has the files, the tests and
-the order in detail. Nothing creates a waiting row before wave 3a.
+the order in detail. Nothing creates a waiting row before wave 3b.
 
-**Order.** 1a, 1b-1, 1b-2, then 1b-3 beside 1b-4, 1b-5, then 1b-6 beside 1b-7, 2b, 3b, then 3c, 4a and 4b side by
-side, then 5. Waves 2a and 3a do not touch the queue and can run beside waves 1 and 2. 1a to 1b-4 change the locks
-and the deadline check of every install, so they ship one release before the rest. Wave 6 ships a release after
-1b-5, because every server must know the answer `window_passed` before one asks an agent for it. Until wave 5, the
-wizard offers the new choice for one organization only.
+**Order.** 1a, 1b-1, 1b-2, then 1b-3 beside 1b-4 and 1c after it, 1b-5, then 1b-6 beside 1b-7, 2b, 3b, then 3c, 4a
+and 4b side by side, then 5. Waves 2a and 3a do not touch the queue and can run beside waves 1 and 2. 1a to 1c
+change the locks and the deadline check of every install, so they ship one release before the rest. Wave 6 ships a
+release after 1b-5, because every server must know the answer `window_passed` before one asks an agent for it. Until
+wave 5, the wizard offers the new choice for one organization only.
 
 **The first deployment of the new kind waits for the last old server.** A server without waves 1a to 2b does not
 know a waiting row, and its reaper would end it. That a release contains wave 3b says nothing about the other
@@ -733,8 +739,8 @@ features need the same answer: such a feature adds its name to the list and noth
 With one server this is true two to three minutes after its start. One process is not seen: one that started without
 Redis runs the reaper by a timer and has no record. The upgrade notes say to restart such a process first.
 
-**Going back** to a version before the feature is outside this check: the runbook says to cancel the waiting deployments
-first. If nobody does, their devices end as failed, and nothing starts by itself outside a window.
+**Going back** to a version before the feature is outside this check: the runbook says to cancel the waiting
+deployments first. If nobody does, their devices end as failed, and nothing starts by itself outside a window.
 
 **Tests that decide.** With a real database unless noted.
 
