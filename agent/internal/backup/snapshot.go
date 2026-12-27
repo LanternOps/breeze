@@ -3656,7 +3656,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				slice.reason = "calls"
 			case errors.Is(seed.stop, providers.ErrSeedObjectsLimit):
 				slice.reason = "objects"
-			case slice.interrupted() != "" && !(seed.allStored() && slice.interrupted() == "slice_time"):
+			case slice.interrupted() != "" && (slice.interrupted() != "slice_time" || !seed.allStored()):
 				slice.reason = slice.interrupted()
 				seed.stop = errSliceEnd
 			case slice.reason == "" && slice.skipReason != "":
