@@ -1,63 +1,77 @@
-# Handoff: spec for approved and denied software titles side by side, round 2
+# Handoff: approved and denied software titles side by side, spec and plan (round 3)
 
-**Result:** draft pull request #15384, https://github.com/LanternOps/breeze/pull/15384 (branch `spec/software-approve-and-deny`, head `aec668c53f`, base `main`). One new file: `docs/superpowers/specs/vuln-patch/2026-12-27-approve-and-deny-side-by-side-spec.md`. No code.
+**Result:** draft pull request #15384, https://github.com/LanternOps/breeze/pull/15384 (branch `spec/software-approve-and-deny`, head `e27611f08d`, base `main`). Two documents, no code:
 
-All eight points hold. Design 1 stays, and D1 to D3 keep their recommendations. Point 7 needed a new decision, D4. Paths below are under `apps/api/src/`; sections are those of the spec.
+- `docs/superpowers/specs/vuln-patch/2026-12-27-approve-and-deny-side-by-side-spec.md`, status "approved 2026-12-27"
+- `docs/superpowers/plans/vuln-patch/2026-12-27-approve-and-deny-side-by-side.md`, new
 
-| Point | Holds? | Checked at | What changed in the design |
-|---|---|---|---|
-| 1. Proof of section 3 | Yes | `planDefaultListChange` (`services/softwareInventoryDefaultLists.ts`), `applyServiceRules` (`services/softwarePolicyServiceRules.ts`), `decideInstallRemediation` (`jobs/softwareComplianceWorker.ts`) | Approve never edits a rule in an allowlist. A required rule stays and the answer says "already allowed, and required"; otherwise a permitted rule is added beside it. The claim now covers every finding type, and tests use several required rules with one name or catalog item (section 3). |
-| 2. Takeover | Yes | `ensureDefaultConfigPolicyLink` (`services/softwareInventoryPolicy.ts`), `checkDefaultListPlacement` (`services/softwarePolicyCoverage.ts`) | One question for every such case, also child policies, organization policies and devices that are not there yet. It names displaced policies, device numbers and armed rules. The answer carries a code for exactly that state, checked again in the transaction (4.2, D3). |
-| 3. Denial that starts removals | Yes | `policyUninstallsByItself`, `willBeArmedForRemoval` (`services/softwarePolicyRemovalArming.ts`) | Each switch is named. The check compares what the policy removes by itself before and after any change, also when `allowUnknown` is turned off or an allow rule is taken away (4.4). |
-| 4. Exactly the title | Yes | `matchesSoftwareRule`, `matchArmedUninstallViolations` (`services/softwarePolicyService.ts`), `ruleMatchesTitle` | A table gives vendor, version and catalog item for each action, and another what the page says when the answer covers more or less. A finding stores the rule that made it, and a removal needs that same rule, equal in all fields (4.5). |
-| 5. Time | Yes | `violationFingerprint`, `withStableViolationTimestamps` (`services/softwarePolicyService.ts`), `shouldQueueAutoRemediation` (`jobs/softwareComplianceWorker.ts`), `jobs/softwareRemediationWorker.ts` | A denial has its own start time, and each title waits for itself. A Remediate order stores its titles. An Approve leaves a person's queued removal alone, says on how many devices one waits, and links to where it can be stopped (4.6). |
-| 6. Managed software | Yes | `desiredManagedPolicy` (`services/securityAgents/managedPolicyGenerator.ts`), `findManagedDevices` (`services/softwareRemoval/refusals.ts`) | Deny is refused with its own code. A wildcard denial leaves the title alone on those devices, and the page explains it (4.7). |
-| 7. Old and new servers | Yes | `services/instanceRegistry.ts`, `remoteTicketV3Enabled` (`config/env.ts`) | Three releases. Release 1 already writes as release 2, without filling the arrays. Release 2 fills them only with a switch on and when every process record shows the format. What a rollback refuses is listed (section 5, D4). |
-| 8. Facts | Yes, all six needed a correction or more detail | see below | Sections 1.1, 1.5, 4.8 and 5 corrected. |
+## What changed in the spec
 
-Facts for point 8:
+- **Rulings.** D1 to D4 each have one "Ruled 2026-12-27" line. Text that only argued for a decision is gone.
+- **D4, no switch.** Before a write fills an array, the server checks that every running server is new enough. API processes name the feature in the instance registry, job processes in the BullMQ worker name. If a server is older or unknown, or the lists cannot be read, the write is refused with the reason and nothing is stored.
+- **One mechanism** for this and the deployment windows: `services/serverFeatures.ts`. The feature that ships first builds it.
+- **Two releases, not three.** The third existed only to turn the switch on. The first two stay, so that a step back lands on a server that reads the arrays.
+- **Section 7** has the new waves.
 
-- Clear passes over a default list that is switched off. Approve and Deny write it and leave it off.
-- A policy the partner owns can be assigned at partner level or to one organization, site, device group or device (`validateAssignmentTarget`, `services/configurationPolicy.ts`).
-- The page status reads active policies in the caller's scope; partner-wide ones count for callers at partner level only.
-- `manage_software_policy` refuses a policy without rules (`services/aiToolsCompliance.ts`). `manage_software_policies` does not (`services/aiToolsPolicyPrereqs.ts`).
-- When linking fails, the rules stay stored today. In the design they are one unit with the link.
-- The inventory actions and "keep removing" keep unknown arrays. A policy save with rules, and an update with rules by either assistant tool, rebuild them.
+**Does the worker name hold for every queue?** Yes, read in the code and in BullMQ 5.81.2. An older worker is in the list without the name. The check asks five queues: `software-compliance`, `software-remediation`, `action-intents`, `flow-runs`, `ai-agent`. Every process that runs jobs starts the first three, so an older one is seen even if it touches the rules through another queue.
+
+**Facts corrected after comparing with today's code**
+
+- The round 2 reason for the switch, that an older worker cannot be seen, was wrong. It is gone.
+- The waiting time needs two columns on `software_compliance_status`: when a list came into force on a device, and when it stopped. The row stays when the policy no longer decides the device.
+- `security-agent-coverage` also reads rules, for managed policies only.
+- Nothing in the software policy code changed on `main` since round 2.
+
+## Case that the check cannot protect and the switch did
+
+An API process of an older version that was started without Redis is in neither list. While it runs, a policy save on it drops the arrays, and an Approve on it can create a strict allowlist. The same holds for an older process that loses Redis, until it reconnects. The switch is not back. The conservative behaviour: a new process without Redis refuses to fill an array, and the release notes tell operators to restart such a server before the update.
 
 ## Waves
 
-Seven waves in three releases (before: five waves without a migration). Waves 2 and 3 are L, waves 1, 4 and 6 M, wave 5 S to M, wave 7 S. Waves 2 and 4 need a small migration. The table is in section 7.
+| Wave | Release | Content | Needs | Migration | Security review |
+|---|---|---|---|---|---|
+| A1 | 1 | Shared check of the running servers | | no | no |
+| A2 | 1 | The three rule lists: schema, readers, saves | | no | short |
+| A3 | 1 | What a list removes by itself counts denials | A2 | no | yes |
+| A4 | 1 | A finding names its rule, and only that rule removes | A2 | no | yes |
+| A5 | 1 | Waiting time per title | A4 | yes | short |
+| A6 | 1 | A Remediate order covers the titles the person saw | A4 | yes, with export registration | yes |
+| A7 | 1 | Approve records and nothing else | A4 | no | yes |
+| A8 | 1 | Facts for the questions; managed software | A3, A6 | no | yes |
+| A9 | 1 | Deny as one unit; names the feature | A1, A5, A7, A8 | no | yes |
+| W1 | 1 | Policy page keeps the arrays; Remediate sends its titles | A8 | no | no |
+| W2 | 1 | What an Approve did | A7 | no | no |
+| W3 | 1 | The two questions | A9, W2 | no | no |
+| A10 | 2 | Approve and Deny fill the arrays | release 1 tagged | no | yes |
+| A11 | 2 | "Keep removing" with an allowlist | A10 | no | yes |
+| W4 | 2 | Both lists in the policy editor | A10, W1 | no | no |
+| W5 | 2 | Words, documentation, end to end | A11, W3, W4 | no | no |
 
-## Decisions for the owner
+A7 ships in one release with W2, and A9 with W3.
 
-1. **D1, design.** Recommended: one list decides a device and stores both answers.
-2. **D2, first Approve in an organization with no list.** Recommended: record the approval only.
-3. **D3, a Deny that changes which policy decides, or puts stored rules into force.** Recommended: ask first.
-4. **D4 (new), what starts the filling of the arrays.** Recommended: a switch, off in release 2, on by default in release 3 where release 2 has run. Alternative: the release number alone.
+## Still open
 
-Conservative choices made while writing, open to change:
+1. **Who builds the shared check (A1)?** Recommended: whichever feature starts first, and the other waits for that merge. If both start together, give it to this plan. A1 needs nothing else.
+2. **A list that goes out of force and back between two compliance passes (15 minutes apart), through a change made elsewhere,** does not start the waiting time again. Recommended: accept it.
 
-- An Approve does not cancel a removal that a person ordered.
-- A row without a vendor is stored without a vendor, and a Deny asks first when that covers other rows.
-- Deny is refused when another required rule covers the title or names the same catalog item.
-- An action never switches a default list on.
+Defaults chosen in the plan, open to change: Remediate takes at most 1,000 titles per device and 20,000 per request (500 devices, as today). Turning on "Uninstall when found" for an existing denial does not start its waiting time again.
 
 ## Review
 
-Review run: in-session reviewer subagent. It checked the new text against the code: no case where an Approve adds a finding, and nothing that overturns Design 1. Its findings are handled in the spec; the main ones are in the review comment on the pull request. The fixes after it were checked by their author only.
+Review run: in-session reviewer subagent. It reported 14 points on the plan and section 5, and all are fixed. The main ones are in the review comment on the pull request. The fixes were checked by their author only.
 
 ## Checks
+
+All on `e27611f08d`, which includes `main` at `29007a9cde`.
 
 | Check | Result |
 |---|---|
 | `pnpm test:docs-automation` | 6 passed |
 | `bash scripts/security/check-customer-pii.sh` | OK |
 | `pnpm --filter @breeze/docs check` | 0 errors, 0 warnings |
-| `pnpm --filter @breeze/docs build` | 220 pages built |
-| `cd apps/api && npx vitest run contract` | 290 files, 9,580 passed, 3 skipped |
-| `pnpm pre-pr` | 55 passed, 0 failed, 0 skipped |
-
-The contract tests started before the last two text commits. The other checks ran on the final text.
+| `pnpm --filter @breeze/docs build` | 221 pages built |
+| `cd apps/api && npx vitest run contract` | 290 files, 9,585 passed, 3 skipped |
+| `pnpm pre-pr` | 56 passed, 0 failed, 0 skipped |
 
 - **Seen red:** no check failed.
 - **Refused calls:** none.
@@ -65,8 +79,10 @@ The contract tests started before the last two text commits. The other checks ra
 ## Not verified
 
 - Today's behaviour was read in the code and its tests, not tried in a running system.
-- The integration suites named in the spec were read, not run. All other API and web suites are left to CI. CI results and the answer to the security review comment were not awaited.
-- The proposed tests do not exist yet. That each goes red without its guard is a requirement, not a result.
+- The server check was not tried with real servers of two versions. Its timing comes from the code.
+- The integration suites named in the plan were read, not run. All other API and web suites are left to CI. CI results and the answer to the security review comment were not awaited.
+- The planned tests do not exist yet. That each is red first is a requirement, not a result.
+- That the agent ignores unknown keys in a command is assumed. A4 confirms it first.
 - The sizes of the waves are estimates.
 
-One private note for the orchestrator: `apps/api/src/services/configPolicyAutomaticUninstall.ts`.
+One private note for the orchestrator, the same as in round 2: `apps/api/src/services/configPolicyAutomaticUninstall.ts`.
