@@ -73,6 +73,7 @@ vi.mock('../services/monitors/monitorService', () => ({
 import { registerMonitorDefinitionBulkRoutes, type MonitorBulkResult } from './monitorDefinitionsBulk';
 import { requirePermission } from '../middleware/auth';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const M1 = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -388,6 +389,19 @@ describe('delete', () => {
     });
     expect(auditMock).toHaveBeenCalledTimes(1);
     expect(auditMock.mock.calls[0]![1]).toMatchObject({ resourceId: M2 });
+  });
+
+  it('turning on a monitor whose responses the caller may not run is a skip, not a failure', async () => {
+    setEnabledMock.mockImplementation(async (id: string, enabled: boolean) => {
+      if (id === M1) throw new ConfigPolicyCodeAuthoringError('SCRIPTS_EXECUTE_REQUIRED');
+      return { monitor: monitor(id, { enabled }), changed: true };
+    });
+
+    const body = await okBody(await post({ action: 'enable', ids: [M1, M2] }));
+    expect(body).toMatchObject({
+      succeeded: 1, skipped: 1, failed: 0,
+      results: [{ id: M1, outcome: 'skipped', code: 'OWNERSHIP_FORBIDDEN' }, { id: M2, outcome: 'succeeded' }],
+    });
   });
 
   it('an id the caller cannot read (missing or out of scope) is NOT_FOUND, and an ownership refusal is OWNERSHIP_FORBIDDEN', async () => {
