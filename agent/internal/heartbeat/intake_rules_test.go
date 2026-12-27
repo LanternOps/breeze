@@ -234,10 +234,12 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 		session := p.commandJournal.Session()
 		p.commandJournal.store.wait = time.Second
 		release := p.stall(t)
-		deliver(Command{ID: uuid.NewString()}) // finds out
-		if p.commandJournal.Session() != "" {
-			t.Fatal("setup: the disk does not count as stuck")
-		}
+		// Its wait can end a moment before the write that it started counts as
+		// stalled: the next one finds out then.
+		awaitCond(t, "the disk to count as stuck", func() bool {
+			deliver(Command{ID: uuid.NewString()})
+			return p.commandJournal.Session() == ""
+		})
 		need := uuid.NewString()
 		start := time.Now()
 		if res := deliver(Command{ID: need}); res == nil || res.Status != "completed" {
