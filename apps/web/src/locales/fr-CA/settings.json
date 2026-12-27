@@ -2908,7 +2908,7 @@
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
     "sessionStatus": {
-      "active": "Active",
+      "active": "En cours",
       "closed": "Fermée",
       "expired": "Expirée"
     }
