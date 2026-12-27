@@ -40,17 +40,21 @@ const FAILED_MESSAGE: Record<Exclude<CisRemediationEnd, 'cancelled'>, string> = 
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 
-/** What a cancelled command says on its action: the reason its cancel stored on the command. */
-function cancelMessage(result: unknown): string {
-  const stored = (result ?? {}) as Record<string, unknown>;
-  const generic = cancelledMessage();
-  const reason = text(stored.reason);
-  if (reason) {
-    const named = cancelledMessage(reason as ClaimCancelReason);
-    return named === generic ? `${generic} (${reason})` : named;
+/**
+ * What a cancelled command says on its action: the reason its cancel stored on
+ * the command. A suspension or an offboarding also cancels a command the device
+ * already has (`executed_at` is set), and no result is accepted after that.
+ */
+function cancelMessage(command: { executedAt: Date | null; result: unknown } | undefined): string {
+  const stored = (command?.result ?? {}) as Record<string, unknown>;
+  const reason = text(stored.reason) ?? text(stored.error);
+  if (command?.executedAt) {
+    return `Cancelled after the device received it${reason ? ` (${reason})` : ''}. The change may have been applied; run a scan to check.`;
   }
-  const error = text(stored.error);
-  return error ? `${generic}: ${error}` : generic;
+  const generic = cancelledMessage();
+  if (!reason) return generic;
+  const named = cancelledMessage(reason as ClaimCancelReason);
+  return named === generic ? `${generic} (${reason})` : named;
 }
 
 /**
@@ -71,11 +75,11 @@ export async function settleCisRemediationWithoutResult(
   let error: string;
   if (end === 'cancelled') {
     const [command] = await executor
-      .select({ result: deviceCommands.result })
+      .select({ executedAt: deviceCommands.executedAt, result: deviceCommands.result })
       .from(deviceCommands)
       .where(eq(deviceCommands.id, commandId))
       .limit(1);
-    error = cancelMessage(command?.result);
+    error = cancelMessage(command);
   } else {
     error = FAILED_MESSAGE[end];
   }
@@ -145,6 +149,7 @@ export async function repairCisRemediations(limit = CIS_REMEDIATION_REPAIR_BATCH
       commandId: cisRemediationActions.commandId,
       status: deviceCommands.status,
       executedAt: deviceCommands.executedAt,
+      completedAt: deviceCommands.completedAt,
       result: deviceCommands.result,
     })
     .from(cisRemediationActions)
@@ -171,7 +176,7 @@ export async function repairCisRemediations(limit = CIS_REMEDIATION_REPAIR_BATCH
     const commandId = row.commandId!;
     try {
       if (await withDbTransaction(() =>
-        settleCisRemediationWithoutResult(db, { commandId, completedAt: now, ...endOf(row) }))) closed++;
+        settleCisRemediationWithoutResult(db, { commandId, completedAt: row.completedAt ?? now, ...endOf(row) }))) closed++;
     } catch (err) {
       console.error('[cisRemediationSettle] could not close a stranded remediation action', {
         actionId: row.actionId,

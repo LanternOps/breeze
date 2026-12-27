@@ -17,13 +17,14 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { cisRemediationActions, deviceCommands } from '../../db/schema';
 import { __testOnly as cisJobs } from '../../jobs/cisJobs';
 import { REAPER_DOMAINS, propagateTimedOutDeviceCommand, reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import {
   assignUserToOrganization,
   createDevice,
@@ -228,6 +229,40 @@ describe('a CIS fix whose command ends without an answer (#15470)', () => {
     expect(row.executedAt).toBeNull();
   });
 
+  // A suspension or an offboarding cancels commands the device already has.
+  it('cancelled after delivery: it does not claim that the device never got it', async () => {
+    const { actionId, commandId } = await dispatch();
+    await setCommand(commandId, { status: 'sent', executedAt: ago(MINUTE) });
+
+    await asSystem(() => cancelDeviceCommands({
+      where: eq(deviceCommands.id, commandId),
+      result: { status: 'cancelled', reason: 'tenant_offboarding' },
+    }));
+
+    const row = await action(actionId);
+    expect(row.status).toBe('cancelled');
+    expect(row.details).toMatchObject({
+      error: 'Cancelled after the device received it (tenant_offboarding). The change may have been applied; run a scan to check.',
+    });
+  });
+
+  it('cancelled because the device moved to another organization: closed in the move itself', async () => {
+    const { actionId, commandId } = await dispatch();
+    const target = (await createOrganization({ partnerId: f.partnerId }))!.id;
+    const targetSite = (await createSite({ orgId: target }))!.id;
+
+    await asSystem(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+      deviceId: f.deviceId, sourceOrgId: f.orgId, targetOrgId: target, targetSiteId: targetSite,
+      targetOrgName: 'Moved to', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+      actor: { userId: f.approverId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+    })));
+
+    expect((await command(commandId)).status).toBe('cancelled');
+    const row = await action(actionId);
+    expect(row).toMatchObject({ orgId: target, status: 'cancelled' });
+    expect(row.details).toMatchObject({ error: 'Cancelled before the device received it (device_moved_org)' });
+  });
+
   it('a real answer after the timeout wins', async () => {
     const { actionId, commandId } = await dispatch();
     await setCommand(commandId, { status: 'sent', createdAt: ago(3 * HOUR), executedAt: ago(2 * HOUR) });
@@ -372,6 +407,7 @@ describe('the repair pass (cisRemediations)', () => {
     ['answered with success', { status: 'completed', executedAt: ago(2 * HOUR), result: { status: 'completed' } }, 'failed', 'completed', NOT_RECORDED],
     ['answered with a failure', { status: 'failed', executedAt: ago(2 * HOUR), result: { status: 'failed', error: 'x' } }, 'failed', 'failed', NOT_RECORDED],
     ['cancelled', { status: 'cancelled', result: { status: 'cancelled', reason: 'device_moved_org' } }, 'cancelled', 'cancelled', 'Cancelled before the device received it (device_moved_org)'],
+    ['cancelled after delivery', { status: 'cancelled', executedAt: ago(2 * HOUR), result: { status: 'cancelled', reason: 'tenant_offboarding' } }, 'cancelled', 'cancelled', 'Cancelled after the device received it (tenant_offboarding). The change may have been applied; run a scan to check.'],
   ] as const)('closes an old row whose command was %s', async (_name, set, status, commandStatus, error) => {
     const { actionId, commandId } = await strand(set);
 
@@ -380,6 +416,8 @@ describe('the repair pass (cisRemediations)', () => {
     const row = await action(actionId);
     expect(row.status).toBe(status);
     expect(row.details).toMatchObject({ source: 'api', commandId, commandStatus, error });
+    // When the command ended, not when the pass found it.
+    expect(row.details!.completedAt).toBe((await command(commandId)).completedAt!.toISOString());
     expect(row.executedAt).toBeNull();
     expect(await repair()).toBe(0);
   });
