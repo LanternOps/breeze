@@ -28,7 +28,7 @@ Remote Desktop streams the device's screen to your browser and forwards your mou
 
 <Steps>
 
-1. Navigate to **Devices**, locate the target device, and open its detail page.
+1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
 2. Click **Connect** and select **Desktop**.
 
@@ -355,7 +355,7 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 <Steps>
 
-1. Go to **Devices → Network** and open the discovered device's detail page.
+1. Go to **Devices & Assets → Network** and open the discovered device's detail page.
 
 2. Find the open port for the service you want to reach (80, 443, 8080, and similar web ports are detected automatically) and click **Open Web UI** on that port.
 
@@ -383,7 +383,7 @@ A proxy session stays alive as long as it's actively used: each request slides t
 
 **Security model:**
 
-- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
+- **Default-deny allowlists** control which destinations agents can proxy to. Configure allowlists per-site in **Organizations → (organization) → Settings → Remote Access**. Connecting through the popover automatically allowlists the single `ip:port` you connected to — it does not open the whole host.
 - **Source IP restrictions** limit which users or networks can open proxy sessions.
 - Idle timeout and an absolute 12-hour session cap apply to prevent long-lived, unattended sessions.
 - A built-in SSRF-safe blocklist prevents proxying to internal metadata endpoints and loopback addresses.
@@ -414,7 +414,7 @@ Wake-on-LAN powers on an offline device from the Breeze dashboard without visiti
 
 <Steps>
 
-1. Go to **Devices** and open the offline device's detail page.
+1. Go to **Devices & Assets** and open the offline device's detail page.
 
 2. Click **Actions** and select **Wake**.
 
@@ -461,7 +461,7 @@ By default, **Connect → Desktop** opens the built-in Breeze WebRTC desktop ses
 
 <Steps>
 
-1. Go to **Settings** and open **Remote Access** (under Security & Access; partner-level access required).
+1. Go to **Organizations**, open the organization, select **Settings**, then open **Remote Access** (under Security & Access; partner-level access required).
 
 2. Keep the built-in WebRTC desktop session (the default, which cannot be deleted), or click **Add provider**.
 
@@ -499,7 +499,7 @@ On Windows, terminal sessions use the modern **ConPTY** pseudo-console API, so c
 
 <Steps>
 
-1. Navigate to **Devices**, locate the target device, and open its detail page.
+1. Navigate to **Devices & Assets**, locate the target device, and open its detail page.
 
 2. Click **Connect** and select **Terminal**.
 
@@ -527,7 +527,7 @@ Quick Support connects you to a machine that runs **no permanently enrolled agen
 
 <Steps>
 
-1. On **Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
+1. On **Fleet → Remote Access → Quick Support**, create a session. Optionally attribute it to a customer organization and add a label (e.g. "Contoso — CFO laptop"). Attribution is for reporting only; it does not grant or change access to that customer's data.
 
 2. Breeze returns a one-time code (`234-567-892`) and a link. Codes are digits only (2–9, with no 0 or 1) and displayed in groups of three so they read cleanly over the phone. The code works once and expires in 15 minutes; a countdown shows the time left. Codes issued before v0.105.0 that contain letters remain redeemable.
 
@@ -598,7 +598,7 @@ When a session ends (`disconnected` or `failed`), the platform records `duration
 
 ## Why a session ended
 
-Every remote session that ends records a reason, shown under its status in **Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
+Every remote session that ends records a reason, shown under its status in **Fleet → Remote Access → Session History** and in the session's details panel (which also shows the recorded error text, when there is one). The reason is part of the CSV export (`End Reason`) and of `GET /remote/sessions/history` (`endReason`, `errorMessage`).
 
 | Reason | What happened |
 |--------|---------------|
@@ -701,7 +701,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/mobile/devices/:id/actions` | Body `{ "action": "wake" }` — equivalent quick-action wake used by the mobile app. |
 | POST | `/devices/:id/remote-access-launch` | Issue a one-shot remote-desktop launch URL for the device's configured provider. Optional body `{ "providerId": "<id>" }` launches that provider instead of the default; it must be one of the tenant's enabled providers. Returns the resolved `launchUrl`, `scheme` and `providerId`. Returns `404` if no provider applies (`code` `provider_not_available` when the requested id is not an enabled provider), `400` for a body that is not empty or `{ "providerId": string }`, and `422` if the resolved URL fails the scheme check. |
 
-Remote-access providers are configured per partner under **Settings → Remote**; see [Pluggable Remote-Desktop Launcher](#pluggable-remote-desktop-launcher).
+Remote-access providers are configured per partner under **Settings → Partner → Remote Access**; see [Pluggable Remote-Desktop Launcher](#pluggable-remote-desktop-launcher).
 
 ### Events
 
@@ -912,7 +912,7 @@ Both sides reached the STUN server, but the server offered no TURN relay, so onl
 A TURN relay was offered, but neither side got a relay address from it. Check that coturn is running (`docker compose logs coturn`), that `TURN_HOST` is its public IP, that `TURN_SECRET` matches, and that TCP and UDP 3478 plus the UDP relay range (49152–65535 by default) are open to it. The **Setup guide** button opens [TURN Server](/deploy/turn-server/). For the other connection errors, it opens this troubleshooting section.
 
 **Poor video quality, high latency, or stalls — where are the WebRTC diagnostics?**
-While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
+While a desktop session is live, the device emits two periodic diagnostic lines: `Viewer WebRTC stats` (RTT, jitter, packet loss, frame drops as reported by the viewer) and `Desktop WebRTC metrics` (`captureMs`, `convertMs`, `encodeMs`, frames captured/encoded/sent, bandwidth). Both are shipped to **Devices & Assets → Select Device → Agent Logs** for the duration of the session regardless of `log_shipping_level`, so you do not need to lower the level to see them. Read `captureMs` against `encodeMs`: a high `captureMs` with a low `encodeMs` means the screen capturer is the bottleneck, not the encoder.
 
 On macOS with `isService=true` the desktop-helper writes the same lines locally to `/Library/Application Support/Breeze/logs/desktop-helper.log`; on Windows they are in `C:\ProgramData\Breeze\logs\user-helper.log`. The Windows user-role helper (toasts, chat, user-context scripts) runs as the logged-in user and writes `%LOCALAPPDATA%\Breeze\logs\user-helper.log` in that user's profile instead. Windows helpers have no log-shipping credentials of their own, so they relay their warning and error lines to the agent, which records them in Agent Logs under component `helper` with `helperRole` and `helperSessionId` (capped at about 20 lines a minute per helper). If the helper logs `Log shipping disabled: helper config is missing required keys` at startup, the listed `agent.yaml` keys are absent and nothing from that process reaches Agent Logs — re-enrol or repair the config, then restart the helper.
 
