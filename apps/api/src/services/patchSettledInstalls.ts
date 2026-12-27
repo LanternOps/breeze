@@ -79,12 +79,13 @@ export function terminalOfSettledCommand({ status, result }: SettledCommand): Pa
 type Candidate = { jobId: string; deviceId: string; commandId: string; since: string };
 
 /**
- * Where the next pass starts, null for the oldest waiting device. A pass that tried
- * all the candidates it may and could not close every one of them leaves its last one
- * here, and the next pass goes on behind it; the pass that reaches the end sends the
- * following one back to the oldest. So devices that fail every time, however many,
- * delay newer ones by a few passes at most, and are still tried again. Kept in memory:
- * a restart only means starting at the oldest once more.
+ * Where the next pass starts, null for the oldest waiting device. A pass that has not
+ * reached the newest one leaves the last device it tried here and the next pass goes on
+ * behind it; the pass that reaches the end sends the following one back to the oldest.
+ * So devices that fail every time never keep the pass from newer ones: they only take
+ * their turn, `SETTLED_INSTALL_MAX_CANDIDATES` per pass, and are tried again each round.
+ * Kept in memory, per process: a restart, or a pass in another process, starts its own
+ * round, which finds what is still open and closes nothing twice.
  */
 let resumeAfter: Candidate | null = null;
 
@@ -198,9 +199,8 @@ export async function closeSettledPatchInstalls({
       }
       tried += 1;
     }
-    // Only a pass that ran out of candidates to try, not of places, can have been held up by failing ones.
-    const more = candidates.length === maxCandidates;
-    resumeAfter = more && tried === candidates.length && closed < candidates.length ? candidates[tried - 1]! : null;
+    const reachedEnd = tried === candidates.length && candidates.length < maxCandidates;
+    resumeAfter = reachedEnd ? null : candidates[tried - 1] ?? null;
   } finally {
     reportFailures(failures, closed);
   }

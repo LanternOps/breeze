@@ -472,18 +472,22 @@ describe('one pass over many devices (#15406)', () => {
     expect(await rowStatus(j.waiting[2]!.deviceId)).toEqual(['completed']);
   });
 
-  runDb('more failing devices than one pass tries: the next pass starts behind them, then at the oldest again', async () => {
+  runDb('more failing devices than one pass tries: every pass goes on behind the last one, and at the end back to the oldest', async () => {
     const s = await seed();
-    const j = await stuckJob(s, [9, 8, 7]);
-    const [first, second, newest] = j.waiting;
+    const j = await stuckJob(s, [9, 8, 7, 6]);
+    const [first, second, third, newest] = j.waiting;
     await failFor(first!.deviceId, second!.deviceId);
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const pass = () => closeSettledPatchInstalls({ limit: 2, maxCandidates: 2 });
+    const pass = () => closeSettledPatchInstalls({ limit: 1, maxCandidates: 2 });
     expect(await pass()).toBe(0);
+    expect(await pass()).toBe(1);
+    expect(await rowStatus(third!.deviceId)).toEqual(['completed']);
+    // The pass before stopped at its limit. That must not send this one back to the failing devices.
     expect(await pass()).toBe(1);
     expect(await rowStatus(newest!.deviceId)).toEqual(['completed']);
     await clearStatementFaults();
-    expect(await pass()).toBe(2);
+    expect(await pass()).toBe(1);
+    expect(await pass()).toBe(1);
     expect((await job(j.jobId)).status).toBe('completed');
   });
 

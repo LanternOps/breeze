@@ -622,6 +622,18 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       );
       warn.mockRestore();
     });
+
+    it('but not when the periodic pass finds that another door was first', async () => {
+      vi.mocked(db.select).mockImplementationOnce(() => whereChain(closedRows()) as any);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect(await finalizePatchJobDevice({
+        patchJobId: JOB, deviceId: DEVICE, commandId: COMMAND, commandPayload: null,
+        terminal: { kind: 'cancelled', reason: 'cancelled' }, completedAt: new Date(),
+        source: { kind: 'deferred' }, recordOnly: { jobEndedAt: new Date() },
+      })).toEqual({ applied: false });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 
   it('rebuilds the approved set from the queued rows when the agent finally answers', async () => {

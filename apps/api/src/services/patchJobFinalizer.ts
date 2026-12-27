@@ -306,7 +306,8 @@ export type FinalizePatchJobDeviceInput = {
 /**
  * Why a call wrote nothing. `job_task_owns` is the normal case of an online
  * device: its own task still waits for the command and records it. Every other
- * one is logged, because the command is final and no row followed it.
+ * one is logged, because the command is final and no row followed it (for
+ * `recordOnly`, not when another door closed the rows first).
  */
 export type PatchFinalizeMiss = 'no_rows' | 'already_closed' | 'job_not_found' | 'lost_race' | 'job_task_owns';
 
@@ -435,7 +436,10 @@ async function finalizeWithReboot(
     ? await applyDeviceTransition(input.executor, input)
     : await db.transaction((tx) => applyDeviceTransition(tx as PatchFinalizerExecutor, input));
 
-  if (outcome.miss && outcome.miss !== 'job_task_owns') {
+  // The periodic pass works on what it read earlier: a door that was first is normal there.
+  const expected = outcome.miss === 'job_task_owns'
+    || (input.recordOnly && (outcome.miss === 'already_closed' || outcome.miss === 'lost_race'));
+  if (outcome.miss && !expected) {
     console.warn('[PatchJobFinalizer] a final install command closed no patch result row', {
       patchJobId: input.patchJobId,
       deviceId: input.deviceId,
