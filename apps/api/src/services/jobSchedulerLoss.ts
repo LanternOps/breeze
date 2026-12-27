@@ -191,9 +191,9 @@ export function createJobSchedulerLossDetector(options: {
         definition !== null && stored.some((value) => value !== null) && definition !== scheduleDefinition(stored);
       // An entry from before BullMQ 5 names its jobs differently.
       if (definition === null && key!.includes(':')) return void present.push(schedule);
-      const jobId = `repeat:${key}:${nextRunAt}`;
-      nextRuns.hmget(queue.toKey(jobId), 'timestamp', 'finishedOn');
-      nextRuns.zscore(queue.toKey('delayed'), jobId);
+      const nextRun = `repeat:${key}:${nextRunAt}`;
+      nextRuns.hmget(queue.toKey(nextRun), 'timestamp', 'finishedOn');
+      nextRuns.zscore(queue.toKey('delayed'), nextRun);
       withNextRun.push({ schedule, isFarAway: Number(nextRunAt) > Date.now() + NEXT_RUN_MARGIN_MS });
     });
     const jobs = await replies(nextRuns);

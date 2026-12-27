@@ -35,7 +35,7 @@ export type RestartAnswer =
 
 /** A script that writes, over a new connection, as BullMQ does to register a schedule. */
 async function redisTakesSchedules(redis: Redis, host: string): Promise<boolean> {
-  const connection = redis.duplicate({ maxRetriesPerRequest: 1, retryStrategy: () => null, connectTimeout: 5_000 });
+  const connection = redis.duplicate({ maxRetriesPerRequest: 1, retryStrategy: () => null, connectTimeout: 5_000, commandTimeout: 5_000 });
   connection.on('error', () => undefined); // The command below rejects as well.
   try {
     const script = "redis.call('ZADD', KEYS[1], 1, 'x') return redis.call('DEL', KEYS[1])";

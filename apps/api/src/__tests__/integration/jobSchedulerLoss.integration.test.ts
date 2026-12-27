@@ -210,7 +210,7 @@ describe('a schedule that Redis lost', () => {
   });
 
   it('is found when Redis refuses the write that only serves the log', async () => {
-    const connection = redis.duplicate();
+    const connection = redis.duplicate({ commandTimeout: undefined });
     const process = await startProcess({ connection });
     await process.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
     await process.started();
@@ -549,7 +549,7 @@ describe('a schedule that cannot be registered again', () => {
   });
 
   it('does not count an attempt during which Redis went away, and reports the outage once', async () => {
-    const connection = redis.duplicate();
+    const connection = redis.duplicate({ commandTimeout: undefined });
     closers.push(() => connection.quit());
     const endProcess = vi.fn();
     const process = await startProcess({ connection, endProcess });
@@ -616,7 +616,7 @@ describe('claimScheduleRestart', () => {
 
   it('refuses when a new connection could not register a schedule either', async () => {
     await redis.call('ACL', 'SETUSER', 'no-scripts', 'on', '>pw', '~*', '&*', '+@all', '-eval', '-evalsha');
-    const restricted = redis.duplicate({ username: 'no-scripts', password: 'pw' });
+    const restricted = redis.duplicate({ username: 'no-scripts', password: 'pw', commandTimeout: undefined });
     expect(await claimScheduleRestart(restricted, START, 'worker-a')).toBe('Redis would refuse a new process too');
     expect(await redis.exists(scheduleRestartKey('worker-a'))).toBe(0);
     await restricted.quit();

@@ -75,7 +75,7 @@ describe('cleanupRetiredQueues', () => {
 
   it('serves other clients while it empties a large queue', async () => {
     await fill(open(EVENTS), 20_000);
-    const other = redis.duplicate();
+    const other = redis.duplicate({ commandTimeout: undefined });
     let done = false;
     let pings = 0;
     const cleanup = cleanupRetiredQueues().finally(() => { done = true; });
