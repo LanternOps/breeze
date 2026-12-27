@@ -86,6 +86,8 @@ export function buildRestoreResultMetadata(
     // backup_restore: entries never reached because the storage session ended
     // (code `storage_session_lost`); not failures.
     'filesNotAttempted',
+    // backup_restore: failures because another file of the backup has the place.
+    'filesClashed',
     'failedFiles',
     'stagingDir',
     // backup_restore: the folder the files were written under (#12736).
