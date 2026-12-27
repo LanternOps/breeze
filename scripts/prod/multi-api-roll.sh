@@ -96,13 +96,26 @@ serving() { [ "$(dc exec -T "$(svc "$1")" wget -T 5 -qO- http://127.0.0.1:3001/h
 
 api_drain() { dc exec -T "$(svc "$1")" timeout 20 node dist/scripts/api-drain.cjs "$2" 2>&1; }
 
-# "<state> <image id>" of the container of service $1, "none" without one;
-# "exited:<code> <image id>" when it has ended. Fails when docker does.
-container() {
-  local ids
+# The container of service $1: the one that runs, else one that has. A
+# `docker compose up` killed in the middle leaves a second one, only created.
+container_id() {
+  local ids id state found=''
   ids=$(dc ps -a -q "$1") || return 1
-  if [ -z "$ids" ]; then echo none; return; fi
-  docker inspect -f '{{.State.Status}}{{if eq .State.Status "exited"}}:{{.State.ExitCode}}{{end}} {{.Image}}' "${ids%%$'\n'*}"
+  for id in $ids; do
+    state=$(docker inspect -f '{{.State.Status}}' "$id") || return 1
+    [ "$state" = created ] || found=$id
+    [ "$state" != running ] || break
+  done
+  echo "$found"
+}
+
+# "<state> <image id>" of that container, "none" without one; "exited:<code>
+# <image id>" when it has ended. Fails when docker does.
+container() {
+  local id
+  id=$(container_id "$1") || return 1
+  if [ -z "$id" ]; then echo none; return; fi
+  docker inspect -f '{{.State.Status}}{{if eq .State.Status "exited"}}:{{.State.ExitCode}}{{end}} {{.Image}}' "$id"
 }
 
 # Slot $1 holds no agents: it does not run, or its process answers nothing (it
@@ -248,26 +261,34 @@ move_volume() {
   volume_moved
 }
 
-replace() { # service $1
-  dc up -d --no-deps --pull never --force-recreate "$1"
+# `up` for service $1, with the further flags $2...
+start_new() {
+  local id
+  # Of two containers, `up` can keep the second one, under its temporary name.
+  for id in $(dc ps -a -q "$1"); do
+    [ "$(docker inspect -f '{{.State.Status}}' "$id")" != created ] || docker rm "$id" >/dev/null || return 1
+  done
+  dc up -d --no-deps --pull never "${@:2}" "$1"
 }
 
 # Slot $1 was stopped, or its replacement was: start it. Before the volume has
 # moved, that is the container it had; after that, only the new release starts.
+# No --force-recreate here: the replacement may have gone through, and a booting
+# process does not hear SIGTERM, so replacing it again takes the whole stop grace.
 # shellcheck disable=SC2317,SC2329  # runs from the trap
 bring_back() {
   local v; v=$(svc "$1")
   if [ -z "$MOVED" ] && ! volume_moved; then
     dc stop "$v" && docker start "$OLD"
   else
-    move_volume && replace "$v"
+    move_volume && start_new "$v"
   fi
 }
 
 LOOK="Look at its log. To go back, put the previous images and version in .env and run roll again"
 
 roll_slot() {
-  local s=$1 v
+  local s=$1 v now
   v=$(svc "$s")
   if ! outdated "$v"; then
     say "$s already runs the target image and configuration: skipped"
@@ -277,7 +298,7 @@ roll_slot() {
     return
   fi
   say "== $s"
-  OLD=$(dc ps -a -q "$v" | head -n 1)
+  OLD=$(container_id "$v") || stop "docker says nothing about $s"
   if dead "$s"; then
     say "$s does not run, or answers nothing: it holds no agents to drain"
   else
@@ -291,9 +312,11 @@ roll_slot() {
   fi
   move_volume || stop "the volume of agent binaries did not move to the target release. $s was not replaced. Run roll again before any API process restarts"
   DOWN=$s
-  replace "$v" || stop "$s was not replaced"
-  [ "$(container "$v")" = "running $(target "$v")" ] || stop "$s does not run the target image"
+  start_new "$v" --force-recreate || stop "$s was not replaced"
   DOWN='' BUSY='' # a new process: nothing of it is drained
+  now=$(container "$v")
+  [ "${now#* }" = "$(target "$v")" ] || stop "$s does not run the target image"
+  [ "${now%% *}" = running ] || stop "$s ended right after its start (${now%% *}). $LOOK"
   wait_serving "$s" || stop "$s runs the target image but did not serve within $((SERVE_TIMEOUT / 60)) minutes. $LOOK"
   sleep 12 # one refresh of the live-instance registry, which the next drain reads
 }
@@ -335,7 +358,7 @@ roll() {
   for s in ${others[@]+"${others[@]}"}; do
     [ "$(container "$s")" = "running $(target "$s")" ] || stop "$s does not run the target image"
   done
-  say "Done: every API process serves on the target image${others[*]+, and ${others[*]} run on theirs}."
+  say "Done: every API process serves on the target image${others[*]+. Also on their target images: ${others[*]}}."
   if read_counts; then
     say "agent sockets now: $(tr '\n' ' ' < "$TMP/counts")"
     say "Next: rebalance${fleet:+ --fleet $fleet}"
@@ -430,8 +453,8 @@ restore() {
   # A stop that was on its way arrives, though nobody waits for it any more.
   [ -z "$DOWN" ] || sleep 2
   if [ -n "$DOWN" ] && ! serving "$DOWN"; then
-    if bring_back "$DOWN" >/dev/null 2>&1; then
-      say "$DOWN was down: started again. It serves in a while"
+    if bring_back "$DOWN" >/dev/null 2>&1 && sleep 3 && [[ $(container "$(svc "$DOWN")") = running* ]]; then
+      say "$DOWN was down: started again. Check in a minute that it serves"
     else
       say "WARNING: $DOWN is down, and starting it again failed. Run roll again: it starts with that slot"
     fi

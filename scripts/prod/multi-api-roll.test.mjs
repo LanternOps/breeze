@@ -29,10 +29,18 @@ const s = load();
 for (const p of s.arrivals ?? []) if (!p.done && clock() >= p.at) { s.slots[p.svc].sockets += p.n; p.done = true; }
 save(s);
 const all = () => ({ ...s.slots, ...s.others, 'binaries-init': s.init });
+// A docker compose up that is killed while it recreates leaves its new container behind, under a
+// temporary name and never started. The next one can keep that container and remove the slot's own.
+const leftover = (id) => Object.entries(s.slots).find(([, x]) => x.leftover === id);
 const down = (c) => c.state === 'down' || c.state === 'exited';
 // A hosted API process refuses to start while the volume holds another release (services/binarySync.ts).
 const release = (image) => image.replace(/^sha256:(bin-)?/, '');
-const boot = (c) => { c.sockets = 0; c.state = s.newImageBroken && release(c.image) === 'new' ? 'broken' : release(c.image) === s.volume ? 'serving' : 'broken'; };
+const boot = (c) => { c.sockets = 0; c.state = s.newImageEnds && release(c.image) === 'new' ? 'down' : s.newImageBroken && release(c.image) === 'new' ? 'broken' : release(c.image) === s.volume ? 'serving' : 'broken'; };
+if (args[0] === 'rm') {
+  const [, c] = leftover(args.at(-1)) ?? process.exit(1);
+  log('rm ' + args.at(-1)); delete c.leftover; save(s); process.exit(0);
+}
+if (args[0] === 'inspect' && leftover(args.at(-1))) { say(args[2].replace(/{{if.*?{{end}}/, '').replace('{{.State.Status}}', 'created').replace('{{.Image}}', s.images[s.ref])); process.exit(0); }
 if (args[0] === 'inspect') {
   const c = Object.values(all()).find((x) => x && x.cid === args.at(-1));
   if (!c) process.exit(1);
@@ -67,7 +75,7 @@ if (cmd === 'config') {
   process.exit(0);
 }
 if (cmd === 'pull') { log('pull ' + rest.join(' ')); process.exit(s.pullFails ? 1 : 0); }
-if (cmd === 'ps') { if (s.psFails) process.exit(1); const c = all()[rest.at(-1)]; if (c) say(c.cid); process.exit(0); }
+if (cmd === 'ps') { if (s.psFails) process.exit(1); const c = all()[rest.at(-1)]; const ids = c ? [c.leftover, c.cid].filter(Boolean) : []; if (s.leftoverLast) ids.reverse(); ids.forEach(say); process.exit(0); }
 if (cmd === 'stop') {
   const c = s.slots[rest.at(-1)];
   log('stop ' + rest.at(-1));
@@ -97,17 +105,20 @@ if (cmd === 'up') {
     const o = s.others[n];
     if (o) { if (s.othersKeepImage !== n) o.image = s.images[s.ref]; o.state = s.othersDie === n ? 'exited' : 'running'; o.cid += 'x'; continue; }
     const c = s.slots[n];
-    if (s.upHangs) { s.upHangs = false; c.state = 'down'; c.sockets = 0; save(s); forever(); return; }
+    if (c.leftover) { c.misnamed = true; delete c.leftover; }
+    if (s.upHangs) { s.upHangs = false; c.state = 'down'; c.sockets = 0; c.leftover = 'x' + c.cid; save(s); forever(); return; }
     const same = !down(c) && c.image === s.images[s.ref] && c.config === s.config && !rest.includes('--force-recreate');
     if (same) continue; // Compose: "Running", nothing happens
     if (!s.upKeepsImage) c.image = s.images[s.ref];
     c.config = s.config; c.cid += 'x';
     boot(c);
+    // The replacement outlives the terminal: the new process boots when the run ends.
+    if (s.upSurvives) { s.upSurvives = false; c.state = 'booting'; save(s); forever(); return; }
     if (s.dies === n) { s.dies = null; s.dead = n; }
   }
   // A slot that rolled well and stops serving while the roll goes on.
   if (names[0] === 'worker' && s.dead) s.slots[s.dead].state = 'broken';
-  save(s); process.exit(rest.includes('--wait') && s.othersDie ? 1 : 0);
+  save(s); process.exit(rest.includes('--wait') && (s.othersDie || s.othersUnhealthy) ? 1 : 0);
 }
 if (cmd !== 'exec' || s.execFails === rest[1]) { process.stderr.write('Error response from daemon\n'); process.exit(9); }
 const svc = rest[1]; const c = s.slots[svc]; let tool = rest.slice(2);
@@ -121,7 +132,7 @@ const verb = tool[2];
 const status = (x) => JSON.stringify({ slot: svc, status: { state: x.state === 'serving' ? 'idle' : x.state, done: x.state === 'drained', sockets: x.sockets } });
 if (verb !== 'status') log(verb + ' ' + svc + (verb === 'shed' ? ' ' + tool[3] : ''));
 if (s.noToken) { say('BREEZE_API_DRAIN_TOKEN is not set in this container; the drain routes are off'); process.exit(1); }
-if (c.state === 'broken' || c.mute) { process.stderr.write('[api-drain] failed: fetch failed\n'); process.exit(1); }
+if (c.state === 'broken' || c.state === 'booting' || c.mute) { process.stderr.write('[api-drain] failed: fetch failed\n'); process.exit(1); }
 if (verb === 'status') { say(status(c)); process.exit(0); }
 if (verb === 'cancel') { if (s.cancelFails) { say('{"error":"internal_error"}'); process.exit(1); } c.shedding = false; if (c.state === 'drained' || c.state === 'draining') c.state = 'serving'; save(s); say(status(c)); process.exit(0); }
 const refusal = verb === 'drain' && (s.refusals ?? []).shift();
@@ -433,6 +444,13 @@ withLab('a new process that never serves stops the roll after ten minutes', [{ n
   assert.deepEqual(l.calls().filter((c) => c.startsWith('cancel')), []);
 });
 
+withLab('a new image that ends at once is said to, and nothing claims that it serves', [{ newImageEnds: true }], async (l) => {
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.match(out, /STOP: api-2 ended right after its start.*To go back/);
+  assert.doesNotMatch(out, /started again|WARNING/);
+});
+
 withLab('a rollback replaces a process that answers nothing, without a drain', [], async (l) => {
   const s = l.state();
   s.slots['api-2'].state = 'broken';
@@ -487,7 +505,7 @@ for (const [what, over] of [['a failed stop', { stopFails: true }], ['a failed s
     const { code, out } = await l.run('roll', '--no-drain');
     assert.equal(code, 1, out);
     assert.equal(l.calls().filter((c) => c.startsWith('stop')).length, 1);
-    if (over.upFails) assert.match(out, /WARNING: api-2 is down/); else assert.doesNotMatch(out, /WARNING/);
+    if (over.upFails) assert.match(out, /WARNING: api-2 is down, and/); else assert.doesNotMatch(out, /WARNING/);
   });
 }
 
@@ -696,9 +714,11 @@ for (const signal of ['SIGHUP', 'SIGINT']) {
     await until('the stop', () => l.state().slots['api-2'].state === 'down');
     if (signal === 'SIGHUP') { run.child.stdout.destroy(); run.child.stderr.destroy(); }
     killGroup(run, signal);
-    await new Promise((r) => { setTimeout(r, 150); });
-    try { killGroup(run, signal); } catch { /* ended */ } // an impatient second one
-    assert.notEqual(await run.exit, 0);
+    // Impatient: again and again until the run has ended.
+    const again = setInterval(() => { try { killGroup(run, signal); } catch { /* ended */ } }, 40);
+    const code = await run.exit;
+    clearInterval(again);
+    assert.notEqual(code, 0);
     const slot = l.state().slots['api-2'];
     assert.deepEqual([slot.state, slot.image, l.state().volume], ['serving', 'sha256:old', 'old'], run.out);
   });
@@ -711,8 +731,39 @@ for (const signal of ['SIGHUP', 'SIGINT']) {
     assert.notEqual(await run.exit, 0);
     const slot = l.state().slots['api-2'];
     assert.deepEqual([slot.state, slot.image, l.state().volume], ['serving', 'sha256:new', 'new'], run.out);
+    assert.equal(slot.misnamed, undefined);
   });
 }
+
+withLab('a stopped slot gets its own container back, not one that never ran', [{ stopHangs: true, leftoverLast: true }], async (l) => {
+  const s = l.state();
+  s.slots['api-2'].leftover = 'left1';
+  l.set(s);
+  const run = l.start('roll', '--no-drain');
+  await until('the stop', () => l.state().slots['api-2'].state === 'down');
+  killGroup(run, 'SIGHUP');
+  assert.notEqual(await run.exit, 0);
+  assert.equal(l.state().slots['api-2'].state, 'serving', run.out);
+});
+
+// A booting API process does not hear SIGTERM: replacing it again takes the whole stop grace, 7 minutes.
+withLab('an interrupt after the new container started leaves that container alone', [{ upSurvives: true }], async (l) => {
+  const run = l.start('roll');
+  await until('the new process', () => l.state().slots['api-2'].state === 'booting');
+  killGroup(run, 'SIGHUP');
+  assert.notEqual(await run.exit, 0);
+  assert.equal(l.state().slots['api-2'].cid, 'c2x');
+});
+
+withLab('a slot that runs beside a container left by a killed replacement is drained, not taken for a dead one', [], async (l) => {
+  const s = l.state();
+  s.slots['api-2'].leftover = 'left1';
+  l.set(s);
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 0, out);
+  assert.deepEqual(l.calls().filter((c) => /api-2|left1/.test(c)), ['drain api-2', 'rm left1', 'up api-2']);
+  assert.equal(l.state().slots['api-2'].misnamed, undefined);
+});
 
 // 4: "Done" is said about what runs, not about what was started.
 withLab('a slot that stopped serving after its own turn is not Done', [{ dies: 'api-2' }], async (l) => {
@@ -722,7 +773,7 @@ withLab('a slot that stopped serving after its own turn is not Done', [{ dies: '
   assert.match(out, /STOP: api-2/);
 });
 
-for (const [what, over] of [['does not stay up', { othersDie: 'web' }], ['stays on the old image', { othersKeepImage: 'portal' }]]) {
+for (const [what, over] of [['does not stay up', { othersDie: 'web' }], ['is not healthy', { othersUnhealthy: true }], ['stays on the old image', { othersKeepImage: 'portal' }]]) {
   withLab(`a web service that ${what} is not Done`, [over], async (l) => {
     const { code, out } = await l.run('roll');
     assert.equal(code, 1, out);
