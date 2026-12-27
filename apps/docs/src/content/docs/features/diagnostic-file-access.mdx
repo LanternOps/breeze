@@ -17,7 +17,7 @@ A grant never allows writes, deletes, renames, scripts or registry changes. It c
 
 1. **The assistant asks.** In AI chat or over MCP, the assistant calls `request_diagnostic_access` with the device, one to twenty absolute paths (each either *recursive* — the whole subtree — or *this folder only*), the operations it needs (list, read or both), a purpose, and a duration. Nothing is readable yet.
 
-2. **Administrators are notified.** The request appears in **Approvals** and on the Breeze mobile app for every eligible approver. The card shows the organization, device, every path with its recursion, the operations, the duration, who asked and the stated purpose.
+2. **Administrators are notified.** The request appears in **Action approvals** and on the Breeze mobile app for every eligible approver. The card shows the organization, device, every path with its recursion, the operations, the duration, who asked and the stated purpose.
 
 3. **An administrator decides.** Approving activates the grant for the requested duration, counted from approval, and needs a second factor: a session signed in with multi-factor authentication, or a code from the approver's authenticator app entered with the approval (see [Second factor on approve](/features/approval-security/#second-factor-on-approve)). Denying closes it and needs neither. The first decision wins; the other approvers' cards close.
 

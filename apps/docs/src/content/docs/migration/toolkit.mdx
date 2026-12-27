@@ -123,7 +123,7 @@ The import covers **organizations and sites** (plus their external-link rows). I
 
 If your company list already lives in a PSA, skip the CSV: a connected PSA can feed the same org import directly. Supported providers: **ConnectWise, Autotask, ServiceNow, Freshservice, and Zendesk** (any connection whose adapter can list companies — Jira is excluded, since it has no company/account object to map onto an organization).
 
-In the web UI, open **Integrations → PSA** and choose **Import companies** on a connection. Scripted, the same preview → commit pair lives at `POST /psa/connections/:id/import/preview` and `POST /psa/connections/:id/import` (partner scope, MFA, and both org- and site-write permissions required). The PSA's companies come back as ordinary import rows with the same annotation vocabulary as the CSV import (create / matched / conflict), and each imported organization gets an external-link row carrying the PSA's stable company ID — so re-imports and later PSA syncs match by identity, not by name. Companies already linked to an organization are filtered out of the preview.
+In the web UI, open **Settings → Integrations → PSA** and choose **Import companies** on a connection. Scripted, the same preview → commit pair lives at `POST /psa/connections/:id/import/preview` and `POST /psa/connections/:id/import` (partner scope, MFA, and both org- and site-write permissions required). The PSA's companies come back as ordinary import rows with the same annotation vocabulary as the CSV import (create / matched / conflict), and each imported organization gets an external-link row carrying the PSA's stable company ID — so re-imports and later PSA syncs match by identity, not by name. Companies already linked to an organization are filtered out of the preview.
 
 The preview is bounded: a company cap, a wall-clock budget, and a page guard each stop a runaway listing, and the response says whether (and why) it was truncated — import a batch, then preview again for the rest.
 
@@ -131,7 +131,7 @@ The preview is bounded: a company cap, a wall-clock budget, and a page guard eac
 
 Contacts are first-class records in Breeze — an organization's people, each either organization-level or pinned to one of that organization's sites — so they load through their own preview → commit pair: `POST /orgs/contacts/import/preview` and `POST /orgs/contacts/import`. Same partner-admin JWT with MFA satisfied as Recipe 1, same **1,000 rows per request** cap. Neither path is organization-scoped: every row names its own organization, so one file covers the whole estate.
 
-The web UI does the same job at **Settings → Organizations → *(an organization)* → Contacts**, which handles the upload, the column mapping, and the acknowledgement handshake below for you.
+The web UI does the same job at **Organizations → *(an organization)* → Contacts**, which handles the upload, the column mapping, and the acknowledgement handshake below for you.
 
 **Row fields for `POST /orgs/contacts/import` and `/orgs/contacts/import/preview`**
 
@@ -386,7 +386,7 @@ curl -sf -H "Authorization: Bearer $BREEZE_TOKEN" \
   | jq -r '.data.devices[] | "\(.hostname)\t\(.orgId)"'
 ```
 
-Use it twice: before cutover to confirm you know what you are replacing, and after uninstall to prove the count reached zero. The same report lives in the web UI under **Devices → Posture**, with CSV export.
+Use it twice: before cutover to confirm you know what you are replacing, and after uninstall to prove the count reached zero. The same report lives in the web UI under **Reports → Fleet Posture**, with CSV export.
 
 ---
 

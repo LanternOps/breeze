@@ -120,7 +120,7 @@ This is purely an agent execution-path change: approval rings, patch policies, a
 
 ### The Package Catalog
 
-A curated **package catalog** standardises metadata for known third-party applications. It ships pre-seeded with around 20 common applications, and platform admins manage it at **Admin → Third-Party Catalog**.
+A curated **package catalog** standardises metadata for known third-party applications. It ships pre-seeded with around 20 common applications, and platform admins manage it at **Administration → Third-Party Catalog**.
 
 Each catalog entry pairs a winget package ID with a vendor, friendly name, category, and a default severity. When a device reports an available third-party update, Breeze matches it to the catalog so the patch shows the correct vendor and a sensible severity even before any vulnerability data is available. Updates from applications not in the catalog still appear in the patches list, but without this enrichment.
 
@@ -132,7 +132,7 @@ To add or edit an entry:
 
 <Steps>
 
-1. Go to **Admin → Third-Party Catalog**.
+1. Go to **Administration → Third-Party Catalog**.
 
 2. Click **Add package**, or the edit icon on an existing row.
 
@@ -166,7 +166,7 @@ Smoke testing is **off by default** and only runs when the platform operator has
 
 <Steps>
 
-1. Go to **Admin → Third-Party Catalog**.
+1. Go to **Administration → Third-Party Catalog**.
 
 2. On a Breeze-tested entry, click the **re-test** action and enter the version to test.
 
@@ -180,7 +180,7 @@ A smoke test verifies installation only; it is not a substitute for validating t
 
 ## Scanning for Patches
 
-In the dashboard, scan from **Patches → Compliance** (see [Scanning and installing on many devices](#scanning-and-installing-on-many-devices)) or click **Run Scan** on the Patches page.
+In the dashboard, scan from **Fleet → Patches → Compliance** (see [Scanning and installing on many devices](#scanning-and-installing-on-many-devices)) or click **Run Scan** on the Patches page.
 
 Trigger an on-demand patch scan by posting to `/patches/scan` with a list of device IDs. The `source` field is optional — omit it to scan all sources. From v0.133.0 one request takes at most 500 device IDs, and a larger list is refused with `400`. The Patches page's **Run Scan** sends a larger fleet in batches of 500 and reports one total.
 
@@ -285,6 +285,24 @@ The response contains two arrays:
 
 Partial success is possible. Patches that could not be approved (e.g., already in a terminal state for this org) are returned in `failed` with a reason. Successfully approved patches are returned in `approved`.
 
+### Holding a version
+
+From v0.134.0 you can stop a version of a winget package that causes trouble, for all your customers at once. **Fleet → Patches → Held versions** lists what is held, why, and until when.
+
+1. Open **Fleet → Patches → Held versions** and choose **Hold a version**.
+2. Enter the winget package ID, such as `Zoom.Zoom`, the version, and a note if you like.
+3. Choose **Hold version**.
+
+The hold applies to every organization under your partner account, in patch jobs, installs on a device and software updates, until somebody chooses **Release** in the list. A patch job names each version it leaves out.
+
+<Aside type="caution" title="A hold stops the whole package">
+  In v0.134.0, agents refuse every version of the package while one version of it is held, also a newer one. Release the hold when a good version is out.
+</Aside>
+
+To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**.
+
+Everyone who can read devices sees the list. Holding and releasing need the permission to run actions on devices (`devices:execute`), access to all organizations, and a session signed in with two-factor authentication.
+
 ---
 
 ## Deploying Patches
@@ -319,7 +337,7 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 ### Scanning and installing on many devices
 
-From v0.133.0, **Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
+From v0.133.0, **Fleet → Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
 To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one, and it leaves that patch out if it is not approved.
 
@@ -421,7 +439,7 @@ The patch agent only acts on devices and organizations it has been explicitly gr
 
 ### Generating a Report
 
-In the dashboard, open **Patches → Compliance**, select an organization (you can also narrow the view by update ring, but the export always covers the selected organization) and click **Export**. Breeze queues the report, waits for it to finish and downloads the CSV to your browser.
+In the dashboard, open **Fleet → Patches → Compliance**, select an organization (you can also narrow the view by update ring, but the export always covers the selected organization) and click **Export**. Breeze queues the report, waits for it to finish and downloads the CSV to your browser.
 
 Compliance reports are generated asynchronously. Call the report endpoint with your desired filters — the response is immediate and contains a `reportId` to track progress:
 

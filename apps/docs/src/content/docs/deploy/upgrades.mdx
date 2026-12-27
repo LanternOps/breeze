@@ -541,6 +541,8 @@ Use the same `-f` options and profiles you normally deploy for validation, pull,
 
 ### Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`
 
+The script changes apply as soon as you fetch the current `guided-setup.sh` from `main`, also on v0.134.0. The monitoring files in the last row come with the release after v0.134.0.
+
 | Change | Required action |
 |---|---|
 | `guided-setup.sh` and the boot service start Breeze with the files that `COMPOSE_FILE` in `.env` names. Before, they used `docker-compose.yml` alone, and the boot service removed the containers of every other file at shutdown. | Nothing if you use `docker-compose.yml` alone. If you use more files, for example `docker-compose.monitoring.yml`, name all of them in [`COMPOSE_FILE`](/deploy/environment/#docker-deployment). Then update the boot service once, if you installed it: fetch the current script and run `bash guided-setup.sh --install-systemd`. |
@@ -555,13 +557,17 @@ Use the same `-f` options and profiles you normally deploy for validation, pull,
 |---|---|
 | New optional file `deploy/docker-compose.multi-api.yml`, with `docker/render-caddy-api-slots.sh`. It runs two to four API containers and a worker on one host. | Nothing. Without the file, an install works as before. See [Scaling](/deploy/scaling/). |
 
-### Unreleased: Promtail replaced by Grafana Alloy (monitoring overlay)
+<a id="unreleased-promtail-replaced-by-grafana-alloy-monitoring-overlay"></a>
+
+### v0.134.0: Promtail replaced by Grafana Alloy (monitoring overlay)
 
 | Change | Required action |
 |---|---|
 | `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy starts once the Loki container has started, as Promtail did in the v0.132.0 to v0.133.0 files. If your monitoring file is from v0.128.0 to v0.131.0, Promtail waited there for a Loki healthcheck that never passes on Loki 3.x images, so it may not have shipped any logs; Alloy does. | **Bring the overlay up with `--remove-orphans`**, or `breeze-promtail` keeps running next to Alloy and every line is shipped twice (`scripts/prod/deploy.sh` does this). Take the new monitoring file and `monitoring/alloy-config.alloy`. Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions, so lines that Alloy shipped in the meantime can appear twice. |
 
-### Unreleased: optional patch advisory export token
+<a id="unreleased-optional-patch-advisory-export-token"></a>
+
+### v0.134.0: optional patch advisory export token
 
 | Change | Required action |
 |---|---|
@@ -908,20 +914,50 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
-### Unreleased: before you upgrade to the next release
+<a id="unreleased-before-you-upgrade-to-the-next-release"></a>
 
-No new required variable: an `.env` from v0.133.0 works unchanged. The sections below this one describe the changes that need more room.
+### v0.134.0: software removal, site pages, deferred patches that wait
 
-#### Before the upgrade
+No new required variable: an `.env` from v0.133.0 works unchanged. **Two security items need you:** see [Security: action required](#security-action-required-in-v01340). The sections below this one describe the changes that need more room.
 
-- **Take a fresh database backup, end long sessions, and do not upgrade during a dump or export.** One migration permanently removes [two old Microsoft sign-in columns](#unreleased-old-microsoft-sign-in-columns-removed-from-portal-logins). Others wait at most 5 seconds for a busy table, or wait for transactions that are already open. If a wait of 5 seconds runs out, the API start fails with `canceling statement due to lock timeout`, nothing is lost, and the next start tries again.
+#### Security: action required in v0.134.0
+
+- **Update every Windows agent, not only the server.** With agents up to v0.133.0, [hardware monitoring](/features/hardware-monitoring/) could start a vendor tool from a folder that ordinary users of the PC can change. The new agent uses a tool only from a folder that administrators alone can change. An offline or pinned device keeps the old behaviour until its agent is updated.
+  - Tools under Program Files need no change.
+  - Move StorCLI, PERCCLI or MegaCli from a folder directly on a drive, such as `C:\storcli` or `C:\PERCCLI`, to a folder under Program Files, and add that folder to `hardware.tool_dirs` (see [Hardware monitoring](/features/hardware-monitoring/)). Until then its source shows as failed, with the reason.
+- **Check your `.env` for command text.** The setup pages showed a few secrets as commands in `.env` form. Compose does not run commands in `.env`, so a pasted line made the command text itself the value, and that text is public. Installs made with `guided-setup.sh` generate real values.
+  - Run `grep -nE '^[A-Z_]+=.*[$][(]' .env`. No output means nothing to do.
+  - If it lists `TURN_SECRET`, [generate a new one](/deploy/turn-server/#using-the-bundled-turn-server), use the same value on an external TURN server, and run `docker compose up -d`.
+  - If you first signed in with such a text as the password, change that password now.
+  - Also replace a Grafana password that is listed, in Grafana too.
+
+#### Before you upgrade to v0.134.0
+
+- **Take a fresh database backup, end long sessions, and do not upgrade during a dump or export.** One migration permanently removes [two old Microsoft sign-in columns](#v01340-old-microsoft-sign-in-columns-removed-from-portal-logins). Others wait at most 5 seconds for a busy table, or wait for transactions that are already open. If a wait of 5 seconds runs out, the API start fails with `canceling statement due to lock timeout`, nothing is lost, and the next start tries again.
 - **Stop every old API and `worker` instance in the same step.** An old version that saves a software policy after the upgrade removes **Permitted, not required** from its rules, and those applications count as required again.
 - **Upgrade the server first, API and worker together, then the agents.** If you promote agents yourself, promote them after every instance runs the new version.
 - **Resume PSA connections that read Paused.** Pausing changed only the label before. From this release a [paused connection](/features/psa-integrations/) creates no alert tickets.
 - **Decide open AI approvals that change a policy or an automation.** Some of them are refused after the upgrade; ask for them again.
 - **Check the space or the cost limit of your SQL Server backup destinations.** A full backup and its log backups now stay [as long as another stored backup needs them](/backup/sql-server/#how-long-backups-are-kept). Without a version limit and with daily to yearly retention, we estimate about half as much storage again.
 
-#### After the upgrade
+- **Look at who starts scripts with another identity.** Choosing **Run as** needs `scripts:write`, and the built-in technician roles do not have it. See the table below.
+- **Look at schedules with names of days or months**, such as `0 9 * * MON-FRI`, in flows, AI agent schedules, automations and scans. They did not run before and start to run. A flow or an AI agent schedule may run its latest occurrence of the past 24 hours right after the upgrade.
+
+#### Upgrade order for v0.134.0
+
+<Steps>
+1. Back up the database, or note a point-in-time recovery point. End database sessions that have been open for long or are idle in a transaction.
+2. Upgrade the server. On a digest-pinned install (`BREEZE_API_IMAGE_REF` ends in `@sha256:…`), fetch the current `guided-setup.sh` from `main` and run `bash guided-setup.sh --upgrade 0.134.0`. On a tag-form install, set `BREEZE_VERSION=0.134.0`, then run `docker compose pull api web portal && docker compose up -d`.
+
+   **If you run a [separate worker](/deploy/worker-split/#keeping-the-worker-upgraded), upgrade it in the same step on either install type.**
+
+3. `--upgrade` does not change your `docker-compose.yml`. For the new optional settings, take the v0.134.0 Compose files or add the lines yourself.
+4. Watch the API start log for `[auto-migrate] Applied 29 migration(s)`. The API does not serve requests until they finish.
+5. Go through the table below, deferred patches first.
+6. Update the agents and Breeze Assist in stages, until every Windows agent is on 0.134.0. With `AGENT_AUTO_PROMOTE=false`, the new release is registered but not promoted.
+</Steps>
+
+#### Behaviour changes in v0.134.0
 
 | Change | What to check or do |
 |---|---|
@@ -935,10 +971,15 @@ No new required variable: an `.env` from v0.133.0 works unchanged. The sections 
 | File backups [leave out application caches](/backup/policies/#skip-application-caches), also in existing policies. | Turn the setting off where you need these folders. |
 | Storage cleanup no longer deletes a finished backup that the database does not know, for example after a restore from an older dump or a change of the storage address. Before, it went after 9 days. | Look for `finished backup(s) have no record` in the log, and see [Backups that Breeze does not know](/backup/storage/#backups-that-breeze-does-not-know). An older version deletes them again: before you go back to one, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` (v0.130.0 and later). |
 | A SQL Server or Hyper-V backup of a device without a WebSocket connection could read completed without a restore point. | If it is missing from the restore points, run it again. |
-| The setup pages showed a few secrets as commands in `.env` form. Compose does not run commands in `.env`, so a pasted line made the command text itself the value. | Run `grep -nE '^[A-Z_]+=.*[$][(]' .env`. If `TURN_SECRET` is listed, [generate a new one](/deploy/turn-server/#using-the-bundled-turn-server), use the same value on an external TURN server, and run `docker compose up -d`. If you first signed in with such a text as the password, change that password now. Also replace a listed Grafana password, in Grafana too. |
-| With the new agent on Windows, [hardware monitoring](/features/hardware-monitoring/) uses a vendor tool only from a folder that administrators alone can change. | Tools under Program Files need no change. Move a tool from a folder directly on a drive, such as `C:\storcli` or `C:\PERCCLI`, to a folder under Program Files, and add that folder to `hardware.tool_dirs`. Until then its source shows as failed, with the reason. |
 | Choosing the identity a script runs as needs the permission to edit scripts (`scripts:write`), in the run dialogs, the API, the assistant, Fleet Hygiene, monitors, Jobs, policies and flows. The built-in technician roles do not have it. | If technicians start scripts with another **Run as**, or your API clients send `runAs`, save the script with that identity (twice if you need both), or give the role `scripts:write`. API clients without it leave `runAs` out when they create or change monitors, Jobs, policies and flows. See [who can choose the run-as context](/features/scripts/#who-can-choose-the-run-as-context). |
 | With the new agent, a backup selection of a bare drive letter such as `C:` covers the whole drive. | Expect a larger next backup, and check older restore points of such devices. |
+| Quarantining, removing or restoring a threat needs `devices:execute`. Changing the registry needs `scripts:execute` as well. | Custom roles without these permissions lose the buttons: add the permission where people need it. |
+| Saving or turning on a [monitor](/features/monitors/) that runs a script or a command needs `scripts:execute` and access to each script. A **Deploy software** response needs `devices:execute` and a second factor. | Check who maintains such monitors. |
+| Jobs and flows with a filter on details that a device reports about itself, such as hostname, tags or software, are refused when you save or enable them, and existing ones read failed with the reason. They ran on no device and read completed before. | Use site, operating system or a device group instead. |
+| An enforced software allowlist with automatic uninstall that permits nothing can no longer be saved. | Add the applications to permit, or allow unknown software. |
+| A disaster recovery rehearsal is refused as a whole if one step of the plan cannot be rehearsed. | Move the steps that can be rehearsed to a plan of their own. |
+| The classic Devices list is gone. | Links with `#list=classic` open the new [Devices list](/features/devices/). |
+| On macOS 13 and later, Full Disk Access reads as granted only when the agent and its desktop helper both have it. | Allow both programs in System Settings on a Mac that changes to missing. |
 | Remote Tools shows and saves large 64-bit registry numbers digit for digit, and lists with their empty entries. | If somebody edited such a value before, compare it with a known good device. |
 | The rules of [custom fields](/features/custom-fields/) are checked on every write. | Check imports, scripts and integrations that write them. |
 | `configuration:read` also opens the [flows export](/reference/api/) of the Partner API. | Remove the scope from keys that should not read flows. |
@@ -946,22 +987,71 @@ No new required variable: an `.env` from v0.133.0 works unchanged. The sections 
 | Message templates of a notification channel are stored now. A job that notifies on failure needs a channel. | Enter the templates again. |
 | CVEs that name one version of a product match only that version. Breeze reads them from NVD again in the background. | Allow outbound access to NVD. Findings can drop. |
 
-#### API clients and scripts
+#### API clients and scripts in v0.134.0
 
 - `POST /system-tools/devices/:deviceId/files/trash/purge` needs `trashIds` or `purgeAll: true`; an empty request is a 400. See [System tools](/features/system-tools/).
 - When a device does not answer in time, SQL Server and Hyper-V backups, discoveries and actions answer 503 with the code `command_timeout`, not 200.
 - `GET /incidents/:id` returns `timeline` beside `incident`, and the list of incidents no longer has it.
 - `GET /devices/:id/filesystem` answers 200 with `data: null` for a device that was never scanned.
 - An unknown key in the `templates` of a notification channel is a 400. An empty or `null` `notificationTargets` on `/automations/:id` clears the stored targets.
-- `from` and `to` of `GET /invoices` apply to the issue date.
+- `from` and `to` of `GET /invoices` apply to the issue date, and a date that is not on the calendar is a 400.
+- A `runAs` other than the one a script is saved with answers 403 `RUN_AS_REQUIRES_SCRIPTS_WRITE` without `scripts:write`. Enabling a flow with one is a 422.
+- A threat whose file was restored from quarantine has the status `restored`, not `removed`. Quarantine and Remove of a threat that is not active answer 409 `THREAT_NOT_ACTIVE`.
+- An unknown time zone in a schedule is a 400, when it is saved and when the item is turned on.
+- In `rules` of a software policy, a list that you leave out keeps its stored value.
+- Deleting a device group with a policy assignment that your account cannot remove is a 409 `GROUP_HAS_OTHER_ASSIGNMENTS`.
 
-#### Changed settings
+The [release notes](https://github.com/LanternOps/breeze/releases/tag/v0.134.0) list every change for API clients.
+
+#### Settings in v0.134.0
+
+None is required. Each new one is mapped in both shipped Compose files, except `SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS`.
 
 - `READINESS_CACHE_TTL_MS` defaults to 4000. A value of 5000 runs as 4000 and logs a warning: set 4000 or remove the line.
 - `BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND` (500) lets a backup or restore session handle more files a second while the API is healthy. `100` goes back to the old rate.
-- The table of saved filters is still there in this release. A later release removes it.
+- `BACKUP_GC_DRAIN_RETIRED` (`report`; `off`, `on`) is the extra clean-up of expired restore points. `report` only counts.
+- `AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY`, `AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND`, `AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY` and `AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND` limit how much VNC and proxy data one session may send. The defaults fit several screens at once.
+- `PATCH_INSTALL_OUTCOME_RETENTION_DAYS` (180) and `PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE` (`false`): install results are kept until you set the second one to `true`.
+- The table of saved filters is still there in v0.134.0. A later release removes it.
 
-### Unreleased: agents record commands before running them; new command index
+What each setting does is in [Environment Variables](/deploy/environment/).
+
+#### Migrations in v0.134.0
+
+29 idempotent migrations apply on boot when upgrading from v0.133.0. None rewrites a large table. **The API does not serve requests until they finish.**
+
+- **Removes data:** `2027-02-28-120000-portal-users-drop-entra-columns.sql` (see [below](#v01340-old-microsoft-sign-in-columns-removed-from-portal-logins)).
+- **Builds indexes without blocking writes**, and waits for transactions that are already open: `2027-02-28-170000-device-commands-latest-wins-idx.sql`, `2027-02-28-190000-backup-parts-lookup-indexes.sql` and `2027-02-28-220000-alerts-open-critical-device-idx.sql`. An interrupted build of the first one stops the next start (see [the new command index](#v01340-agents-record-commands-before-running-them-new-command-index)). The other two repair themselves.
+- **Blocks writes to a table for a moment:** `alert_rules`, `software_deployments`, `flows`, `flow_versions` and `organizations`.
+- **Writes to existing rows:** CVEs to fetch again, rules of each "Default Allowlist", old copies of UniFi keys, quiet periods of policy automations, one new row for each organization for the export of flows, and stored network reports of Macs and Linux computers, which lose rows about single remote hosts.
+- **Waits at most 5 seconds for a lock** on `portal_users`, `devices` and the tables of the flows export. The migration of the network reports tries for up to two minutes.
+
+#### Rolling back from v0.134.0
+
+The v0.133.0 API starts and works on this release's database. Stop this release's containers first, and do not run the two versions side by side. If your storage holds backups that this database does not know, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` before you go back, because v0.133.0 deletes them after 9 days. While you run v0.133.0:
+
+- Deferred patches do not wait, and held versions are not held.
+- Software approved earlier counts as required again after somebody edits its policy there.
+- An automatic uninstall has no limit of attempts.
+
+For v0.131.x and v0.132.x, run [the UniFi statement](#v01340-old-copy-of-the-unifi-api-key-no-longer-used) first. For v0.130.x or older, restore the backup that you took before the upgrade.
+
+#### Known issues in v0.134.0
+
+- **[Held versions](/features/patch-management/#holding-a-version):** while a version is held, agents refuse every version of that package until you release the hold.
+- **SQL Server backups** fail on computers that use go-sqlcmd 1.8.2; see [SQL Server](/backup/sql-server/).
+- **Windows file restore and letter case:** files or folders whose names differ only in upper and lower case, from a folder set to be case-sensitive, overwrite each other when they are restored into an ordinary folder, and the job reads completed. The backup holds all of them: restore into a case-sensitive folder, or one file at a time.
+- **Linux recovery and folder owners:** after a recovery, the folder that the backup selected and the folders above it belong to root, and folders below it lose their owner. Check the owner and permissions of folders that a service reads.
+- **First backups of about two million files** stop with failed after 2,000,000 upload addresses. The uploaded files are kept: run the backup again and it goes on from there.
+- **Long backups:** a running backup can be marked failed when the agent loses its WebSocket connection for 15 minutes, although the device stays online.
+- **Amazon Linux 2023** machines behind the newest release read **Not scanned**, and their scan button reports a problem.
+- **Breeze Assist:** requests do not work on Linux ([#13233](https://github.com/LanternOps/breeze/issues/13233)), and macOS shows no notification when a technician replies ([#14345](https://github.com/LanternOps/breeze/issues/14345)).
+
+The [release notes](https://github.com/LanternOps/breeze/releases/tag/v0.134.0) list every change, the remaining known issues and what was not checked on real devices.
+
+<a id="unreleased-agents-record-commands-before-running-them-new-command-index"></a>
+
+### v0.134.0: agents record commands before running them; new command index
 
 No setting to change. These agent changes apply once an agent is updated, also with [command reconcile](/deploy/command-reconcile/) off, which is the default:
 
@@ -976,7 +1066,9 @@ For this feature, the server upgrade also adds a nullable column to `device_comm
 | The index is built with `CREATE INDEX CONCURRENTLY`. Command inserts and updates continue, but the build waits for transactions that are already open, and the new API does not start until it has finished. | Do not upgrade while a `pg_dump` or another long transaction is running. |
 | If the build is interrupted, the next start stops with `idx_device_commands_latest_wins build left an INVALID index`. | Run `DROP INDEX CONCURRENTLY public.idx_device_commands_latest_wins;`, then start the API again. |
 
-### Unreleased: old Microsoft sign-in columns removed from portal logins
+<a id="unreleased-old-microsoft-sign-in-columns-removed-from-portal-logins"></a>
+
+### v0.134.0: old Microsoft sign-in columns removed from portal logins
 
 **Take a fresh database backup right before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
 
@@ -988,7 +1080,9 @@ For this feature, the server upgrade also adds a nullable column to `device_comm
 | The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |
 | With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |
 
-### Unreleased: old copy of the UniFi API key no longer used
+<a id="unreleased-old-copy-of-the-unifi-api-key-no-longer-used"></a>
+
+### v0.134.0: old copy of the UniFi API key no longer used
 
 UniFi API keys have had their own table, `unifi_integration_keys`, since v0.131.0. This release stops using the older copy in the `api_key_encrypted` column of `unifi_integrations`. One migration, `2027-02-28-155000-unifi-integrations-copy-legacy-only-keys.sql`, copies a key that exists only in the old column into the new table, and clears an old copy that holds the same value as the connection's key. If it copies any, the API start log shows `unifi_integrations: copied N key(s)`. The column stays for now, and a later release removes it.
 
@@ -1010,7 +1104,9 @@ UPDATE unifi_integrations i SET api_key_encrypted = NULL
 COMMIT;
 ```
 
-### Unreleased: the viewer's display picker is available to everyone
+<a id="unreleased-the-viewers-display-picker-is-available-to-everyone"></a>
+
+### v0.134.0: the viewer's display picker is available to everyone
 
 The display picker in the remote desktop viewer is no longer a preview feature. It appears for every partner when a device reports two or more displays; see [Multi-Display Support](/features/remote-access/#multi-display-support). Viewers 0.132.x and 0.133.0 show it again once the server is upgraded, with no viewer update.
 
@@ -1030,7 +1126,7 @@ No new required variable: an `.env` from v0.132.1 works unchanged. Read [Before 
   ```
 
   It must return more than `0`. Without ICU the migration stops with `Breeze needs PostgreSQL built with ICU support …` and the API does not start. With `AUTO_MIGRATE=false` the error appears in your own migration run, and sorting the Devices list by a text column fails until the migration applies. After an operating system or ICU upgrade PostgreSQL may warn that the collation version changed; no index uses the collation, so `ALTER COLLATION public.natural_sort REFRESH VERSION;` is all that is needed. See [Supported PostgreSQL versions](/deploy/production/#supported-postgresql-versions).
-- **Saved filters convert to device groups by default.** Upgrade through this release before you go on to a later one. The release after v0.133.0 still has the saved-filter table; a later release removes it. See [Saved filters become device groups](#v01330-saved-filters-become-device-groups).
+- **Saved filters convert to device groups by default.** Upgrade through this release before you go on to a later one. v0.134.0 still has the saved-filter table; a later release removes it. See [Saved filters become device groups](#v01330-saved-filters-become-device-groups).
 - **Groups keyed on device-reported fields run on no device until a person admits devices.** Check the policies assigned to groups whose rules use hostname, tags, custom fields, device role or installed software, and the broader policies their members fall to. See [Reviewed device groups](#v01330-reviewed-device-groups).
 - **The first start can take longer.** The API builds indexes before it serves requests; the largest is on `device_process_samples` (about 15 seconds for 7.4 million rows on a fast local disk; slower storage takes longer). Reads and writes continue during the build, but with one API container the console is unavailable and agents cannot report until it ends. **End long-running and idle-in-transaction database sessions first, and do not restart the API container while the build runs:** an interrupted build stops the next start too (see [Migrations in v0.133.0](#migrations-in-v01330)).
 - **Several triggers on one flow:** if you run more than one API process (for example the [worker split](/deploy/worker-split/)), finish upgrading all of them before you enable the first version 2 flow. An older API does not read it. See [Several triggers on one flow](/features/flows/#several-triggers-on-one-flow).
@@ -1143,7 +1239,7 @@ Breeze Assist now keeps ended sign-in records for 31 days, up from 7, to cover t
 
 ### v0.133.0: saved filters become device groups
 
-**Saved filters are now device groups. A later release removes the saved-filter table; the release after v0.133.0 still has it.** An install that goes to that later release without converting loses every saved filter that is left.
+**Saved filters are now device groups. A later release removes the saved-filter table; v0.134.0 still has it.** An install that goes to that later release without converting loses every saved filter that is left.
 
 `SAVED_FILTER_CONVERSION_MODE` now defaults to `enforce`; unset or empty means `enforce`. No new variable and no migration: the variable is already mapped in both Compose files.
 
@@ -3451,7 +3547,7 @@ By default (`AGENT_AUTO_PROMOTE=true`), syncing a new agent release immediately 
 
 ### Pinning Agent and Watchdog Versions
 
-Instead of always tracking the latest promoted release, you can pin the fleet — or a single customer — to a specific version. **Settings → Partner Defaults** and **Settings → Org Defaults** each expose an **Update version targets** card with independent **Agent target** and **Watchdog target** selectors. Each selector offers every registered version. At the partner level it also offers **Latest promoted**, which tracks the globally promoted release. This is the default behavior.
+Instead of always tracking the latest promoted release, you can pin the fleet — or a single customer — to a specific version. **Settings → Partner → Defaults** and **Organizations → (organization) → Settings → General** each expose an **Update version targets** card with independent **Agent target** and **Watchdog target** selectors. Each selector offers every registered version. At the partner level it also offers **Latest promoted**, which tracks the globally promoted release. This is the default behavior.
 
 Pin precedence is **inherit-with-override**. This is deliberately different from the lock model used by the update policy and maintenance window below:
 
@@ -3478,7 +3574,7 @@ In addition to the per-device auto-update toggle and the partner-level controlle
 
 ### Setting a maintenance window
 
-Agent update maintenance windows are set in **Settings → Org Defaults** (and optionally in **Settings → Partner Defaults** to apply fleet-wide). The window configuration includes:
+Agent update maintenance windows are set in **Organizations → (organization) → Settings → General** (and optionally in **Settings → Partner → Defaults** to apply fleet-wide). The window configuration includes:
 
 | Field | Description |
 |-------|-------------|

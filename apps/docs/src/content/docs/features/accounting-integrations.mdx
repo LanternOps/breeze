@@ -8,7 +8,7 @@ sidebar:
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import BetaNote from '../../../components/BetaNote.astro';
 
-The **Accounting** tab of the Integrations page is where you connect Breeze to the tools that handle your money: **QuickBooks Online** for your books, and **Stripe** for collecting card payments online. Open it at **Integrations → Accounting**.
+The **Accounting** tab of the Integrations page is where you connect Breeze to the tools that handle your money: **QuickBooks Online** for your books, and **Stripe** for collecting card payments online. Open it at **Settings → Integrations → Accounting**.
 
 <Aside type="note">
   Accounting and payment integrations are **partner-account only**. They're set up once for your practice, not per customer. If you sign in with an organization (customer) account, the tab shows a message that the integration is available to partner accounts and there's nothing to configure.
@@ -32,7 +32,7 @@ QuickBooks Online connects through Intuit's standard OAuth consent flow. Once co
 
 <Steps>
 
-1. Open **Integrations → Accounting** and select the **QuickBooks** sub-tab.
+1. Open **Settings → Integrations → Accounting** and select the **QuickBooks** sub-tab.
 2. Click **Connect to QuickBooks**. Breeze hands you off with a full-page redirect to Intuit's consent screen.
 3. Sign in to Intuit and authorize Breeze. Approving returns you to the Accounting tab with the connection established, and a confirmation toast appears.
 4. The panel now shows the connection **status**, the connected **environment** (sandbox or production), and when it was connected.
@@ -372,7 +372,7 @@ Breeze connects to Stripe using a **secret API key** you paste in from your Stri
 
 <Steps>
 
-1. Open **Integrations → Accounting** and select the **Payments** sub-tab.
+1. Open **Settings → Integrations → Accounting** and select the **Payments** sub-tab.
 2. In your [Stripe dashboard](https://dashboard.stripe.com/apikeys), copy a secret key — a standard secret key (`sk_live…` / `sk_test…`) or a restricted key (`rk_live…`).
 3. Paste it into the key field and click **Save key**. The field is masked, so the key is never shown back to you.
 4. On success the panel switches to the connected view.

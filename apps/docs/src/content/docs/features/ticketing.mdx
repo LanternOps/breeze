@@ -41,7 +41,7 @@ You can combine these filters or use either one on its own.
 Every ticket has a **type**: **Incident**, **Service request**, **Problem**, or **Change request**. The type tells your team what kind of work a ticket is, separately from its category.
 
 - **Defaults.** New tickets are Incidents, whether they come from an alert, the portal, email, the API, the AI assistant, or a technician. Planned work -- tickets created for a service deliverable occurrence or a project task -- starts as a Service request. The **Create ticket** form defaults to Incident and lets you pick another type.
-- **In the queue.** Each row shows a type chip, and **Type** is one of the conditions under **Add filter**. The Service Desk section of the sidebar has an entry per type -- **Incidents**, **Service Requests**, **Problems**, and **Change Requests** -- next to **Tickets**, which shows every type. The queue tab, the filters, the search and the sort are kept in the page URL, so a view can be bookmarked or shared and survives a reload.
+- **In the queue.** Each row shows a type chip, and **Type** is one of the conditions under **Add filter**. **Tickets** in the left menu opens the queue with every type; filter by **Type** to see only incidents, service requests, problems or change requests. The queue tab, the filters, the search and the sort are kept in the page URL, so a view can be bookmarked or shared and survives a reload.
 - **On a ticket.** Users with ticket edit permission change the type from the **Ticket type** selector in the workbench; read-only users see the chip. Changing the type is recorded in the ticket's activity as an internal note. It does not recalculate the SLA or re-run category rules.
 - **In the portal.** Customers see the type as a label next to the ticket number, but cannot choose it: tickets they submit get the default type.
 
@@ -306,9 +306,9 @@ Tickets enter the queue in several ways:
 
 <Aside type="note" title="Service Management has to be on">
   Ticketing is part of the **Service Management** module, which is a partner-level
-  switch (**Settings → Partner → Company → Modules**). With it turned **off**,
-  Breeze runs as monitoring and management only: the Service Desk and Billing
-  sections leave the sidebar and *every* path above refuses to create a new
+  switch (**Settings → Partner → Modules**). With it turned **off**,
+  Breeze runs as monitoring and management only: **Tickets** and the
+  **Service & Billing** area leave the left menu and *every* path above refuses to create a new
   ticket — technician, portal, alert, inbound email, the AI assistant's ticket
   tool, and the API. Existing tickets stay readable, and turning the module back
   on restores everything with its history intact. See
@@ -391,7 +391,7 @@ Emails that Breeze can't automatically turn into a ticket land in a **review que
 
 ### Unknown sender handling
 
-A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Settings → Organizations → [organization] → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
+A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Organizations → [organization] → Settings → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
 
 | Option | Behavior |
 |---|---|
@@ -687,7 +687,7 @@ The Parts card on the ticket rail lets you record physical or consumable items u
 
 ### Timesheet
 
-Open **/timesheet** from the sidebar to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
+Open **Service & Billing → Timesheets** (`/timesheet`) to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
 
 Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins. When an admin saves a change to an approved entry, its approval is removed, and the message says that the entry has to be approved again.
 
