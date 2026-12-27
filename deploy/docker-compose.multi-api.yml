@@ -42,7 +42,8 @@
 # one of them can take the proxy's 172.31.0.10 while the proxy is being replaced,
 # and the proxy then does not start ("Address already in use"). Before you run
 # that many, set BREEZE_CADDY_IP in .env to a high address of the subnet, for
-# example 172.31.0.250.
+# example 172.31.0.250, and TRUSTED_PROXY_CIDRS to the same one as a /32 if .env
+# sets it.
 #
 # Limit: the proxy must be on a network the API containers are attached to.
 # A proxy on none of them (an external load balancer, a routed overlay) cannot

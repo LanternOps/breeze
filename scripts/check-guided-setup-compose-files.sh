@@ -39,11 +39,12 @@ fail() {
 
 OVERRIDE="deploy/docker-compose.multi-api.yml"
 RENDERER="docker/render-caddy-api-slots.sh"
+SCRAPE_OVERRIDE="deploy/docker-compose.multi-api.monitoring.yml"
 
 # --- stub docker ------------------------------------------------------------
 # STUB_PROJECT/STUB_SERVICES: the Compose project that has containers, and their
-# services. STUB_CONFIG_SERVICES: what `config --services` lists. STUB_FAIL: a
-# pattern of calls that fail.
+# services. STUB_CONFIG_SERVICES: what `config --services` lists. STUB_UNHEALTHY:
+# a service that never becomes healthy. STUB_FAIL: a pattern of calls that fail.
 STUB_BIN="${TMP_DIR}/stub-bin"
 STUB_LOG="${TMP_DIR}/docker.log"
 export STUB_LOG
@@ -62,7 +63,7 @@ case "$1" in
     # shellcheck disable=SC2086 # a word list
     printf '%s\n' ${STUB_SERVICES:-}
     ;;
-  inspect) echo healthy ;;
+  inspect) if [[ -n "${STUB_UNHEALTHY:-}" && "$*" == *"id-of-${STUB_UNHEALTHY}" ]]; then echo starting; else echo healthy; fi ;;
   compose)
     if [[ " $* " == *" config --services "* ]]; then
       # shellcheck disable=SC2086 # a word list
@@ -98,6 +99,7 @@ RELEASE="${TMP_DIR}/release"
 mkdir -p "${RELEASE}/deploy" "${RELEASE}/docker"
 cp "${REPO_ROOT}/${OVERRIDE}" "${RELEASE}/${OVERRIDE}"
 cp "${REPO_ROOT}/${RENDERER}" "${RELEASE}/${RENDERER}"
+cp "${REPO_ROOT}/${SCRAPE_OVERRIDE}" "${RELEASE}/${SCRAPE_OVERRIDE}"
 
 # Everything under DIR, names and contents.
 snapshot() {
@@ -214,40 +216,68 @@ running="$(new_install refuse-running)"
   fi
   grep -q 'which containers' <<< "${output}" || fail "unexpected message for a failed container query:\n${output}"
   [[ "$(snapshot "${running}")" == "${before}" ]] || fail "a failed container query changed files"
+  # --no-up starts nothing and never needed Docker: it goes on, but says that the
+  # commands it prints are for one API container.
+  status=0
+  output="$(BREEZE_SETUP_RELEASE_DOWNLOAD_BASE="file://${TMP_DIR}/none" bash "${SETUP}" --work-dir "${running}" -y --upgrade 0.135.0 --no-up 2>&1)" || status=$?
+  grep -q 'do not use the start commands' <<< "${output}" || fail "--no-up must warn when Docker cannot say which containers exist:\n${output}"
 ) || exit 1
 echo "  OK  several API containers without the override in the list stop every mode, with nothing changed"
 
 # --- 3. --upgrade -----------------------------------------------------------
-# run_upgrade itself, with only the signed inventory stubbed (its own guards:
-# scripts/release/release-image-consumers.test.mjs).
+# main() itself, with only the signing and network steps stubbed (their guards:
+# scripts/release/release-image-consumers.test.mjs). A process of its own: in a
+# subshell of `x="$(...)" || fail`, bash would leave errexit off.
+HARNESS="${TMP_DIR}/harness.sh"
+cat > "${HARNESS}" <<'RUN'
+#!/usr/bin/env bash
+export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true
+source "${SETUP:?}"
+check_prerequisites() { :; }
+configure_release_manifest_trust_root() { :; }
+configure_release_image_refs() { :; }
+configure_signed_release_image_refs() { :; }
+commit_release_manifest_pair() { :; }
+sleep() { :; }
+main
+RUN
+harness() {
+  : > "${STUB_LOG}"
+  SETUP="${SETUP}" BREEZE_SETUP_REMOTE_BASE="file://${RELEASE}" bash "${HARNESS}" "$@" 2>&1 < /dev/null
+}
 upgrade() {
   local dir="$1"
   shift
+  harness --work-dir "${dir}" -y --upgrade 0.135.0 "$@"
+}
+render_helper() {
+  local dir="$1"
+  bash "${SETUP}" --work-dir "${dir}" --render-systemd-unit "${TMP_DIR}/render" > "${TMP_DIR}/render.log" 2>&1 \
+    || fail "--render-systemd-unit failed:\n$(cat "${TMP_DIR}/render.log")"
   : > "${STUB_LOG}"
-  (
-    set -- --work-dir "${dir}" -y --upgrade 0.135.0 "$@"
-    export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true BREEZE_SETUP_REMOTE_BASE="file://${RELEASE}"
-    # shellcheck source=/dev/null
-    source "${SETUP}"
-    # shellcheck disable=SC2317,SC2329
-    configure_release_manifest_trust_root() { :; }
-    # shellcheck disable=SC2317,SC2329
-    configure_signed_release_image_refs() { :; }
-    # shellcheck disable=SC2317,SC2329
-    commit_release_manifest_pair() { :; }
-    run_upgrade
-  ) 2>&1 < /dev/null
+}
+helper() {
+  bash "${TMP_DIR}/render/breeze-compose-boot.sh" "$@" 2>&1
+}
+# The start of a Compose call with these files of DIR.
+with_files() {
+  local dir="$1" file
+  shift
+  printf 'compose'
+  for file in "$@"; do printf ' -f %q' "${dir}/${file}"; done
+  printf ' --env-file %q' "${dir}/.env"
 }
 # The recorded calls, the read-only container query left out.
 calls() {
   grep -v '^ps ' "${STUB_LOG}" || true
 }
 
-multi="$(new_install upgrade-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}:docker-compose.monitoring.yml")"
+multi="$(new_install upgrade-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}:docker-compose.monitoring.yml:${SCRAPE_OVERRIDE}")"
+printf '# old scrape override\n' > "${multi}/${SCRAPE_OVERRIDE}"
 (
   export STUB_PROJECT=breeze STUB_SERVICES="api worker api-2" STUB_CONFIG_SERVICES="api api-2 worker caddy"
   output="$(upgrade "${multi}")" || fail "--upgrade with the override failed:\n${output}"
-  args="$(printf 'compose -f %q -f %q -f %q --env-file %q' "${multi}/docker-compose.yml" "${multi}/${OVERRIDE}" "${multi}/docker-compose.monitoring.yml" "${multi}/.env")"
+  args="$(with_files "${multi}" docker-compose.yml "${OVERRIDE}" docker-compose.monitoring.yml "${SCRAPE_OVERRIDE}")"
   for call in pull "up -d"; do
     grep -qxF -- "${args} ${call}" <<< "$(calls)" || fail "expected '${args} ${call}'; got:\n$(calls)"
   done
@@ -256,6 +286,7 @@ multi="$(new_install upgrade-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}:
   fi
   cmp -s "${RELEASE}/${OVERRIDE}" "${multi}/${OVERRIDE}" || fail "--upgrade must fetch the target release's ${OVERRIDE}"
   cmp -s "${RELEASE}/${RENDERER}" "${multi}/${RENDERER}" || fail "--upgrade must fetch the target release's ${RENDERER}"
+  cmp -s "${RELEASE}/${SCRAPE_OVERRIDE}" "${multi}/${SCRAPE_OVERRIDE}" || fail "--upgrade must fetch the target release's ${SCRAPE_OVERRIDE}"
   grep -q '^# old override$' "${multi}/${OVERRIDE}".bak.* || fail "--upgrade must back up the previous override"
   grep -q '^BREEZE_VERSION=0.135.0$' "${multi}/.env" || fail "--upgrade did not write the version"
   # Every slot and the worker are waited for, not only `api`.
@@ -264,8 +295,24 @@ multi="$(new_install upgrade-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}:
   done
   output="$(upgrade "${multi}")" || fail "a second --upgrade failed:\n${output}"
   # shellcheck disable=SC2012
-  [[ "$(ls "${multi}/deploy" | wc -l | tr -d ' ')" == 2 ]] || fail "an unchanged override must not be backed up again: $(ls "${multi}/deploy")"
+  [[ "$(ls "${multi}/deploy" | wc -l | tr -d ' ')" == 4 ]] || fail "an unchanged override must not be backed up again: $(ls "${multi}/deploy")"
+  for service in api-2 worker; do
+    if output="$(STUB_UNHEALTHY="${service}" upgrade "${multi}")"; then fail "--upgrade reported success while ${service} was not healthy:\n${output}"; fi
+    grep -q "${service} did not report healthy" <<< "${output}" || fail "--upgrade must name the service that is not healthy:\n${output}"
+  done
+  # A boot helper from before the list starts docker-compose.yml only.
+  printf '#!/usr/bin/env bash\n' > "${TMP_DIR}/old-helper.sh"
+  output="$(BREEZE_SETUP_SYSTEMD_HELPER_FILE="${TMP_DIR}/old-helper.sh" upgrade "${multi}")" || fail "--upgrade failed:\n${output}"
+  grep -q 'old-helper.sh is from an earlier setup.*--install-systemd' <<< "${output}" || fail "--upgrade must name an outdated boot helper:\n${output}"
+  render_helper "${multi}"
+  output="$(BREEZE_SETUP_SYSTEMD_HELPER_FILE="${TMP_DIR}/render/breeze-compose-boot.sh" upgrade "${multi}")" || fail "--upgrade failed:\n${output}"
+  if grep -q 'earlier setup' <<< "${output}"; then fail "--upgrade must not warn about a current boot helper:\n${output}"; fi
 ) || exit 1
+
+# A slot in BREEZE_API_SLOTS that no Compose service runs is not "all healthy".
+slot3="$(new_install upgrade-slot3 "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}" "BREEZE_API_SLOTS=api-1,api-2,api-3")"
+if output="$(STUB_CONFIG_SERVICES="api api-2 worker" upgrade "${slot3}")"; then fail "--upgrade must not report success without api-3:\n${output}"; fi
+grep -q 'start no api-3' <<< "${output}" || fail "--upgrade must name the slot that does not run:\n${output}"
 
 # The list may name an override that is not on disk yet.
 fresh="$(new_install upgrade-missing "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}")"
@@ -287,6 +334,13 @@ stops="$(new_install upgrade-stops "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}"
 mv "${RELEASE}/${OVERRIDE}" "${RELEASE}/${OVERRIDE}.away"
 expect_upgrade_stops "a release without the override" "${stops}" "Failed to download ${OVERRIDE}"
 mv "${RELEASE}/${OVERRIDE}.away" "${RELEASE}/${OVERRIDE}"
+# A mirror that answers 200 with nothing: Compose takes an empty file for a valid one.
+for name in "${OVERRIDE}" "${RENDERER}"; do
+  mv "${RELEASE}/${name}" "${RELEASE}/${name}.away"
+  : > "${RELEASE}/${name}"
+  expect_upgrade_stops "an empty ${name}" "${stops}" "did not return ${name}"
+  mv "${RELEASE}/${name}.away" "${RELEASE}/${name}"
+done
 STUB_FAIL=" config --quiet " expect_upgrade_stops "files that do not fit together" "${stops}" 'do not render'
 printf 'not a Breeze Caddyfile\n' > "${stops}/docker/Caddyfile.prod"
 expect_upgrade_stops "a proxy file the renderer refuses" "${stops}" 'Caddyfile.prod'
@@ -297,37 +351,33 @@ expect_upgrade_stops "a listed file that does not exist" "${gone}" 'other.yml'
 echo "  OK  --upgrade brings the override of the target release and checks it before anything changes"
 
 # --- 3b. a plain run ---------------------------------------------------------
-# main() of a second plain run over an install with several API containers, up to
-# the generated files (--no-up). Only the network and signing steps are stubbed.
+# A second plain run over an install with several API containers, up to the
+# generated files (--no-up).
 plain="$(new_install plain-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}" \
   "BREEZE_BOOTSTRAP_ADMIN_EMAIL=admin@example.test" "BREEZE_BOOTSTRAP_ADMIN_PASSWORD=a-long-enough-bootstrap-secret-1")"
 cp "${REPO_ROOT}/docker-compose.yml" "${plain}/"
 # A short one: setup compares every key after each write, and the real file has hundreds.
 printf 'BREEZE_VERSION=\nCOMPOSE_PROJECT_NAME=breeze\n# COMPOSE_FILE=docker-compose.yml:other.yml\n' > "${plain}/.env.example"
 plain_run() {
-  : > "${STUB_LOG}"
-  (
-    set -- --work-dir "${plain}" -y --no-up
-    export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true BREEZE_SETUP_REMOTE_BASE="file://${RELEASE}" BREEZE_SETUP_VERSION=0.135.0
-    export BREEZE_SETUP_SECRET_MODE=auto BREEZE_SETUP_STORAGE_MODE=docker
-    # shellcheck source=/dev/null
-    source "${SETUP}"
-    # shellcheck disable=SC2317,SC2329
-    check_prerequisites() { :; }
-    # shellcheck disable=SC2317,SC2329
-    configure_release_manifest_trust_root() { :; }
-    # shellcheck disable=SC2317,SC2329
-    configure_release_image_refs() { :; }
-    main
-  ) 2>&1 < /dev/null
+  BREEZE_SETUP_VERSION=0.135.0 BREEZE_SETUP_SECRET_MODE=auto BREEZE_SETUP_STORAGE_MODE=docker \
+    harness --work-dir "${plain}" -y --no-up
 }
 output="$(plain_run)" || fail "a plain run with the override failed:\n${output}"
 cmp -s "${RELEASE}/${OVERRIDE}" "${plain}/${OVERRIDE}" || fail "a plain run must bring the selected release's ${OVERRIDE}"
 cmp -s "${RELEASE}/${RENDERER}" "${plain}/${RENDERER}" || fail "a plain run must bring the selected release's ${RENDERER}"
 grep -q "^COMPOSE_FILE=docker-compose.yml:${OVERRIDE}$" "${plain}/.env" || fail "a plain run must keep COMPOSE_FILE in .env"
-args="$(printf 'compose -f %q -f %q --env-file %q' "${plain}/docker-compose.yml" "${plain}/${OVERRIDE}" "${plain}/.env")"
+args="$(with_files "${plain}" docker-compose.yml "${OVERRIDE}")"
 grep -qxF -- "${args} config" <<< "$(calls)" || fail "a plain run must validate the whole list; got:\n$(calls)"
 grep -qF -- "docker ${args} up -d" <<< "${output}" || fail "the printed start command must name the whole list; got:\n${output}"
+
+# A proxy file the release's renderer refuses stops a plain run as well, before
+# the override, its renderer or .env changes.
+printf 'not a Breeze Caddyfile\n' > "${plain}/docker/Caddyfile.prod"
+printf '# old override\n' > "${plain}/${OVERRIDE}"
+before="$(snapshot "${plain}")"
+if output="$(plain_run)"; then fail "a plain run with an unusable proxy file must stop:\n${output}"; fi
+grep -q 'Caddyfile.prod (reason above)' <<< "${output}" || fail "unexpected message for an unusable proxy file:\n${output}"
+[[ "$(snapshot "${plain}")" == "${before}" ]] || fail "a plain run changed files before it checked the proxy file:\n$(diff <(echo "${before}") <(snapshot "${plain}"))"
 
 # Without the packaged Caddy nothing balances over the slots: say so before
 # docker-compose.yml is rewritten for an external proxy.
@@ -347,23 +397,6 @@ grep -q 'need the packaged Caddy' <<< "${output}" || fail "unexpected message fo
 echo "  OK  a plain run uses the list, brings the release's override, and refuses an external proxy with it"
 
 # --- 4. the boot helper -----------------------------------------------------
-render_helper() {
-  local dir="$1"
-  bash "${SETUP}" --work-dir "${dir}" --render-systemd-unit "${TMP_DIR}/render" > "${TMP_DIR}/render.log" 2>&1 \
-    || fail "--render-systemd-unit failed:\n$(cat "${TMP_DIR}/render.log")"
-  : > "${STUB_LOG}"
-}
-helper() {
-  bash "${TMP_DIR}/render/breeze-compose-boot.sh" "$@" 2>&1
-}
-with_files() {
-  local dir="$1" file
-  shift
-  printf 'compose'
-  for file in "$@"; do printf ' -f %q' "${dir}/${file}"; done
-  printf ' --env-file %q' "${dir}/.env"
-}
-
 boot="$(new_install boot-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}")"
 render_helper "${boot}"
 (
@@ -411,6 +444,9 @@ render_helper "${stale}"
     grep -q "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}" <<< "${output}" || fail "helper ${action} must say what to set:\n${output}"
     if grep -q '^compose' <<< "$(calls)"; then fail "helper ${action} called Compose before it refused:\n$(calls)"; fi
   done
+  : > "${STUB_LOG}"
+  if output="$(STUB_FAIL=" ps -a " helper up)"; then fail "helper up must stop when Docker cannot say which containers exist:\n${output}"; fi
+  if grep -q '^compose' <<< "$(calls)"; then fail "helper up called Compose although it could not check:\n$(calls)"; fi
 ) || exit 1
 echo "  OK  the boot helper uses the same list, read at boot, and refuses the same way"
 
@@ -444,9 +480,11 @@ output="$(upgrade "${single}")" || fail "--upgrade of a one-container install fa
 if grep -Eqi 'multi-api|COMPOSE_FILE|slot' <<< "${output}"; then
   fail "--upgrade of a one-container install must not talk about several API containers:\n${output}"
 fi
+run_call="$(calls | grep ' run --rm ')"
+[[ "${run_call}" == "${args} run --rm --no-deps -T --entrypoint sh binaries-init -c "* && "${run_call}" != *$'\n'* ]] || fail "--upgrade: unexpected container run:\n${run_call}"
 expect_calls "--upgrade" "compose version
 ${args} pull
-$(calls | grep ' run --rm --no-deps -T --entrypoint sh binaries-init ')
+${run_call}
 ${args} up -d
 $(calls | grep '^inspect ')"
 [[ "$(calls | grep -c '^inspect ')" == 1 ]] || fail "--upgrade must wait for the API container only:\n$(calls)"
