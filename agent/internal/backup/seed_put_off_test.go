@@ -329,14 +329,16 @@ func TestSeedPutOffForgottenOnceStored(t *testing.T) {
 	s.slice(t, 100, "", "inventory_exhausted")
 	s.next.SliceKind = "reconcile"
 	name := settledFile(t, s.root, "a", "late")
-	s.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(name) })
+	s.changeCrashes(t, func(c *seedCrashes) error {
+		return c.appendRecord(outstandingRecord{Path: []byte(name), Crashes: 2, Windows: 2, LongestWindow: time.Second, Size: 4, Stops: 3, FirstTry: 1})
+	})
 	// The closing part stores it, but its result is lost.
 	if _, err := s.run(t, 100, ""); err != nil {
 		t.Fatal(err)
 	}
 	s.changeCrashes(t, func(c *seedCrashes) error {
 		item, err := c.lookup(name)
-		if item.putOff() || item.Reason != "" {
+		if item.putOff() || item.Reason != "" || item.Windows != 0 || item.LongestWindow != 0 || item.Stops != 0 || item.FirstTry != 0 || !item.valid() {
 			t.Errorf("record %+v", item)
 		}
 		return err

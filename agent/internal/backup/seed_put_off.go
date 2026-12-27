@@ -17,6 +17,11 @@ import (
 // it goes first in the next part that is longer than any it has failed in.
 // Cut off there, it stands back again, so other files wait for one part only.
 
+// maxWaitingParts bounds how long a file that had a try can keep a series open.
+// The server counts only parts without progress in a row, and other files that
+// come and go, or a file that changes its own size, look like progress.
+const maxWaitingParts = 10
+
 // Held decisions stay in memory with their claimed object keys. Files beyond
 // this wait for another slice, after these have been stored or given up.
 const maxHeldUploads = 64
@@ -35,7 +40,7 @@ func (c *seedCheckpoint) hold(d fileDecision) error {
 	if err != nil {
 		return err
 	}
-	c.held = append(c.held, heldUpload{d, tries})
+	c.held = append(c.held, heldUpload{d, tries.at(d.file.size)})
 	return nil
 }
 
@@ -135,9 +140,30 @@ func (c *seedCheckpoint) chooseLead(ctx context.Context, p streamPass, s *decisi
 	if key == "" {
 		return nil
 	}
-	item, err := c.crashes.lookup(key)
-	if err != nil || !item.putOff() || !item.worthTrying(available, c.longest) {
+	if reason, putOff, err := c.uploadVerdict(key); err != nil || reason != "" || !putOff {
 		return err
+	}
+	item, err := c.crashes.lookup(key)
+	if err != nil {
+		return err
+	}
+	size := int64(-1)
+	errFound := errors.New("found")
+	if err := s.each(ctx, func(_ uint64, d fileDecision) error {
+		if d.kind == slotUpload && journalLookupKey(d.file) == key {
+			size = max(0, d.file.size)
+			return errFound
+		}
+		return nil
+	}); err != nil && !errors.Is(err, errFound) {
+		return err
+	}
+	// In the last part before the server stops the series, giving this file up
+	// must leave less work than before, even if the others did not get their
+	// turn.
+	if size < 0 || !item.at(size).worthTrying(available, c.longest) ||
+		stuck+1 >= partsWithoutProgress && s.plannedBytes-size >= left {
+		return nil
 	}
 	old := s.sorted
 	defer func() { err = errors.Join(err, old.Close()) }()
@@ -155,12 +181,7 @@ func (c *seedCheckpoint) chooseLead(ctx context.Context, p streamPass, s *decisi
 		rank++
 		at := rank
 		if c.lead == "" && d.kind == slotUpload && journalLookupKey(d.file) == key {
-			// In the last part before the server stops the series, giving this
-			// file up must leave less work than before, even if the others
-			// did not get their turn.
-			if others := s.plannedBytes - max(0, d.file.size); stuck+1 < partsWithoutProgress || others < left {
-				c.lead, at = key, 0
-			}
+			c.lead, at = key, 0
 		}
 		return s.sorted.Add(append(walkOrder.AppendUint64(nil, at), raw...))
 	})
@@ -208,29 +229,35 @@ func (c *seedCheckpoint) keepMoving(ctx context.Context, decisions *decisionSpoo
 	left, before := c.crashes.progress.before(c.coverage.Ordinal)
 	shrank := func() bool { return left < 0 || r.remaining < left }
 	if !shrank() && before+1 >= partsWithoutProgress && !c.autoSlice() {
-		var waiting []backupFile
+		type late struct {
+			file   backupFile
+			reason string
+		}
+		var waiting []late
 		if err := decisions.each(ctx, func(_ uint64, d fileDecision) error {
 			if d.kind != slotUpload || len(waiting) == maxHeldUploads {
 				return nil
 			}
-			tries, err := c.crashes.lookup(journalLookupKey(d.file))
-			if err == nil && tries.putOff() && tries.LongestWindow > 0 {
-				waiting = append(waiting, d.file)
+			key := journalLookupKey(d.file)
+			tries, err := c.crashes.lookup(key)
+			// One that is outstanding already is not part of the work left.
+			if err == nil && tries.putOff() && tries.LongestWindow > 0 && !c.named[key] {
+				waiting = append(waiting, late{d.file, tries.givenUp()})
 			}
 			return err
 		}); err != nil {
 			return err
 		}
 		// The largest is the least likely to fit another time.
-		slices.SortStableFunc(waiting, func(a, b backupFile) int { return cmp.Compare(b.size, a.size) })
-		for _, file := range waiting {
+		slices.SortStableFunc(waiting, func(a, b late) int { return cmp.Compare(b.file.size, a.file.size) })
+		for _, w := range waiting {
 			if shrank() {
 				break
 			}
-			if err := c.outstanding(file, "too_large_for_session"); err != nil {
+			if err := c.outstanding(w.file, w.reason); err != nil {
 				return err
 			}
-			r.remaining -= max(0, file.size)
+			r.remaining -= max(0, w.file.size)
 		}
 	}
 	stuck := before + 1

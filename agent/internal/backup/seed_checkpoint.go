@@ -80,12 +80,13 @@ type seedCheckpoint struct {
 	committed    int
 	stop         error
 
-	held           []heldUpload  // put off to the end of the slice, bounded
-	lastTries      bool          // the end is reached
-	lead           string        // the file that was put off and now goes first
-	longest        time.Duration // the most time a file got in any slice so far
-	lastStored     bool          // the latest upload was a last try and succeeded
-	outstandingWhy string        // the reason of the latest outstanding file
+	held           []heldUpload    // put off to the end of the slice, bounded
+	lastTries      bool            // the end is reached
+	lead           string          // the file that was put off and now goes first
+	longest        time.Duration   // the most time a file got in any slice so far
+	lastStored     bool            // the latest upload was a last try and succeeded
+	named          map[string]bool // files that were put off and are outstanding in this slice
+	outstandingWhy string          // the reason of the latest outstanding file
 
 	// Full counts, independent of the bounded manifest samples.
 	budgetDeferred                 int

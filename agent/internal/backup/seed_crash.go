@@ -288,6 +288,9 @@ type outstandingRecord struct {
 	WindowOrdinal int           `json:",omitempty"`
 	LongestWindow time.Duration `json:",omitempty"`
 	Crashes       int           `json:",omitempty"` // consecutive abnormal ends, once they put the file off
+	Size          int64         `json:",omitempty"` // of the file in the longest window
+	Stops         int           `json:",omitempty"` // tries that a clean stop ended
+	FirstTry      int           `json:",omitempty"` // the closing part with the first try that did not finish
 }
 
 const crashesBeforeLastTry = 2
@@ -296,12 +299,34 @@ func (r outstandingRecord) putOff() bool {
 	return r.Crashes >= crashesBeforeLastTry && (r.Reason == "" || r.Reason == "unreadable")
 }
 
+// at is the record for a file that has another size now. An upload takes in
+// proportion to the size: a time that was too short for more bytes says less
+// about fewer of them. Slow nights raise this estimate and none lowers it, so
+// a file cannot win new tries by changing its size every night.
+func (r outstandingRecord) at(size int64) outstandingRecord {
+	if r.Size > 0 {
+		const far = 1000 * time.Hour // longer than any session, without an overflow
+		r.LongestWindow = time.Duration(min(float64(far), float64(r.LongestWindow)*float64(size)/float64(r.Size)))
+	}
+	r.Size = size
+	return r
+}
+
+// givenUp is the reason for a file that did not get through in time.
+func (r outstandingRecord) givenUp() string {
+	if r.Stops > 1 && r.Stops >= r.Windows {
+		return "set_aside_after_crashes"
+	}
+	return "too_large_for_session"
+}
+
+func nearly(d, whole time.Duration) bool { return d >= whole/20*19 }
+
 // worthTrying reports whether an upload that may take this long can end better
 // than the ones that ran out of time. A window of the same length gets another
 // chance, for a slower night, unless longer ones are known to come.
 func (r outstandingRecord) worthTrying(available, longest time.Duration) bool {
-	nearly := func(d time.Duration) bool { return available >= d/20*19 }
-	return available > r.LongestWindow || r.Windows > 0 && nearly(r.LongestWindow) && nearly(longest)
+	return available > r.LongestWindow || r.Windows > 0 && nearly(available, r.LongestWindow) && nearly(available, longest)
 }
 
 func (r outstandingRecord) valid() bool {
@@ -395,8 +420,8 @@ func (c *seedCrashes) forgetPutOff(path string) error {
 	if err != nil || !item.putOff() {
 		return err
 	}
-	item.Path, item.Crashes = []byte(path), 0
-	return c.appendRecord(item)
+	// An inert count, as in putOff.
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: item.Reason, Ordinal: -1, Failures: 1})
 }
 
 func (c *seedCrashes) appendRecord(item outstandingRecord) error {

@@ -33,6 +33,8 @@ type seriesServer struct {
 	vss                       *fakeVSSProvider // nil reads the live volume
 	progress                  ProgressFn
 	onUpload                  func(ctx context.Context, name string) error // before each file is stored
+	stoppable                 bool
+	requestStop               func() // asks the running part to stop, as a planned restart does
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -247,6 +249,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	}
 	if mode == "ordinary without config" {
 		m.config.Seed = nil // a server from before backups in parts
+	}
+	if s.stoppable {
+		ctx = WithSeedStop(ctx, func(request func()) func() { s.requestStop = request; return func() {} })
 	}
 	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {

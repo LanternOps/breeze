@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -23,6 +24,10 @@ type nights struct {
 	windows, churn []time.Duration // per night, repeated. Churn is upload time of other files that change
 	// kill ends the process so long after the start of an upload.
 	kill func(name string) (after time.Duration, yes bool)
+	// stop asks for a clean end so long after the start of an upload.
+	stop func(name string) (after time.Duration, yes bool)
+	// before runs at the start of a night.
+	before func(night int)
 
 	night, kills int
 	uploads      [][]string // per night, in the order they started
@@ -79,6 +84,10 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 			settledFile(t, n.root, fmt.Sprintf("m-%d", i), fmt.Sprintf("%02d%s", n.night, strings.Repeat("m", size-2)))
 		}
 	}
+	if n.before != nil {
+		n.before(n.night)
+	}
+	n.stoppable = n.stop != nil
 	closes := time.Now().Add(n.pick(n.windows))
 	mode := ""
 	for {
@@ -94,6 +103,17 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 				return errTestSessionGone
 			}
 			n.uploads[n.night-1] = append(n.uploads[n.night-1], name)
+			if n.stop != nil {
+				if after, yes := n.stop(name); yes {
+					select {
+					case <-time.After(after + time.Second/2):
+						n.requestStop()
+						<-ctx.Done()
+					case <-ctx.Done():
+					}
+					return ctx.Err()
+				}
+			}
 			if n.kill == nil {
 				return n.upload(ctx, name)
 			}
@@ -359,6 +379,179 @@ func TestSeedPutOffGivenUpBehindPending(t *testing.T) {
 	})
 }
 
+func (n *nights) resize(t *testing.T, takes time.Duration) {
+	settledFile(t, n.root, n.large, strings.Repeat("l", int(takes/time.Second)))
+}
+
+// How long a file takes depends on its size. One that has become smaller is
+// tried again in windows in which the larger one failed.
+func TestSeedPutOffBecomesSmaller(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		windows, churn []int
+	}{
+		{"after a rest", []int{110, 60, 60, 60, 60, 60, 60, 60}, []int{40}},
+		{"after a whole window", []int{65, 60, 60, 60, 60, 60, 60, 60}, nil},
+		{"after a whole longer window", []int{110, 60, 60, 60, 60, 60, 60, 60}, nil},
+	} {
+		eachPlace(t, tc.name, func(t *testing.T, large string) {
+			n := newNights(t, large, 2*time.Hour, minutes(tc.windows...), minutes(tc.churn...))
+			n.before = func(night int) {
+				if night == 2 {
+					n.resize(t, 10*time.Minute)
+				}
+			}
+			closed, _ := n.finish(t)
+			if len(closed.Coverage.Outstanding) != 0 || n.storedOn != 2 {
+				t.Fatalf("stored on night %d, left out %+v. Uploads: %v", n.storedOn, closed.Coverage.Outstanding, n.uploads)
+			}
+		})
+	}
+}
+
+// A file that never fits does not keep the series open by changing its size.
+// To the server every night with less to do is progress.
+func TestSeedPutOffChangesEveryNight(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		windows, churn []int
+		takes          func(night int) time.Duration
+	}{
+		{"up and down", []int{90, 50, 50, 50, 50, 50, 50, 50}, []int{40}, func(night int) time.Duration {
+			return 100*time.Minute - time.Duration(night%2)*time.Minute
+		}},
+		{"far up and down", []int{30}, []int{10}, func(night int) time.Duration {
+			return []time.Duration{40, 120}[night%2] * time.Minute
+		}},
+		{"a little less", []int{90}, []int{40}, func(night int) time.Duration {
+			return 100*time.Minute - time.Duration(night)*time.Second
+		}},
+		{"a little less in short windows", []int{90, 50, 50, 50, 50, 50, 50, 50}, []int{40}, func(night int) time.Duration {
+			return 100*time.Minute - time.Duration(night)*time.Second
+		}},
+		{"a little more", []int{90}, []int{40}, func(night int) time.Duration {
+			return 100*time.Minute + time.Duration(night)*time.Minute
+		}},
+	} {
+		eachPlace(t, tc.name, func(t *testing.T, large string) {
+			n := newNights(t, large, 100*time.Minute, minutes(tc.windows...), minutes(tc.churn...))
+			n.before = func(night int) { n.resize(t, tc.takes(night)) }
+			closed, _ := n.finish(t)
+			if o := closed.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "too_large_for_session" || n.night > 12 {
+				t.Fatalf("night %d, outstanding %+v. Uploads: %v", n.night, o, n.uploads)
+			}
+		})
+	}
+}
+
+// A planned restart, an update or a stop by hand ends the try every night. The
+// file is named as interrupted, and the series goes on without it.
+func TestSeedPutOffStoppedEveryNight(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		nights int // at most
+		churn  []int
+		after  func(night int) time.Duration
+	}{
+		{"after half an hour", 7, []int{40, 20}, func(int) time.Duration { return 30 * time.Minute }},
+		{"after half an hour, nothing else changes", 4, nil, func(int) time.Duration { return 30 * time.Minute }},
+		{"after seconds", 7, []int{40, 20}, func(int) time.Duration { return 5 * time.Second }},
+		{"later and earlier", 12, []int{40, 20}, func(night int) time.Duration {
+			return []time.Duration{5 * time.Second, 20 * time.Minute, time.Minute}[night%3]
+		}},
+		{"later every night", 12, []int{40, 20}, func(night int) time.Duration { return time.Duration(night) * 4 * time.Minute }},
+	} {
+		eachPlace(t, tc.name, func(t *testing.T, large string) {
+			n := newNights(t, large, time.Hour, minutes(90), minutes(tc.churn...))
+			n.stop = func(name string) (time.Duration, bool) { return tc.after(n.night), name == large }
+			closed, job := n.finish(t)
+			if o := closed.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "set_aside_after_crashes" || n.night > tc.nights {
+				t.Fatalf("night %d, outstanding %+v. Uploads: %v", n.night, o, n.uploads)
+			}
+			if !strings.Contains(job.Warning, "was interrupted repeatedly while this file was being uploaded") {
+				t.Errorf("warning %q", job.Warning)
+			}
+		})
+	}
+}
+
+func TestSeedPutOffTimeForSize(t *testing.T) {
+	r := outstandingRecord{LongestWindow: time.Hour, Size: 1000}
+	for size, want := range map[int64]time.Duration{0: 0, 100: 6 * time.Minute, 1000: time.Hour, 2000: 2 * time.Hour, 1 << 60: 1000 * time.Hour} {
+		if got := r.at(size); got.LongestWindow != want || got.Size != size {
+			t.Errorf("%d bytes: %+v, want %v", size, got, want)
+		}
+	}
+	// Records of earlier versions have no size.
+	if got := (outstandingRecord{LongestWindow: time.Hour}).at(5); got.LongestWindow != time.Hour || got.Size != 5 {
+		t.Errorf("without a size: %+v", got)
+	}
+}
+
+// One early stop says nothing about the file, whatever it has behind it.
+func TestSeedPutOffStoppedOnce(t *testing.T) {
+	for _, windows := range []int{0, 1, 2} {
+		eachPlace(t, fmt.Sprintf("after %d whole windows", windows), func(t *testing.T, large string) {
+			n := newNights(t, large, 85*time.Minute, minutes(90), minutes(10))
+			if windows > 0 {
+				// Slower nights than the ones to come.
+				n.changeCrashes(t, func(c *seedCrashes) error {
+					item, err := c.lookup(filepath.Join(n.root, large))
+					if err != nil {
+						return err
+					}
+					item.Path, item.Windows, item.LongestWindow = []byte(filepath.Join(n.root, large)), windows, 90*time.Minute
+					c.deferred = string(item.Path)
+					if err := c.appendRecord(item); err != nil {
+						return err
+					}
+					return c.saveRate(1)
+				})
+			}
+			stopped := false
+			n.stop = func(name string) (time.Duration, bool) {
+				if name != large || stopped {
+					return 0, false
+				}
+				stopped = true
+				return 5 * time.Second, true
+			}
+			closed, _ := n.finish(t)
+			if !stopped || len(closed.Coverage.Outstanding) != 0 || n.storedOn == 0 || n.storedOn > 3 {
+				t.Fatalf("stored on night %d, left out %+v. Uploads: %v", n.storedOn, closed.Coverage.Outstanding, n.uploads)
+			}
+		})
+	}
+}
+
+// A file that could not be read again in this part is named already and no
+// longer part of the work that is left.
+func TestSeedPutOffNamedOnce(t *testing.T) {
+	defer SetUploadRetryDelaysForTest(0)()
+	s := newSeriesServer(t, 3)
+	s.slice(t, 100, "", "inventory_exhausted")
+	s.next.SliceKind = "reconcile"
+	key := settledFile(t, s.root, "large", strings.Repeat("l", 500))
+	settledFile(t, s.root, "busy", strings.Repeat("b", 100))
+	s.changeCrashes(t, func(c *seedCrashes) error {
+		if err := errors.Join(c.record(key, "unreadable"), c.putOff(key)); err != nil {
+			return err
+		}
+		item, err := c.lookup(key)
+		if err != nil {
+			return err
+		}
+		item.Path, item.LongestWindow = []byte(key), time.Second
+		c.progress = &seedProgress{Ordinal: 1, Left: 50, Stuck: 2}
+		return errors.Join(c.appendRecord(item), c.saveRate(1))
+	})
+	s.onUpload = func(context.Context, string) error { return errors.New("locked") }
+	j, err := s.run(t, 100, "")
+	if err != nil || j.SeedResult.BytesRemaining != 100 || j.SeedResult.OutstandingFiles != 1 || len(j.SeedResult.Coverage.Outstanding) != 1 {
+		t.Fatalf("%+v, %v", j.SeedResult, err)
+	}
+}
+
 // The last try starts even if the time looks too short, so a file that takes
 // the helper down does it there, behind everything else.
 func TestSeedPutOffCrashBehindOthers(t *testing.T) {
@@ -450,7 +643,26 @@ func nightsTrial(t *testing.T, rng *rand.Rand) string {
 		second := settledFile(t, n.root, "b-second", strings.Repeat("s", 60+rng.Intn(min(takes, shortest)*48)))
 		n.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(second) })
 	}
-	mode, crashAfter := rng.Intn(4), time.Duration(rng.Intn(takes))*time.Minute
+	mode, crashAfter := rng.Intn(6), time.Duration(rng.Intn(takes))*time.Minute
+	resized, ended := false, 0
+	if rng.Intn(3) == 0 {
+		n.before = func(int) {
+			// Once stored it is a file like any other.
+			if rng.Intn(3) == 0 && n.storedOn == 0 {
+				resized = true
+				n.resize(t, time.Duration(1+rng.Intn(takes*5/4))*time.Minute)
+			}
+		}
+	}
+	if mode == 5 {
+		n.stop = func(name string) (time.Duration, bool) {
+			if name != large || rng.Intn(4) == 0 {
+				return 0, false
+			}
+			ended++
+			return time.Duration(rng.Intn(takes*60)) * time.Second, true
+		}
+	}
 	stops, stopped := rng.Intn(3), 0
 	crashes := 0
 	n.kill = func(name string) (time.Duration, bool) {
@@ -482,16 +694,22 @@ func nightsTrial(t *testing.T, rng *rand.Rand) string {
 			t.Errorf("stored although it crashes. %s", about)
 		}
 	case "set_aside_after_crashes":
+		if mode == 5 && ended > 1 {
+			break
+		}
 		if mode > 1 || n.kills-stopped != 1 {
 			t.Errorf("%d crashes after the first two. %s", n.kills-stopped, about)
 		}
 	case "too_large_for_session":
 		// Forced stops cost time of a window too.
-		if takes < shortest && stopped == 0 {
+		if takes < shortest && stopped == 0 && !resized && ended == 0 {
 			t.Errorf("fits every window. %s", about)
 		}
 	default:
 		t.Errorf("reason %s. %s", outcome, about)
+	}
+	if n.night > 16 {
+		t.Errorf("open for %d nights. %s", n.night, about)
 	}
 	if mode == 0 {
 		// Everything else was stored before the third crash.

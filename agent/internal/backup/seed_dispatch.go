@@ -206,6 +206,16 @@ func seedReportPath(key string) string {
 
 func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	key := journalLookupKey(file)
+	prior, err := c.crashes.lookup(key)
+	if err != nil {
+		return err
+	}
+	if prior.putOff() {
+		if c.named == nil {
+			c.named = map[string]bool{}
+		}
+		c.named[key] = true
+	}
 	if err := c.crashes.record(key, reason); err != nil {
 		return err
 	}
@@ -252,6 +262,9 @@ func (c *seedCheckpoint) uploadVerdict(key string) (reason string, putOff bool, 
 	// Retry unreadable files against the fresh view at reconciliation.
 	if c.reconcile != nil && item.Reason == "unreadable" {
 		item.Reason = ""
+	}
+	if c.reconcile != nil && item.putOff() && item.FirstTry > 0 && c.coverage.Ordinal-item.FirstTry >= maxWaitingParts {
+		item.Reason = item.givenUp()
 	}
 	return item.Reason, item.Reason == "" && item.putOff(), err
 }
@@ -363,9 +376,11 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	}
 	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
-		if run.dedicated && reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
+		stopped := reason == "stop_requested"
+		if run.dedicated && !stopped && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget ||
+			run.dedicated && stopped && c.reconcile != nil && (c.lastTries || leads) {
 			before := c.outstandingCount
-			if err := c.exhaustedAllowance(f); err != nil {
+			if err := c.exhaustedAllowance(f, stopped); err != nil {
 				return err
 			}
 			// A file that is given up is no work for the next slice. The end
@@ -377,7 +392,7 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 		}
 		c.deferFile(f)
 		// One that went first lets the others go first in the next slice.
-		if !leads && (run.dedicated || reason != "stop_requested" && run.skipped == "") {
+		if !leads && (run.dedicated || !stopped && run.skipped == "") {
 			run.skipped = journalLookupKey(f)
 		}
 		if reason == "hard_stop" && run.rate() == 0 && f.size > 0 {
@@ -428,10 +443,15 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 // limits count only after the entire allowance was used. Three such attempts
 // settle it, restarting at one if the new allowance exceeds 1.5x the longest.
 // What other files left of a window is no such attempt. It only shows that the
-// file needs longer than that.
-func (c *seedCheckpoint) exhaustedAllowance(f backupFile) error {
+// file needs longer than that. A clean stop shows the same. It counts as an
+// attempt if the file had about as long as ever before, so a planned restart
+// at the same hour ends this, and one early stop costs nothing.
+func (c *seedCheckpoint) exhaustedAllowance(f backupFile, stopped bool) error {
 	run := c.dispatch
-	if run.fullSession {
+	had := run.dedicatedBudget
+	if stopped {
+		had = max(1, run.now().Sub(run.dedicatedStart))
+	} else if run.fullSession {
 		return c.outstanding(f, "too_large_for_session")
 	}
 	key := journalLookupKey(f)
@@ -439,22 +459,29 @@ func (c *seedCheckpoint) exhaustedAllowance(f backupFile) error {
 	if err != nil {
 		return err
 	}
+	prior = prior.at(f.size)
 	if key != c.lead {
 		run.skipped = key
 	}
-	if !run.shared {
-		if run.dedicatedBudget-prior.LongestWindow > prior.LongestWindow/2 {
+	if !run.shared && (!stopped || nearly(had, prior.LongestWindow)) {
+		if had-prior.LongestWindow > prior.LongestWindow/2 {
 			prior.Windows = 0
 		}
 		prior.Windows++
 	}
+	if stopped {
+		prior.Stops++
+	}
 	if prior.Windows >= 3 {
 		run.skipped = ""
-		return c.outstanding(f, "too_large_for_session")
+		return c.outstanding(f, prior.givenUp())
+	}
+	if c.reconcile != nil && prior.FirstTry == 0 {
+		prior.FirstTry = c.coverage.Ordinal
 	}
 	prior.Path = []byte(key)
 	prior.WindowOrdinal = c.coverage.Ordinal
-	prior.LongestWindow = max(prior.LongestWindow, run.dedicatedBudget)
+	prior.LongestWindow = max(prior.LongestWindow, had)
 	return c.crashes.appendRecord(prior)
 }
 

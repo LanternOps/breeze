@@ -338,7 +338,10 @@ records the view and shows it.
   ends that try, the file goes first in the next closing part that is longer than any it
   has failed in. Cut off there, it lets the other files go first in the part after that. It is
   given up as too large after three whole windows, or in the part in which the server
-  would otherwise stop the series for making no progress.
+  would otherwise stop the series for making no progress. The time it failed in is scaled
+  to the size it has now, so a file that became smaller is tried again. A clean stop during
+  the try counts as a window only if the file had about as long as ever before. Ten closing
+  parts after its first try a file is given up in any case.
 
 ## 3. Schema and protocol
 
