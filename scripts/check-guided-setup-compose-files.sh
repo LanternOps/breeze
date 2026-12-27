@@ -49,8 +49,9 @@ SCRAPE_OVERRIDE="deploy/docker-compose.multi-api.monitoring.yml"
 # STUB_PROJECT/STUB_SERVICES: the Compose project that has containers, and their
 # services. STUB_CONFIG_SERVICES: what `config --services` lists. STUB_UNHEALTHY:
 # a service that never becomes healthy. STUB_EXTRA_SERVICES: what
-# docker-compose.monitoring.yml adds to that list, first. STUB_FAIL: a pattern
-# (glob) of calls that fail.
+# docker-compose.monitoring.yml adds to that list, first. STUB_API_STATE: running,
+# restart count and health of breeze-api. STUB_FAIL: a pattern (glob) of calls that
+# fail; STUB_FAIL_END: of calls that end like that.
 STUB_BIN="${TMP_DIR}/stub-bin"
 STUB_LOG="${TMP_DIR}/docker.log"
 export STUB_LOG
@@ -60,17 +61,19 @@ cat > "${STUB_BIN}/docker" <<'STUB'
 line="$(printf '%q ' "$@")"
 printf '%s\n' "${line% }" >> "${STUB_LOG:?}"
 # shellcheck disable=SC2053 # a glob
-if [[ -n "${STUB_FAIL:-}" && " $* " == *${STUB_FAIL}* ]]; then
+if [[ -n "${STUB_FAIL:-}" && " $* " == *${STUB_FAIL}* || -n "${STUB_FAIL_END:-}" && "$*" == *${STUB_FAIL_END} ]]; then
   echo "stub docker: injected failure" >&2
   exit 1
 fi
 case "$1" in
   ps)
     [[ " $* " == *" label=com.docker.compose.project=${STUB_PROJECT:-none} "* ]] || exit 0
-    # shellcheck disable=SC2086 # a word list
-    printf '%s\n' ${STUB_SERVICES:-}
+    for service in ${STUB_SERVICES:-}; do
+      echo "com.docker.compose.oneoff=False,com.docker.compose.service=${service},com.docker.compose.version=2.40.3"
+    done
     ;;
-  inspect) if [[ -n "${STUB_UNHEALTHY:-}" && "$*" == *"id-of-${STUB_UNHEALTHY}" ]]; then echo starting; else echo healthy; fi ;;
+  inspect) if [[ "$*" == *RestartCount* ]]; then echo "${STUB_API_STATE:-true 0 healthy}"; exit 0; fi
+    if [[ -n "${STUB_UNHEALTHY:-}" && "$*" == *"id-of-${STUB_UNHEALTHY}" ]]; then echo starting; else echo healthy; fi ;;
   compose)
     if [[ " $* " == *" config --services "* ]]; then
       # shellcheck disable=SC2086 # a word list
@@ -211,6 +214,12 @@ running="$(new_install refuse-running)"
   expect_refused "plain run, api-2 exists" "${running}"
 ) || exit 1
 (
+  # Podman's docker command prints the labels as a map.
+  cp "${STUB_BIN}/docker" "${TMP_DIR}/stub-docker"
+  sed 's/echo "com.docker.compose.oneoff=False,com.docker.compose.service=${service},.*/echo "map[com.docker.compose.oneoff:False com.docker.compose.service:${service} com.docker.compose.version:2]"/' "${TMP_DIR}/stub-docker" > "${STUB_BIN}/docker"
+  grep -q 'map\[' "${STUB_BIN}/docker" || fail "the stub was not changed"
+  STUB_PROJECT=breeze STUB_SERVICES="api api-2" expect_refused "--upgrade, api-2 exists, labels as a map" "${running}" --upgrade 0.135.0
+  cp "${TMP_DIR}/stub-docker" "${STUB_BIN}/docker"
   # Another project's api-2 is not this install's, and a split worker is not a slot.
   export STUB_PROJECT=other STUB_SERVICES="api-2"
   [[ "$(resolved "${running}")" == "W/docker-compose.yml" ]] || fail "another project's api-2 must not refuse this install"
@@ -389,6 +398,25 @@ output="$(STUB_FAIL="docker-compose.monitoring.yml*up -d" upgrade "${dir}")" || 
 expect_one_warning "an extra container that does not start" "${output}"
 grep -qxF -- "$(with_files "${dir}" docker-compose.yml) up -d" <<< "$(calls)" || fail "--upgrade must start docker-compose.yml alone; got:\n$(calls)"
 if output="$(STUB_FAIL="up -d" upgrade "${dir}")"; then fail "--upgrade must fail when docker-compose.yml alone does not start either:\n${output}"; fi
+# A container of an extra file alone: Breeze's own are started with the whole list.
+dir="$(new_install extra-only "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+output="$(STUB_FAIL_END="docker-compose.monitoring.yml*up -d" upgrade "${dir}")" || fail "a container of an extra file must not stop --upgrade:\n${output}"
+grep -q '^\[warn\] Not every container' <<< "${output}" || fail "--upgrade must say that a container did not start:\n${output}"
+grep -qxF -- "$(with_files "${dir}" docker-compose.yml docker-compose.monitoring.yml) up -d postgres redis binaries-init api web caddy portal" <<< "$(calls)" \
+  || fail "--upgrade must start Breeze's own services with the whole list; got:\n$(calls)"
+if grep -qxF -- "$(with_files "${dir}" docker-compose.yml) up -d" <<< "$(calls)"; then fail "the list was dropped although only an extra container failed:\n$(calls)"; fi
+# The API takes long to start (a migration): the list is not at fault, and
+# docker-compose.yml alone would recreate the container halfway.
+for state in "true 0 starting" "true 0 unhealthy"; do
+  if output="$(STUB_API_STATE="${state}" STUB_FAIL="up -d" upgrade "${dir}")"; then fail "--upgrade must fail while the API is '${state}':\n${output}"; fi
+  [[ "$(calls | grep -c ' up -d')" == 1 ]] || fail "an API that is '${state}' must not be started again:\n$(calls)"
+done
+# The registry does not answer: no file is at fault, and nothing has changed yet.
+dir="$(new_install registry-down "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+before="$(snapshot "${dir}")"
+if output="$(STUB_FAIL=" pull " upgrade "${dir}")"; then fail "--upgrade must stop when no image can be pulled:\n${output}"; fi
+if grep -q 'COMPOSE_FILE is not used' <<< "${output}"; then fail "a registry that does not answer is not the list's fault:\n${output}"; fi
+[[ "$(snapshot "${dir}")" == "${before}" ]] || fail "a registry that does not answer left files changed"
 # A list that can be used is used.
 dir="$(new_install usable "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
 output="$(upgrade "${dir}")" || fail "--upgrade with a usable list failed:\n${output}"
@@ -428,6 +456,9 @@ printf '# old scrape override\n' > "${multi}/${SCRAPE_OVERRIDE}"
     if output="$(STUB_UNHEALTHY="${service}" upgrade "${multi}")"; then fail "--upgrade reported success while ${service} was not healthy:\n${output}"; fi
     grep -q "${service} did not report healthy" <<< "${output}" || fail "--upgrade must name the service that is not healthy:\n${output}"
   done
+  # A start that fails is never repeated with docker-compose.yml alone.
+  if output="$(STUB_FAIL="up -d" upgrade "${multi}")"; then fail "--upgrade must fail when the containers do not start:\n${output}"; fi
+  if [[ -n "$(calls | grep '^compose -f' | grep -vF -- "${OVERRIDE##*/}")" ]]; then fail "--upgrade went on without the override:\n$(calls)"; fi
   # A boot helper from before the list starts docker-compose.yml only.
   printf '#!/usr/bin/env bash\n' > "${TMP_DIR}/old-helper.sh"
   output="$(BREEZE_SETUP_SYSTEMD_HELPER_FILE="${TMP_DIR}/old-helper.sh" upgrade "${multi}")" || fail "--upgrade failed:\n${output}"
@@ -579,6 +610,21 @@ for call in pull "up -d"; do
   grep -qxF -- "$(with_files "${dir}" docker-compose.yml) ${call}" <<< "$(calls)" || fail "a plain run must go on with docker-compose.yml alone; got:\n$(calls)"
 done
 if grep -q 'docker-compose.monitoring.yml.* up -d$' <<< "$(calls)"; then fail "a plain run started the whole list without its images:\n$(calls)"; fi
+# No registry at all: the images may be here already, so the list stays.
+output="$(STUB_FAIL=" pull " BREEZE_SETUP_INSTALL_SYSTEMD=false PLAIN_DIR="${dir}" plain_run --no-download)" || fail "a plain run without a registry must go on:\n${output}"
+grep -qxF -- "$(with_files "${dir}" docker-compose.yml docker-compose.monitoring.yml) up -d" <<< "$(calls)" || fail "a plain run without a registry must keep the list; got:\n$(calls)"
+
+# An empty download is found before .env changes.
+dir="$(plain_install plain-empty "docker-compose.yml:${OVERRIDE}")"
+mv "${RELEASE}/${RENDERER}" "${RELEASE}/${RENDERER}.away"
+: > "${RELEASE}/${RENDERER}"
+before="$(snapshot "${dir}")"
+if output="$(PLAIN_DIR="${dir}" plain_run)"; then fail "a plain run with an empty download must stop:\n${output}"; fi
+[[ "$(snapshot "${dir}")" == "${before}" ]] || fail "a plain run changed files before it noticed the empty download:\n$(diff <(echo "${before}") <(snapshot "${dir}"))"
+mv "${RELEASE}/${RENDERER}.away" "${RELEASE}/${RENDERER}"
+
+output="$(STUB_FAIL=" config --quiet " harness --work-dir "${dir}" --install-systemd --dry-run || true)"
+grep -q 'do not render for Breeze 0.134.0' <<< "${output}" || fail "--install-systemd must name the installed release:\n${output}"
 echo "  OK  a plain run uses the list, brings the release's override, and refuses an external proxy with it"
 
 # --- 6. the boot helper -----------------------------------------------------
@@ -596,7 +642,12 @@ render_helper "${boot}"
   helper down > /dev/null || fail "helper down failed"
   grep -qxF -- "${args} down --timeout 60 --remove-orphans" <<< "$(calls)" || fail "helper down ran without the list:\n$(calls)"
   # The worker runs every scheduled job: a start that lacks it has failed.
-  if output="$(STUB_FAIL="never worker" helper up)"; then fail "helper up must fail when the worker does not start:\n${output}"; fi
+  # It is never repeated with docker-compose.yml alone: that runs the jobs twice.
+  for step in "never worker" "--force-recreate api web"; do
+    : > "${STUB_LOG}"
+    if output="$(STUB_FAIL="${step}" helper up)"; then fail "helper up must fail when '${step}' fails:\n${output}"; fi
+    if [[ -n "$(calls | grep '^compose' | grep -vF -- "${args} ")" ]]; then fail "helper up went on without the override after '${step}' failed:\n$(calls)"; fi
+  done
 ) || exit 1
 
 if LC_ALL=C grep -q $'[\001-\010]' "${TMP_DIR}/render/breeze-compose-boot.sh"; then fail "the helper contains control bytes"; fi
@@ -655,6 +706,24 @@ render_helper "${extra}"
   done
   if output="$(STUB_FAIL="never portal" helper up)"; then fail "helper up must fail when a service of docker-compose.yml does not start:\n${output}"; fi
 ) || exit 1
+# An extra file can also break a service of docker-compose.yml (a port that is
+# taken): the start is repeated with docker-compose.yml alone.
+for step in "never postgres redis" "--force-recreate binaries-init" "--force-recreate api web" "--force-recreate caddy" "never portal"; do
+  : > "${STUB_LOG}"
+  output="$(STUB_FAIL="docker-compose.monitoring.yml*${step}" helper up)" || fail "helper up must go on with docker-compose.yml when '${step}' fails:\n${output}"
+  expect_one_warning "boot, '${step}' fails with the extra file" "${output}"
+  for call in "--force-recreate api web" "--force-recreate caddy" "portal"; do
+    grep -qxF -- "$(with_files "${extra}" docker-compose.yml) up -d --pull never ${call}" <<< "$(calls)" || fail "helper up did not repeat '${call}' after '${step}' failed:\n$(calls)"
+  done
+done
+# Named in the list already: no advice to list it.
+printf 'services: {}\n' > "${extra}/docker-compose.override.yml"
+printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml\n' >> "${extra}/.env"
+output="$(STUB_FAIL="docker-compose.override.yml*--force-recreate api web" helper up)" || fail "helper up must go on without docker-compose.override.yml:\n${output}"
+if grep -q 'is here too' <<< "${output}"; then fail "the warning advises to list a file that is listed:\n${output}"; fi
+: > "${STUB_LOG}"
+if output="$(STUB_API_STATE="true 0 starting" STUB_FAIL="--force-recreate api web" helper up)"; then fail "helper up must fail while the API is still starting:\n${output}"; fi
+[[ "$(calls | grep -c 'force-recreate api web')" == 1 ]] || fail "helper up recreated an API that was still starting:\n$(calls)"
 
 # Slots turned on without the list: neither `up` nor `down` touches the stack.
 stale="$(new_install boot-stale)"
