@@ -1872,7 +1872,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     void: { resource: 'invoices', action: 'send' },
     record_payment: { resource: 'invoices', action: 'send' },
     void_payment: { resource: 'invoices', action: 'send' },
-    create_pay_link: { resource: 'invoices', action: 'write' },
+    create_pay_link: { resource: 'invoices', action: 'send' }, // POST /invoices/:id/pay-link (routes/invoices/stripe.ts)
   },
   search_catalog: { resource: 'catalog', action: 'read' },
   get_catalog_item: { resource: 'catalog', action: 'read' },
@@ -2070,7 +2070,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // devices:execute) and routes/security/yaraIocImport.ts (devices:write).
   ioc_hunt: {
     list_rule_sets: { resource: 'devices', action: 'read' },
-    preview_sweep: { resource: 'devices', action: 'read' },
+    preview_sweep: { resource: 'devices', action: 'execute' }, // POST /security/sweeps/preview
     list_sweeps: { resource: 'devices', action: 'read' },
     sweep_status: { resource: 'devices', action: 'read' },
     sweep: { resource: 'devices', action: 'execute' },
@@ -2270,7 +2270,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Event log tools
   search_logs: { resource: 'devices', action: 'read' },
   get_log_trends: { resource: 'devices', action: 'read' },
-  detect_log_correlations: { resource: 'devices', action: 'read' },
+  detect_log_correlations: { resource: 'devices', action: 'execute' }, // POST /logs/correlation/detect (routes/logs.ts)
   // Execution plane
   export_dataset: { resource: 'devices', action: 'read' },
   // Configuration policy tools
@@ -2630,7 +2630,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Security visibility (analogy: get_security_posture devices:read; PAM entries mirror
   // routes/pam.ts requirePamRead/Execute)
   get_dns_security: { resource: 'devices', action: 'read' },
-  manage_dns_policy: { resource: 'devices', action: 'write' },
+  // PATCH /dns-security/policies/:id/domains (routes/dnsSecurity.ts): an organization-wide filter, not a device setting.
+  manage_dns_policy: { resource: 'organizations', action: 'write' },
   get_browser_security: { resource: 'devices', action: 'read' },
   manage_browser_policy: {
     list: { resource: 'devices', action: 'read' },

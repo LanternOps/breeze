@@ -304,6 +304,24 @@ describe('manage_quotes create_pay_link requires invoices:send (+ quotes:read), 
   });
 });
 
+describe('manage_dns_policy requires organizations:write, like PATCH /dns-security/policies/:id/domains', () => {
+  it.each(['add_block', 'remove_block', 'add_allow', 'remove_allow'])('the seeded Org Technician cannot %s', (action) => {
+    expect(allows(ORG_TECHNICIAN, 'manage_dns_policy', { action })).toBe(false);
+  });
+  it('a role with organizations:write is allowed', () => {
+    expect(allows(parseGrants(['organizations:write']), 'manage_dns_policy', { action: 'add_block' })).toBe(true);
+  });
+});
+
+describe('manage_invoices create_pay_link requires invoices:send, like POST /invoices/:id/pay-link', () => {
+  it('invoices:write alone is refused', () => {
+    expect(allows(parseGrants(['invoices:write']), 'manage_invoices', { action: 'create_pay_link' })).toBe(false);
+  });
+  it('invoices:send is allowed', () => {
+    expect(allows(parseGrants(['invoices:send']), 'manage_invoices', { action: 'create_pay_link' })).toBe(true);
+  });
+});
+
 describe('manage_billing_catalog archive_item requires catalog:delete, like POST /catalog/items/:id/archive', () => {
   it('catalog:write without catalog:delete loses AI archive', () => {
     expect(allows(parseGrants(['catalog:write']), 'manage_billing_catalog', { action: 'archive_item' })).toBe(false);

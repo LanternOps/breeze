@@ -831,6 +831,13 @@ const BINDINGS: readonly Binding[] = [
     },
   },
   { tool: 'manage_billing_catalog', action: 'archive_item', routeFile: 'catalog/catalog.ts', method: 'post', path: '/:id/archive' },
+  { tool: 'manage_dns_policy', action: 'add_block', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'remove_block', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'add_allow', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_dns_policy', action: 'remove_allow', routeFile: 'dnsSecurity.ts', method: 'patch', path: '/policies/:id/domains' },
+  { tool: 'manage_invoices', action: 'create_pay_link', routeFile: 'invoices/stripe.ts', method: 'post', path: '/:id/pay-link' },
+  { tool: 'detect_log_correlations', routeFile: 'logs.ts', method: 'post', path: '/correlation/detect' },
+  { tool: 'ioc_hunt', action: 'preview_sweep', routeFile: 'security/sweeps.ts', method: 'post', path: '/sweeps/preview' },
   { tool: 'test_webhook', routeFile: 'webhooks.ts', method: 'post', path: '/:id/test' },
   // Full-control W04 (#6758) — every write action of the security / incident /
   // device-operation tools is bound to the route it mirrors (spec #6096/#6110:
@@ -1356,6 +1363,10 @@ const MFA_GATE_REVIEWED_EXCEPTIONS: ReadonlyArray<{ key: string; reason: string 
   {
     key: 'create_incident',
     reason: 'OWNER DECISION: step 1 of the documented breeze-incident-kickoff MCP prompt (mcpGuidance.ts), which has no MFA-capable alternative over MCP; enrolling it would also drop the tool from tools/list.',
+  },
+  {
+    key: 'detect_log_correlations',
+    reason: 'OWNER DECISION: read-only log search whose route requires MFA; gating it would remove it from MCP, so only the permission was aligned.',
   },
   {
     key: 'manage_notification_channels.test',
