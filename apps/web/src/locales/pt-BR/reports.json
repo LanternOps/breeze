@@ -632,7 +632,11 @@
       "shownOfTotal": "Mostrando {{shown}} de {{total}}.",
       "loadMore": "Carregar mais",
       "filterOnShown": "O filtro procura apenas nos relatórios mostrados.",
-      "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo."
+      "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo.",
+      "oneReport": {
+        "note": "Somente as execuções de um relatório.",
+        "showAll": "Mostrar todas as execuções"
+      }
     },
     "reportBuilder": {
       "actions": {

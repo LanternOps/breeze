@@ -62,6 +62,20 @@ export function parseReportsListHash(hash: string): ReportsListView | undefined 
   return undefined;
 }
 
+// ---- one run of one report: 'run/<report uuid>/<run uuid>' ----
+export interface ReportRunLink { reportId: string; runId: string }
+
+/** Opens Recent runs at the runs of one report, with that run marked. */
+export function reportRunHref(reportId: string, runId: string): string {
+  return `/reports#run/${encodeURIComponent(reportId)}/${encodeURIComponent(runId)}`;
+}
+
+export function parseReportRunHash(hash: string): ReportRunLink | undefined {
+  const [kind, reportId, runId, ...rest] = hash.split('/');
+  if (kind !== 'run' || rest.length > 0 || !UUID.test(reportId ?? '') || !UUID.test(runId ?? '')) return undefined;
+  return { reportId: reportId!, runId: runId! };
+}
+
 // ---- delivery summary (spec §3.7 "Oct 1 · 17/18 delivered · 1 no recipient ⚠") ----
 const COVERED_STATES = new Set<SeriesOrgStatus['state']>(['active', 'blocked_no_authority', 'blocked_no_recipients']);
 

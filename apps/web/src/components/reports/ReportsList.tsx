@@ -39,7 +39,9 @@ import {
   DEFAULT_REPORTS_LIST_VIEW,
   filterListEntries,
   formatReportsListHash,
+  parseReportRunHash,
   parseReportsListHash,
+  type ReportRunLink,
   type ReportsListView,
 } from './series/listModel';
 import type { SeriesDetail } from './series/types';
@@ -243,12 +245,23 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   const [seriesDetails, setSeriesDetails] = useState<SeriesDetail[]>([]);
   const [seriesLoadFailed, setSeriesLoadFailed] = useState(false);
   const [view, setView] = useHashState<ReportsListView>(DEFAULT_REPORTS_LIST_VIEW, parseReportsListHash);
+  // A link to one run (from an agent run's record): Recent runs, narrowed to that report.
+  const [openedRun, setOpenedRun] = useHashState<ReportRunLink | null>(null, parseReportRunHash);
+  const openedReportId = openedRun?.reportId;
+  useEffect(() => {
+    if (openedReportId) setActiveTab('runs');
+  }, [openedReportId]);
+  const showAllRuns = useCallback(() => {
+    setOpenedRun(null);
+    replaceUrl(`${window.location.pathname}${window.location.search}`);
+  }, [setOpenedRun]);
   const updateView = useCallback((next: ReportsListView) => {
+    setOpenedRun(null);
     setView(next);
     const hash = formatReportsListHash(next);
     if (hash) window.location.hash = hash;
     else replaceUrl(`${window.location.pathname}${window.location.search}`);
-  }, [setView]);
+  }, [setOpenedRun, setView]);
   const [partnerWideIncomplete, setPartnerWideIncomplete] = useState(false);
 
   const fetchPartnerWideReports = useCallback(async (): Promise<PartnerWideFetch> => {
@@ -375,11 +388,11 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   const readRunPages = useCallback(async (pages: number): Promise<PagedRows<ReportRun>> => {
     let list: PagedRows<ReportRun> = NO_ROWS;
     for (let page = 1; page <= pages && (page === 1 || isCut(list)); page++) {
-      const response = await fetchWithAuth(`/reports/runs?limit=20${page > 1 ? `&page=${page}` : ''}`, { skipOrgIdInjection: true });
+      const response = await fetchWithAuth(`/reports/runs?limit=20${openedReportId ? `&reportId=${openedReportId}` : ''}${page > 1 ? `&page=${page}` : ''}`, { skipOrgIdInjection: true });
       list = mergePage(list.rows, await readBody<unknown>(response));
     }
     return list;
-  }, []);
+  }, [openedReportId]);
 
   const runsSeq = useRef(0);
   const shownRunPages = useRef(1);
@@ -418,7 +431,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   // Separate effect: the runs list does not depend on the partner-wide merge
   // flag, so resolving the token must not refetch it.
   useEffect(() => {
-    fetchRecentRuns();
+    // Another set of runs: from the first page again.
+    fetchRecentRuns(1);
   }, [fetchRecentRuns]);
 
   const handleGenerate = async (report: Report) => {
@@ -1042,6 +1056,19 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
               {t('reports.reportsList.runsAllOrganizations')}
             </p>
           )}
+          {openedRun && (
+            <p className="text-sm text-muted-foreground" data-testid="reports-runs-one-report">
+              {t('reports.reportsList.oneReport.note')}{' '}
+              <button
+                type="button"
+                data-testid="reports-runs-show-all"
+                onClick={showAllRuns}
+                className="font-medium text-foreground underline"
+              >
+                {t('reports.reportsList.oneReport.showAll')}
+              </button>
+            </p>
+          )}
           {runsState === 'failed' && (
             <LoadErrorState
               testId="reports-runs-error"
@@ -1091,7 +1118,12 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
                 </thead>
                 <tbody className="divide-y">
                   {runs.rows.map(run => (
-                    <tr key={run.id} data-testid={`report-run-row-${run.id}`} className="hover:bg-muted/30">
+                    <tr
+                      key={run.id}
+                      data-testid={`report-run-row-${run.id}`}
+                      aria-current={run.id === openedRun?.runId || undefined}
+                      className={cn('hover:bg-muted/30', run.id === openedRun?.runId && 'bg-primary/5')}
+                    >
                       <td className="px-4 py-3">
                         <div>
                           <span className="font-medium">{run.reportName || t('reports.reportsList.unknownReport')}</span>

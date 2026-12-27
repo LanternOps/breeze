@@ -14,7 +14,10 @@ import RunWorkspaceSection from './RunWorkspaceSection';
 import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list';
+import { reportRunHref } from '../reports/series/listModel';
+import { RunTrigger } from './RunTrigger';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import {
   AI_SWEEP_KINDS,
@@ -1828,11 +1831,17 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           >
             <div>
               <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.device')}</dt>
-              <dd>{run.deviceHostname ?? t('aiAgentsPage.runs.detail.labels.noDevice')}</dd>
+              <dd>
+                {run.deviceHostname
+                  ? <EntityLink kind="device" id={run.deviceId ?? ''} name={run.deviceHostname} />
+                  : t('aiAgentsPage.runs.detail.labels.noDevice')}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.labels.trigger')}</dt>
-              <dd>{triggerLabel(t, run.triggerKind)}</dd>
+              <dd>
+                <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />
+              </dd>
             </div>
             {wispProvenance && (
               <div>
@@ -2163,7 +2172,9 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           {run.narrative.reportRunId && (
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <a
-                href="/reports"
+                href={run.narrative.reportId
+                  ? reportRunHref(run.narrative.reportId, run.narrative.reportRunId)
+                  : '/reports'}
                 data-testid="ai-agent-run-narrative-report-link"
                 className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
               >
