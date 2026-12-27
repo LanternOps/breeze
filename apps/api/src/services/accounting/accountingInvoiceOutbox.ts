@@ -7,8 +7,8 @@
  *
  *   pending_op      'push' or 'void' = still owed; NULL = nothing owed
  *   pending_since   when it began, for the maximum age
- *   sync_attempts   creates that were started and not confirmed. 0 on an owed
- *                   push means that nothing was ever sent
+ *   sync_attempts   creates that were started and not confirmed. 0 without a
+ *                   remote id means that nothing was ever sent
  *   claimed_at      a create is on the wire (the push coordinator's lease)
  *
  * The 15-minute sweep (`sweepOwedInvoiceWork`, jobs/accountingSyncWorker.ts)
@@ -121,8 +121,27 @@ export async function automaticPushStillOwed(ref: InvoiceWorkRef): Promise<boole
   return false;
 }
 
-/** Done, or nothing left to do. A void that failed before and has now gone through leaves no error behind. */
+/**
+ * Is this void still owed? No when a repeated job comes after the void went
+ * through, or when nothing of the invoice was ever sent (its row is gone).
+ */
+export async function voidStillOwed(ref: InvoiceWorkRef): Promise<boolean> {
+  const [row] = await db.select({ pendingOp: accountingEntityMappings.pendingOp })
+    .from(accountingEntityMappings).where(invoiceRow(ref)).limit(1);
+  return row?.pendingOp === 'void';
+}
+
+/**
+ * Done, or nothing left to do. A void that failed before and has now gone
+ * through leaves no error behind; a void that found nothing in the books leaves
+ * no row, so the page does not say "not pushed yet" about a voided invoice.
+ */
 export async function closeInvoiceWork(ref: InvoiceWorkRef, op: InvoiceWorkOp): Promise<void> {
+  if (op === 'void') {
+    await db.delete(accountingEntityMappings).where(and(
+      invoiceRow(ref), eq(accountingEntityMappings.pendingOp, 'void'), isNull(accountingEntityMappings.remoteEntityId),
+    ));
+  }
   const errorIsOver = op === 'void'
     ? sql`${accountingEntityMappings.syncStatus} = 'error' AND ${accountingEntityMappings.remoteEntityId} IS NOT NULL AND ${notRemoteDeleted}`
     : sql`false`;
@@ -193,6 +212,15 @@ export async function listOwedInvoiceWork(now: Date): Promise<OwedInvoiceWork[]>
     .map(({ provider: _provider, op, ...r }) => ({ ...r, op: op as InvoiceWorkOp }));
 }
 
+/**
+ * A provider failure of work that has been owed for more than an hour. The first
+ * ones were reported; the repeats of the sweep go to the log only, and giving up
+ * is reported again. Otherwise one wrong setting would report every invoice for a week.
+ */
+export function isRepeatedInvoiceFailure(row: { pendingOp: string | null; pendingSince: Date | null }): boolean {
+  return !!row.pendingOp && !!row.pendingSince && Date.now() - row.pendingSince.getTime() > HOUR;
+}
+
 /** Rows owed for longer than INVOICE_WORK_MAX_AGE_MS: no more tries, and the invoice page says so. */
 export async function giveUpOldInvoiceWork(now: Date): Promise<Array<{ mappingId: string; op: InvoiceWorkOp }>> {
   const cutoff = new Date(now.getTime() - INVOICE_WORK_MAX_AGE_MS);
@@ -211,8 +239,8 @@ export async function giveUpOldInvoiceWork(now: Date): Promise<Array<{ mappingId
     const label = accountingProviderDisplayName(row.provider as AccountingProviderId);
     const reason = row.lastError ? ` Last answer: ${row.lastError}` : '';
     const message = op === 'push'
-      ? `${label} did not take this invoice within 7 days, so Breeze stopped trying. Push it again when the cause is solved.${reason}`
-      : `Breeze could not void this invoice in ${label} within 7 days and stopped trying. Void it in ${label}.${reason}`;
+      ? `Breeze could not confirm within 7 days that this invoice is in ${label}, and stopped trying. Look for it in ${label}; if it is not there, push it again.${reason}`
+      : `Breeze could not confirm within 7 days that this invoice is void in ${label}, and stopped trying. Check it in ${label} and void it there.${reason}`;
     const [done] = await db.update(accountingEntityMappings)
       .set({ pendingOp: null, pendingSince: null, claimedAt: null, syncStatus: 'error', lastError: message, updatedAt: now })
       .where(and(eq(accountingEntityMappings.id, row.mappingId), eq(accountingEntityMappings.pendingOp, op),

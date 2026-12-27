@@ -92,6 +92,7 @@ import {
 } from '../services/accounting/accountingInvoicePush';
 import {
   automaticPushStillOwed, closeInvoiceWork, dropAutomaticPush, failInvoiceWork, giveUpOldInvoiceWork, listOwedInvoiceWork, postponeInvoiceWork,
+  voidStillOwed,
   type InvoiceWorkRef, type OwedInvoiceWork,
 } from '../services/accounting/accountingInvoiceOutbox';
 import { enqueueOrReplaceStale } from '../services/bullmqUtils';
@@ -144,6 +145,9 @@ interface VoidInvoiceJobData {
   invoiceId: string;
   partnerId: string;
   connectionId?: string;
+  /** The void is owed on the mapping row (#15344), so the row decides whether it
+   *  still has to run. Absent on a job from an API version without the outbox. */
+  owed?: true;
 }
 interface PushPaymentJobData {
   type: 'push-payment';
@@ -465,6 +469,7 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
     const ref: InvoiceWorkRef = { invoiceId: data.invoiceId, partnerId: data.partnerId, connectionId: resolution.conn.id };
     const automatic = !(data.type === 'push-invoice' && data.requestedBy === 'operator');
     if (automatic && op === 'push' && !await runInDbContext(() => automaticPushStillOwed(ref))) return;
+    if (data.type === 'void-invoice' && data.owed && !await runInDbContext(() => voidStillOwed(ref))) return;
 
     try {
       if (data.type === 'push-invoice') {
@@ -704,7 +709,7 @@ export async function enqueueAccountingInvoiceVoid(invoiceId: string, partnerId:
   try {
     await getAccountingSyncQueue().add(
       'void-invoice',
-      { type: 'void-invoice', invoiceId, partnerId, connectionId },
+      { type: 'void-invoice', invoiceId, partnerId, connectionId, owed: true },
       { jobId: `accounting-void-${invoiceId}`, ...ENQUEUE_OPTS }
     );
     return true;
@@ -774,16 +779,16 @@ export async function enqueueAccountingMappingSync(
  * per pass: the wait between passes is the backoff.
  */
 async function enqueueOwedInvoiceWork(row: OwedInvoiceWork): Promise<boolean> {
-  const type = row.op === 'push' ? 'push-invoice' as const : 'void-invoice' as const;
+  const ref = { invoiceId: row.invoiceId, partnerId: row.partnerId, connectionId: row.connectionId };
+  const job: PushInvoiceJobData | VoidInvoiceJobData = row.op === 'push'
+    ? { type: 'push-invoice', ...ref } : { type: 'void-invoice', ...ref, owed: true };
   try {
     await enqueueOrReplaceStale(
-      getAccountingSyncQueue(), type, `accounting-${row.op}-${row.invoiceId}`,
-      { type, invoiceId: row.invoiceId, partnerId: row.partnerId, connectionId: row.connectionId } satisfies AccountingSyncJobData,
-      { ...ENQUEUE_OPTS, attempts: 1 }, '[AccountingSyncWorker]',
+      getAccountingSyncQueue(), job.type, `accounting-${row.op}-${row.invoiceId}`, job, { ...ENQUEUE_OPTS, attempts: 1 }, '[AccountingSyncWorker]',
     );
     return true;
   } catch (err) {
-    console.error(`[AccountingSyncWorker] failed to enqueue owed ${type}`, `invoiceId=${row.invoiceId}`, err instanceof Error ? err.message : err);
+    console.error(`[AccountingSyncWorker] failed to enqueue owed ${job.type}`, `invoiceId=${row.invoiceId}`, err instanceof Error ? err.message : err);
     captureException(err instanceof Error ? err : new Error(String(err)));
     return false;
   }

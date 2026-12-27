@@ -14,6 +14,8 @@ export class FakeBooks {
   invoices: FakeInvoice[] = [];
   creates = 0; updates = 0; voids = 0; calls: string[] = [];
   mode: Mode = 'ok';
+  /** Loses the answer of the next create that lands. A refused create still answers. */
+  loseNextCreate = false;
   /** Runs while a create is on the wire: the books have the invoice, Breeze has no answer yet. */
   duringCreate: null | (() => Promise<void>) = null;
   private replay = new Map<string, FakeInvoice>();
@@ -38,6 +40,7 @@ export class FakeBooks {
     this.creates++;
     if (key) this.replay.set(key, made);
     await this.duringCreate?.();
+    if (this.loseNextCreate) { this.loseNextCreate = false; this.mode = 'down'; throw new TypeError('fetch failed'); }
     return made;
   }
 
@@ -67,6 +70,8 @@ export class FakeBooks {
     if (method === 'POST' && url.searchParams.get('operation') === 'void') {
       const target = this.invoices.find((i) => i.id === body.Id);
       if (!target) return json({ Fault: { Error: [{ code: '610', Message: 'Object Not Found' }] } }, 400);
+      // Strict on purpose: Breeze must not depend on a second void being accepted.
+      if (target.voided) return json({ Fault: { Error: [{ code: '6000', Message: 'A business validation error has occurred' }] } }, 400);
       if (body.SyncToken !== String(target.version)) return json({ Fault: { Error: [{ code: '5010', Message: 'Stale Object Error' }] } }, 400);
       target.voided = true; target.version++; this.voids++;
       return json({ Invoice: this.qbo(target) });

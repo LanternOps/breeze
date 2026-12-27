@@ -321,7 +321,7 @@ function isDeletedOrVoidedInvoice(raw: Pick<QboRawCdcInvoice, 'status' | 'TotalA
 }
 
 /** One of the neutral refusals the invoice coordinator turns into a message for a person (accountingInvoicePush.ts). */
-function invoiceLookupRefusal(providerCode: 'duplicate_key' | 'remote_missing' | 'remote_differs', message: string): AccountingProviderError {
+function invoiceLookupRefusal(providerCode: 'duplicate_key' | 'remote_missing' | 'remote_unclear', message: string): AccountingProviderError {
   return new AccountingProviderError({
     kind: providerCode === 'remote_missing' ? 'not_found' : 'validation', provider: 'quickbooks',
     operation: 'QuickBooks invoice lookup', message, providerCode,
@@ -654,11 +654,14 @@ export class QuickbooksProvider implements AccountingProvider {
   /** The live invoice an unconfirmed push left behind, for a void (#15344). */
   async findRemoteInvoice(conn: AccountingConnection, _invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
     return this.boundary('QuickBooks invoice lookup', async () => {
-      if (!hint.docNumber || !hint.customerId) return null;
-      const found = await this.findInvoiceByNumber(conn, hint.docNumber, hint.customerId);
-      if (!found || isDeletedOrVoidedInvoice(found)) return null;
-      if (Math.abs(Number(found.TotalAmt ?? NaN) - Number(hint.total)) < 0.015) return { id: found.Id, remoteVersion: found.SyncToken };
-      throw invoiceLookupRefusal('remote_differs', 'QuickBooks holds an invoice with this number and customer, but with another amount');
+      if (!hint.docNumber || !hint.customerId) throw invoiceLookupRefusal('remote_unclear', 'No number or customer to look the invoice up by');
+      const { ours, taken } = await this.findInvoiceByNumber(conn, hint.docNumber, hint.customerId);
+      // Our create may then have gone in under a number QuickBooks chose, or for
+      // a customer that this organization was mapped to before.
+      if (!ours && taken) throw invoiceLookupRefusal('remote_unclear', 'Another QuickBooks invoice has this number');
+      if (!ours || isDeletedOrVoidedInvoice(ours)) return null;
+      if (Math.abs(Number(ours.TotalAmt ?? NaN) - Number(hint.total)) < 0.015) return { id: ours.Id, remoteVersion: ours.SyncToken };
+      throw invoiceLookupRefusal('remote_unclear', 'QuickBooks holds an invoice with this number and customer, but with another amount');
     });
   }
 
@@ -1058,8 +1061,10 @@ export class QuickbooksProvider implements AccountingProvider {
     return token;
   }
 
-  /** The invoice with this number for this customer, or null. A number that another customer's invoice has is not ours. */
-  private async findInvoiceByNumber(conn: AccountingConnection, docNumber: string, customerId: string): Promise<QboRawInvoice | null> {
+  /** The invoice with this number for this customer, and whether another customer's invoice has the number. */
+  private async findInvoiceByNumber(
+    conn: AccountingConnection, docNumber: string, customerId: string,
+  ): Promise<{ ours: QboRawInvoice | null; taken: boolean }> {
     const literal = docNumber.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const query = `select * from Invoice where DocNumber = '${literal}' maxresults 10`;
     const parsed = await this.qboRequest<{ QueryResponse?: { Invoice?: QboRawInvoice[] } }>(
@@ -1067,9 +1072,10 @@ export class QuickbooksProvider implements AccountingProvider {
     );
     // An answer without this envelope is not "nothing found": a create would follow it.
     if (!parsed.QueryResponse) throw new Error('QuickBooks invoice lookup returned an unexpected response');
-    const ours = (parsed.QueryResponse.Invoice ?? []).filter((i) => i.Id && i.DocNumber === docNumber && i.CustomerRef?.value === customerId);
+    const numbered = (parsed.QueryResponse.Invoice ?? []).filter((i) => i.Id && i.DocNumber === docNumber);
+    const ours = numbered.filter((i) => i.CustomerRef?.value === customerId);
     if (ours.length > 1) throw invoiceLookupRefusal('duplicate_key', `QuickBooks holds ${ours.length} invoices with this number for this customer`);
-    return ours[0] ?? null;
+    return { ours: ours[0] ?? null, taken: numbered.length > ours.length };
   }
 
   private async pushInvoiceRaw(
@@ -1087,7 +1093,7 @@ export class QuickbooksProvider implements AccountingProvider {
     // hours only; after that the same create makes a second invoice, so look
     // first. What is there stays as it is (see `priorOutcomeUnknown`).
     if (!mapping && hooks.priorOutcomeUnknown && invoice.docNumber) {
-      const landed = await this.findInvoiceByNumber(conn, invoice.docNumber, invoice.customerRef.id);
+      const { ours: landed } = await this.findInvoiceByNumber(conn, invoice.docNumber, invoice.customerRef.id);
       if (landed && isDeletedOrVoidedInvoice(landed)) {
         throw invoiceLookupRefusal('remote_missing', 'QuickBooks holds this invoice as voided');
       }
@@ -1229,13 +1235,17 @@ export class QuickbooksProvider implements AccountingProvider {
    * all — there a 404 is the honest answer and propagates as such.
    */
   private async readInvoiceSyncToken(conn: AccountingConnection, remoteInvoiceId: string): Promise<string> {
-    const parsed = await this.qboRequest<{ Invoice?: { SyncToken?: string } }>(
+    return (await this.readLiveInvoice(conn, remoteInvoiceId)).SyncToken;
+  }
+
+  private async readLiveInvoice(conn: AccountingConnection, remoteInvoiceId: string): Promise<QboRawInvoice & { SyncToken: string }> {
+    const parsed = await this.qboRequest<{ Invoice?: QboRawInvoice }>(
       conn,
       `invoice/${encodeURIComponent(remoteInvoiceId)}?minorversion=${QBO_API_MINOR_VERSION}`,
       'QuickBooks invoice read',
     );
     if (!parsed.Invoice?.SyncToken) throw new Error('QuickBooks invoice read returned no SyncToken');
-    return parsed.Invoice.SyncToken;
+    return { ...parsed.Invoice, SyncToken: parsed.Invoice.SyncToken };
   }
 
   /**
@@ -1282,14 +1292,25 @@ export class QuickbooksProvider implements AccountingProvider {
       return { remoteVersion: parsed.Invoice?.SyncToken ?? null };
     };
 
-    if (!mapping.remoteSyncToken) {
-      return await voidAt(await this.readInvoiceSyncToken(conn, mapping.remoteEntityId));
-    }
+    // At the live revision. An invoice that is void already is done: the answer
+    // of an earlier void was lost, or somebody voided it in QuickBooks (#15344).
+    const voidLive = async (): Promise<InvoiceVoidResult> => {
+      const live = await this.readLiveInvoice(conn, mapping.remoteEntityId);
+      return isDeletedOrVoidedInvoice(live) ? { remoteVersion: live.SyncToken } : voidAt(live.SyncToken);
+    };
+    if (!mapping.remoteSyncToken) return await voidLive();
     try {
       return await voidAt(mapping.remoteSyncToken);
     } catch (err) {
-      if (!isQboStaleObject(err)) throw err;
-      return await voidAt(await this.readInvoiceSyncToken(conn, mapping.remoteEntityId));
+      if (isQboStaleObject(err)) return await voidLive();
+      // Any other refusal can also mean "void already". A payment on the
+      // invoice (#5180) cannot, and a throttle or an outage says nothing. This
+      // read is a second opinion only: if it fails, the refusal stands.
+      if ((err as { status?: number }).status === 400 && !qboFaultOf(err).paymentLinked) {
+        const live = await this.readLiveInvoice(conn, mapping.remoteEntityId).catch(() => null);
+        if (live && isDeletedOrVoidedInvoice(live)) return { remoteVersion: live.SyncToken };
+      }
+      throw err;
     }
   }
 

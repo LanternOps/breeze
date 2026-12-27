@@ -101,7 +101,7 @@ vi.mock('../services/accounting/accountingPaymentPush', async (importOriginal) =
 // accountingInvoiceOutbox.integration.test.ts; here only which one is called.
 const { outbox } = vi.hoisted(() => ({
   outbox: {
-    automaticPushStillOwed: vi.fn(async () => true), closeInvoiceWork: vi.fn(async () => {}), dropAutomaticPush: vi.fn(async () => {}),
+    automaticPushStillOwed: vi.fn(async () => true), voidStillOwed: vi.fn(async () => true), closeInvoiceWork: vi.fn(async () => {}), dropAutomaticPush: vi.fn(async () => {}),
     failInvoiceWork: vi.fn(async () => {}), postponeInvoiceWork: vi.fn(async () => {}),
     giveUpOldInvoiceWork: vi.fn(async () => []), listOwedInvoiceWork: vi.fn(async () => []),
   },
@@ -147,6 +147,16 @@ describe('what an invoice job settles on the mapping row (#15344)', () => {
     getConnectionMock.mockResolvedValue(connectionRow());
     await processAccountingSyncJob(push);
     expect(pushInvoiceMock.mock.calls[0]![4]).toEqual({ automatic: true });
+  });
+  it('a void that the row no longer owes is not sent again; a job from before the outbox still runs', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    outbox.voidStillOwed.mockResolvedValue(false);
+    try {
+      await processAccountingSyncJob({ ...voidJob, owed: true });
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
+      await processAccountingSyncJob(voidJob);
+      expect(voidInvoiceMock).toHaveBeenCalledOnce();
+    } finally { outbox.voidStillOwed.mockResolvedValue(true); }
   });
   it('a void that went through is closed', async () => {
     getConnectionMock.mockResolvedValue(connectionRow());
@@ -691,7 +701,7 @@ describe('enqueueAccountingInvoicePush / enqueueAccountingInvoiceVoid (Redis-out
     await enqueueAccountingInvoiceVoid(INV_ID, PARTNER_ID, 'conn-1');
     expect(queueAddMock).toHaveBeenCalledWith(
       'void-invoice',
-      { type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1' },
+      { type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'conn-1', owed: true },
       expect.objectContaining({ jobId: `accounting-void-${INV_ID}` }),
     );
     const opts = queueAddMock.mock.calls[0]![2] as Record<string, unknown>;
@@ -1142,7 +1152,7 @@ describe('connectionId + capability gates (Xero W01)', () => {
     await enqueueAccountingMappingSync('org', INV_ID, PARTNER_ID, 'c1');
     expect(queueAddMock.mock.calls.map((c) => [c[1], (c[2] as { jobId: string }).jobId])).toEqual([
       [{ type: 'push-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1' }, `accounting-push-${INV_ID}`],
-      [{ type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1' }, `accounting-void-${INV_ID}`],
+      [{ type: 'void-invoice', invoiceId: INV_ID, partnerId: PARTNER_ID, connectionId: 'c1', owed: true }, `accounting-void-${INV_ID}`],
       [{ ...mappingJob, connectionId: 'c1' }, `accounting-mapping-${PARTNER_ID}-org-${INV_ID}`],
     ]);
   });

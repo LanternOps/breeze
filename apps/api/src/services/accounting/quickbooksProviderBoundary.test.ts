@@ -190,7 +190,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
 
   /** Private async helpers the wrappers call — never reachable from the core. */
   const PRIVATE_ASYNC_HELPERS = new Set([
-    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken', 'findInvoiceByNumber',
+    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken', 'findInvoiceByNumber', 'readLiveInvoice',
     'postPaymentDelete', 'fetchCdcWindow', 'backfillOverflowedEntity', 'qboRequest', 'requestTokens',
   ]);
 

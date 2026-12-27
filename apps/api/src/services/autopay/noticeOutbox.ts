@@ -1,7 +1,7 @@
 import { validatePaymentActionNotice, validateReceiptNotice } from './paymentNoticeValidation';
 import { validateReminder } from './reminderValidation';
 import { LIFECYCLE_NOTICE_KINDS, validateLifecycleNotice } from './lifecycleNoticeValidation';
-import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { BillingNoticeKind } from '@breeze/shared';
 import { db, assertOutsideHeldDbContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { billingNoticeOutbox, invoiceAutopaySchedules, invoices, organizations, partners } from '../../db/schema';
@@ -64,6 +64,9 @@ const UNCONFIRMED = 'Delivery could not be confirmed';
  * becomes `failed`, and a payment that waits for it is left to staff.
  */
 export const STOPPED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const oldStoppedNotice = (now: Date) => sql`(${billingNoticeOutbox.status} = 'sending' AND ${billingNoticeOutbox.sentAt} IS NULL
+  AND ${billingNoticeOutbox.lastError} IS NOT DISTINCT FROM ${ACK_PENDING}
+  AND ${billingNoticeOutbox.nextAttemptAt} <= ${new Date(now.getTime() - STOPPED_NOTICE_MAX_AGE_MS).toISOString()}::timestamptz)`;
 const stoppedTooLongAgo = (row: Row, now: Date) => row.status === 'sending' && !row.sentAt && row.lastError === ACK_PENDING
   && row.nextAttemptAt.getTime() <= now.getTime() - STOPPED_NOTICE_MAX_AGE_MS;
 const HELD_ERROR = 'EmailSendHeldError';
@@ -131,21 +134,29 @@ async function closeOldStoppedNotice(id: string, now: Date): Promise<boolean> {
   }
 }
 
+async function closeOldStoppedNotices(now: Date): Promise<number> {
+  const old = await scope(() => db.select({ id: billingNoticeOutbox.id }).from(billingNoticeOutbox)
+    .where(oldStoppedNotice(now)).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50));
+  let closed = 0;
+  for (const { id } of old) if (await closeOldStoppedNotice(id, now)) closed++;
+  return closed;
+}
+
 export async function dispatchPendingBillingNotices(now = new Date()): Promise<{ sent: number; failed: number }> {
   assertOutsideHeldDbContext('dispatchPendingBillingNotices');
   return runOutsideDbContext(async () => {
     const counts = { sent: 0, failed: 0 };
-    const tooOld: string[] = [];
     const claimed = await scope(() => db.transaction(async tx => {
       const due = await tx.select().from(billingNoticeOutbox).where(and(
         inArray(billingNoticeOutbox.status, ['pending', 'sending']),
+        // Closed below, after the sends, so that they never take a place here.
+        sql`NOT ${oldStoppedNotice(now)}`,
         or(isNull(billingNoticeOutbox.nextAttemptAt), lte(billingNoticeOutbox.nextAttemptAt, now)),
       )).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50).for('update', { skipLocked: true });
       const rows: Row[] = [];
       for (const row of due) {
         // A worker that stopped while sending is replaced once its lease has
         // ended. Its mail may have gone out, so this can be a second notice.
-        if (stoppedTooLongAgo(row, now)) { tooOld.push(row.id); continue; }
         if (row.attempts >= 8) {
           const status = row.sentAt ? 'handler_failed' : 'failed';
           await tx.update(billingNoticeOutbox).set({ status, lastError: 'Attempts exhausted' }).where(eq(billingNoticeOutbox.id, row.id));
@@ -159,7 +170,6 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
       }
       return rows;
     }));
-    for (const id of tooOld) if (await closeOldStoppedNotice(id, now)) counts.failed++;
     for (let row of claimed) {
       // Read before the renewal below overwrites last_error (#12249).
       const heldSince = parseHeldSince(row.lastError);
@@ -275,6 +285,7 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
         counts.failed++;
       }
     }
+    counts.failed += await closeOldStoppedNotices(now);
     return counts;
   });
 }

@@ -47,6 +47,8 @@ const DRAIN_LIMIT = 5;
 export type AutoIssueOutcome =
   /** Issued and handed to the mail step (or to the automatic payment notice). */
   | 'done'
+  /** Issued. No email: the organization has no billing contact, or this server sends no email. A repeat cannot change that. */
+  | 'not_emailed'
   /** Staff changed the invoice, or automatic issue no longer applies. */
   | 'left'
   /** Not finished; a later pass tries again. */
@@ -230,16 +232,18 @@ export async function settleContractAutoIssue(
     step = 'mail';
     // An invoice with an automatic payment is not mailed here: the payment
     // notice carries it, and its own outbox sends that.
-    await inSystem(() => sendInvoiceEmail(invoiceId, actor));
-    await close(c, 'done');
-    return 'done';
+    const sent = await inSystem(() => sendInvoiceEmail(invoiceId, actor));
+    const noEmail = sent.reason === 'no_billing_contact' ? 'Issued, not emailed: the organization has no billing contact'
+      : sent.reason === 'no_email_service' ? 'Issued, not emailed: email is not set up on this server' : null;
+    await close(c, 'done', noEmail);
+    return noEmail ? 'not_emailed' : 'done';
   } catch (err) {
-    return await afterFailure(err, c, row, step, now);
+    return await afterFailure(err, periodId, c, row, step, now);
   }
 }
 
 async function afterFailure(
-  err: unknown, c: Claim | null, row: OwedInvoice | null, step: 'issue' | 'mail', now: Date,
+  err: unknown, periodId: string, c: Claim | null, row: OwedInvoice | null, step: 'issue' | 'mail', now: Date,
 ): Promise<AutoIssueOutcome> {
   const message = err instanceof Error ? err.message : String(err);
   try {
@@ -269,8 +273,9 @@ async function afterFailure(
       .where(owns(mine)).returning({ id: contractBillingPeriods.id }));
     return 'retry';
   } catch (persistError) {
-    console.error('[contractAutoIssue] outcome not recorded; the lease ends by itself', `periodId=${c?.periodId ?? 'unknown'}`, message);
-    captureException(persistError instanceof Error ? persistError : new Error(String(persistError)));
+    console.error('[contractAutoIssue] outcome not recorded; the lease ends by itself', `periodId=${periodId}`, message);
+    captureException(err instanceof Error ? err : new Error(message));
+    if (persistError !== err) captureException(persistError instanceof Error ? persistError : new Error(String(persistError)));
     return 'retry';
   }
 }
@@ -283,7 +288,8 @@ export async function drainContractAutoIssues(now: Date = new Date()): Promise<{
   const counts = { done: 0, retry: 0, failed: 0 };
   for (const { id } of due) {
     const outcome = await settleContractAutoIssue(id, { now });
-    if (outcome === 'done' || outcome === 'retry' || outcome === 'failed') counts[outcome]++;
+    if (outcome === 'done' || outcome === 'not_emailed') counts.done++;
+    else if (outcome === 'retry' || outcome === 'failed') counts[outcome]++;
   }
   return counts;
 }

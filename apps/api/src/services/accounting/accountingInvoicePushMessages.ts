@@ -27,8 +27,8 @@ export const invoicePushMessages = {
   // --- #15344: an automatic push that cannot tell whether its first try landed ---
   numberInUse: (label: string, number: string) =>
     `${label} already uses the number ${number} for another invoice, and Breeze could not confirm whether an earlier try reached ${label}. Look for this invoice in ${label}; if it is not there, push it again.`,
-  voidNotMatching: (label: string) =>
-    `${label} holds an invoice with this number for this customer, but with another amount, so Breeze did not void it. Check the invoice in ${label} and void it there.`,
+  voidUnclear: (label: string, number: string) =>
+    `Breeze could not tell for certain whether this invoice is in ${label}, so it did not void anything there. Look for invoice ${number} in ${label} and void it there if you find it.`,
   // --- Xero W04 refusals (terminal; see accountingInvoicePush.ts `invoicePushRefusal`) ---
   remoteMissing: (label: string) =>
     `The ${label} invoice for this invoice no longer exists or was voided there — pushing again cannot restore it. Check the invoice in ${label}; to send it again, void and re-issue it in Breeze.`,

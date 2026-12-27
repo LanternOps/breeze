@@ -85,6 +85,14 @@ vi.mock('../../jobs/accountingSyncWorker', () => ({
 // Phase D2, spec decision 10: a landed invoice push fans its payments out. The
 // coordinator's own suite proves what fanOutOwedPayments selects; this file
 // proves the invoice push CALLS it, in the right place, and survives it failing.
+// #15344: the coordinator makes sure that a void found after a push is owed.
+// The writes themselves run on real Postgres in accountingInvoiceOutbox.integration.test.ts.
+const { oweInvoiceVoidMock } = vi.hoisted(() => ({ oweInvoiceVoidMock: vi.fn(async () => {}) }));
+vi.mock('./accountingInvoiceOutbox', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./accountingInvoiceOutbox')>()),
+  oweInvoiceVoid: oweInvoiceVoidMock,
+}));
+
 vi.mock('./accountingPaymentPush', () => ({
   fanOutOwedPayments: fanOutOwedPaymentsMock,
 }));
@@ -2317,12 +2325,21 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
       expect(columns).toContain('remote_entity_id');
     });
 
-    it('an invoice with another amount is not voided: remote_ambiguous, and the message says to check it there (#15344)', async () => {
-      providerExtras.findRemoteInvoice = vi.fn(async () => { throw refusal('remote_differs'); });
+    it('nothing is voided when the provider cannot say which invoice it is: the message says to look there (#15344)', async () => {
+      providerExtras.findRemoteInvoice = vi.fn(async () => { throw refusal('remote_unclear'); });
       setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
-        code: 'remote_ambiguous', message: expect.stringContaining('another amount, so Breeze did not void it'),
+        code: 'remote_ambiguous', message: expect.stringContaining('Look for invoice INV-2026-0001 in Xero'),
       });
+      expect(voidInvoiceMock).not.toHaveBeenCalled();
+    });
+
+    it('a row whose create was never started is not looked up (#15344)', async () => {
+      const findRemoteInvoice = vi.fn();
+      providerExtras.findRemoteInvoice = findRemoteInvoice;
+      setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), { ...errorRow(), syncAttempts: 0 }] });
+      await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
+      expect(findRemoteInvoice).not.toHaveBeenCalled();
       expect(voidInvoiceMock).not.toHaveBeenCalled();
     });
 

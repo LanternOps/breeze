@@ -173,6 +173,15 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
     });
   });
 
+  it('two runs of the job at once make one invoice, and neither leaves an error behind', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    const data = (await getAccountingSyncQueue().getJob(jobId('push', id)))!.data as AccountingSyncJobData;
+    await Promise.all([processAccountingSyncJob(data), processAccountingSyncJob(data)]);
+    expect(books.live()).toHaveLength(1);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, claimedAt: null, syncStatus: 'synced', lastError: null });
+  });
+
   it('the same job twice makes one invoice and one write', async () => {
     const fx = await fixture(provider);
     const id = await issue(fx);
@@ -214,17 +223,17 @@ describe('an invoice number that the books use for something else', () => {
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced' });
   });
-  it('a voided invoice in the books is not created again', async () => {
-    const fx = await fixture();
+  it.each<Provider>(['quickbooks', 'xero'])('an invoice that somebody voided in the books meanwhile is not created again (%s)', async (provider) => {
+    const fx = await fixture(provider);
     const id = await issue(fx);
-    books.mode = 'lost';
-    await runJob('push', id);
+    await stopAfterCreate(id);
     books.invoices[0]!.voided = true; books.forgetReplays();
     await age(id, 26 * HOUR);
     await sweepOwedInvoiceWork(new Date());
     await runJob('push', id);
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+    expect((await mapping(id))!.lastError).toContain('was voided there');
   });
 });
 
@@ -244,6 +253,39 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed void (%s)', (provider) 
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
     await sweepOwedInvoiceWork(later(DAY));
     expect(await queued('void', id)).toBe(false);
+  });
+  it('runs twice and voids once, without an error on the row', async () => {
+    const fx = await fixture(provider);
+    const id = await pushed(fx);
+    await doVoid(fx, id);
+    const data = (await getAccountingSyncQueue().getJob(jobId('void', id)))!.data as AccountingSyncJobData;
+    await processAccountingSyncJob(data);
+    await processAccountingSyncJob(data);
+    expect(books.voids).toBe(1);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
+  });
+  it('that landed without an answer is recognised, not sent again', async () => {
+    const fx = await fixture(provider);
+    const id = await pushed(fx);
+    await doVoid(fx, id);
+    books.mode = 'lost';
+    await runJob('void', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'void', syncStatus: 'error' });
+    await sweepOwedInvoiceWork(later(30 * 60_000));
+    await runJob('void', id);
+    expect(books.voids).toBe(1);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
+  });
+  it('of an invoice whose create never landed ends without a trace', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.mode = 'down';
+    await runJob('push', id, 5);
+    books.mode = 'ok';
+    await doVoid(fx, id);
+    await runJob('void', id);
+    expect(books.voids).toBe(0);
+    expect(await mapping(id)).toBeNull();
   });
   it('outlasts an outage and then shows no error any more', async () => {
     const fx = await fixture(provider);
@@ -292,12 +334,28 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed void (%s)', (provider) 
   });
 });
 
-it('a QuickBooks invoice that no longer matches is not voided by its number alone', async () => {
+it('a QuickBooks invoice that went in under another number is not forgotten: staff are asked to void it', async () => {
   const fx = await fixture();
   const id = await issue(fx);
-  books.mode = 'lost';
+  books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+  books.loseNextCreate = true; // our number is refused, the create without it lands, its answer is lost
   await runJob('push', id);
-  books.invoices[0]!.total = 999;
+  books.mode = 'ok';
+  expect(books.live()).toHaveLength(2);
+  await doVoid(fx, id);
+  await age(id, HOUR);
+  await sweepOwedInvoiceWork(new Date());
+  await runJob('void', id);
+  expect(books.voids).toBe(0);
+  expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+  expect((await mapping(id))!.lastError).toContain(await numberOf(id));
+});
+
+it.each<Provider>(['quickbooks', 'xero'])('an invoice whose amount no longer matches is not voided by its number alone (%s)', async (provider) => {
+  const fx = await fixture(provider);
+  const id = await issue(fx);
+  await stopAfterCreate(id);
+  books.invoices[0]!.total = 999; books.invoices[0]!.reference = 'edited';
   await doVoid(fx, id);
   await age(id, HOUR);
   await sweepOwedInvoiceWork(new Date());

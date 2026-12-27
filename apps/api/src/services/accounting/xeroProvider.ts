@@ -30,7 +30,7 @@ import type {
   AccountingInvoicePayload, AccountingInvoicePreflightRefusal, AccountingItemPayload, AccountingPaymentPayload, AccountingProvider,
   AccountingVoidInvoicePayload, ChangeSet, ConnectionTokens, InvoicePushResult, InvoiceVoidResult,
   PaymentDeleteResult, ProviderSettingsOption, ProviderSettingsOptions, ProviderTenantSelection, RateLimitSpec,
-  RealmSettings, RemoteCustomer, RemoteIncomeAccount, RemoteItem, RemoteRef,
+  RealmSettings, RemoteCustomer, RemoteIncomeAccount, RemoteInvoiceHint, RemoteItem, RemoteRef,
 } from './types';
 
 /** Xero-published limits (spec W01 "Rate limiting"): per tenant 60/min + 5 concurrent; app-wide 10k/min; tier-aware day. */
@@ -249,8 +249,8 @@ export class XeroProvider implements AccountingProvider {
   }
 
   /** Refinement 22: lets a Breeze void reach a create whose response was lost. */
-  async findRemoteInvoice(conn: AccountingConnection, invoiceId: string): Promise<{ id: string; remoteVersion?: string } | null> {
-    return findPushedXeroInvoice(callContext(conn), invoiceId);
+  async findRemoteInvoice(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
+    return findPushedXeroInvoice(callContext(conn), invoiceId, hint);
   }
 
   // Assumes conn.accessToken is valid (the reconcile worker resolves it first); issues no DB queries.

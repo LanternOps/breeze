@@ -260,7 +260,7 @@ export function providerPermissionMessage(label: string): string {
  */
 export const ACCOUNTING_REFUSAL_CODES = [
   'duplicate_name', 'duplicate_key', 'remote_archived', 'remote_missing', 'insufficient_scope', 'remote_locked',
-  'amount_exceeds_due', 'remote_deleted', 'remote_batched', 'remote_differs',
+  'amount_exceeds_due', 'remote_deleted', 'remote_batched', 'remote_unclear',
 ] as const;
 export type AccountingRefusalCode = typeof ACCOUNTING_REFUSAL_CODES[number];
 

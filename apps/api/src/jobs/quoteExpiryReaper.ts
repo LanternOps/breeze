@@ -129,12 +129,16 @@ export async function runQuoteReaperPass(
   now: Date = new Date(),
 ): Promise<{ reaped: number; overdueSchedules: number; unconfirmedSends: number }> {
   const errors: unknown[] = [];
-  const part = async <T>(fn: () => Promise<T>, empty: T): Promise<T> => {
-    try { return await runWithSystemDbAccess(fn); } catch (err) { errors.push(err); return empty; }
+  const part = async <T>(name: string, fn: () => Promise<T>, empty: T): Promise<T> => {
+    try { return await runWithSystemDbAccess(fn); } catch (err) {
+      console.error(`[QuoteExpiryReaper] ${name} failed:`, err);
+      errors.push(err);
+      return empty;
+    }
   };
-  const reaped = await part(expireQuotes, 0);
-  const overdue = await part(() => failOverdueScheduledSends(now), []);
-  const unconfirmed = await part(() => failUnconfirmedSends(now), []);
+  const reaped = await part('expiring quotes', expireQuotes, 0);
+  const overdue = await part('closing overdue scheduled sends', () => failOverdueScheduledSends(now), []);
+  const unconfirmed = await part('closing unconfirmed sends', () => failUnconfirmedSends(now), []);
   if (overdue.length > 0) {
     console.warn('[QuoteExpiryReaper] scheduled send never ran; marked as failed', `quoteIds=${overdue.join(',')}`);
   }
@@ -146,6 +150,7 @@ export async function runQuoteReaperPass(
       `quote sends that never finished: scheduled=${overdue.length} unconfirmed=${unconfirmed.length}`,
     ));
   }
+  // The job's own handler reports the first error; the others are in the log above.
   if (errors.length > 0) throw errors[0];
   return { reaped, overdueSchedules: overdue.length, unconfirmedSends: unconfirmed.length };
 }

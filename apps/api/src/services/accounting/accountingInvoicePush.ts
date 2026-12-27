@@ -63,7 +63,7 @@ import type { AccountingConnection } from './accountingConnectionService';
 import { AccountingCurrencyContractError, assertAccountingInvoicePushCurrency, normalizeCurrencyCode } from './accountingCurrency';
 import { accountingProviderDisplayName, getAccountingProvider } from './providerRegistry';
 import { fanOutOwedPayments } from './accountingPaymentPush';
-import { INVOICE_CLAIM_LEASE_MS, INVOICE_RENUMBER_MAX_AGE_MS } from './accountingInvoiceOutbox';
+import { INVOICE_CLAIM_LEASE_MS, INVOICE_RENUMBER_MAX_AGE_MS, isRepeatedInvoiceFailure, oweInvoiceVoid } from './accountingInvoiceOutbox';
 import { captureException } from '../sentry';
 import {
   providerErrorKindOf, providerFaultSuffix, providerLogFields, providerPermissionMessage,
@@ -732,25 +732,26 @@ function invoicePushRefusal(err: unknown, label: string): { code: AccountingInvo
  * (findRemoteInvoice's `onlyLive`, refinement 22, seeing two live remote
  * invoices for this Breeze invoice) carry the same meaning on both paths.
  */
-function voidInvoiceRefusal(err: unknown, label: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
+function voidInvoiceRefusal(err: unknown, label: string, invoiceNumber: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
   switch (refusalCodeOf(err)) {
     case 'insufficient_scope': return { code: 'provider_permission', message: providerPermissionMessage(label) };
     case 'duplicate_key': return { code: 'remote_ambiguous', message: invoicePushMessages.remoteAmbiguous(label) };
-    // #15344: found by number and customer, but the amount is another one.
-    case 'remote_differs': return { code: 'remote_ambiguous', message: invoicePushMessages.voidNotMatching(label) };
+    // #15344: an unconfirmed create, and the books do not say for certain which invoice it made.
+    case 'remote_unclear': return { code: 'remote_ambiguous', message: invoicePushMessages.voidUnclear(label, invoiceNumber) };
     default: return null;
   }
 }
 
 /**
  * Was a create of this invoice started before, with an outcome nobody recorded?
- * True for every row without a remote id, except an owed push that was never
- * started. A row from before `sync_attempts` counted for invoices cannot say, so
- * it counts as unknown: the price is one lookup.
+ * `sync_attempts` says so. An owed push that was touched since the issue counts
+ * too: an API version that does not count attempts may have worked on it. The
+ * price of a wrong yes is one lookup.
  */
 function mayHaveLanded(existing: MappingRow | null): boolean {
   if (!existing || existing.remoteEntityId) return false;
-  return !(existing.pendingOp === 'push' && existing.syncAttempts === 0);
+  if (existing.syncAttempts !== 0) return true;
+  return existing.pendingOp === 'push' && existing.updatedAt.getTime() !== existing.createdAt.getTime();
 }
 
 /**
@@ -1027,13 +1028,15 @@ export async function pushInvoiceToAccounting(
     }
     const message = sanitizeInvoiceSyncErrorMessage(err, label);
     logProviderFault('pushInvoice', mappingRow.id, err);
-    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
-      // Provider tags FIRST so a provider can never overwrite a core key.
-      ...providerTelemetryTags(err),
-      service: 'accountingInvoicePush',
-      accounting_mapping_id: mappingRow.id,
-      invoice_id: inv.id,
-    });
+    if (!(opts.automatic && isRepeatedInvoiceFailure(mappingRow))) {
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+        // Provider tags FIRST so a provider can never overwrite a core key.
+        ...providerTelemetryTags(err),
+        service: 'accountingInvoicePush',
+        accounting_mapping_id: mappingRow.id,
+        invoice_id: inv.id,
+      });
+    }
     // Phase 2 (failure) — own short context so the marker COMMITS before the throw.
     await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message);
     throw new AccountingInvoicePushError('provider_error', 502, message);
@@ -1081,7 +1084,11 @@ export async function pushInvoiceToAccounting(
       .select({ status: invoices.status })
       .from(invoices)
       .where(and(eq(invoices.id, inv.id), eq(invoices.partnerId, partnerId)));
-    return (rows as Array<{ status: string }>)[0]?.status === 'void';
+    if ((rows as Array<{ status: string }>)[0]?.status !== 'void') return false;
+    // The void transaction has normally put its debt on the row already. Not
+    // when an API version without the outbox voided it, so make sure.
+    await oweInvoiceVoid(db, inv.id, partnerId);
+    return true;
   });
   if (becameVoid) {
     const { enqueueAccountingInvoiceVoid } = await import('../../jobs/accountingSyncWorker');
@@ -1176,6 +1183,9 @@ export async function voidInvoiceInAccounting(
           invoicePushMessages.voidPushInFlight(accountingProviderDisplayName(conn.provider)),
         );
       }
+      // No create was ever started (a refusal before the first call, or a
+      // connection that waited for its sign-in): there is nothing to void.
+      if (mappingRow.syncAttempts === 0) return null;
       // Refinement 22, and #15344 for QuickBooks: a row without a remote id can
       // hide a create whose answer was lost. Ask the provider for the invoice.
       if (getAccountingProvider(conn.provider).findRemoteInvoice) {
@@ -1258,7 +1268,7 @@ export async function voidInvoiceInAccounting(
     // Xero W04: a scope refusal or a remote ambiguity is terminal. A missing
     // remote invoice never reaches here — the provider treats "already gone"
     // as a successful void.
-    const voidRefusal = voidInvoiceRefusal(err, accountingProviderDisplayName(conn.provider));
+    const voidRefusal = voidInvoiceRefusal(err, accountingProviderDisplayName(conn.provider), voidPayload.docNumber ?? '');
     if (voidRefusal) {
       logProviderFault('voidInvoice', mappingRow.id, err);
       await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, voidRefusal.message);
@@ -1274,13 +1284,15 @@ export async function voidInvoiceInAccounting(
       ? voidBlockedByPaymentsMessage(err, label)
       : sanitizeInvoiceSyncErrorMessage(err, label);
     logProviderFault('voidInvoice', mappingRow.id, err);
-    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
-      // Provider tags FIRST so a provider can never overwrite a core key.
-      ...providerTelemetryTags(err),
-      service: 'accountingInvoicePush',
-      accounting_mapping_id: mappingRow.id,
-      invoice_id: invoiceId,
-    });
+    if (!isRepeatedInvoiceFailure(mappingRow)) {
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+        // Provider tags FIRST so a provider can never overwrite a core key.
+        ...providerTelemetryTags(err),
+        service: 'accountingInvoicePush',
+        accounting_mapping_id: mappingRow.id,
+        invoice_id: invoiceId,
+      });
+    }
     // Own short context so the marker COMMITS before the throw below.
     await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message);
     if (blockedByPayments) throw new AccountingInvoicePushError('void_blocked_by_payments', 409, message);

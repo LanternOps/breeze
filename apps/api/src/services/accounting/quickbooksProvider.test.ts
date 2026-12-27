@@ -2234,9 +2234,30 @@ describe('an invoice whose earlier create may have landed', () => {
     await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', { docNumber: payload().docNumber, customerId: payload().customerRef.id, total: '107.00' }))
       .resolves.toEqual(expected);
   });
-  it('a void does not touch one with another amount', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine({ TotalAmt: 250 })]));
-    await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', { docNumber: payload().docNumber, customerId: payload().customerRef.id, total: '107.00' }))
-      .rejects.toMatchObject({ kind: 'validation', providerCode: 'remote_differs' });
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['another amount', { TotalAmt: 250 }, '55'],
+    ['the number on another customer', { CustomerRef: { value: 'somebody-else' } }, '55'],
+    ['no customer to compare', {}, null],
+  ])('a void is not guessed: %s', async (_name, over, customerId) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(query([mine(over)]));
+    await expect(quickbooksProvider.findRemoteInvoice(conn(), 'inv-1', { docNumber: payload().docNumber, customerId, total: '107.00' }))
+      .rejects.toMatchObject({ kind: 'validation', providerCode: 'remote_unclear' });
+  });
+  it.each([['void already', true], ['not void', false]] as const)('a void that is refused reads the invoice once: %s', async (_name, isVoid) => {
+    const refused = new Response(JSON.stringify({ Fault: { Error: [{ code: '6000', Message: 'A business validation error has occurred' }] } }), { status: 400 });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine(isVoid ? { TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' } : {}) }), { status: 200 }));
+    const result = quickbooksProvider.voidInvoice(conn(), { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' }, { remoteEntityId: '310', remoteSyncToken: '4' });
+    if (isVoid) await expect(result).resolves.toEqual({ remoteVersion: '4' });
+    else await expect(result).rejects.toMatchObject({ httpStatus: 400 });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
+  });
+  it('a void whose answer was lost finds the invoice void and sends nothing more', async () => {
+    const stale = new Response(JSON.stringify({ Fault: { Error: [{ code: '5010', Message: 'Stale Object Error' }] } }), { status: 400 });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stale)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ Invoice: mine({ SyncToken: '5', TotalAmt: 0, Balance: 0, PrivateNote: 'Voided' }) }), { status: 200 }));
+    await expect(quickbooksProvider.voidInvoice(conn(), { invoiceId: 'inv-1', docNumber: 'INV-1', currencyCode: 'USD' }, { remoteEntityId: '310', remoteSyncToken: '4' }))
+      .resolves.toEqual({ remoteVersion: '5' });
+    expect(methods(fetchMock)).toEqual(['POST', 'GET']);
   });
 });

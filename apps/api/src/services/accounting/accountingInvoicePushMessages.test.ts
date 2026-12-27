@@ -28,8 +28,8 @@ describe('invoice push operator messages', () => {
     expect(m.numberInUse('QuickBooks', 'INV-2026-0001')).toBe(
       'QuickBooks already uses the number INV-2026-0001 for another invoice, and Breeze could not confirm whether an earlier try reached QuickBooks. Look for this invoice in QuickBooks; if it is not there, push it again.',
     );
-    expect(m.voidNotMatching('QuickBooks')).toBe(
-      'QuickBooks holds an invoice with this number for this customer, but with another amount, so Breeze did not void it. Check the invoice in QuickBooks and void it there.',
+    expect(m.voidUnclear('QuickBooks', 'INV-2026-0001')).toBe(
+      'Breeze could not tell for certain whether this invoice is in QuickBooks, so it did not void anything there. Look for invoice INV-2026-0001 in QuickBooks and void it there if you find it.',
     );
   });
 

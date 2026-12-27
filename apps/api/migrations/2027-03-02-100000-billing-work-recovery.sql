@@ -4,9 +4,9 @@
 -- change it belongs to, and cleared when the follow-up work is done. A later
 -- pass finds what is still open by reading the row, not a queue.
 --
--- No backfill: an existing row carries no mark, so nothing that happened before
--- this migration is issued, mailed or pushed because of it. The previous API
--- version ignores these columns and keeps working beside this one.
+-- An existing row gets no mark, so nothing that happened before this migration is
+-- issued, mailed or pushed because of it. The previous API version ignores these
+-- columns and keeps working beside this one.
 --
 -- No RLS change: the three tables keep their policies. The new columns of the
 -- two org tables are classified in CORE_TENANT_EXPORT_POLICY.
@@ -46,3 +46,25 @@ ALTER TABLE quotes ADD COLUMN IF NOT EXISTS send_email_pending_since timestamptz
 ALTER TABLE accounting_entity_mappings DROP CONSTRAINT IF EXISTS accounting_entity_mappings_pending_op_chk;
 ALTER TABLE accounting_entity_mappings ADD CONSTRAINT accounting_entity_mappings_pending_op_chk
   CHECK (pending_op IS NULL OR pending_op IN ('push', 'delete', 'void'));
+
+-- For an invoice row, sync_attempts = 0 now means "no create was ever started".
+-- An older row without a remote id cannot say that: its create may have landed
+-- without an answer. Count it as started, so that a later push or void looks for
+-- the invoice in the books first. This queues nothing.
+SELECT set_config('breeze.scope', 'system', true);
+
+DO $$
+DECLARE
+  counted integer;
+BEGIN
+  UPDATE accounting_entity_mappings
+     SET sync_attempts = 1
+   WHERE breeze_entity_type = 'invoice'
+     AND remote_entity_id IS NULL
+     AND pending_op IS NULL
+     AND sync_attempts = 0;
+  GET DIAGNOSTICS counted = ROW_COUNT;
+  IF counted > 0 THEN
+    RAISE WARNING 'marked % invoice accounting mappings without a remote id as already tried', counted;
+  END IF;
+END $$;

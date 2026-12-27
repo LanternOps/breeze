@@ -533,9 +533,10 @@ export interface AccountingProvider {
    * OPTIONAL (Xero W04, refinement 22). The live remote invoice a push of this
    * Breeze invoice created, or null. Lets a void reach a create whose response
    * was lost. Xero goes by its adoption key (the Reference). QuickBooks keeps
-   * no Breeze id, so it goes by number, customer AND total: a void cannot be
-   * taken back, and an invoice that matches only in part is refused
-   * (`remote_differs`), never voided.
+   * no Breeze id, so it goes by number, customer AND total, because a void
+   * cannot be taken back. Null means: it is not there. When that cannot be
+   * said for certain (another amount, the number on another customer's
+   * invoice, no customer to compare), it throws `remote_unclear`.
    */
   findRemoteInvoice?(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null>;
   /** Post or adopt a separate cash entry for an already collected or refunded processing fee. */

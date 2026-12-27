@@ -28,7 +28,8 @@ contractGenerateRoutes.post('/:id/generate', scopes, managePerm, zValidator('par
     // After the commit: issue and mail, outside the billing transaction (PDF
     // render + SMTP must not hold it or roll the bill back). The bill stands
     // whatever happens here; `emailSent: false` means that a later pass tries
-    // again, or that staff changed the invoice (services/contractAutoIssue.ts).
+    // again, that staff changed the invoice, or that there is nobody to email
+    // (services/contractAutoIssue.ts).
     const emailSent = result.autoIssuePeriodId
       ? await settleContractAutoIssue(result.autoIssuePeriodId, { first: true }) === 'done'
       : undefined;

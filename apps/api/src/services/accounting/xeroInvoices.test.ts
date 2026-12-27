@@ -507,8 +507,8 @@ describe('findPushedXeroInvoice (refinement 22)', () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [remote(), remote({ InvoiceID: 'xi-v', Status: 'VOIDED' })] }))
       .mockResolvedValueOnce(json({ Invoices: [remote({ Status: 'VOIDED' })] }));
-    await expect(findPushedXeroInvoice(ctx, INVOICE)).resolves.toEqual({ id: 'xi-1', remoteVersion: new Date(1790000000000).toISOString() });
-    await expect(findPushedXeroInvoice(ctx, INVOICE)).resolves.toBeNull();
+    await expect(findPushedXeroInvoice(ctx, INVOICE, { docNumber: null, customerId: null, total: '0.00' })).resolves.toEqual({ id: 'xi-1', remoteVersion: new Date(1790000000000).toISOString() });
+    await expect(findPushedXeroInvoice(ctx, INVOICE, { docNumber: null, customerId: null, total: '0.00' })).resolves.toBeNull();
   });
 });
 
@@ -681,5 +681,45 @@ describe('voidXeroInvoice — bounded outcomes', () => {
     await expect(voidXeroInvoice(ctx, 'xi-1')).rejects.toMatchObject({
       kind: 'validation', provider: 'xero', providerMessage: 'Invoice not of valid status for modification',
     });
+  });
+});
+
+// #15344: a create whose outcome nobody recorded, when the Reference no longer finds it.
+describe('an invoice whose earlier create may have landed', () => {
+  const edited = (over: Record<string, unknown> = {}) => remote({ Reference: 'PO 4711', InvoiceNumber: invoice().docNumber, ...over });
+  const push = (hooks = { priorOutcomeUnknown: true }) => pushXeroInvoice(ctx, SETTINGS, invoice(), [], hooks);
+  const hint = () => ({ docNumber: invoice().docNumber, customerId: invoice().customerRef.id, total: invoice().total });
+
+  it('is found by number for the same customer and adopted without a write', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ Total: 999 })] }));
+    await expect(push()).resolves.toMatchObject({ id: 'xi-1', remoteTotal: '999.00' });
+    expect(callsOf(fetchMock).map((c) => c.method)).toEqual(['GET', 'GET']);
+  });
+  it('another contact\'s invoice with the number is not ours', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ Contact: { ContactID: 'somebody-else' } })] }))
+      .mockResolvedValueOnce(json({ Invoices: [remote()] }));
+    await push();
+    expect(callsOf(fetchMock).map((c) => c.method)).toEqual(['GET', 'GET', 'PUT']);
+  });
+  it('one that was voided in Xero is not created again', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ Invoices: [remote({ Status: 'VOIDED' })] }));
+    await expect(push()).rejects.toMatchObject({ kind: 'not_found', providerCode: 'remote_missing' });
+    expect(callsOf(fetchMock).map((c) => c.method)).toEqual(['GET']);
+  });
+  it('a taken number is a refusal when no other number is allowed', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(failing400('Invoice # must be unique.')).mockResolvedValueOnce(json({ Invoices: [] }));
+    await expect(push({ priorOutcomeUnknown: true, allowOtherNumber: false } as never)).rejects.toMatchObject({ kind: 'duplicate_doc_number' });
+    expect(callsOf(fetchMock).filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+  it('a void finds it by number only when the total matches', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ Total: Number(invoice().total) })] }))
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ Total: 999 })] }));
+    await expect(findPushedXeroInvoice(ctx, INVOICE, hint())).resolves.toMatchObject({ id: 'xi-1' });
+    await expect(findPushedXeroInvoice(ctx, INVOICE, hint())).rejects.toMatchObject({ kind: 'validation', providerCode: 'remote_unclear' });
   });
 });

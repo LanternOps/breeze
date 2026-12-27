@@ -42,7 +42,7 @@ describe('POST /contracts/:id/generate response', () => {
   });
 
   it.each([
-    ['done', true], ['retry', false], ['failed', false], ['left', false],
+    ['done', true], ['not_emailed', false], ['retry', false], ['failed', false], ['left', false],
   ] as const)('makes the first try at issue and mail after the commit: %s reads emailSent=%s', async (outcome, emailSent) => {
     (generateDueInvoiceAndOweIssue as any).mockResolvedValue({
       generated: true, invoiceId: 'inv-1', autoIssue: true, actor, autoIssuePeriodId: 'period-1',
