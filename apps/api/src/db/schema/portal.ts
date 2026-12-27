@@ -350,6 +350,12 @@ export const tickets = pgTable('tickets', {
   emailThreadKey: text('email_thread_key'),
   closedBy: uuid('closed_by').references(() => users.id),
   resolutionNote: text('resolution_note'),
+  // The note above may be shown to the requester in the customer portal
+  // (2027-03-03-100000). No backfill: false on every ticket resolved before it.
+  // Every writer of resolutionNote sets it in the same write: true only for a
+  // non-empty note that was written for the requester (changeTicketStatus),
+  // false for an import and a merge.
+  resolutionNotePortalVisible: boolean('resolution_note_portal_visible').notNull().default(false),
   statusId: uuid('status_id'),  // FK + ON DELETE SET NULL added in SQL (ticketStatuses lives in ticketConfig.ts — avoid a circular import; same pattern as categoryId above)
   // Soft-delete (Phase 6). A non-null deletedAt hides the ticket from every
   // staff/portal list, stats count, and by-id mutation (getScopedTicketOr404),
