@@ -50,7 +50,6 @@ components/settings/CatalogDistributorDrawer.tsx
 components/settings/CatalogItemEditorDrawer.tsx
 components/settings/CustomFieldsPage.tsx
 components/settings/DeliverableTemplatesPage.tsx
-components/settings/EnrollmentKeyManager.tsx
 components/settings/InstallerDownloadDialog.tsx
 components/settings/OfficeAddinBindingsPage.tsx
 components/settings/Pax8CatalogDrawer.tsx
