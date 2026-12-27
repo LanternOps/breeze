@@ -9,7 +9,7 @@ import { ALPHA, BETA, GAMMA, ALL_CAPS, readinessFor, jsonResponse } from './boar
 // Same mocking convention as W02's page tests. If W02's boardTestKit.ts exports a
 // fetch router (`mockBoardApi` or similar), use it instead of `mockApi` below so
 // the org-list and readiness fixtures have one definition.
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 // orgStore.ts calls registerOrgIdProvider() from '@/stores/auth' at import time; the
 // mock above has no such export, so the real store must never load (same pattern as
 // OrganizationsBoardPage.render.test.tsx).

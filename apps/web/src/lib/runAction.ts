@@ -67,6 +67,12 @@ export interface RunActionOptions<T> {
    * still carries the fallback message and status 0 either way.
    */
   showRequestErrorDetail?: boolean;
+  /**
+   * Applied to every message this action shows, at the moment it is shown: a
+   * page that has moved on since can say what the message is about. The thrown
+   * `ActionError` keeps the plain message.
+   */
+  toastText?: (message: string) => string;
 }
 
 const REQUEST_ERROR_DETAIL_MAX = 200;
@@ -131,13 +137,14 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
 }
 
 async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
+  const text = opts.toastText ?? ((message: string) => message);
   let response: Response;
   try {
     response = await opts.request();
   } catch (err) {
     if (!opts.suppressErrorToast?.(0, undefined)) {
       const detail = opts.showRequestErrorDetail ? requestErrorDetail(err) : undefined;
-      showToast({ message: opts.errorFallback, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+      showToast({ message: text(opts.errorFallback), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     }
     throw new ActionError(opts.errorFallback, 0);
   }
@@ -223,9 +230,9 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
       // it — the banner isn't mounted on this page — fall back to the
       // normal error toast so the failure is never silent.
       const handled = dispatchTrustDenied(data);
-      if (!handled) showToast({ message, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+      if (!handled) showToast({ message: text(message), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     } else {
-      showToast({ message, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+      showToast({ message: text(message), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     }
     throw new ActionError(message, response.status, code, data);
   }
@@ -235,7 +242,7 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
     result = (opts.parseSuccess ? opts.parseSuccess(data) : (data as T));
   } catch {
     if (!opts.suppressErrorToast?.(response.status, undefined, data)) {
-      showToast({ message: opts.errorFallback, type: 'error' });
+      showToast({ message: text(opts.errorFallback), type: 'error' });
     }
     throw new ActionError(opts.errorFallback, response.status);
   }
@@ -251,7 +258,7 @@ async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
       console.error('[runAction] successMessage formatter threw; using generic success toast', e);
       msg = 'Done';
     }
-    if (msg) showToast({ message: msg, type: 'success' });
+    if (msg) showToast({ message: text(msg), type: 'success' });
   }
   return result;
 }

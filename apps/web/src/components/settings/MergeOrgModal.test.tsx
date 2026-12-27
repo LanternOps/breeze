@@ -353,7 +353,7 @@ describe('MergeOrgModal — submit + progress', () => {
     expect(summary).toHaveTextContent('15');
     expect(summary).toHaveTextContent('1');
     expect(screen.getByText('w1')).toBeInTheDocument();
-    expect(onMerged).toHaveBeenCalledWith(LOSER.id);
+    expect(onMerged).toHaveBeenCalledWith(LOSER.id, SURVIVOR.id);
   });
 
   it('stops polling on unmount and drops an in-flight poll response that resolves after unmount', async () => {
@@ -741,7 +741,7 @@ describe('MergeOrgModal: progress that cannot be read', () => {
     fireEvent.click(screen.getByTestId('org-merge-progress-error-retry'));
     await tick(0);
     expect(screen.getByTestId('org-merge-done')).toBeInTheDocument();
-    expect(run.onMerged).toHaveBeenCalledWith(LOSER.id);
+    expect(run.onMerged).toHaveBeenCalledWith(LOSER.id, SURVIVOR.id);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/merge'))).toHaveLength(1);
   });
 

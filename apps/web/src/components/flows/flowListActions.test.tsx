@@ -182,7 +182,7 @@ describe('useFlowListActions', () => {
 
 describe('Disable from the list', () => {
   it.each([
-    { ids: ['b'], title: 'Disable flow', text: 'cancels runs that are in progress' },
+    { ids: ['b'], title: 'Disable "B"', text: 'cancels runs that are in progress' },
     { ids: ['b', 'p'], title: 'Disable 2 flows', text: 'cancels their runs that are in progress' },
   ])('asks first and says that runs in progress are cancelled ($title)', async ({ ids, title, text }) => {
     fetchWithAuth.mockResolvedValue(bulkAnswer({ total: ids.length, succeeded: ids.length }));
@@ -199,7 +199,7 @@ describe('Disable from the list', () => {
 
   it.each([
     { ids: ['a', 'b', 'p', 'c'], title: 'Disable 2 flows', leftOut: '2 of the selected flows are left out, because they are not enabled.', sent: ['b', 'p'] },
-    { ids: ['b', 'c'], title: 'Disable flow', leftOut: '1 of the selected flows is left out, because it is not enabled.', sent: ['b'] },
+    { ids: ['b', 'c'], title: 'Disable "B"', leftOut: '1 of the selected flows is left out, because it is not enabled.', sent: ['b'] },
   ])('counts and sends only the flows that can be disabled ($title)', async ({ ids, title, leftOut, sent }) => {
     fetchWithAuth.mockResolvedValue(bulkAnswer({ total: sent.length, succeeded: sent.length }));
     const { run } = mount();

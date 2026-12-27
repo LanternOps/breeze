@@ -50,7 +50,7 @@ func TestDigestJournalRecordVerdict(t *testing.T) {
 			if check == storedCheckMismatch && !j.retractsTrust(e.SourcePath, journalEntryLine{SnapshotFile: e, Verification: &journalVerification{StoredObjectCheck: check}}) {
 				t.Error("losing a mismatch record would leave stale upload evidence")
 			}
-			v.recordEvidence(backupFile{modTime: e.ModTime}, e, check, time.Now())
+			v.recordEvidence(backupFile{modTime: e.ModTime}, e, check, time.Now(), time.Now())
 			rec := j.verifications[e.SourcePath]
 			want := check == storedCheckOK || check == storedCheckNone
 			if rec.StoredObjectCheck != check || (rec.Upload != nil) != want {

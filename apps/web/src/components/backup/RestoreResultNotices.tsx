@@ -10,6 +10,8 @@ export const SYSTEM_STATE_REQUIRES_REBUILD = 'system_state_requires_rebuild';
 
 const UNATTESTED_WARNING_MARKER = 'unattested snapshot: files were not checked against a snapshot attestation';
 const VAULT_FALLBACK_WARNING_PREFIX = 'vault copy differs from backup; restored from primary storage';
+// Two folders became one. A file that was lost has a warning of its own.
+const SHARED_FOLDERS_WARNING = /^\d+ folder\(s\) have the same place in the target folder as another folder of the backup/;
 
 function warningList(result: Record<string, unknown> | null | undefined): string[] {
   const warnings = result?.warnings;
@@ -28,7 +30,8 @@ export function isAdvisoryRestoreWarning(warning: string): boolean {
   return (
     trimmed.startsWith(`${SYSTEM_STATE_REQUIRES_REBUILD}:`) ||
     isUnattestedWarning(trimmed) ||
-    trimmed.startsWith(VAULT_FALLBACK_WARNING_PREFIX)
+    trimmed.startsWith(VAULT_FALLBACK_WARNING_PREFIX) ||
+    SHARED_FOLDERS_WARNING.test(trimmed)
   );
 }
 

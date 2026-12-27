@@ -32,3 +32,11 @@ it('is not on for a page that does not ask', () => {
   expect(title().className).toBe('min-w-0 break-words text-xl font-semibold tracking-tight focus:outline-none');
   expect(row().className).toBe('flex flex-wrap items-center gap-x-3 gap-y-1');
 });
+
+it('is smaller below sm for a page that asks for it, and for no other', () => {
+  const { unmount } = draw({ clamp: true, compact: true });
+  expect(title()).toHaveClass('text-xl', 'max-sm:text-base');
+  unmount();
+  draw({ clamp: true });
+  expect(title()).not.toHaveClass('max-sm:text-base');
+});

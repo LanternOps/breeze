@@ -274,7 +274,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
 
 /** The page's one `h1`. While `field` stands in its place it is there for assistive technology only. */
 function Heading({ title, heading, testId }: { title: string; heading: RecordHeaderSpec<unknown>['heading']; testId: string }): JSX.Element {
-  const { id, muted, clamp, edit, field } = heading ?? {};
+  const { id, muted, clamp, compact, edit, field } = heading ?? {};
   const editing = field !== undefined && field !== null && field !== false;
   const tabIndex = id === undefined ? undefined : -1;
   if (editing) {
@@ -292,7 +292,7 @@ function Heading({ title, heading, testId }: { title: string; heading: RecordHea
         tabIndex={tabIndex}
         data-testid={testId}
         title={clamp ? title : undefined}
-        className={`min-w-0 ${clamp ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1' : 'break-words'} text-xl font-semibold tracking-tight focus:outline-none ${muted ? 'text-muted-foreground' : ''}`.trim()}
+        className={`min-w-0 ${clamp ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1' : 'break-words'} text-xl font-semibold tracking-tight focus:outline-none ${compact ? 'max-sm:text-base ' : ''}${muted ? 'text-muted-foreground' : ''}`.trim()}
       >
         {title}
       </h1>

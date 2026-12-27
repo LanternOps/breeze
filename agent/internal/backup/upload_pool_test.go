@@ -504,8 +504,8 @@ func TestUploadPoolReceiptIsolation(t *testing.T) {
 			reported := make(chan struct{})
 			p.hold = func(ctx context.Context, key string) error {
 				fn, ok := ctx.Value(poolReceiptKey{}).(func(string, string))
-				if ok != tc.seed {
-					t.Errorf("receipt callback present = %t, seed = %t", ok, tc.seed)
+				if !ok {
+					t.Error("no receipt callback")
 				}
 				if poolKeyIs(key, "f00") {
 					if ok {

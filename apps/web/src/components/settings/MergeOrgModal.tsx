@@ -82,7 +82,7 @@ export interface MergeOrgModalProps {
    * can see the result summary; closing it is a separate, explicit action
    * (see `onDoneClose`).
    */
-  onMerged: (loserId: string) => void;
+  onMerged: (loserId: string, survivorId: string) => void;
   /**
    * The done phase's explicit Close button. Unlike `onClose`, the caller
    * knows the merge actually completed here, so `loserOrg` now refers to a
@@ -302,7 +302,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         invalidatePolling(); // terminal — no further ticks, no late overwrite
         setResult(data.result);
         setPhase('done');
-        onMerged(loserOrg.id);
+        onMerged(loserOrg.id, survivorId);
         return;
       }
       if (data.state === 'completed' && !data.result) {
@@ -327,7 +327,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
       // 'waiting' | 'active' — keep polling.
       scheduleNextTick();
     },
-    [invalidatePolling, loserOrg.id, onMerged, t],
+    [invalidatePolling, loserOrg.id, survivorId, onMerged, t],
   );
 
   const startPolling = useCallback(

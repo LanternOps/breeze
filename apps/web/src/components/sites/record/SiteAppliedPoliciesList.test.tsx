@@ -4,6 +4,8 @@ import type { SiteAppliedPolicies, SiteAppliedPolicyRow } from '@breeze/shared';
 import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
 import { fetchWithAuth } from '@/stores/auth';
 import { siteDevicesMatching } from '@/lib/siteLinks';
+import { groupReference } from '@/components/devices/deviceGroupMenuData';
+import { parseListHash } from '@/components/shared/list/useListHashState';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 vi.mock('@/stores/auth', async (orig) => ({ ...(await orig<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
@@ -75,6 +77,14 @@ describe('SiteAppliedPoliciesList', () => {
     expect(withheld.getByText('Device group')).toBeInTheDocument();
     expect(withheld.getByText('2 of 40')).toBeInTheDocument();
     expect(withheld.queryByRole('link', { name: '2 of 40' })).toBeNull();
+  });
+
+  it('the name of a device group opens its devices in the organization of the site', async () => {
+    await show([row('Server rules', { level: 'device_group', group: GROUP, matchingDevices: 3 })]);
+    const [path, hash] = tableRow('Server rules').getByRole('link', { name: 'Servers' }).getAttribute('href')!.split('#');
+    expect(path).toBe('/devices');
+    expect(new URLSearchParams(hash).get('orgId')).toBe(site.orgId);
+    expect(parseListHash(`#${hash}`).filter).toEqual(groupReference(GROUP.id));
   });
 
   it('a site with no devices says so instead of counting', async () => {

@@ -7,11 +7,13 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import {
+  NETWORK_EVENT_TYPES,
   eventTypeConfig,
   formatDateTime,
-  type NetworkChangeEvent,
-  type NetworkEventType
+  type NetworkChangeEvent
 } from './networkTypes';
+import { useDiscoveryFilters } from './useDiscoveryFilters';
+import { missingProfileName } from './profileNames';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { formatNumber } from '@/lib/i18n/format';
 import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
@@ -40,29 +42,23 @@ type NetworkChangesPanelProps = {
    * the hash owns the site filter: the dropdown shows it and writes it back.
    */
   siteId?: string;
-  onSiteChange?: (siteId: string | null) => void;
+  onSiteChange?: (siteId: string | null, resetFilters?: boolean) => void;
   /** The page has not cleared reads yet (its site is still resolving): fetch nothing. */
   readsHeld?: boolean;
 };
 
-type FilterState = {
-  siteId: string;
-  profileId: string;
-  eventType: 'all' | NetworkEventType;
-  acknowledged: 'all' | 'true' | 'false';
-  since: string;
-};
+/** The instant a text names, within the years the field takes; a year still being typed (0002) is none yet. */
+function toInstant(value: string | undefined): Date | null {
+  const date = value ? new Date(value) : null;
+  const year = date?.getFullYear();
+  return date && year !== undefined && year >= 1970 && year <= 9999 ? date : null;
+}
 
-// Site filtering is owned by this panel's own filter select (the global
-// switcher no longer carries a site dimension).
-function createDefaultFilters(): FilterState {
-  return {
-    siteId: 'all',
-    profileId: 'all',
-    eventType: 'all',
-    acknowledged: 'false',
-    since: ''
-  };
+/** The start time as the address holds it (an instant), for the `datetime-local` field. */
+function toLocalInput(iso: string | undefined): string {
+  const date = toInstant(iso);
+  if (!date) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 async function extractError(response: Response, fallback: string): Promise<string> {
@@ -99,10 +95,21 @@ export default function NetworkChangesPanel({
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [profilesError, setProfilesError] = useState(false);
   const [profilesLoadError, setProfilesLoadError] = useState<LoadError | null>(null);
-  const [filters, setFilters] = useState<FilterState>(() => createDefaultFilters());
+  const [filters, setFilters] = useDiscoveryFilters('changes');
+  const profileFilter = filters.profile ?? 'all';
+  const eventType = NETWORK_EVENT_TYPES.find((type) => type === filters.type) ?? 'all';
+  // What still needs someone is shown first; the address names only another choice.
+  const acknowledged = filters.ack === 'all' || filters.ack === 'true' ? filters.ack : 'false';
+  const since = toInstant(filters.since)?.toISOString() ?? '';
+  // What is being typed, as typed: a half-typed year must not come back changed.
+  // It goes as soon as the filter is another one than this field set (Back, a link).
+  const [sinceDraft, setSinceDraft] = useState<{ text: string; since: string | undefined } | null>(null);
+  if (sinceDraft && sinceDraft.since !== filters.since) setSinceDraft(null);
+  const baselineFilter = filters.baseline ?? null;
+  const [ownSite, setOwnSite] = useState('all');
   const changesRequest = useRef(0);
   // The hash owns the site when the page hands it over; otherwise the dropdown's own state does.
-  const siteFilter = onSiteChange ? (siteId ?? 'all') : filters.siteId;
+  const siteFilter = onSiteChange ? (siteId ?? 'all') : ownSite;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -181,15 +188,13 @@ export default function NetworkChangesPanel({
     const params = new URLSearchParams();
     if (currentOrgId) params.set('orgId', currentOrgId);
     if (siteFilter !== 'all') params.set('siteId', siteFilter);
-    if (filters.profileId !== 'all') params.set('profileId', filters.profileId);
-    if (filters.eventType !== 'all') params.set('eventType', filters.eventType);
-    if (filters.acknowledged !== 'all') params.set('acknowledged', filters.acknowledged);
-    if (filters.since.trim()) {
-      const parsed = new Date(filters.since);
-      if (!Number.isNaN(parsed.getTime())) params.set('since', parsed.toISOString());
-    }
+    if (profileFilter !== 'all') params.set('profileId', profileFilter);
+    if (baselineFilter) params.set('baselineId', baselineFilter);
+    if (eventType !== 'all') params.set('eventType', eventType);
+    if (acknowledged !== 'all') params.set('acknowledged', acknowledged);
+    if (since) params.set('since', since);
     return params.toString();
-  }, [currentOrgId, filters, siteFilter]);
+  }, [currentOrgId, profileFilter, baselineFilter, eventType, acknowledged, since, siteFilter]);
 
   const showChanges = useCallback((next: LoadedChanges | null) => {
     loadedRef.current = next;
@@ -240,6 +245,10 @@ export default function NetworkChangesPanel({
     }
   }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
 
+  // The list as it is when an action ends, not as it was when it started.
+  const refetchChanges = useRef(fetchChanges);
+  refetchChanges.current = fetchChanges;
+
   const loadMore = async () => {
     if (!loaded || loading || loadingMore) return;
     const request = ++changesRequest.current;
@@ -263,6 +272,9 @@ export default function NetworkChangesPanel({
     fetchChanges();
   }, [fetchChanges]);
 
+  // Its events name the subnet; the address holds only the id.
+  const baselineSubnet = baselineFilter ? changes.find((change) => change.baselineId === baselineFilter)?.baselineSubnet : null;
+
   const profileById = useMemo(
     () => new Map(profiles.map((profile) => [profile.id, profile])),
     [profiles]
@@ -278,10 +290,11 @@ export default function NetworkChangesPanel({
   const alertingPrerequisite = useMemo<
     { state: 'profile-disabled' | 'all-disabled'; profileName?: string } | null
   >(() => {
-    if (profiles.length === 0) return null;
+    // A baseline records by its own alert settings, whatever its site's profiles say.
+    if (profiles.length === 0 || baselineFilter) return null;
 
-    if (filters.profileId !== 'all') {
-      const selected = profileById.get(filters.profileId);
+    if (profileFilter !== 'all') {
+      const selected = profileById.get(profileFilter);
       if (selected && !selected.recordsChanges) {
         return { state: 'profile-disabled', profileName: selected.name };
       }
@@ -297,7 +310,7 @@ export default function NetworkChangesPanel({
       return { state: 'all-disabled' };
     }
     return null;
-  }, [profiles, profileById, filters.profileId, siteFilter]);
+  }, [profiles, profileById, profileFilter, baselineFilter, siteFilter]);
 
   const deviceById = useMemo(
     () => new Map(linkedDeviceOptions.options.map((device) => [device.id, {
@@ -367,8 +380,8 @@ export default function NetworkChangesPanel({
     }
 
     setInfo(t('networkChangesPanel.messages.eventAcknowledged'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
+    await refetchChanges.current();
+  }, [t]);
 
   const linkDevice = useCallback(async (eventId: string, deviceId: string) => {
     setError(null);
@@ -387,8 +400,8 @@ export default function NetworkChangesPanel({
     }
 
     setInfo(t('networkChangesPanel.messages.deviceLinked'));
-    await fetchChanges();
-  }, [fetchChanges, t]);
+    await refetchChanges.current();
+  }, [t]);
 
   const handleBulkAcknowledge = async () => {
     if (selectedUnacknowledgedIds.length === 0) return;
@@ -426,7 +439,7 @@ export default function NetworkChangesPanel({
         setSelectedEventIds(new Set());
         setBulkNotes('');
       }
-      await fetchChanges();
+      await refetchChanges.current();
       // After the read, which clears the message of the action before it.
       if (failure) throw failure;
     } catch (bulkError) {
@@ -519,8 +532,27 @@ export default function NetworkChangesPanel({
     return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id, hostname: deviceById.get(id)?.hostname }} showOrg={false} />;
   };
 
+  const resetFilters = () => {
+    setSinceDraft(null);
+    setOwnSite('all');
+    if (onSiteChange && siteId) onSiteChange(null, true);
+    else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
+  };
+  const isFiltered = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all'
+    || acknowledged !== 'false' || since !== '' || baselineFilter !== null;
   const genericEmptyState = (
-    <span className="text-sm text-muted-foreground">{t('networkChangesPanel.empty.filtered')}</span>
+    <div className="space-y-3 text-sm text-muted-foreground">
+      <p>{t('networkChangesPanel.empty.filtered')}</p>
+      {isFiltered && (
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+        >
+          {t('networkChangesPanel.actions.clearFilters')}
+        </button>
+      )}
+    </div>
   );
 
   // Don't render the *terminal* empty state until BOTH fetches have settled.
@@ -546,7 +578,7 @@ export default function NetworkChangesPanel({
   // profiles fetch errored — fall through to the generic message rather than
   // the setup CTA.
   const renderEmptyState = () =>
-    !profilesLoaded ? genericEmptyState : profiles.length === 0 ? (
+    profilesLoaded && profiles.length === 0 && !isFiltered ? (
       <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-no-profiles-hint">
         <div className="space-y-1">
           <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noProfilesTitle')}</p>
@@ -565,9 +597,11 @@ export default function NetworkChangesPanel({
           {t('networkChangesPanel.actions.goToProfiles')}
         </button>
       </div>
-    ) : alertingPrerequisite ? (
-      <div className="mx-auto max-w-xl space-y-1 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
-        <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+    ) : profilesLoaded && alertingPrerequisite ? (
+      <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
+        {isFiltered ? genericEmptyState : (
+          <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+        )}
         <p>
           {alertingPrerequisite.state === 'profile-disabled'
             ? t('networkChangesPanel.empty.profileAlertingDisabled', { profile: alertingPrerequisite.profileName })
@@ -606,8 +640,13 @@ export default function NetworkChangesPanel({
               value={siteFilter}
               onChange={(event) => {
                 const value = event.target.value;
+                // A baseline is one site's.
+                // The page takes it off with the site, in one step: Back brings both back.
                 if (onSiteChange) onSiteChange(value === 'all' ? null : value);
-                else setFilters((previous) => ({ ...previous, siteId: value }));
+                else {
+                  if (baselineFilter) setFilters({ baseline: undefined });
+                  setOwnSite(value);
+                }
               }}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
@@ -624,11 +663,16 @@ export default function NetworkChangesPanel({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.profile')}</label>
             <select
               aria-label={t('networkChangesPanel.fields.profile')}
-              value={filters.profileId}
-              onChange={(event) => setFilters((previous) => ({ ...previous, profileId: event.target.value }))}
+              value={profileFilter}
+              onChange={(event) => setFilters({ profile: event.target.value === 'all' ? undefined : event.target.value })}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t('networkChangesPanel.options.allProfiles')}</option>
+              {profileFilter !== 'all' && !profileById.has(profileFilter) && (
+                <option value={profileFilter}>
+                  {missingProfileName(profilesError ? 'failed' : profilesLoaded ? 'known' : 'loading', t)}
+                </option>
+              )}
               {profiles.map((profile) => (
                 <option key={profile.id} value={profile.id}>
                   {profile.name}
@@ -640,8 +684,8 @@ export default function NetworkChangesPanel({
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.eventType')}</label>
             <select
-              value={filters.eventType}
-              onChange={(event) => setFilters((previous) => ({ ...previous, eventType: event.target.value as FilterState['eventType'] }))}
+              value={eventType}
+              onChange={(event) => setFilters({ type: event.target.value === 'all' ? undefined : event.target.value })}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t('networkChangesPanel.options.allTypes')}</option>
@@ -655,8 +699,8 @@ export default function NetworkChangesPanel({
           <div>
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.acknowledged')}</label>
             <select
-              value={filters.acknowledged}
-              onChange={(event) => setFilters((previous) => ({ ...previous, acknowledged: event.target.value as FilterState['acknowledged'] }))}
+              value={acknowledged}
+              onChange={(event) => setFilters({ ack: event.target.value === 'false' ? undefined : event.target.value })}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">{t('common:labels.all')}</option>
@@ -669,8 +713,14 @@ export default function NetworkChangesPanel({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('networkChangesPanel.fields.since')}</label>
             <input
               type="datetime-local"
-              value={filters.since}
-              onChange={(event) => setFilters((previous) => ({ ...previous, since: event.target.value }))}
+              max="9999-12-31T23:59"
+              value={sinceDraft?.text ?? toLocalInput(filters.since)}
+              onChange={(event) => {
+                const next = toInstant(event.target.value)?.toISOString();
+                setSinceDraft({ text: event.target.value, since: next });
+                setFilters({ since: next });
+              }}
+              onBlur={() => setSinceDraft(null)}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -679,16 +729,33 @@ export default function NetworkChangesPanel({
         <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
           <button
             type="button"
-            onClick={() => {
-              setFilters(createDefaultFilters());
-              if (onSiteChange && siteId) onSiteChange(null);
-            }}
+            onClick={resetFilters}
             className="rounded-md border px-2 py-1 hover:bg-muted"
           >
             {t('networkChangesPanel.actions.resetFilters')}
           </button>
           {countText && <span>{countText}</span>}
         </div>
+
+        {baselineFilter && (
+          <div
+            className="mt-4 flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+            data-testid="changes-baseline-filter"
+          >
+            <span>
+              {baselineSubnet
+                ? t('networkChangesPanel.onlyBaseline', { subnet: baselineSubnet })
+                : t('networkChangesPanel.onlyOneBaseline')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setFilters({ baseline: undefined })}
+              className="ml-auto rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {t('networkChangesPanel.actions.allBaselines')}
+            </button>
+          </div>
+        )}
 
         {!canAcknowledge && (
           <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
