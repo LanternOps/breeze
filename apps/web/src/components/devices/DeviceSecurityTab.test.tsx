@@ -41,10 +41,12 @@ const orgId = '22222222-2222-2222-2222-222222222222';
 describe('DeviceSecurityTab', () => {
   let deviceDisplayName: string | null = null;
   let threatStatus = 'active';
+  let threatProviderId = 'breeze';
 
   afterEach(() => {
     deviceDisplayName = null;
     threatStatus = 'active';
+    threatProviderId = 'breeze';
     edrFlagOn = true;
   });
 
@@ -81,6 +83,7 @@ describe('DeviceSecurityTab', () => {
           data: [
             {
               id: 'thr-1',
+              providerId: threatProviderId,
               name: 'Trojan:Win32/Emotet',
               severity: 'critical',
               status: threatStatus,
@@ -130,6 +133,18 @@ describe('DeviceSecurityTab', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/scans/${deviceId}?limit=10`);
     // The TPM key panel (#8318 wave T2) is on the tab, for this device.
     expect(screen.getByTestId('tpm-key-panel-stub').textContent).toBe(deviceId);
+  });
+
+  it('offers to restore a file that Breeze quarantined, not one that Defender holds (#3695)', async () => {
+    threatStatus = 'quarantined';
+    const { unmount } = render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    expect(await screen.findByTestId('device-threat-restore-thr-1')).toBeTruthy();
+    unmount();
+
+    threatProviderId = 'windows_defender';
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    await screen.findByText('Trojan:Win32/Emotet');
+    expect(screen.queryByTestId('device-threat-restore-thr-1')).toBeNull();
   });
 
   it('a restored threat is Restored and offers no action', async () => {

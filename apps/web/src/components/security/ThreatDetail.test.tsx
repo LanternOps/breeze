@@ -372,6 +372,21 @@ describe('ThreatDetail', () => {
     expect(['Quarantine', 'Restore', 'Remove'].filter((name) => screen.queryByRole('button', { name }))).toEqual(offered);
   });
 
+  // #3695 -- the server refuses to restore a file that Defender holds, and no
+  // Breeze rule fired on it.
+  it.each([
+    ['Defender quarantined', 'windows_defender', null, false, false],
+    ['Breeze quarantined after Defender found it', 'windows_defender', 'C:\\q\\1', true, false],
+    ['the Breeze scanner found', 'breeze', null, true, true],
+  ])('a file that %s', async (_name, providerId, quarantinedTo, restore, rulePanel) => {
+    const rule = { ...yaraRule, engine: 'legacy', ruleName: null, quarantinedTo };
+    route({ details: ok({ data: { threat: { ...quarantinedThreat, providerId }, rule } }), list: ok({ data: [], pagination: { total: 0 } }) });
+    render(<ThreatDetail threatId="t1" />);
+    await screen.findByText('Emotet');
+    expect(screen.queryByRole('button', { name: 'Restore' }) !== null).toBe(restore);
+    expect(screen.queryByTestId('threat-rule-panel') !== null).toBe(rulePanel);
+  });
+
   it('an action on an earlier threat does not bring that threat back under a later one', async () => {
     let settle!: (r: Response) => void;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
