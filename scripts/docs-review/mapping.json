@@ -5472,6 +5472,36 @@
       "docs": [
         "features/bring-your-own-llm-key.mdx"
       ]
+    },
+    {
+      "pattern": "apps/web/src/components/sites/record/**",
+      "docs": [
+        "reference/organizations-and-sites.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/software/removal/**",
+      "docs": [
+        "features/software-inventory.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/backup/overdueRunStore.ts",
+      "docs": [
+        "backup/monitoring.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/devices/list/collapseLinkedProfilesItem.ts",
+      "docs": [
+        "features/linked-profiles.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/layout/CommandPalette.tsx",
+      "docs": [
+        "reference/filters-and-search.mdx"
+      ]
     }
   ]
 }
