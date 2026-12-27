@@ -52,7 +52,7 @@ SCRAPE_OVERRIDE="deploy/docker-compose.multi-api.monitoring.yml"
 # services. STUB_CONFIG_SERVICES: what `config --services` lists. STUB_UNHEALTHY:
 # a service that never becomes healthy. STUB_EXTRA_SERVICES: what
 # docker-compose.monitoring.yml adds to that list, first; STUB_OFF: a service it
-# switches off. STUB_RENDERED: what `config` prints. STUB_PG_DATA: where the
+# switches off. STUB_RENDERED: what `config` prints with that file, _BASE: without. STUB_PG_DATA: where the
 # breeze-postgres container keeps its data. STUB_FAIL: a pattern (glob) of calls
 # that fail.
 STUB_BIN="${TMP_DIR}/stub-bin"
@@ -86,7 +86,7 @@ case "$1" in
       # shellcheck disable=SC2086 # a word list
       printf '%s\n' ${services}
     elif [[ "${*: -1}" == config ]]; then
-      printf '%s' "${STUB_RENDERED:-}"
+      if [[ "$*" == *docker-compose.monitoring.yml* ]]; then printf '%s' "${STUB_RENDERED:-}"; else printf '%s' "${STUB_RENDERED_BASE:-}"; fi
     elif [[ " $* " == *" ps -q "* ]]; then
       echo "id-of-${*: -1}"
     fi
@@ -334,7 +334,7 @@ calls() {
 expect_base_upgrade() {
   local label="$1" dir="$2" args actual run_call
   args="$(with_files "${dir}" docker-compose.yml)"
-  actual="$(calls | grep -vE '^compose version$|\.yml --env-file .* config --quiet$')"
+  actual="$(calls | grep -vE '^compose version$|\.yml --env-file .* config( --quiet)?$')"
   run_call="$(grep ' run --rm ' <<< "${actual}")"
   [[ "${run_call}" == "${args} run --rm --no-deps -T --entrypoint sh binaries-init -c "* && "${run_call}" != *$'\n'* ]] || fail "${label}: unexpected container run:\n${run_call}"
   [[ "$(grep -c '^inspect .* breeze-api$' <<< "${actual}")" == 1 ]] || fail "${label}: must wait for breeze-api once:\n${actual}"
@@ -428,12 +428,19 @@ rendered() {
     '  postgres:' '    volumes:' "      - type: x" "        source: $1" '        target: /var/lib/postgresql/data' '  web:' '    image: x' \
     volumes: '  api_data:' '    name: breeze_api_data' '  postgres_data:' '    name: breeze_postgres_data'
 }
-mkdir -p "${usable}/data/postgres"
+mkdir -p "${usable}/data/postgres" "${TMP_DIR}/other${usable}/data/postgres"
 ln -s "${usable}/data" "${TMP_DIR}/data-link"
 before="$(snapshot "${usable}")"
-for entry in "postgres_data|other_postgres_data" "${TMP_DIR}/pg|breeze_postgres_data" "postgres_data|/srv/pg"; do
+for entry in "postgres_data|other_postgres_data" "postgres_data|x_breeze_postgres_data" "${TMP_DIR}/pg|breeze_postgres_data" "postgres_data|/srv/pg" "${usable}/data/postgres|${TMP_DIR}/other${usable}/data/postgres"; do
   try "the database moves (${entry})" fails "" "breeze-postgres has it in ${entry#*|}" STUB_RENDERED="$(rendered "${entry%|*}")" STUB_PG_DATA="${entry#*|}"
   [[ "$(snapshot "${usable}")" == "${before}" ]] || fail "the database moves (${entry}): files changed"
+done
+# docker-compose.yml alone moves it when the list stops being usable, now or with
+# the .env of the new release.
+for step in "docker-compose.monitoring.yml*config --quiet" ".env.upgrade.*config --quiet"; do
+  try "the database moves without the list (${step})" fails "" "breeze-postgres has it in custom_pg" \
+    STUB_FAIL="${step}" STUB_RENDERED="$(rendered custom_pg)" STUB_RENDERED_BASE="$(rendered postgres_data)" STUB_PG_DATA=custom_pg
+  [[ "$(snapshot "${usable}")" == "${before}" ]] || fail "the database moves without the list: files changed"
 done
 for entry in "postgres_data|breeze_postgres_data" "${usable}/data/postgres|${TMP_DIR}/data-link/postgres" "${usable}/data/postgres|/host_mnt${usable}/data/postgres" "postgres_data|"; do
   try "the database stays (${entry})" "done" "${own_start}${extra_start}" "" STUB_RENDERED="$(rendered "${entry%|*}")" STUB_PG_DATA="${entry#*|}"

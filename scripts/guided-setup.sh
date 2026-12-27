@@ -1088,8 +1088,8 @@ start_extra_services() {
     || warn "Not started (reason above):${failed}. Breeze runs without them. To try again: $(compose_command_for_display) up -d${failed}"
 }
 
-# Stops when the list would start Postgres on another volume or folder than
-# breeze-postgres has now: Breeze would come up with an empty database.
+# For an install with COMPOSE_FILE: stops when Compose would start Postgres on
+# another volume or folder than breeze-postgres has now.
 check_postgres_data() {
   local now next
 
@@ -1102,9 +1102,10 @@ check_postgres_data() {
     entry == "services:postgres:" && value == "/var/lib/postgresql/data" { data = source }
     entry == "volumes:" data ":" && /^    name: / { data = value }
     END { print data }')" || return 0
-  # Docker Desktop puts a prefix before a folder; a folder can have two paths.
-  [[ -z "${now}" || -z "${next}" || "${now}" == *"${next}" || "${now}" -ef "${next}" ]] \
-    || fail "With the files in COMPOSE_FILE, Postgres would keep its data in ${next}, but breeze-postgres has it in ${now}: Breeze would start with another database. Nothing was changed. Take the volume of postgres out of the other Compose file, or move the data there first."
+  # A folder can have two paths. One that is not on this host is Docker Desktop's.
+  [[ -z "${now}" || -z "${next}" || "${now}" == "${next}" || "${now}" -ef "${next}" ]] \
+    || [[ "${now}" == /* && "${next}" == /* && ! -e "${now}" ]] \
+    || fail "Compose would now keep the Postgres data in ${next}, but breeze-postgres has it in ${now}: Breeze would start with another database. Nothing was started. Check the volume of postgres in the files of COMPOSE_FILE, and POSTGRES_DATA_VOLUME in .env. If the data is in the new place already, remove the old container (docker rm -f breeze-postgres keeps its data) and run this again."
 }
 
 # The script's own entry to resolve_install_compose_files.
@@ -1112,8 +1113,8 @@ use_install_compose_files() {
   local file
 
   resolve_install_compose_files
+  [[ -z "$(install_setting COMPOSE_FILE)" ]] || check_postgres_data
   (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
-  check_postgres_data
 
   log "Compose files of this install (COMPOSE_FILE):"
   for file in "${COMPOSE_FILES[@]}"; do
@@ -1242,6 +1243,7 @@ check_staged_compose_files() {
     fail "COMPOSE_FILE cannot be used: ${problem}. Nothing was started. Correct that (a listed file may be older than the release), then run this again."
   fi
   use_base_file_alone "${problem}"
+  check_postgres_data
 }
 
 # Puts the staged files in place, with a backup of each file that differs.
