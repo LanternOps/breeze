@@ -24,6 +24,7 @@ import {
   partners,
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
+import { DEPLOYMENT_NOT_SENT_TO_DEVICE_ERROR } from '../services/deploymentSending';
 import { getBullMQConnection } from '../services/redis';
 import {
   getCommandTimeoutMs,
@@ -1320,7 +1321,7 @@ async function reapStalePatchJobResults(): Promise<number> {
   return reaped;
 }
 
-async function reapStaleDeploymentDevices(): Promise<number> {
+export async function reapStaleDeploymentDevices(): Promise<number> {
   const cutoff = new Date(Date.now() - DEPLOYMENT_TIMEOUT_MS);
 
   // Fetch stale devices: running with old startedAt, OR pending with null startedAt
@@ -1349,7 +1350,7 @@ async function reapStaleDeploymentDevices(): Promise<number> {
       .set({
         status: 'failed',
         completedAt: new Date(),
-        result: { error: 'Server-side timeout: no response from agent', timedOutBy: 'server' },
+        result: { error: DEPLOYMENT_NOT_SENT_TO_DEVICE_ERROR, timedOutBy: 'server' },
       })
       .where(
         and(
