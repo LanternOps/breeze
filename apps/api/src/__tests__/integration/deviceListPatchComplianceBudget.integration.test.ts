@@ -160,7 +160,8 @@ const JOBS = 10;
 /** Devices of the cases that force the plan: enough to tell once per device from once per patch row. */
 const FEW_DEVICES = 6;
 
-async function seedReal(deviceCount = DEVICES): Promise<TwoPartners & { ringId: string }> {
+/** The reported shape; with `jobs`, a history of patch jobs beside the commands and a ring that approves half the patches. */
+async function seedReal(deviceCount = DEVICES, { jobs = false } = {}): Promise<TwoPartners & { ringId: string }> {
   const f = await seedTwoPartners();
   const admin = getTestDb();
   const tag = `m-${randomUUID()}`;
@@ -198,25 +199,27 @@ async function seedReal(deviceCount = DEVICES): Promise<TwoPartners & { ringId: 
                WHERE external_id LIKE ${`${tag}:%`} AND split_part(external_id, ':', 2)::int BETWEEN ((c * 3) % ${PENDING}) + 1 AND ((c * 3) % ${PENDING}) + ${PER_COMMAND}) p
     ) ids
     WHERE d.org_id = ${f.p1.orgA}::uuid`);
-  await admin.execute(sql`
-    WITH job AS (
-      INSERT INTO patch_jobs (org_id, name, status)
-      SELECT ${f.p1.orgA}::uuid, 'm job ' || j, 'completed' FROM generate_series(0, ${JOBS - 1}) j
-      RETURNING id, split_part(name, ' ', 3)::int AS j)
-    INSERT INTO patch_job_results (job_id, device_id, patch_id, status, created_at, completed_at)
-    SELECT job.id, d.id, p.id, (CASE WHEN p.n % 3 = 0 THEN 'failed' ELSE 'completed' END)::patch_job_result_status,
-      (now() AT TIME ZONE 'UTC') - interval '20 days', (now() AT TIME ZONE 'UTC') - interval '20 days'
-    FROM devices d
-    CROSS JOIN (SELECT id, split_part(external_id, ':', 2)::int AS n FROM patches WHERE external_id LIKE ${`${tag}:%`}) p
-    JOIN job ON job.j = p.n % ${JOBS}
-    WHERE d.org_id = ${f.p1.orgA}::uuid
-      AND p.n > ${PENDING - JOB_OUTSTANDING} AND p.n <= ${PENDING - JOB_OUTSTANDING + JOB_RESULTS}`);
-  // A ring that approves every second patch, outstanding or not.
   const [ring] = await admin.insert(patchPolicies).values({ partnerId: f.p1.id, kind: 'ring', name: tag }).returning({ id: patchPolicies.id });
-  await admin.execute(sql`
-    INSERT INTO patch_approvals (partner_id, patch_id, ring_id, status, approved_at)
-    SELECT ${f.p1.id}::uuid, p.id, ${ring!.id}::uuid, 'approved', now()
-      FROM patches p WHERE p.external_id LIKE ${`${tag}:%`} AND split_part(p.external_id, ':', 2)::int % 2 = 1`);
+  if (jobs) {
+    await admin.execute(sql`
+      WITH job AS (
+        INSERT INTO patch_jobs (org_id, name, status)
+        SELECT ${f.p1.orgA}::uuid, 'm job ' || j, 'completed' FROM generate_series(0, ${JOBS - 1}) j
+        RETURNING id, split_part(name, ' ', 3)::int AS j)
+      INSERT INTO patch_job_results (job_id, device_id, patch_id, status, created_at, completed_at)
+      SELECT job.id, d.id, p.id, (CASE WHEN p.n % 3 = 0 THEN 'failed' ELSE 'completed' END)::patch_job_result_status,
+        (now() AT TIME ZONE 'UTC') - interval '20 days', (now() AT TIME ZONE 'UTC') - interval '20 days'
+      FROM devices d
+      CROSS JOIN (SELECT id, split_part(external_id, ':', 2)::int AS n FROM patches WHERE external_id LIKE ${`${tag}:%`}) p
+      JOIN job ON job.j = p.n % ${JOBS}
+      WHERE d.org_id = ${f.p1.orgA}::uuid
+        AND p.n > ${PENDING - JOB_OUTSTANDING} AND p.n <= ${PENDING - JOB_OUTSTANDING + JOB_RESULTS}`);
+    // The ring approves every second patch, outstanding or not.
+    await admin.execute(sql`
+      INSERT INTO patch_approvals (partner_id, patch_id, ring_id, status, approved_at)
+      SELECT ${f.p1.id}::uuid, p.id, ${ring!.id}::uuid, 'approved', now()
+        FROM patches p WHERE p.external_id LIKE ${`${tag}:%`} AND split_part(p.external_id, ':', 2)::int % 2 = 1`);
+  }
   for (const table of ['devices', 'device_patches', 'patches', 'patch_job_results', 'patch_jobs', 'device_commands', 'device_workloads', 'patch_approvals', 'organizations']) {
     await admin.execute(sql.raw(`ANALYZE public.${table}`));
   }
@@ -250,17 +253,25 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     // A command result is parsed at most once per (device, outstanding patch).
     expect(resultParses(page)).toBeGreaterThan(0);
     expect(resultParses(page)).toBeLessThanOrEqual(DEVICES * PENDING);
-    // Job results for patches that are no longer outstanding are not read (the index finds the others).
-    expect(scansOf(page, 'patch_job_results')).toBeGreaterThan(0);
-    expect(rowsRead(page, 'patch_job_results')).toBeLessThanOrEqual(DEVICES * JOB_OUTSTANDING);
     // The values are still there: every device has its outstanding patches, some failed.
     const projected = value.data.map((row) => (row as { projections?: { patch?: { pending: number; failed: number } } }).projections?.patch);
     expect(projected.every((p) => p?.pending === PENDING)).toBe(true);
     expect(projected.some((p) => (p?.failed ?? 0) > 0)).toBe(true);
   }, 120_000);
 
+  runDb('job results for patches that are no longer outstanding are not read (#15466)', async () => {
+    const f = await seedReal(FEW_DEVICES, { jobs: true });
+    const { auth, context } = partner(f);
+    const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args: {} }] }) as DeviceListQueryInput;
+    const { plans } = await withDbAccessContext(context, () => plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_/));
+    expect(plans).toHaveLength(1);
+    expect(scansOf(plans[0]!, 'patch_job_results')).toBeGreaterThan(0);
+    // The index finds the others by device and patch.
+    expect(rowsRead(plans[0]!, 'patch_job_results')).toBeLessThanOrEqual(FEW_DEVICES * JOB_OUTSTANDING);
+  }, 120_000);
+
   runDb.each(['all rings', 'one ring'] as const)('%s: one pass over each device\'s install attempts when the planner only has nested loops (#15466)', async (view) => {
-    const f = await seedReal(FEW_DEVICES);
+    const f = await seedReal(FEW_DEVICES, { jobs: true });
     const { auth, context } = partner(f);
     const args = view === 'one ring' ? { ringId: f.ringId } : {};
     const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args }], sort: { key: 'patch.attention', dir: 'desc' } }) as DeviceListQueryInput;
@@ -276,7 +287,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
       misses.push(...over(`scans of ${table}`, scansOf(page, table), FEW_DEVICES));
     }
     // Attempts at patches that are no longer outstanding do not leave their scan: no job looked up, no command
-    // result parsed. (An index scan in patch order tests the array on each entry; the case above has the bound on reads.)
+    // result parsed. (An index scan in patch order tests the array on each entry; the case above bounds the reads.)
     misses.push(...over('job results returned', rowsReturned(page, 'patch_job_results'), FEW_DEVICES * JOB_OUTSTANDING));
     misses.push(...over('job lookups', scansOf(page, 'patch_jobs'), FEW_DEVICES * JOB_OUTSTANDING));
     expect(resultParses(page)).toBeGreaterThan(0);
@@ -287,7 +298,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
   // Control: joined to a device's rows as it is, the pass is run again for each of them under these settings,
   // so the cases above and below would report a repeat.
   runDb('the forced plan repeats a pass that is joined to the patch rows', async () => {
-    const f = await seedReal(FEW_DEVICES);
+    const f = await seedReal(FEW_DEVICES, { jobs: true });
     const { plans } = await withDbAccessContext(partner(f).context, () => plansOf(() => db.execute(sql`
       SELECT count(x.patch_id) AS control FROM devices d CROSS JOIN LATERAL (
         SELECT failed.patch_id FROM device_patches dp
@@ -299,7 +310,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
 
   // The other readers of a device's failed patches (`failedPatches`): none joins them to the device's rows.
   runDb('filters and sorts on failed and approved patches read each device\'s attempts once under the same plan (#15466)', async () => {
-    const f = await seedReal(FEW_DEVICES);
+    const f = await seedReal(FEW_DEVICES, { jobs: true });
     const { auth, context } = partner(f);
     const requests: Array<[string, Record<string, unknown>]> = [
       ...['patch.failed', 'patch.approved', 'patch.awaitingApproval'].flatMap((key): Array<[string, Record<string, unknown>]> => [
