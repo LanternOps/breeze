@@ -22,7 +22,6 @@ components/configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx
 components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx
-components/devices/DeviceVulnerabilitiesTab.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/DiscoveryPage.tsx
 components/discovery/NetworkTopologyMap.tsx
