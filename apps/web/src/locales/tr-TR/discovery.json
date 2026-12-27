@@ -2,9 +2,9 @@
   "assetDetailModal": {
     "assetInfoTitle": "Varlık Bilgisi",
     "confirmUnlink": "Bu cihazın bağlantısı kaldırılsın mı?",
-    "detailsUnavailableDescription": "Bu cihazın kaydını yükleyemedik. Kaldırılmış olabilir veya erişiminiz olmayabilir.",
+    "detailsUnavailableDescription": "Bu ağ varlığını yükleyemedik. Kaldırılmış olabilir veya erişiminiz olmayabilir.",
     "detailsUnavailableTitle": "Ayrıntılar mevcut değil",
-    "deviceDetailsTitle": "Cihaz ayrıntıları",
+    "deviceDetailsTitle": "Ağ varlığı ayrıntıları",
     "errors": {
       "generic": "Bir hata oluştu"
     },
@@ -17,7 +17,7 @@
       "tags": "Etiketler (virgülle ayrılmış)"
     },
     "lastSeen": "Son görülme {{time}}",
-    "loadingDetails": "Cihaz ayrıntıları yükleniyor…",
+    "loadingDetails": "Ağ varlığı ayrıntıları yükleniyor…",
     "networkDetailsTitle": "Ağ Ayrıntıları",
     "noOpenPorts": "Açık bağlantı noktası algılanmadı.",
     "noSnmpData": "SNMP verisi toplanmadı — cihaz yanıt vermemiş olabilir veya SNMP araştırılmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
@@ -34,8 +34,8 @@
     "sameDeviceAs": "{{name}} ile aynı cihaz",
     "peek": {
       "manageTitle": "Bu varlığı yönet",
-      "manageDescription": "Kimlik, izleme, bağlantı ve kaldırma işlemleri cihaz sayfasında yönetilir.",
-      "openDevicePage": "Cihaz sayfasını aç",
+      "manageDescription": "Kimlik, izleme, bağlantı ve kaldırma işlemleri varlığın sayfasında yönetilir.",
+      "openDevicePage": "Ağ varlığını aç",
       "settings": "Ayarlar…",
       "reachabilityLine": "{{state}} · {{source}} {{age}}",
       "lastSeenLine": "Son görülme · {{source}} {{age}}",
@@ -73,6 +73,7 @@
       "lastSeen": "Son Görülme"
     },
     "description": "Ortamınızda tespit edilen varlıkları inceleyin.",
+    "search": "Ad, IP veya MAC adresi ara",
     "empty": "Henüz hiçbir öğe keşfedilmedi.",
     "emptyFiltered": "Mevcut filtrelerle eşleşen öğe yok.",
     "errors": {
@@ -198,15 +199,16 @@
       "description": "Ağ kapsamını, tarama yöntemlerini ve zamanlama ayarlarını yapılandırın.",
       "editTitle": "Discovery Profilini Düzenle",
       "newTitle": "Yeni Keşif Profili",
+      "unsaved": {
+        "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+        "message": "“{{name}}” keşif profilindeki değişiklikler kaydedilmedi. Formu kapatırsanız silinir.",
+        "messageNew": "Yeni keşif profili kaydedilmedi. Formu kapatırsanız silinir.",
+        "discard": "Değişiklikleri sil",
+        "keep": "Düzenlemeye devam et",
+        "leave": "Keşif profilindeki değişiklikler kaydedilmedi. Sayfadan ayrılınsın mı?"
+      },
       "updateProfile": "Profili Güncelle",
       "updating": "Güncelleniyor..."
-    },
-    "relative": {
-      "daysAgo": "{{count}}d önce",
-      "hoursAgo": "{{count}}h önce",
-      "justNow": "az önce",
-      "minutesAgo": "{{count}}m önce",
-      "monthsAgo": "{{count}}ay önce"
     },
     "schedule": {
       "cron": "Cron programı",
@@ -234,8 +236,8 @@
       "profileUpdated": "\"{{name}}\" keşif profili güncellendi",
       "profileDeleted": "\"{{name}}\" keşif profili silindi",
       "profileMoved": "Profil {{site}} sitesine taşındı.",
-      "assetsMoved_one": "{{count}} ağ cihazı taşındı",
-      "assetsMoved_other": "{{count}} ağ cihazı taşındı",
+      "assetsMoved_one": "{{count}} ağ varlığı taşındı",
+      "assetsMoved_other": "{{count}} ağ varlığı taşındı",
       "agentLinksRemoved_one": "{{count}} aracı bağlantısı kaldırıldı",
       "agentLinksRemoved_other": "{{count}} aracı bağlantısı kaldırıldı",
       "monitorsReattached_one": "{{count}} izleyici yeniden bağlandı",
@@ -357,10 +359,10 @@
       "portScan": "TCP Bağlantı Noktası Taraması"
     },
     "siteMove": {
-      "notice": "Bu profil artık yeni siteden tarama yapacak. Daha önce keşfedilen cihazlar, siz taşımadıkça mevcut sitede kalır.",
-      "moveAssets_one": "Bu profilin keşfettiği {{count}} ağ cihazını da yeni siteye taşı",
-      "moveAssets_other": "Bu profilin keşfettiği {{count}} ağ cihazını da yeni siteye taşı",
-      "moveAssetsUnknown": "Bu profilin keşfettiği ağ cihazlarını da yeni siteye taşı"
+      "notice": "Bu profil artık yeni siteden tarama yapacak. Daha önce keşfedilen ağ varlıkları, siz taşımadıkça mevcut sitede kalır.",
+      "moveAssets_one": "Bu profilin keşfettiği {{count}} ağ varlığını da yeni siteye taşı",
+      "moveAssets_other": "Bu profilin keşfettiği {{count}} ağ varlığını da yeni siteye taşı",
+      "moveAssetsUnknown": "Bu profilin keşfettiği ağ varlıklarını da yeni siteye taşı"
     },
     "scanAgentHelp": {
       "automatic": "Bu sitede, alt ağlardan birinde adresi olan çevrimiçi bir ajan tercih edilir.",

@@ -3,6 +3,9 @@ import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRow
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { navigateTo } from '../../lib/navigation';
+import { EntityLink } from '../shared/EntityLink';
+import { SearchBox } from '../shared/filter/SearchBox';
 import AssetDetailModal, { reachabilityLine, type AssetDetail, type AssetReachability } from './AssetDetailModal';
 import AccessDenied from '../shared/AccessDenied';
 import { usePermissions } from '../../lib/permissions';
@@ -295,6 +298,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const typeFilter = filters.type && Object.hasOwn(typeConfig, filters.type) ? filters.type : 'all';
   const profileFilter = filters.profile ?? null;
   const subnetFilter = filters.subnet ?? null;
+  const search = filters.q ?? '';
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
   // Approve and Dismiss are all that a selection is for.
   const { can } = usePermissions();
@@ -352,8 +356,10 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
     if (typeFilter !== 'all') result = result.filter(a => a.type === typeFilter);
     if (profileFilter) result = result.filter(a => a.profileId === profileFilter);
     if (subnetFilter) result = result.filter(a => subnetKeysOf(a, scannedSubnets).includes(subnetFilter));
+    const needle = search.trim().toLowerCase();
+    if (needle) result = result.filter(a => [a.label, a.hostname, a.ip, a.mac].some(value => value?.toLowerCase().includes(needle)));
     return result;
-  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets]);
+  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets, search]);
 
   const approvalCounts = useMemo(() => {
     const counts: Record<string, number> = { pending: 0, approved: 0, dismissed: 0 };
@@ -514,13 +520,15 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         className={`inline-block h-2 w-2 shrink-0 rounded-full ${responding ? 'bg-green-500' : 'bg-muted-foreground/40'}`}
       />
       <div className="min-w-0">
-        {asset.label && (
-          <div className="text-sm font-semibold truncate">{asset.label}</div>
-        )}
-        <div className="flex items-baseline gap-2">
-          <span className={`text-sm ${asset.label ? 'text-muted-foreground' : 'font-medium'} truncate`}>{asset.hostname || asset.ip}</span>
-          {asset.hostname && <span className="text-xs text-muted-foreground font-mono">{asset.ip}</span>}
+        <div className="truncate text-sm">
+          <EntityLink kind="networkDevice" id={asset.id} name={asset.label || asset.hostname || asset.ip} />
         </div>
+        {(asset.label || asset.hostname) && (
+          <div className="flex items-baseline gap-2 text-muted-foreground">
+            {asset.label && asset.hostname && <span className="truncate text-sm">{asset.hostname}</span>}
+            <span className="font-mono text-xs">{asset.ip}</span>
+          </div>
+        )}
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span data-testid="discovered-asset-reachability">
             {reachabilityLine(toDetail(asset), t) ?? t('discoveredAssetList.neverSeen')}
@@ -592,6 +600,9 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
 
       {/* Quick filters */}
       <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="flex h-10 items-center rounded-md border bg-background px-3">
+          <SearchBox value={search} onChange={q => setFilters({ q })} scope={t('discoveredAssetList.search')} testId="discovered-assets-search" />
+        </div>
         <FilterChipGroup
           label={t('common:labels.status')}
           showIcon
@@ -651,12 +662,12 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
           </>
         )}
 
-        {(approvalFilter !== 'all' || typeFilter !== 'all' || profileFilter || subnetFilter) && (
+        {(approvalFilter !== 'all' || typeFilter !== 'all' || profileFilter || subnetFilter || search) && (
           <>
             {filterDivider}
             <button
               type="button"
-              onClick={() => setFilters({ status: undefined, type: undefined, profile: undefined, subnet: undefined })}
+              onClick={() => setFilters({ status: undefined, type: undefined, profile: undefined, subnet: undefined, q: undefined })}
               className="text-xs text-muted-foreground hover:text-foreground"
             >
               {t('discoveredAssetList.actions.clearAll')}
@@ -737,7 +748,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                 filteredAssets.map(asset => (
                   <tr
                     key={asset.id}
-                    onClick={() => setSelectedAsset(toDetail(asset))}
+                    onClick={() => void navigateTo(`/devices/network/${asset.id}`)}
                     className={`cursor-pointer transition ${asset.approvalStatus === 'pending' ? 'bg-warning/5 hover:bg-warning/10' : 'hover:bg-muted/40'}`}
                   >
                     {mayDecide && <td className="px-4 py-3 align-top">
@@ -772,7 +783,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             filteredAssets.map(asset => (
               <DataCard
                 key={asset.id}
-                onClick={() => setSelectedAsset(toDetail(asset))}
+                onClick={() => void navigateTo(`/devices/network/${asset.id}`)}
                 className={asset.approvalStatus === 'pending' ? 'bg-warning/5' : undefined}
               >
                 <div className="flex items-start gap-3">
