@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -78,6 +78,28 @@ describe('SeriesEditPage', () => {
     const bodyOf = (call: unknown[]) => JSON.parse((call[1] as { body: string }).body) as { config: Record<string, unknown> };
     expect(bodyOf(callsTo('/reports/series/s-1', 'PATCH')[0]!).config).toEqual(config);
     expect(bodyOf(callsTo('/reports/generate', 'POST').at(-1)!).config).toEqual(config);
+  });
+
+  it.each([
+    { preset: 'last_90_days' }, { preset: 'custom', start: '2026-01-05', end: '2026-01-20T23:59:59.999Z' }, { start: '2026-01-05T08:00:00.000Z' },
+  ])('keeps the stored period %j of an alert series', async (dateRange) => {
+    const config = { ...DETAIL.series.config, dateRange, columns: ['severity'], groupBy: 'status', filters: { severity: ['critical'] } };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary', config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    await userEvent.setup().click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    expect(JSON.parse((callsTo('/reports/series/s-1', 'PATCH')[0]![1] as { body: string }).body).config).toEqual(config);
+  });
+
+  it('refuses a series whose period ends before it starts', async () => {
+    const config = { ...DETAIL.series.config };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary', config } }) });
+    render(<SeriesEditPage seriesId="s-1" />);
+    fireEvent.change(await screen.findByTestId('report-date-range-preset'), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByTestId('report-date-range-start'), { target: { value: '2026-02-10' } });
+    fireEvent.change(screen.getByTestId('report-date-range-end'), { target: { value: '2026-02-01' } });
+    expect(screen.getByTestId('report-date-range-error')).toBeInTheDocument();
+    expect(screen.getByTestId('report-builder-submit')).toBeDisabled();
   });
 
   it('keeps an alert series without a period at all time', async () => {

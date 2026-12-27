@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessDenied, EmptyState, ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
-import { requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import { formatReportCell, formatReportColumnHeader } from './reportCellFormat';
 
 export const LIVE_PREVIEW_ROWS = 5;
@@ -38,12 +38,18 @@ export function ReportLivePreview({ request, waiting }: { request: GenerateRepor
         const response = await sent.response;
         const payload = (await response.json().catch(() => null)) as { storedScopeDiffers?: unknown; data?: { rows?: unknown; rowCount?: unknown } } | null;
         if (!live) return;
+        if (response.status === 409) {
+          // The run would be refused too, until something about the report changes.
+          const message = refusalReason(response.status, payload);
+          throw { kind: 'error', retryable: true, ...(message ? { message } : {}) } satisfies LoadError;
+        }
         if (!response.ok) throw loadErrorFromStatus(response.status, payload);
-        const rows = (Array.isArray(payload?.data?.rows) ? payload.data.rows : []).filter(
+        const every = (Array.isArray(payload?.data?.rows) ? payload.data.rows : []).filter(
           (row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object',
         );
-        const rowCount = typeof payload?.data?.rowCount === 'number' ? payload.data.rowCount : rows.length;
-        setState({ status: 'ready', rows, rowCount, storedScopeDiffers: payload?.storedScopeDiffers === true });
+        const rowCount = typeof payload?.data?.rowCount === 'number' ? payload.data.rowCount : every.length;
+        // A server of the version before sends every row.
+        setState({ status: 'ready', rows: every.slice(0, LIVE_PREVIEW_ROWS), rowCount, storedScopeDiffers: payload?.storedScopeDiffers === true });
       } catch (err) {
         if (!live) return;
         const error = loadErrorFromThrown(err);

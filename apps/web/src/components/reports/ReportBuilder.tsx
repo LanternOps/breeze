@@ -387,10 +387,14 @@ export default function ReportBuilder({
       ? null
       : {
           type: reportType,
-          config: seriesMode ? seriesConfig(reportConfig()) : reportConfig(),
+          // Who receives the report says nothing about its rows.
+          config: omitConfigKeys(seriesMode ? seriesConfig(reportConfig()) : reportConfig(), ['emailRecipients']),
           format,
-          // A saved report brings its organization and its stored sites.
-          ...(mode === 'edit' && reportId ? { reportId } : targetOrgId ? { orgId: targetOrgId } : {})
+          // A saved report brings its organization and its stored sites. An
+          // older server does not know `reportId`, so it is told the organization.
+          ...(mode === 'edit' && reportId
+            ? { reportId, ...(reportOrgId ? { orgId: reportOrgId } : {}) }
+            : targetOrgId ? { orgId: targetOrgId } : {})
         };
   const previewWaiting = previewNeedsOrg
     ? t('reports.orgPicker.previewNeedsOrg')
@@ -434,8 +438,10 @@ export default function ReportBuilder({
     t(/* i18n-dynamic */ `reports.reportBuilder.scheduleOptions.${value}.label`);
   const getExportFormatLabel = (value: ReportFormat) =>
     t(/* i18n-dynamic */ `reports.reportBuilder.exportFormats.${value}.label`);
+  // The worker attaches CSV for the Excel format (services/reportDelivery.ts).
+  const excelSentAsCsv = schedule !== 'one_time';
   const getExportFormatDescription = (value: ReportFormat) =>
-    t(/* i18n-dynamic */ `reports.reportBuilder.exportFormats.${value}.description`);
+    value === 'excel' && excelSentAsCsv ? t('reports.reportBuilder.exportFormats.excel.scheduled') : t(/* i18n-dynamic */ `reports.reportBuilder.exportFormats.${value}.description`);
 
   const addEmailRecipient = () => {
     const trimmed = emailInput.trim();
@@ -712,7 +718,10 @@ export default function ReportBuilder({
         ? t('reports.reportBuilder.scheduleDetail.day', { date: scheduleDate })
         : t('reports.reportBuilder.scheduleDetail.everyDay');
 
-  const showDelivery = mode !== 'adhoc';
+  const adhoc = mode === 'adhoc';
+  const showDelivery = !adhoc;
+  /** Without a Covers card the organization is chosen above the name. */
+  const picksOrgHere = orgPickerApplies && orgTarget.pickerVisible && !showCovers;
 
   return (
     <>
@@ -759,13 +768,17 @@ export default function ReportBuilder({
           </div>
         )}
 
+        {/* The ad hoc page saves nothing, so it asks for no name. */}
+        {(!adhoc || picksOrgHere) && (
         <div className="rounded-lg border bg-card p-6 shadow-xs space-y-4">
+          {!adhoc && (
           <div>
             <h2 className="text-sm font-semibold">{t('reports.reportBuilder.sections.reportDetails.title')}</h2>
             <p className="text-xs text-muted-foreground">{t('reports.reportBuilder.sections.reportDetails.description')}</p>
           </div>
+          )}
 
-          {orgPickerApplies && orgTarget.pickerVisible && !showCovers && (
+          {picksOrgHere && (
             <OrgPickerField
               value={orgTarget.pickedOrgId}
               onChange={(orgId) => {
@@ -777,6 +790,7 @@ export default function ReportBuilder({
             />
           )}
 
+          {!adhoc && (
           <div className="space-y-2 min-w-0">
             <label htmlFor="report-name" className="text-sm font-medium">
               {t('reports.reportBuilder.fieldsShared.reportName')}
@@ -790,7 +804,9 @@ export default function ReportBuilder({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
+          )}
         </div>
+        )}
 
         {builderType && (
         <>
@@ -973,7 +989,7 @@ export default function ReportBuilder({
                       )}
                     >
                       <span className="w-full truncate font-medium">{getExportFormatLabel(option.value)}</span>
-                      <span className="w-full truncate text-muted-foreground">{getExportFormatDescription(option.value)}</span>
+                      <span className={cn('w-full text-muted-foreground', !(option.value === 'excel' && excelSentAsCsv) && 'truncate')}>{getExportFormatDescription(option.value)}</span>
                     </button>
                   );
                 })}

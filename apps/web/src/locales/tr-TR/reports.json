@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "Elektronik tablo çalışma kitabı",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "E-postayla CSV olarak gönderilir"
         },
         "pdf": {
           "description": "Biçimlendirilmiş belge",
@@ -736,9 +737,9 @@
         "loading": "Canlı önizleme yükleniyor...",
         "title": "Canlı önizleme",
         "untitledReport": "Başlıksız rapor",
-        "firstRows": "{{total}} satırın ilk {{shown}} satırı",
-        "allRows_one": "Raporda {{count}} satır var",
-        "allRows_other": "Raporda {{count}} satır var",
+        "firstRows": "{{total}} satırın ilk {{shown}} satırı.",
+        "allRows_one": "Raporda {{count}} satır var.",
+        "allRows_other": "Raporda {{count}} satır var.",
         "emptyTitle": "Bu raporda satır yok",
         "emptyDescription": "Bu seçimlerle rapor boş olurdu.",
         "needsPeriod": "Önizleme için iki tarihi de seçin.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Bir raporu sıfırdan yapılandırın veya boş bir yapılandırmayla başlayın.",
-      "createCustomTemplate": "Özel Şablon Oluştur",
+      "newReport": "Yeni rapor",
       "custom": "Özel",
       "description": "Seçilen şablonlardan başlayın ve yayınlamadan önce ayrıntıları uyarlayın.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Şablon",
       "templates": {
         "alert_summary": {
-          "description": "En önemli uyarılar, önem derecesi eğilimleri ve yanıt iş yükü.",
+          "description": "Dönemdeki her kritik veya yüksek uyarı için bir satır, önem derecesine göre sayılarla.",
           "name": "Uyarı Özeti Raporu"
         },
         "device_health": {

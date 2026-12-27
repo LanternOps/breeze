@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "Spreadsheet workbook",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "Sent by email as CSV"
         },
         "pdf": {
           "description": "Formatted document",
@@ -736,9 +737,9 @@
         "loading": "Loading live preview...",
         "title": "Live preview",
         "untitledReport": "Untitled report",
-        "firstRows": "First {{shown}} of {{total}} rows",
-        "allRows_one": "The report has {{count}} row",
-        "allRows_other": "The report has {{count}} rows",
+        "firstRows": "First {{shown}} of {{total}} rows.",
+        "allRows_one": "The report has {{count}} row.",
+        "allRows_other": "The report has {{count}} rows.",
         "emptyTitle": "This report has no rows",
         "emptyDescription": "The report would be empty with these choices.",
         "needsPeriod": "Choose both dates to see a preview.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Configure a report from scratch or start with a blank configuration.",
-      "createCustomTemplate": "Create Custom Template",
+      "newReport": "New report",
       "custom": "Custom",
       "description": "Start from curated templates and tailor the details before publishing.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Template",
       "templates": {
         "alert_summary": {
-          "description": "Top alerts, severity trends, and response workload.",
+          "description": "One row per critical or high alert in the period, with counts per severity.",
           "name": "Alert Summary Report"
         },
         "device_health": {

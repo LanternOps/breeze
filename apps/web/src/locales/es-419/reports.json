@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "libro de hoja de cálculo",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "Se envía por correo electrónico como CSV"
         },
         "pdf": {
           "description": "Documento formateado",
@@ -736,9 +737,9 @@
         "loading": "Cargando vista previa en vivo...",
         "title": "Vista previa en vivo",
         "untitledReport": "Informe sin título",
-        "firstRows": "Primeras {{shown}} de {{total}} filas",
-        "allRows_one": "El informe tiene {{count}} fila",
-        "allRows_other": "El informe tiene {{count}} filas",
+        "firstRows": "Primeras {{shown}} de {{total}} filas.",
+        "allRows_one": "El informe tiene {{count}} fila.",
+        "allRows_other": "El informe tiene {{count}} filas.",
         "emptyTitle": "Este informe no tiene filas",
         "emptyDescription": "Con estas opciones, el informe estaría vacío.",
         "needsPeriod": "Elija ambas fechas para ver una vista previa.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Configure un informe desde cero o comience con una configuración en blanco.",
-      "createCustomTemplate": "Crear plantilla personalizada",
+      "newReport": "Nuevo informe",
       "custom": "Personalizado",
       "description": "Comience a partir de plantillas seleccionadas y adapte los detalles antes de publicar.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Plantilla",
       "templates": {
         "alert_summary": {
-          "description": "Alertas principales, tendencias de gravedad y carga de trabajo de respuesta.",
+          "description": "Una fila por cada alerta crítica o alta del período, con totales por gravedad.",
           "name": "Informe resumido de alertas"
         },
         "device_health": {

@@ -18,6 +18,16 @@ export function rowsKey({ type, config, orgId, reportId }: GenerateReportRequest
   return JSON.stringify([type, orgId ?? null, reportId ?? null, rest]);
 }
 
+/** Why the API refused (409) to make a report, in the words it wrote for the
+ *  reader: `error` for a report with too many rows, `message` for the others.
+ *  Null for any other answer, and for a refusal that is only a code. */
+export function refusalReason(status: number, body: unknown): string | null {
+  if (status !== 409 || typeof body !== 'object' || body === null) return null;
+  const { error, code, message } = body as { error?: unknown; code?: unknown; message?: unknown };
+  const reason = code === 'report_too_many_rows' ? error : message;
+  return typeof reason === 'string' && reason ? reason : null;
+}
+
 /** As long as `fetchWithAuth` waits when it is given no signal. */
 const TIMEOUT_MS = 30_000;
 

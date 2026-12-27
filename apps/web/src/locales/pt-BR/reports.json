@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "Pasta de trabalho de planilha",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "Enviado por e-mail como CSV"
         },
         "pdf": {
           "description": "Documento formatado",
@@ -736,9 +737,9 @@
         "loading": "Carregando pre-visualização ao vivo...",
         "title": "Pre-visualização ao vivo",
         "untitledReport": "Relatório sem título",
-        "firstRows": "Primeiras {{shown}} de {{total}} linhas",
-        "allRows_one": "O relatório tem {{count}} linha",
-        "allRows_other": "O relatório tem {{count}} linhas",
+        "firstRows": "Primeiras {{shown}} de {{total}} linhas.",
+        "allRows_one": "O relatório tem {{count}} linha.",
+        "allRows_other": "O relatório tem {{count}} linhas.",
         "emptyTitle": "Este relatório não tem linhas",
         "emptyDescription": "Com estas opções, o relatório ficaria vazio.",
         "needsPeriod": "Escolha as duas datas para ver uma prévia.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Configure um relatório do zero ou comece com uma configuração em branco.",
-      "createCustomTemplate": "Criar Modelo Personalizado",
+      "newReport": "Novo relatório",
       "custom": "Personalizado",
       "description": "Comece com modelos selecionados e ajuste os detalhes antes de publicar.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Modelo",
       "templates": {
         "alert_summary": {
-          "description": "Principais alertas, tendências de severidade e carga de resposta.",
+          "description": "Uma linha por alerta crítico ou alto no período, com contagens por severidade.",
           "name": "Relatório de Resumo de Alertas"
         },
         "device_health": {

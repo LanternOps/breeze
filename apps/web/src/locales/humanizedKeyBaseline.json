@@ -2672,7 +2672,6 @@
   "reports.reports.reportPreview.reportTypes.threat_detection_review",
   "reports.reports.reportPreview.reportTypes.vulnerability_management",
   "reports.reports.reportPreview.tryAgain",
-  "reports.reports.reportTemplates.createCustomTemplate",
   "reports.reports.reportTemplates.errors.createReport",
   "reports.reports.reportTemplates.reportTypes.alert_summary",
   "reports.reports.reportTemplates.reportTypes.device_inventory",

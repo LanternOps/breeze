@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
 import ReportBuilder from './ReportBuilder';
-import { requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
+import { refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
@@ -21,15 +21,6 @@ const PREVIEW_ROWS = 50;
 function holdsFirstRowsOnly({ data }: ReportData): boolean {
   const { rows, rowCount } = data as { rows?: unknown[]; rowCount?: number };
   return rowCount !== undefined && (rows?.length ?? 0) < rowCount;
-}
-
-/** Why the API refused (409) to make this report, in the words it wrote for the
- *  reader: `error` for a report with too many rows, `message` for the others. */
-async function refusalReason(response: Response): Promise<string | null> {
-  if (response.status !== 409) return null;
-  const body = (await response.json().catch(() => null)) as { error?: unknown; code?: unknown; message?: unknown } | null;
-  const reason = body?.code === 'report_too_many_rows' ? body.error : body?.message;
-  return typeof reason === 'string' && reason ? reason : null;
 }
 
 type ReportBuilderPageProps = {
@@ -73,7 +64,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
 
       if (!response.ok) {
         throw new Error(
-          (await refusalReason(response)) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
+          refusalReason(response.status, await response.json().catch(() => null)) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
         );
       }
 

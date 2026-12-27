@@ -87,6 +87,29 @@ describe('choices that change nothing are gone', () => {
     expect(bodies('/reports', 'POST')[0]!.format).toBe('csv');
   });
 
+  it('Excel says that it is sent by email as CSV when the report is scheduled, and only then', async () => {
+    const { unmount } = render(<ReportBuilder mode="create" />);
+    const tile = await screen.findByTestId('report-format-excel');
+    expect(tile).toHaveTextContent('Sent by email as CSV');
+    expect(screen.getByTestId('report-format-csv')).not.toHaveTextContent('Sent by email');
+    // It is a fact to read, so it wraps instead of being cut.
+    expect(within(tile).getByText('Sent by email as CSV').className).not.toMatch(/truncate/);
+    unmount();
+    render(<ReportBuilder mode="edit" reportId="r-1" reportOrgId="org-1" baseConfig={{}} defaultValues={{ name: 'R', schedule: 'one_time' }} />);
+    expect(await screen.findByTestId('report-format-excel')).toHaveTextContent('Spreadsheet workbook');
+    fireEvent.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(screen.getByTestId('report-format-excel')).toHaveTextContent('Sent by email as CSV');
+  });
+
+  it('a stored report with several ticked formats opens on its real one', async () => {
+    render(<ReportBuilder mode="edit" reportId="r-1" reportOrgId="org-1" baseConfig={{ exportFormats: ['csv', 'pdf'] }} defaultValues={{ name: 'R', format: 'excel' }} />);
+    expect(await screen.findByTestId('report-format-excel')).toHaveAttribute('aria-pressed', 'true');
+    for (const other of ['csv', 'pdf']) expect(screen.getByTestId(`report-format-${other}`)).toHaveAttribute('aria-pressed', 'false');
+    save();
+    await waitFor(() => expect(bodies('/reports/r-1', 'PUT')).toHaveLength(1));
+    expect(bodies('/reports/r-1', 'PUT')[0]).toMatchObject({ format: 'excel', config: { exportFormats: ['csv', 'pdf'] } });
+  });
+
   it('a new report stores only what the report or its delivery reads', async () => {
     render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet' }} />);
     await screen.findByTestId('report-builder-submit');
@@ -173,8 +196,40 @@ describe('live preview', () => {
     ]);
     expect(within(table).getByText(formatDateTime('2026-02-09T16:22:00.000Z'))).toBeInTheDocument();
     expect(within(table).getByText('Yes')).toBeInTheDocument();
-    expect(screen.getByTestId('report-live-preview-count')).toHaveTextContent('First 1 of 37 rows');
+    expect(screen.getByTestId('report-live-preview-count')).toHaveTextContent(/^First 1 of 37 rows\.$/);
     expect(lastPreview().previewRows).toBe(5);
+  });
+
+  it('says "First 5 of 37 rows."', async () => {
+    render(<ReportBuilder mode="create" />);
+    expect(await screen.findByTestId('report-live-preview-count')).toHaveTextContent(/^First 5 of 37 rows\.$/);
+  });
+
+  it.each([['with', { rowCount: 37 }], ['without', {}]])('cuts the answer of an older server, which sends every row %s a row count, to 5', async (_name, counts) => {
+    answer = () => json({ data: { rows: rows(37), ...counts } });
+    render(<ReportBuilder mode="create" />);
+    expect(await screen.findByTestId('report-live-preview-count')).toHaveTextContent('First 5 of 37 rows.');
+    expect(within(screen.getByTestId('report-live-preview-table')).getAllByRole('row')).toHaveLength(6);
+  });
+
+  it.each([
+    ['its size', { error: 'This report has too many rows.', code: 'report_too_many_rows' }, 'This report has too many rows.'],
+    ['a missing device group', { error: 'report_group_unavailable', message: 'A device group of this report is gone.' }, 'A device group of this report is gone.'],
+  ])("shows the server's refusal for %s in words, with Retry", async (_name, body, words) => {
+    answer = () => json(body, 409);
+    render(<ReportBuilder mode="create" />);
+    const refusal = await screen.findByTestId('report-live-preview-error');
+    expect(refusal).toHaveTextContent(words);
+    expect(refusal).not.toHaveTextContent('report_');
+    answer = () => json({ data: { rows: rows(2), rowCount: 2 } });
+    fireEvent.click(screen.getByTestId('report-live-preview-error-retry'));
+    expect(await screen.findByText('pc-2')).toBeInTheDocument();
+  });
+
+  it('never shows a bare error code', async () => {
+    answer = () => json({ error: 'stored_artifact_only' }, 409);
+    render(<ReportBuilder mode="create" />);
+    expect(await screen.findByTestId('report-live-preview-error')).not.toHaveTextContent('stored_artifact_only');
   });
 
   it('says so when the preview is the whole report', async () => {
@@ -183,7 +238,7 @@ describe('live preview', () => {
     expect(await screen.findByTestId('report-live-preview-count')).toHaveTextContent('The report has 3 rows');
   });
 
-  it('sends exactly the config that Save stores', async () => {
+  it('sends exactly the config that Save stores, less the recipients', async () => {
     const stored = {
       dateRange: { preset: 'last_7_days' },
       filters: { severity: ['critical'] },
@@ -205,7 +260,9 @@ describe('live preview', () => {
     await waitFor(() => expect(bodies('/reports/r-1', 'PUT')).toHaveLength(1));
     const put = bodies('/reports/r-1', 'PUT')[0]!;
     expect(put.config).toEqual(stored);
-    expect(lastPreview()).toEqual({ type: put.type, format: put.format, config: put.config, reportId: 'r-1', previewRows: 5 });
+    const { emailRecipients: _recipients, ...previewed } = put.config;
+    // The organization too: an older server does not know `reportId`.
+    expect(lastPreview()).toEqual({ type: put.type, format: put.format, config: previewed, orgId: 'org-9', reportId: 'r-1', previewRows: 5 });
   });
 
   it('asks again when the period changes, not when the name does', async () => {

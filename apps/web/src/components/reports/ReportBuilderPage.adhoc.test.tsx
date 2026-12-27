@@ -82,7 +82,7 @@ describe('ad-hoc report (#11618)', () => {
   it('ReportBuilderPage gives the builder the full page width, not half of a two-column split (#13685)', () => {
     // jsdom has no layout: assert the markup.
     render(<ReportBuilderPage />);
-    const builderCard = screen.getByTestId('report-builder-name').closest('form')!.closest('.rounded-lg.border');
+    const builderCard = screen.getByTestId('report-builder-submit').closest('form')!.closest('.rounded-lg.border');
     expect(builderCard).not.toBeNull();
     expect(builderCard?.parentElement?.className ?? '').not.toMatch(/\bgrid-cols-2\b/);
   });
@@ -115,7 +115,7 @@ describe('ad-hoc Preview, Refresh and Generate ask for one and the same report',
     expect(screen.queryByTestId('report-builder-live-preview')).toBeNull();
 
     fireEvent.click(screen.getByTestId('report-builder-preview'));
-    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 120 rows');
+    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 120 rows.');
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await waitFor(() => expect(bodies()).toHaveLength(2));
     await screen.findByTestId('report-preview-partial');
@@ -130,6 +130,12 @@ describe('ad-hoc Preview, Refresh and Generate ask for one and the same report',
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await waitFor(() => expect(bodies()).toHaveLength(4));
     expect(bodies()[3]).toEqual(generate);
+  });
+
+  it('asks for no name: the page saves nothing', async () => {
+    render(<ReportBuilderPage />);
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByTestId('report-builder-name')).toBeNull();
   });
 
   it('a slow preview does not replace the full report generated after it', async () => {
@@ -293,6 +299,15 @@ describe('Export and the reason of a refusal', () => {
     expect(bodies()).toHaveLength(2);
   });
 
+  it('names the device groups of the whole report in the file', async () => {
+    const deviceGroups = [{ id: 'g-1', name: 'Servers' }];
+    answer(120, () => json({ ...generated, data: { rows: rows(120), rowCount: 120, deviceGroups } }));
+    await preview();
+    exportAs(/^csv$/i);
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(exportReport).mock.calls[0]![1]).toMatchObject({ format: 'csv', deviceGroups });
+  });
+
   it('a preview that holds every row is exported as it is', async () => {
     answer(3);
     await preview();
@@ -302,14 +317,22 @@ describe('Export and the reason of a refusal', () => {
     expect(bodies()).toHaveLength(1);
   });
 
-  it('Export shows why the whole report is refused, saves nothing, and the preview can be opened again', async () => {
-    answer(300_001, tooMany);
+  it('a report that is refused for its size is refused in the preview too, with the same words', async () => {
+    fetchMock.mockImplementation(async (url) => (url === '/reports/generate' ? tooMany() : json({ data: [] })));
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-preview'));
+    expect(await screen.findByText(REASON)).toBeInTheDocument();
+    expect(screen.queryByTestId('report-preview-partial')).toBeNull();
+  });
+
+  it('Export shows why a report that grew since its preview is refused, saves nothing, and the preview can be opened again', async () => {
+    answer(120, tooMany);
     await preview();
     exportAs(/^csv$/i);
     expect(await screen.findByText(REASON)).toBeInTheDocument();
     expect(exportReport).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
-    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 300001 rows');
+    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 120 rows.');
   });
 
   it('Refresh of a whole report shows why it is refused', async () => {

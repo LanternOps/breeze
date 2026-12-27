@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "Tableur de travail",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "Envoyé par e-mail au format CSV"
         },
         "pdf": {
           "description": "Document formaté",
@@ -736,9 +737,9 @@
         "loading": "Chargement de l’aperçu en direct...",
         "title": "Aperçu en direct",
         "untitledReport": "Rapport sans titre",
-        "firstRows": "{{shown}} premières lignes sur {{total}}",
-        "allRows_one": "Le rapport contient {{count}} ligne",
-        "allRows_other": "Le rapport contient {{count}} lignes",
+        "firstRows": "{{shown}} premières lignes sur {{total}}.",
+        "allRows_one": "Le rapport contient {{count}} ligne.",
+        "allRows_other": "Le rapport contient {{count}} lignes.",
         "emptyTitle": "Ce rapport ne contient aucune ligne",
         "emptyDescription": "Avec ces choix, le rapport serait vide.",
         "needsPeriod": "Choisissez les deux dates pour voir un aperçu.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Configurez un rapport à partir de zéro ou commencez avec une configuration vide.",
-      "createCustomTemplate": "Créer un modèle personnalisé",
+      "newReport": "Nouveau rapport",
       "custom": "Personnalisé",
       "description": "Commencez par des modèles sélectionnés et adaptez les détails avant de publier.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Modèle",
       "templates": {
         "alert_summary": {
-          "description": "Alertes principales, tendances de gravité et charge de travail en réponse.",
+          "description": "Une ligne par alerte critique ou élevée de la période, avec le nombre par gravité.",
           "name": "Rapport de résumé des alertes"
         },
         "device_health": {

@@ -87,6 +87,23 @@ describe('reports made from a template', () => {
   });
 });
 
+describe('what the templates page promises', () => {
+  it('the Device Health and Alert Summary cards promise only what the report holds', async () => {
+    mock([]);
+    const textOf = async (id: string) => (await screen.findByTestId(`report-template-card-${id}`)).textContent;
+    expect(await textOf('device_health')).toContain('Average and highest CPU, memory and disk use per device in the period.');
+    expect(await textOf('alert_summary')).toContain('One row per critical or high alert in the period, with counts per severity.');
+    expect(document.body).not.toHaveTextContent(/uptime|health scoring|severity trends|response workload/i);
+  });
+
+  it('the button that makes a report reads New report, and so does its dialog', async () => {
+    mock([]);
+    fireEvent.click(await screen.findByRole('button', { name: 'New report' }));
+    expect(await screen.findByRole('heading', { name: 'New report' })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/custom template/i);
+  });
+});
+
 describe('closing the builder dialog', () => {
   it('asks first when there are unsaved edits, and not otherwise', async () => {
     mock([]);

@@ -662,7 +662,8 @@
         },
         "excel": {
           "description": "Tabellenkalkulations-Arbeitsmappe",
-          "label": "Excel"
+          "label": "Excel",
+          "scheduled": "Wird per E-Mail als CSV gesendet"
         },
         "pdf": {
           "description": "Formatiertes Dokument",
@@ -736,9 +737,9 @@
         "loading": "Live-Vorschau wird geladen...",
         "title": "Live-Vorschau",
         "untitledReport": "Bericht ohne Titel",
-        "firstRows": "Erste {{shown}} von {{total}} Zeilen",
-        "allRows_one": "Der Bericht hat {{count}} Zeile",
-        "allRows_other": "Der Bericht hat {{count}} Zeilen",
+        "firstRows": "Erste {{shown}} von {{total}} Zeilen.",
+        "allRows_one": "Der Bericht hat {{count}} Zeile.",
+        "allRows_other": "Der Bericht hat {{count}} Zeilen.",
         "emptyTitle": "Dieser Bericht hat keine Zeilen",
         "emptyDescription": "Mit dieser Auswahl wäre der Bericht leer.",
         "needsPeriod": "Wählen Sie beide Daten, um eine Vorschau zu sehen.",
@@ -902,7 +903,7 @@
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Konfigurieren Sie einen Bericht von Grund auf oder beginnen Sie mit einer leeren Konfiguration.",
-      "createCustomTemplate": "Erstellen Sie eine benutzerdefinierte Vorlage",
+      "newReport": "Neuer Bericht",
       "custom": "Benutzerdefiniert",
       "description": "Beginnen Sie mit kuratierten Vorlagen und passen Sie die Details vor der Veröffentlichung an.",
       "errors": {
@@ -962,7 +963,7 @@
       "template": "Vorlage",
       "templates": {
         "alert_summary": {
-          "description": "Top-Warnungen, Schweregradtrends und Reaktionsaufwand.",
+          "description": "Eine Zeile pro kritischer oder hoher Warnung im Zeitraum, mit Anzahl je Schweregrad.",
           "name": "Alarmzusammenfassungsbericht"
         },
         "device_health": {

@@ -502,7 +502,7 @@ const defaultTemplates: ReportTemplate[] = [
   {
     id: 'alert_summary',
     name: 'Alert Summary Report',
-    description: 'Top alerts, severity trends, and response workload.',
+    description: 'One row per critical or high alert in the period, with counts per severity.',
     defaults: {
       name: 'Alert Summary Report',
       type: 'alert_summary',
@@ -1373,7 +1373,7 @@ export default function ReportTemplates() {
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
-            {t('reports.reportTemplates.createCustomTemplate')}
+            {t('reports.reportTemplates.newReport')}
           </button>
         </div>
       </div>
@@ -1422,7 +1422,7 @@ export default function ReportTemplates() {
                 <h2 className="text-lg font-semibold">
                   {activeTemplate
                     ? t('reports.reportTemplates.useTemplateTitle', { name: getTemplateDisplayName(activeTemplate) })
-                    : t('reports.reportTemplates.createCustomTemplate')}
+                    : t('reports.reportTemplates.newReport')}
                 </h2>
                 <p className="text-sm text-muted-foreground">
                   {activeTemplate
