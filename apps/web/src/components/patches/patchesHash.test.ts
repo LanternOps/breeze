@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import {
   PATCHES_TABS,
+  adoptPatchListLink,
   encodeMissingPatchHash,
   encodePatchListHash,
   encodePatchesHash,
   orgAgnosticPatchesHash,
   parsePatchesHash,
+  withOpenPatch,
+  withPatchesTab,
+  withRing,
   withoutMissingPatch,
 } from './patchesHash';
 
@@ -37,12 +41,12 @@ describe('parsePatchesHash', () => {
   });
 });
 
-describe('the ring and the search text', () => {
+describe('the ring', () => {
   const RING = '11111111-1111-4111-8111-111111111111';
 
-  it('reads the ring on the two tabs it narrows, and the search text on the patches tab', () => {
-    expect(parsePatchesHash(`#patches&ring=${RING}&q=Edge%2C%20stable%20%26%20beta`)).toMatchObject({ ringId: RING, search: 'Edge, stable & beta' });
-    expect(parsePatchesHash(`#compliance&ring=${RING}&q=x`)).toMatchObject({ ringId: RING, search: '' });
+  it('is read on the two tabs it narrows', () => {
+    expect(parsePatchesHash(`#patches&ring=${RING}`).ringId).toBe(RING);
+    expect(parsePatchesHash(`#compliance&ring=${RING}`).ringId).toBe(RING);
     expect(parsePatchesHash(`#ring=${RING}`).ringId).toBe(RING);
     expect(parsePatchesHash(`#jobs&ring=${RING}`).ringId).toBeNull();
     expect(parsePatchesHash('#patches&ring=not-a-ring').ringId).toBeNull();
@@ -52,8 +56,8 @@ describe('the ring and the search text', () => {
     expect(parsePatchesHash(`#patches&held=${RING}`)).toMatchObject({ ringId: RING, heldRingId: RING });
   });
 
-  it('writes both beside the open patch, and the held ring only once', () => {
-    expect(encodePatchListHash({ patchId: 'p1', ringId: RING, search: 'a,b' })).toBe(`#patches/p1&ring=${RING}&q=a%2Cb`);
+  it('is written beside the open patch, and the held ring only once', () => {
+    expect(encodePatchListHash({ patchId: 'p1', ringId: RING })).toBe(`#patches/p1&ring=${RING}`);
     expect(encodePatchListHash({ ringId: RING, heldRingId: RING })).toBe(`#patches&held=${RING}`);
     expect(encodePatchListHash({})).toBe('#patches');
   });
@@ -295,5 +299,114 @@ describe('the held filter (#13079)', () => {
 
   it('does not follow an organization switch', () => {
     expect(orgAgnosticPatchesHash(`#patches&held=${ring}`)).toBe(`patches&ring=${ring}`);
+  });
+});
+
+describe('the patches list in the address (#14895)', () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+  const OTHER = '22222222-2222-4222-8222-222222222222';
+  const critical = { operator: 'AND', conditions: [{ field: 'severity', operator: 'equals', value: 'critical' }] } as never;
+  const FILTER = `patches.filters=${encodeListFilter(critical)}`;
+  const VIEW = `${FILTER}&patches.q=edge&patches.sort=severity.asc&patches.size=50`;
+
+  describe('an old link', () => {
+    it('with q opens the same search, with its commas', () => {
+      const hash = adoptPatchListLink(`#patches&ring=${RING}&q=Edge%2C%20stable,beta`, null);
+      expect(parseListHash(hash, { hashPrefix: 'patches', knownTabs: PATCHES_TABS }).search).toBe('Edge, stable,beta');
+      expect(parsePatchesHash(hash).ringId).toBe(RING);
+      expect(hash).not.toMatch(/&q=/);
+    });
+
+    it('beside the new key, the new one wins; on another tab, q is not ours', () => {
+      expect(adoptPatchListLink('#patches&q=old&patches.q=new', null)).toBe('#patches&patches.q=new');
+      expect(adoptPatchListLink('#jobs&q=x', null)).toBe('#jobs&q=x');
+      expect(adoptPatchListLink('#q=x', null)).toBe('#q=x');
+    });
+
+    it.each(['', '#compliance&status=failed', `#ring=${RING}`, `#patches&held=${RING}`, '#patches/p1', '#vendor-updates&state=overdue'])('%s stays as it is', (hash) => {
+      expect(adoptPatchListLink(hash, null)).toBe(hash);
+    });
+  });
+
+  it('opening and closing a patch change nothing else', () => {
+    const list = `#patches&ring=${RING}&${VIEW}&patches.page=3`;
+    const open = withOpenPatch(list, 'a/b');
+    expect(open).toBe(`#patches/a%2Fb&ring=${RING}&${VIEW}&patches.page=3`);
+    expect(parsePatchesHash(open).selection).toBe('a/b');
+    expect(withOpenPatch(open, 'p2')).toBe(`#patches/p2&ring=${RING}&${VIEW}&patches.page=3`);
+    expect(withOpenPatch(open, null)).toBe(list);
+  });
+
+  it('another tab keeps the list for the way back, less its page', () => {
+    const jobs = withPatchesTab(`#patches/p1&held=${RING}&${VIEW}&patches.page=3`, 'jobs', RING);
+    expect(jobs).toBe(`#jobs&${VIEW}`);
+    expect(withPatchesTab(jobs, 'patches', RING)).toBe(`#patches&ring=${RING}&${VIEW}`);
+    expect(withPatchesTab(jobs, 'compliance', RING)).toBe(`#ring=${RING}&${VIEW}`);
+    expect(withPatchesTab('#patches/p1', 'compliance', null)).toBe('');
+    expect(withPatchesTab('#compliance&status=failed&patch=x', 'jobs', null)).toBe('#jobs');
+  });
+
+  it('another ring keeps the list, less its page, and ends the held filter', () => {
+    expect(withRing(`#patches/p1&held=${RING}&${VIEW}&patches.page=3`, OTHER)).toBe(`#patches/p1&${VIEW}&ring=${OTHER}`);
+    expect(withRing(`#patches&ring=${RING}`, null)).toBe('#patches');
+  });
+
+  describe('a link followed over the list', () => {
+    const before = `#patches/a&ring=${RING}&${VIEW}&patches.page=2`;
+
+    it('to a patch keeps the list, whether it is another patch or the same one', () => {
+      expect(adoptPatchListLink('#patches/b', before)).toBe(`#patches/b&ring=${RING}&${VIEW}&patches.page=2`);
+      expect(adoptPatchListLink('#patches/a', before)).toBe(`#patches/a&ring=${RING}&${VIEW}&patches.page=2`);
+    });
+
+    it('to a patch in another ring keeps the filter, not the page', () => {
+      expect(adoptPatchListLink(`#patches/b&ring=${OTHER}`, before)).toBe(`#patches/b&ring=${OTHER}&${VIEW}`);
+      expect(adoptPatchListLink(`#patches/b&ring=${RING}`, before)).toBe(`#patches/b&ring=${RING}&${VIEW}&patches.page=2`);
+    });
+
+    it('to another tab keeps the filter for the way back', () => {
+      expect(adoptPatchListLink('#compliance&patch=x', before)).toBe(`#compliance&patch=x&${VIEW}`);
+      expect(adoptPatchListLink('', before)).toBe(`#${VIEW}`);
+    });
+
+    it('to the list itself shows what the link says, all of it', () => {
+      expect(adoptPatchListLink('#patches', before)).toBe('#patches');
+      expect(adoptPatchListLink(`#patches&held=${RING}`, before)).toBe(`#patches&held=${RING}`);
+      expect(adoptPatchListLink('#patches/b&q=x', before)).toBe('#patches/b&patches.q=x');
+    });
+
+    it('keeps a filter that cannot be read: it is never "no filter"', () => {
+      expect(adoptPatchListLink('#patches/b', '#patches&patches.filters=broken')).toBe('#patches/b&patches.filters=broken');
+    });
+
+    it('leaves an anchor of the document alone', () => {
+      expect(adoptPatchListLink('#main-content', before)).toBe('#main-content');
+    });
+  });
+
+  describe('over a switch of the organization', () => {
+    it.each<[string, string]>([
+      ['severity', 'critical'], ['status', 'pending'], ['os', 'macos'], ['source', 'third_party'],
+    ])('a condition on %s stays', (field, value) => {
+      const filters = `patches.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field, operator: 'equals', value }] } as never)}`;
+      expect(orgAgnosticPatchesHash(`#patches/p1&ring=${RING}&${filters}&patches.page=4&patches.q=x`)).toBe(`patches&ring=${RING}&${filters}`);
+    });
+
+    it('stays on every tab, for the way back', () => {
+      expect(orgAgnosticPatchesHash(`#jobs&${VIEW}`)).toBe(`jobs&${FILTER}`);
+      expect(orgAgnosticPatchesHash(`#${VIEW}`)).toBe(`compliance&${FILTER}`);
+      expect(orgAgnosticPatchesHash(`#compliance&status=failed&${VIEW}`)).toBe(`compliance&status=failed&${FILTER}`);
+    });
+
+    it('one that cannot be read goes on holding the list', () => {
+      expect(orgAgnosticPatchesHash('#patches&patches.filters=broken')).toBe('patches&patches.filters=broken');
+    });
+
+    it('one the list does not take goes on holding, without what it names', () => {
+      const site = encodeListFilter({ operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: RING }] } as never);
+      const next = orgAgnosticPatchesHash(`#patches&patches.filters=${site}`)!;
+      expect(next).not.toContain(site);
+      expect(parseListHash(next, { hashPrefix: 'patches', knownTabs: PATCHES_TABS }).unreadableFilter).toBeTruthy();
+    });
   });
 });
