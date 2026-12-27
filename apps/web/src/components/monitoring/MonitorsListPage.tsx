@@ -353,7 +353,8 @@ export default function MonitorsListPage() {
             actions={actions}
             rowSelection={canWrite}
             toolbar={(list) => (
-              <div className="space-y-2">
+              // The row's item is this box, so it sizes as the bar does by itself.
+              <div className="min-w-0 flex-1 basis-3xl space-y-2">
                 <MonitorFilterBar state={{ ...list, listKey: currentOrgId ?? '' }} supports={supports} owners={owners} orgNames={orgNames} />
                 {lacksNames && namesFailed && (
                   <p role="status" className="text-xs text-muted-foreground" data-testid="monitors-list-no-org-names">

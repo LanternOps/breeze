@@ -366,6 +366,17 @@ describe('the search', () => {
       expect(shown()).toEqual(['disk', 'offline', 'load']);
     });
 
+    it('the bar with the line below it fills the row, and takes a line of its own before it gets too narrow', async () => {
+      useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' });
+      await open('#q=volume');
+      const bar = screen.getByTestId('monitors-filter');
+      const line = screen.getByTestId('monitors-list-no-org-names');
+      expect(bar.nextElementSibling).toBe(line);
+      // The row lays out this box, not the bar in it: it sizes as `FilterBar` does by itself.
+      expect(bar.parentElement).toHaveClass('min-w-0', 'flex-1', 'basis-3xl');
+      expect(bar.parentElement).not.toHaveClass('flex');
+    });
+
     it('waits also for text typed meanwhile, and not at all without a search', async () => {
       await cold('');
       await waitFor(() => expect(shown()).toEqual(['disk', 'offline', 'load']));
