@@ -912,7 +912,8 @@ describe('accounting captureException tags stay allowlisted (#4828)', () => {
     // accountingConnectionService.ts and quickbooksProvider.ts tagged
     // camelCase keys (module, op, connectionId, entity, skippedDays) with no
     // allowlisted equivalent, silently dropped by buildSafeTags/pickAllowedTags.
-    ['accounting/accountingConnectionService.ts', 2],
+    // 2 -> 3: #15344 reports owed invoice voids next to owed payment deletes, with the same tags.
+    ['accounting/accountingConnectionService.ts', 3],
     ['accounting/quickbooksProvider.ts', 3],
   ] as const)('every captureException tag key in %s is in ALLOWED_TAG_NAMES', (relativePath, expectedTagBearingCalls) => {
     const source = readFileSync(

@@ -185,7 +185,7 @@ interface MappingRow {
   remoteEntityType: string; remoteEntityId: string | null; remoteSyncToken: string | null;
   remoteCurrencyCode: string | null; remoteDocNumber: string | null;
   linkStatus: string; syncStatus: string; lastError: string | null;
-  updatedAt: Date; createUnclearSince?: Date | null; createCheckedAt?: Date | null; pendingOp?: string | null; pendingSince?: Date | null;
+  updatedAt?: Date; createUnclearSince?: Date | null; createCheckedAt?: Date | null; pendingOp?: string | null; pendingSince?: Date | null;
 }
 
 function conditionContainsValue(obj: unknown, value: string, seen = new Set<unknown>()): boolean {
@@ -280,7 +280,7 @@ function orgMappingRow(overrides: Partial<MappingRow> = {}): MappingRow {
     id: 'map-org-1', integrationId: CONN_ID, partnerId: PARTNER, breezeEntityType: 'org', breezeEntityId: ORG,
     remoteEntityType: 'Customer', remoteEntityId: 'qb-cust-1', remoteSyncToken: '0',
     remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'confirmed', syncStatus: 'synced', lastError: null,
-    updatedAt: new Date(), ...overrides,
+    ...overrides,
   };
 }
 
@@ -293,7 +293,7 @@ function remoteDeletedInvoiceMappingRow(overrides: Partial<MappingRow> = {}): Ma
     remoteEntityType: 'Invoice', remoteEntityId: 'qb-inv-1', remoteSyncToken: '3',
     remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'confirmed', syncStatus: 'error',
     lastError: 'Deleted in QuickBooks',
-    updatedAt: new Date(), ...overrides,
+    ...overrides,
   };
 }
 
@@ -316,7 +316,7 @@ function setup(opts: {
     ...(derivedSubtotal !== undefined ? { subtotal: derivedSubtotal } : {}),
     ...opts.invoice,
   })];
-  currentMappings = (opts.mappings ?? [orgMappingRow()]).map((m) => ({ ...m }));
+  currentMappings = (opts.mappings ?? [orgMappingRow()]).map((m) => ({ updatedAt: new Date(), ...m }));
   lastLinesWhereCond = null;
   lastLinesOrderByArg = null;
 
@@ -1627,7 +1627,7 @@ describe('voidInvoiceInAccounting', () => {
         {
           id: 'map-inv-1', integrationId: CONN_ID, partnerId: PARTNER, breezeEntityType: 'invoice', breezeEntityId: INVOICE,
           remoteEntityType: 'Invoice', remoteEntityId: null, remoteSyncToken: null,
-          remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'create_new', syncStatus: 'pending', lastError: null, updatedAt: new Date(),
+          remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'create_new', syncStatus: 'pending', lastError: null,
         },
       ],
     });
@@ -1645,7 +1645,7 @@ describe('voidInvoiceInAccounting', () => {
         {
           id: 'map-inv-1', integrationId: CONN_ID, partnerId: PARTNER, breezeEntityType: 'invoice', breezeEntityId: INVOICE,
           remoteEntityType: 'Invoice', remoteEntityId: null, remoteSyncToken: null,
-          remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'create_new', syncStatus: 'error', lastError: 'boom', updatedAt: new Date(),
+          remoteCurrencyCode: null, remoteDocNumber: null, linkStatus: 'create_new', syncStatus: 'error', lastError: 'boom',
         },
       ],
     });

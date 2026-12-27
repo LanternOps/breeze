@@ -503,12 +503,15 @@ describe('pushXeroInvoice — re-push of an invoice already in Xero (refinement 
 });
 
 describe('findPushedXeroInvoice (refinement 22)', () => {
+  const byReferenceOnly: RemoteInvoiceHint = {
+    docNumber: null, customerId: null, currencyCode: 'USD', total: '0.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
+  };
   it('returns the single live invoice with its version, or null', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [remote(), remote({ InvoiceID: 'xi-v', Status: 'VOIDED' })] }))
       .mockResolvedValueOnce(json({ Invoices: [remote({ Status: 'VOIDED' })] }));
-    await expect(findPushedXeroInvoice(ctx, INVOICE, { docNumber: null, customerId: null, total: '0.00' })).resolves.toEqual({ id: 'xi-1', remoteVersion: new Date(1790000000000).toISOString() });
-    await expect(findPushedXeroInvoice(ctx, INVOICE, { docNumber: null, customerId: null, total: '0.00' })).resolves.toBeNull();
+    await expect(findPushedXeroInvoice(ctx, INVOICE, byReferenceOnly)).resolves.toEqual({ id: 'xi-1', remoteVersion: new Date(1790000000000).toISOString() });
+    await expect(findPushedXeroInvoice(ctx, INVOICE, byReferenceOnly)).resolves.toBeNull();
   });
 });
 
