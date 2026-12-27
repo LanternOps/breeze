@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useHashState } from '@/lib/useHashState';
@@ -31,6 +32,7 @@ function parseTab(hash: string): Tab | undefined {
 }
 
 export default function ContractsTabs() {
+  usePageHistory();
   const { t } = useTranslation('billing');
   const [tab, setTab] = useHashState<Tab>('contracts', parseTab);
 

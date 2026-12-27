@@ -91,6 +91,18 @@ vi.mock('../services/aiAgents/scheduleService', async (importOriginal) => {
 const createAndEnqueueAgentRun = vi.hoisted(() => vi.fn());
 vi.mock('../services/aiAgents/runService', () => ({ createAndEnqueueAgentRun }));
 
+// `latest` raises for the zone Mars/Olympus here: input for the per-schedule error boundary.
+vi.mock('../services/aiAgents/sweepOccurrence', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/aiAgents/sweepOccurrence')>();
+  class CronOccurrenceCache extends actual.CronOccurrenceCache {
+    override latest(...args: Parameters<InstanceType<typeof actual.CronOccurrenceCache>['latest']>) {
+      if (args[1] === 'Mars/Olympus') throw new RangeError('raised by the test');
+      return super.latest(...args);
+    }
+  }
+  return { ...actual, CronOccurrenceCache };
+});
+
 import { db } from '../db';
 import {
   AI_AGENT_SWEEP_QUEUE,
@@ -1053,5 +1065,22 @@ describe('lifecycle', () => {
     expect(db.select).toHaveBeenCalled();
 
     await expect(processor({ name: 'nope', data: {} })).rejects.toThrow(/nope/);
+  });
+});
+
+describe('a schedule that cannot be evaluated', () => {
+  it('is named once a day by kind and id, without the stored text', async () => {
+    const unknownZone = baselineRow({ id: 'schedule-unknown-zone', timezone: 'Not/AZone' });
+    queueSelect([unknownZone, baselineRow()]);
+    queueUpdate([{ id: SCHEDULE_ID }]);
+    expect(await processSweepTick(NOW)).toEqual({ scanned: 2, enqueued: 1 });
+    expect((addMock.mock.calls[0]![1] as { scheduleId: string }).scheduleId).toBe(SCHEDULE_ID);
+
+    queueSelect([unknownZone]);
+    expect(await processSweepTick(NOW)).toEqual({ scanned: 1, enqueued: 0 });
+    const lines = vi.mocked(console.error).mock.calls.map((call) => JSON.stringify(call));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('ai_agent_schedule schedule-unknown-zone');
+    expect(lines[0]).not.toContain('Not/AZone');
   });
 });

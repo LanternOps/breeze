@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { maintenanceInlineSettingsSchema } from '@breeze/shared';
 import MaintenanceTab from './MaintenanceTab';
 
 const saveMock = vi.fn();
@@ -445,5 +446,40 @@ describe('MaintenanceTab — notifications', () => {
   it('sends no notification setting for a new window', async () => {
     render(<MaintenanceTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
     expect(Object.keys(await saved()).filter((key) => key.startsWith('notify'))).toEqual([]);
+  });
+});
+
+// The API refuses a "notify before" above a day. The field has no control any
+// more, so a larger value stored earlier would make every save of the tab fail.
+describe('MaintenanceTab — a stored "notify before" out of range', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    saveMock.mockResolvedValue({ id: 'link-1', featureType: 'maintenance', featurePolicyId: null, inlineSettings: {} });
+  });
+
+  const link = (notifyBeforeMinutes: number) =>
+    ({ id: 'link-1', featureType: 'maintenance', featurePolicyId: null, inlineSettings: { recurrence: 'daily', windowStart: '02:00', notifyBeforeMinutes } }) as never;
+
+  it.each([
+    [2880, 1440],
+    [1440, 1440],
+    [0, 0],
+    [-5, 0],
+  ])('%i is saved as %i, in a payload the API accepts', async (stored, saved) => {
+    render(<MaintenanceTab policyId="policy-1" existingLink={link(stored)} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const { inlineSettings } = saveMock.mock.calls[0]![1] as { inlineSettings: Record<string, unknown> };
+    expect(inlineSettings.notifyBeforeMinutes).toBe(saved);
+    expect(maintenanceInlineSettingsSchema.safeParse(inlineSettings).success).toBe(true);
+  });
+
+  it('clamps a link that arrives after the first render too', async () => {
+    const props = { policyId: 'policy-1', linkedPolicyId: null, onLinkChanged: vi.fn() };
+    const { rerender } = render(<MaintenanceTab {...props} existingLink={undefined} />);
+    rerender(<MaintenanceTab {...props} existingLink={link(2880)} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0]![1].inlineSettings.notifyBeforeMinutes).toBe(1440);
   });
 });

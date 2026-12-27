@@ -8,7 +8,8 @@ import MonitoringAssetsDashboard from './MonitoringAssetsDashboard';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel: (s: unknown) => unknown) => sel({ currentOrgId: 'org-1' }) }));
@@ -128,21 +129,26 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
   });
 
   describe('MonitoringAssetsDashboard — row actions', () => {
-    it('launches the device page settings instead of an in-page editor', async () => {
+    const openMenu = async () => fireEvent.click(await (await row()).findByTestId('network-row-menu-asset-1'));
+
+    it('links the asset to its record, and the menu to its record and settings', async () => {
       wire();
       render(<MonitoringAssetsDashboard />);
 
-      fireEvent.click(await (await row()).findByTestId('monitoring-asset-settings-asset-1'));
-
-      expect(navigateMock).toHaveBeenCalledWith('/devices/network/asset-1#overview/settings/monitoring');
-      expect(screen.queryByText('Configure Monitoring')).not.toBeInTheDocument();
+      expect(await (await row()).findByRole('link', { name: 'core-sw-01' })).toHaveAttribute('href', '/devices/network/asset-1');
+      expect((await row()).getByRole('button', { name: 'Open Web UI' })).toBeInTheDocument();
+      await openMenu();
+      expect(screen.getByTestId('network-row-open-asset-1')).toHaveAttribute('href', '/devices/network/asset-1');
+      expect(screen.getByTestId('network-row-settings-asset-1')).toHaveAttribute('href', '/devices/network/asset-1#overview/settings/monitoring');
+      expect(fetchMock.mock.calls.some(([url]) => url.startsWith('/discovery/'))).toBe(false);
     });
 
-    it('pauses SNMP polling through the mutation hook', async () => {
+    it('pauses SNMP polling through the mutation hook and reads the list again', async () => {
       wire();
       render(<MonitoringAssetsDashboard />);
 
-      fireEvent.click(await (await row()).findByTestId('monitoring-asset-pause-asset-1'));
+      await openMenu();
+      fireEvent.click(screen.getByTestId('network-row-pause-asset-1'));
 
       await waitFor(() => expect(writes()).toHaveLength(1));
       expect(writes()[0]![0]).toBe('/monitoring/assets/asset-1/snmp');
@@ -155,23 +161,25 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
       wire([{ ...baseAsset, snmp: { ...baseAsset.snmp, isActive: false } }]);
       render(<MonitoringAssetsDashboard />);
 
-      fireEvent.click(await (await row()).findByTestId('monitoring-asset-resume-asset-1'));
+      await openMenu();
+      fireEvent.click(screen.getByTestId('network-row-resume-asset-1'));
 
       await waitFor(() => expect(writes()).toHaveLength(1));
       expect(JSON.parse((writes()[0]![1] as RequestInit).body as string)).toEqual({ isActive: true });
     });
 
-    it('disables only SNMP through the mutation hook', async () => {
-      wire();
+    it('disables only SNMP, after a question that names the asset with its address', async () => {
+      wire([{ ...baseAsset, label: 'Core switch' }]);
       render(<MonitoringAssetsDashboard />);
 
-      const disable = await (await row()).findByTestId('monitoring-asset-disable-asset-1');
-      expect(disable).toHaveAttribute('title', 'Disable SNMP monitoring');
-      fireEvent.click(disable);
+      await openMenu();
+      fireEvent.click(screen.getByTestId('network-row-disable-asset-1'));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('Core switch (10.0.0.2)');
+      expect(writes()).toHaveLength(0);
+      fireEvent.click(screen.getByTestId('network-row-disable-confirm'));
 
       await waitFor(() => expect(writes()).toHaveLength(1));
       expect(writes()[0]![0]).toBe('/monitoring/assets/asset-1/snmp');
-      expect((writes()[0]![1] as RequestInit).method).toBe('PATCH');
       expect(JSON.parse((writes()[0]![1] as RequestInit).body as string)).toEqual({ isActive: false });
     });
 
@@ -183,9 +191,9 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
       wire([{ ...baseAsset, snmp: { ...baseAsset.snmp, ...snmp } }]);
       render(<MonitoringAssetsDashboard />);
 
-      const surfaceRow = await row();
-      await surfaceRow.findByTestId('monitoring-asset-settings-asset-1');
-      expect(surfaceRow.queryByTestId('monitoring-asset-disable-asset-1')).not.toBeInTheDocument();
+      await openMenu();
+      expect(screen.getByTestId('network-row-settings-asset-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('network-row-disable-asset-1')).not.toBeInTheDocument();
       expect(writes()).toHaveLength(0);
     });
   });
@@ -240,7 +248,9 @@ describe('MonitoringAssetsDashboard — an action that outlives the site filter 
       ? new Promise<Response>((resolve) => { finish = resolve; })
       : Promise.resolve(res({ data: [baseAsset] }))));
     const { rerender } = render(<MonitoringAssetsDashboard siteId="site-1" />);
-    fireEvent.click((await screen.findAllByTestId(`monitoring-asset-${action}-asset-1`))[0]!);
+    fireEvent.click((await screen.findAllByTestId('network-row-menu-asset-1'))[0]!);
+    fireEvent.click(screen.getByTestId(`network-row-${action}-asset-1`));
+    if (action === 'disable') fireEvent.click(await screen.findByTestId('network-row-disable-confirm'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     rerender(<MonitoringAssetsDashboard />);
     await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe('/monitoring/assets?orgId=org-1'));
@@ -248,5 +258,59 @@ describe('MonitoringAssetsDashboard — an action that outlives the site filter 
     finish(res({ success: true }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
     expect(fetchMock.mock.calls.slice(before).map(([url]) => url)).toEqual(['/monitoring/assets?orgId=org-1']);
+  });
+});
+
+describe('MonitoringAssetsDashboard — a read that failed', () => {
+  const failing = (status = 500) => fetchMock.mockImplementation(() => Promise.resolve(res({}, status)));
+  const summary = () => screen.queryByTestId('monitoring-assets-summary');
+
+  it('says so in place of the figures and the list, and reads again on Retry', async () => {
+    failing();
+    render(<MonitoringAssetsDashboard />);
+    const state = await screen.findByTestId('monitoring-assets-load-error');
+    expect(summary()).toBeNull();
+    expect(screen.queryByText('No assets found.')).toBeNull();
+    expect(screen.queryByTestId('responsive-table')).toBeNull();
+    wire();
+    fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findAllByText('core-sw-01')).not.toHaveLength(0);
+    expect(summary()).toBeInTheDocument();
+    expect(screen.queryByTestId('monitoring-assets-load-error')).toBeNull();
+  });
+
+  it('a refusal offers no Retry', async () => {
+    failing(403);
+    render(<MonitoringAssetsDashboard />);
+    const state = await screen.findByTestId('monitoring-assets-load-error');
+    expect(within(state).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(summary()).toBeNull();
+  });
+
+  it('an answer without a list is a failure, not an empty list', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(res({})));
+    render(<MonitoringAssetsDashboard />);
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+  });
+
+  it('a failed refresh keeps the rows below the failure', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard />);
+    await screen.findAllByText('core-sw-01');
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+    expect(screen.getAllByText('core-sw-01')).not.toHaveLength(0);
+  });
+
+  it('a failed read of all assets does not leave the monitored ones as the answer', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard />);
+    await screen.findAllByText('core-sw-01');
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Showing monitored assets' }));
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+    expect(screen.queryByText('core-sw-01')).toBeNull();
+    expect(summary()).toBeNull();
   });
 });

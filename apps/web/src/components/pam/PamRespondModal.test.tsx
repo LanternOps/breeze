@@ -17,7 +17,7 @@ const { fetchWithAuthMock, getApprovalAssertionMock, showToastMock, navigateToMo
     },
   }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
   useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
 }));

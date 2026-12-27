@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TenantVariablesPage from './TenantVariablesPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -76,6 +76,9 @@ beforeEach(() => {
     }
     if (url === '/tenant-variables' && init?.method === 'POST') {
       return makeJsonResponse({ data: { ...ORG_VAR, id: 'v-3' } }, true, 201);
+    }
+    if (url.endsWith('/usage')) {
+      return makeJsonResponse({ data: { scripts: [{ id: 's-1', name: 'Install agent' }], totalScripts: 1 } });
     }
     if (url.startsWith('/tenant-variables/') && init?.method === 'PUT') {
       return makeJsonResponse({ data: ORG_VAR });
@@ -247,7 +250,8 @@ describe('TenantVariablesPage', () => {
 
     const row = within(first.container);
     fireEvent.click(row.getByTestId('tenant-variable-delete-syslog_host'));
-    fireEvent.click(row.getByTestId('tenant-variable-delete-syslog_host'));
+    await waitFor(() => expect(screen.getByTestId('tenant-variable-delete-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
 
     await waitFor(() =>
       expect(fetchMock.mock.calls.filter((c) => isListGet(c[0], c[1] as RequestInit | undefined))).toHaveLength(2)
@@ -413,17 +417,75 @@ describe('TenantVariablesPage', () => {
     expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false);
   });
 
-  it('requires a second click to delete, then issues the DELETE', async () => {
+  it('does not call the list empty when the session has ended', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 401 }));
     render(<TenantVariablesPage />);
-    await screen.findByTestId('tenant-variable-row-syslog_host');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText(/no variables/i)).toBeNull();
+    expect(screen.queryByTestId('tenant-variables-error')).toBeNull();
+  });
 
-    fireEvent.click(screen.getByTestId('tenant-variable-delete-syslog_host'));
-    expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
+  const deletes = () => fetchMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE');
 
-    fireEvent.click(screen.getByTestId('tenant-variable-delete-syslog_host'));
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(true);
+  it('names the scripts that use the variable before it deletes', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let answerUsage: () => void = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/usage')) await new Promise<void>((resolve) => { answerUsage = resolve; });
+      return base(input, init);
     });
+    render(<TenantVariablesPage />);
+    fireEvent.click(await screen.findByTestId('tenant-variable-delete-syslog_host'));
+    // Nothing is deleted before the check has answered.
+    expect(screen.getByTestId('tenant-variable-delete-confirm')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
+    expect(deletes()).toHaveLength(0);
+    answerUsage();
+    expect(screen.getByTestId('tenant-variable-delete-dialog')).toHaveTextContent('syslog_host');
+    await waitFor(() => expect(screen.getByTestId('tenant-variable-usage')).toHaveTextContent('Install agent'));
+    expect(fetchMock).toHaveBeenCalledWith('/tenant-variables/v-1/usage');
+    expect(deletes()).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(deletes()[0]![0]).toBe('/tenant-variables/v-1');
+  });
+
+  it.each([
+    [{ data: { scripts: [], totalScripts: 0 } }, 200, 'No script that you can see uses this variable.'],
+    [{ data: { scripts: [{ id: 's-1', name: 'A' }], totalScripts: 24 } }, 200, 'and 23 more'],
+    [{ error: 'Forbidden' }, 403, 'It could not be checked which scripts use this variable.'],
+  ])('says what the check found (%#)', async (body, status, text) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).endsWith('/usage') ? makeJsonResponse(body, status === 200, status) : base(input, init));
+    render(<TenantVariablesPage />);
+    fireEvent.click(await screen.findByTestId('tenant-variable-delete-syslog_host'));
+    await waitFor(() => expect(screen.getByTestId('tenant-variable-usage')).toHaveTextContent(text));
+    expect(screen.getByTestId('tenant-variable-delete-confirm')).toBeEnabled();
+  });
+
+  it('shows only the error with Retry when the variables cannot be read', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => makeJsonResponse({ error: 'down' }, false, 500));
+    render(<TenantVariablesPage />);
+    const retry = await screen.findByTestId('tenant-variables-error-retry');
+    expect(screen.queryByTestId('tenant-variables-empty')).toBeNull();
+    fetchMock.mockImplementation(base);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('tenant-variable-row-syslog_host')).toBeTruthy();
+    expect(screen.queryByTestId('tenant-variables-error')).toBeNull();
+  });
+
+  it('does not keep the previous customer\'s variables when the next ones cannot be read', async () => {
+    const { rerender } = render(<TenantVariablesPage />);
+    await screen.findByTestId('tenant-variable-row-syslog_host');
+    fetchMock.mockImplementation(async () => makeJsonResponse({ error: 'down' }, false, 500));
+    scopeState.orgId = 'org-b';
+    rerender(<TenantVariablesPage />);
+    expect(await screen.findByTestId('tenant-variables-error')).toBeTruthy();
+    expect(screen.queryByTestId('tenant-variable-row-syslog_host')).toBeNull();
   });
 
   it('filters the list by a key substring', async () => {

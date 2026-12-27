@@ -106,6 +106,12 @@ export const deviceBrokenInstalls = pgTable('device_broken_installs', {
   status: text('status').$type<BrokenInstallStatus>().notNull().default('open'),
   fromVersion: text('from_version'),
   failedVersion: text('failed_version'),
+  /**
+   * The app's name as known when the record opened (#14618), for the banner; null when nothing named
+   * it. Kept because its sources are gone or pruned while the record is still open
+   * (`services/patchOutcomes/brokenInstallName.ts`).
+   */
+  displayName: text('display_name'),
   openedOutcomeId: uuid('opened_outcome_id').notNull(),
   restoreResult: text('restore_result').$type<BrokenInstallRestoreResult>(),
   alertId: uuid('alert_id').references(() => alerts.id, { onDelete: 'set null' }),

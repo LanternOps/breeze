@@ -25,7 +25,13 @@ import { publishVersionHoldEvent } from './events';
  * included: the damage happened there) for the package and version, matched case-insensitively.
  * Package id and version come from the stored outcome rows, never from the shared `patches` row.
  *
- * The hold row is partner-level and is written whatever the update rings say; a ring with "hold
+ * Reach: while the devices of one org are the only evidence, the hold applies to that org alone
+ * (`limited_to_org_id`). Evidence from a second org opens it to every org under the partner, and so
+ * does a technician who holds the version by hand. An open hold is not narrowed while it is active,
+ * but evidence from one org alone does not extend it either: it ends, and new damage in that org
+ * raises a hold for that org.
+ *
+ * The hold row is keyed by partner and is written whatever the update rings say; a ring with "hold
  * versions that are failing" off simply does not follow automatic holds (`loadHeldVersions` with
  * `includeAutomatic: false`). A `released` row is never touched (the partner overruled it), nor is a
  * manual hold (a technician's hold outranks an automatic one and must not gain an expiry).
@@ -42,6 +48,11 @@ export const OWN_FLEET_HOLD = {
   failureMinDevices: 5,
   failureMinRate: 0.5,
   failureHoldDays: 7,
+  /**
+   * Different versions one device may raise in a day for each rule; more is a broken device, not bad
+   * versions. Its rows still count as evidence for other devices' reports.
+   */
+  maxVersionsPerDevicePerDay: 10,
 } as const;
 
 export type OwnFleetHoldDecision = {
@@ -49,11 +60,24 @@ export type OwnFleetHoldDecision = {
   expiresAt: Date;
   damagedDevices: number;
   failedDevices: number;
+  /** The one org that evidenced it, or null when two or more did. */
+  limitedToOrgId: string | null;
+  /** The evidence is one device that moved between orgs: it speaks for the org it is in now. */
+  movedDevice: boolean;
 };
 
-export type OwnFleetHoldResult = 'held' | 'extended' | 'none';
+/** `opened`: an active hold that applied to one org now applies to all. */
+export type OwnFleetHoldResult = 'held' | 'extended' | 'opened' | 'none';
 
-type OwnFleetHoldInput = { partnerId: string; key: ProviderKey; version: string; trigger: StoredOutcome; now?: Date };
+type OwnFleetHoldInput = {
+  partnerId: string;
+  /** The org of the device that reported the trigger. */
+  orgId: string;
+  key: ProviderKey;
+  version: string;
+  trigger: StoredOutcome;
+  now?: Date;
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -76,7 +100,14 @@ export function isOwnFleetTrigger(o: StoredOutcome): boolean {
   return o.outcome === 'missing' || isVersionFault(o.failureClass);
 }
 
-type Counts = { damaged: number; failed: number; attempted: number };
+type Counts = {
+  damaged: number;
+  failed: number;
+  attempted: number;
+  /** Orgs with a damaged (failing) device. A device that moved is one device, so one org needs a second device to open a hold. */
+  damagedOrgs: string[];
+  failedOrgs: string[];
+};
 
 /**
  * Distinct devices under the partner, over the windows the rules use. Caller holds system scope.
@@ -88,11 +119,16 @@ async function countEvidence(input: OwnFleetHoldInput, now: Date): Promise<Count
   const failureSince = new Date(now.getTime() - OWN_FLEET_HOLD.failureWindowDays * DAY_MS);
   const earliest = missingSince < failureSince ? missingSince : failureSince;
   const versionFault = sql.join(VERSION_FAULT_FAILURE_CLASSES.map((c) => sql`${c}`), sql`, `);
-  const rows = await db.execute<{ damaged: number | string; failed: number | string; attempted: number | string }>(sql`
+  const rows = await db.execute<{
+    damaged: number | string; failed: number | string; attempted: number | string;
+    damaged_orgs: string[] | null; failed_orgs: string[] | null;
+  }>(sql`
     SELECT
       count(DISTINCT o.device_id) FILTER (WHERE o.outcome = 'missing' AND o.created_at >= ${missingSince.toISOString()}::timestamptz) AS damaged,
       count(DISTINCT o.device_id) FILTER (WHERE o.failure_class IN (${versionFault}) AND o.created_at >= ${failureSince.toISOString()}::timestamptz) AS failed,
-      count(DISTINCT o.device_id) FILTER (WHERE o.created_at >= ${failureSince.toISOString()}::timestamptz) AS attempted
+      count(DISTINCT o.device_id) FILTER (WHERE o.created_at >= ${failureSince.toISOString()}::timestamptz) AS attempted,
+      array_agg(DISTINCT o.org_id::text) FILTER (WHERE o.outcome = 'missing' AND o.created_at >= ${missingSince.toISOString()}::timestamptz) AS damaged_orgs,
+      array_agg(DISTINCT o.org_id::text) FILTER (WHERE o.failure_class IN (${versionFault}) AND o.created_at >= ${failureSince.toISOString()}::timestamptz) AS failed_orgs
     FROM patch_install_outcomes o
     WHERE o.org_id IN (SELECT org.id FROM organizations org WHERE org.partner_id = ${input.partnerId}::uuid)
       AND o.source = ${input.key.provider}
@@ -103,15 +139,27 @@ async function countEvidence(input: OwnFleetHoldInput, now: Date): Promise<Count
       AND o.created_at >= ${earliest.toISOString()}::timestamptz
   `);
   const [row] = [...rows];
-  return { damaged: Number(row?.damaged ?? 0), failed: Number(row?.failed ?? 0), attempted: Number(row?.attempted ?? 0) };
+  return {
+    damaged: Number(row?.damaged ?? 0),
+    failed: Number(row?.failed ?? 0),
+    attempted: Number(row?.attempted ?? 0),
+    damagedOrgs: row?.damaged_orgs ?? [],
+    failedOrgs: row?.failed_orgs ?? [],
+  };
+}
+
+/** The one org a hold is for, or null when two devices of two orgs evidenced it. */
+function reachOf(orgs: readonly string[], devices: number, triggerOrgId: string) {
+  const movedDevice = orgs.length >= 2 && devices < 2;
+  return { limitedToOrgId: orgs.length >= 2 && !movedDevice ? null : triggerOrgId, movedDevice };
 }
 
 /** The §8.3 thresholds over counts, judged only for the rules the trigger names. Pure. */
-export function decideOwnFleetHold(trigger: StoredOutcome, counts: Counts, now: Date): OwnFleetHoldDecision | null {
+export function decideOwnFleetHold(trigger: StoredOutcome, orgId: string, counts: Counts, now: Date): OwnFleetHoldDecision | null {
   const base = { damagedDevices: counts.damaged, failedDevices: counts.failed };
   if (trigger.outcome === 'missing' && counts.damaged >= 1) {
     const days = counts.damaged >= 2 ? OWN_FLEET_HOLD.manyDevicesDays : OWN_FLEET_HOLD.oneDeviceDays;
-    return { reasonCode: 'removes_app', expiresAt: new Date(now.getTime() + days * DAY_MS), ...base };
+    return { reasonCode: 'removes_app', expiresAt: new Date(now.getTime() + days * DAY_MS), ...base, ...reachOf(counts.damagedOrgs, counts.damaged, orgId) };
   }
   if (
     isVersionFault(trigger.failureClass)
@@ -119,7 +167,7 @@ export function decideOwnFleetHold(trigger: StoredOutcome, counts: Counts, now: 
     && counts.attempted > 0
     && counts.failed / counts.attempted >= OWN_FLEET_HOLD.failureMinRate
   ) {
-    return { reasonCode: 'fails_to_install', expiresAt: new Date(now.getTime() + OWN_FLEET_HOLD.failureHoldDays * DAY_MS), ...base };
+    return { reasonCode: 'fails_to_install', expiresAt: new Date(now.getTime() + OWN_FLEET_HOLD.failureHoldDays * DAY_MS), ...base, ...reachOf(counts.failedOrgs, counts.failed, orgId) };
   }
   return null;
 }
@@ -127,7 +175,7 @@ export function decideOwnFleetHold(trigger: StoredOutcome, counts: Counts, now: 
 /** Judges the partner's evidence for one package version. Reads only; runs in system scope. */
 export async function evaluateOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFleetHoldDecision | null> {
   const now = input.now ?? new Date();
-  return runWithSystemDbAccess(async () => decideOwnFleetHold(input.trigger, await countEvidence(input, now), now));
+  return runWithSystemDbAccess(async () => decideOwnFleetHold(input.trigger, input.orgId, await countEvidence(input, now), now));
 }
 
 type ExistingHold = {
@@ -136,6 +184,7 @@ type ExistingHold = {
   origin: 'auto' | 'manual';
   reason_code: HoldReasonCode;
   expires_at: Date | string | null;
+  limited_to_org_id: string | null;
 };
 
 type WrittenHold = {
@@ -147,6 +196,7 @@ type WrittenHold = {
   expires_at: Date | string | null;
   damaged_devices: number;
   failed_devices: number;
+  limited_to_org_id: string | null;
 };
 
 type Applied = { result: OwnFleetHoldResult; hold: WrittenHold | null };
@@ -160,11 +210,11 @@ async function evaluateAndWrite(input: OwnFleetHoldInput, now: Date): Promise<Ap
     const lockKey = `${ADVISORY_LOCK_NAMESPACE}|${input.partnerId}|${providerKeyString(input.key)}|${input.version.toLowerCase()}`;
     await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
 
-    const decision = decideOwnFleetHold(input.trigger, await countEvidence(input, now), now);
+    const decision = decideOwnFleetHold(input.trigger, input.orgId, await countEvidence(input, now), now);
     if (!decision) return { result: 'none', hold: null };
 
     const [existing] = [...await db.execute<ExistingHold>(sql`
-      SELECT id, state, origin, reason_code, expires_at
+      SELECT id, state, origin, reason_code, expires_at, limited_to_org_id
       FROM patch_version_holds
       WHERE partner_id = ${input.partnerId}::uuid
         AND source = ${input.key.provider}
@@ -176,12 +226,12 @@ async function evaluateAndWrite(input: OwnFleetHoldInput, now: Date): Promise<Ap
     if (!existing) {
       const [inserted] = [...await db.execute<WrittenHold>(sql`
         INSERT INTO patch_version_holds
-          (partner_id, source, package_id, version, state, origin, reason_code, damaged_devices, failed_devices, expires_at)
+          (partner_id, source, package_id, version, state, origin, reason_code, damaged_devices, failed_devices, expires_at, limited_to_org_id)
         VALUES (${input.partnerId}::uuid, ${input.key.provider}, ${input.key.packageId}, ${input.version}, 'held', 'auto',
                 ${decision.reasonCode}, ${decision.damagedDevices}, ${decision.failedDevices},
-                ${decision.expiresAt.toISOString()}::timestamptz)
+                ${decision.expiresAt.toISOString()}::timestamptz, ${decision.limitedToOrgId}::uuid)
         ON CONFLICT (partner_id, source, lower(package_id), lower(version)) DO NOTHING
-        RETURNING id, source, package_id, version, reason_code, expires_at, damaged_devices, failed_devices
+        RETURNING id, source, package_id, version, reason_code, expires_at, damaged_devices, failed_devices, limited_to_org_id
       `)];
       // A manual hold or release written between the read and the insert wins; it is left alone.
       return inserted ? { result: 'held', hold: inserted } : { result: 'none', hold: null };
@@ -196,22 +246,29 @@ async function evaluateAndWrite(input: OwnFleetHoldInput, now: Date): Promise<Ap
     const active = existingExpiry.getTime() > now.getTime();
     // While the hold is active, a `removes_app` reason is never downgraded.
     const reasonCode: HoldReasonCode = active && existing.reason_code === 'removes_app' ? 'removes_app' : decision.reasonCode;
+    // One org alone does not keep a hold going that applies to every org.
+    if (active && existing.limited_to_org_id === null && decision.limitedToOrgId !== null) return { result: 'none', hold: null };
+    // An active hold keeps its reach or opens: a second org's evidence never moves it from the first.
+    const limitedToOrgId = active && !decision.movedDevice && existing.limited_to_org_id !== decision.limitedToOrgId
+      ? null : decision.limitedToOrgId;
     const [updated] = [...await db.execute<WrittenHold>(sql`
       UPDATE patch_version_holds
       SET reason_code = ${reasonCode},
           expires_at = GREATEST(expires_at, ${decision.expiresAt.toISOString()}::timestamptz),
           damaged_devices = ${decision.damagedDevices},
           failed_devices = ${decision.failedDevices},
+          limited_to_org_id = ${limitedToOrgId}::uuid,
           updated_at = now()
       WHERE id = ${existing.id}::uuid AND state = 'held' AND origin = 'auto'
-      RETURNING id, source, package_id, version, reason_code, expires_at, damaged_devices, failed_devices
+      RETURNING id, source, package_id, version, reason_code, expires_at, damaged_devices, failed_devices, limited_to_org_id
     `)];
     if (!updated) return { result: 'none', hold: null };
-    return { result: active ? 'extended' : 'held', hold: updated };
+    if (!active) return { result: 'held', hold: updated };
+    return { result: existing.limited_to_org_id !== null && limitedToOrgId === null ? 'opened' : 'extended', hold: updated };
   });
 }
 
-/** Tell the partner's partner-wide technicians, once per hold. */
+/** Tell the partner's partner-wide technicians, once per hold and once more when it opens to every org. */
 async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
   const recipients = await resolvePartnerUsersWithPermission(partnerId, PERMISSIONS.DEVICES_WRITE);
   if (recipients.length === 0) {
@@ -225,14 +282,23 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
   const why = hold.reason_code === 'removes_app'
     ? `removed the app on ${hold.damaged_devices} of your devices`
     : `failed to install on ${hold.failed_devices} of your devices`;
+  const orgName = hold.limited_to_org_id === null ? null : await runWithSystemDbAccess(async () => {
+    const [org] = await db.select({ name: organizations.name }).from(organizations)
+      .where(eq(organizations.id, hold.limited_to_org_id!)).limit(1);
+    return org?.name ?? 'one organization';
+  });
   const title = `Version held: ${hold.package_id} ${hold.version}`.slice(0, 255);
+  const reach = orgName === null
+    ? 'for all your organizations'
+    : `for ${orgName} only, where it was reported. It is held for all your organizations if a second one reports it, or if you hold it yourself`;
   const message = `${hold.package_id} ${hold.version} ${why}. Breeze will not install this version until ${until}, `
-    + 'unless you release it. Update rings with "hold versions that are failing" switched off still install it.';
+    + `${reach}. You can release it. Update rings with "hold versions that are failing" switched off still install it.`;
   // The hold's key, plus the expiry this hold was raised with: a retry of the same hold notifies no
   // one twice, while the same version held again after it expired is a new notice.
   const holdKey = `${partnerId}:${providerKeyString({ provider: hold.source, packageId: hold.package_id })}:${hold.version.toLowerCase()}`;
-  const dedupeKey = `patch.version_held:${holdKey}:${expiresAt ? expiresAt.toISOString() : 'none'}`;
-  // A null org: the hold covers every org under the partner, and only partner-wide users receive it.
+  const dedupeKey = `patch.version_held:${holdKey}:${expiresAt ? expiresAt.toISOString() : 'none'}`
+    + (hold.limited_to_org_id === null ? '' : `:${hold.limited_to_org_id}`);
+  // A null org: only partner-wide users receive it, also when the hold is limited to one org.
   // One transaction per recipient, so a failure for one never costs the others their notice.
   for (const userId of recipients) {
     try {
@@ -255,6 +321,7 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
           expiresAt: expiresAt ? expiresAt.toISOString() : null,
           damagedDevices: hold.damaged_devices,
           failedDevices: hold.failed_devices,
+          limitedToOrgId: hold.limited_to_org_id,
         },
         dedupeKey,
       }));
@@ -269,7 +336,7 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
 
 /**
  * Evaluates, then upserts with `origin = 'auto'`. On `held` (a new hold, or one raised again after it
- * expired), publishes `patch.version_held` and notifies; an extension does neither, including one
+ * expired) and on `opened` (now for every org), publishes `patch.version_held` and notifies; an extension does neither, including one
  * that raises an active `fails_to_install` hold to `removes_app` (the version is already held). The
  * event and the notice go out after the hold's transaction has committed; a failure in either is
  * reported, never undoes or fails the hold, and is not retried (the next evaluation is an extension).
@@ -277,7 +344,7 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
 export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFleetHoldResult> {
   const now = input.now ?? new Date();
   const { result, hold } = await evaluateAndWrite(input, now);
-  if (result !== 'held' || !hold) return result;
+  if ((result !== 'held' && result !== 'opened') || !hold) return result;
 
   await publishVersionHoldEvent('held', {
     partnerId: input.partnerId,
@@ -287,6 +354,7 @@ export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFl
     origin: 'auto',
     reasonCode: hold.reason_code,
     expiresAt: toDate(hold.expires_at),
+    limitedToOrgId: hold.limited_to_org_id,
     actorUserId: null,
   });
   try {
@@ -303,12 +371,34 @@ export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFl
   return result;
 }
 
+/** Different versions this device reported in the last day for each rule, the rows just stored included. */
+async function versionsRaisedToday(deviceId: string): Promise<{ missing: number; failed: number }> {
+  const versionFault = sql.join(VERSION_FAULT_FAILURE_CLASSES.map((c) => sql`${c}`), sql`, `);
+  const version = sql`(o.source, lower(o.package_id), lower(o.acted_version))`;
+  const [row] = [...await db.execute<{ missing: number | string; failed: number | string }>(sql`
+    SELECT count(DISTINCT ${version}) FILTER (WHERE o.outcome = 'missing') AS missing,
+           count(DISTINCT ${version}) FILTER (WHERE o.outcome <> 'missing') AS failed
+    FROM patch_install_outcomes o
+    WHERE o.device_id = ${deviceId}::uuid
+      AND o.kind = 'install'
+      AND o.bound
+      AND o.acted_version IS NOT NULL
+      AND (o.outcome = 'missing' OR o.failure_class IN (${versionFault}))
+      AND o.created_at >= now() - interval '1 day'
+  `)];
+  return { missing: Number(row?.missing ?? 0), failed: Number(row?.failed ?? 0) };
+}
+
 /**
  * The after-commit entry point: one evaluation per package version among `outcomes` that trigger
  * one. Never throws; a failure is reported per version, and the result it came from is already
  * stored. Returns each evaluation's result, in order (empty when nothing triggered).
  */
-export async function holdFromOwnFleetOutcomes(input: { orgId: string; outcomes: readonly StoredOutcome[] }): Promise<OwnFleetHoldResult[]> {
+export async function holdFromOwnFleetOutcomes(input: {
+  orgId: string;
+  deviceId: string;
+  outcomes: readonly StoredOutcome[];
+}): Promise<OwnFleetHoldResult[]> {
   const triggers = new Map<string, StoredOutcome>();
   for (const o of input.outcomes) {
     if (!isOwnFleetTrigger(o)) continue;
@@ -324,6 +414,17 @@ export async function holdFromOwnFleetOutcomes(input: { orgId: string; outcomes:
   let partnerId: string | null;
   try {
     partnerId = await runWithSystemDbAccess(async () => {
+      const today = await versionsRaisedToday(input.deviceId);
+      for (const [k, trigger] of triggers) {
+        const raised = trigger.outcome === 'missing' ? today.missing : today.failed;
+        if (raised > OWN_FLEET_HOLD.maxVersionsPerDevicePerDay) triggers.delete(k);
+      }
+      if (triggers.size === 0) {
+        console.warn('[patchHolds] a device reported more bad versions in a day than one device may raise; not evaluated', {
+          orgId: input.orgId, deviceId: input.deviceId, ...today,
+        });
+        return null;
+      }
       const [org] = await db.select({ partnerId: organizations.partnerId }).from(organizations)
         .where(eq(organizations.id, input.orgId)).limit(1);
       return org?.partnerId ?? null;
@@ -338,7 +439,7 @@ export async function holdFromOwnFleetOutcomes(input: { orgId: string; outcomes:
   const results: OwnFleetHoldResult[] = [];
   for (const trigger of triggers.values()) {
     try {
-      results.push(await applyOwnFleetHold({ partnerId, key: trigger.key, version: trigger.actedVersion!, trigger }));
+      results.push(await applyOwnFleetHold({ partnerId, orgId: input.orgId, key: trigger.key, version: trigger.actedVersion!, trigger }));
     } catch (err) {
       console.error('[patchHolds] own-fleet hold evaluation failed; the result is recorded without it', {
         orgId: input.orgId, partnerId, provider: trigger.key.provider, packageId: trigger.key.packageId,

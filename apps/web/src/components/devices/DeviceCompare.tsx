@@ -29,6 +29,7 @@ import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { shownDeviceStatus } from '../../lib/maintenanceResource';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { EntityLink, type EntityLinkTone } from '../shared/EntityLink';
@@ -172,10 +173,11 @@ function ReadProgress({ message }: { message: string }) {
 
 /** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
 export default function DeviceCompare(props: DeviceCompareProps = {}) {
+  const { t } = useTranslation("devices");
   return (
     <FeatureGate feature="device_compare" mode="page">
       {/* Inside the gate: the not-found panel must not sit under a Devices / Compare trail. */}
-      <Breadcrumbs items={[{ label: 'Devices', href: '/devices' }, { label: 'Compare' }]} />
+      <Breadcrumbs items={[{ label: t('deviceDetailPage.devices'), href: '/devices' }, { label: t('deviceCompare.deviceComparison') }]} />
       <DeviceCompareContent {...props} />
     </FeatureGate>
   );
@@ -224,7 +226,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     id: device.id,
     hostname: device.displayName ?? device.hostname,
     os: !device.osType || device.osType === 'unknown' ? null : device.osType,
-    status: device.status as DeviceStatus,
+    status: shownDeviceStatus({ status: device.status as DeviceStatus, maintenanceUntil: device.maintenanceUntil }),
     siteName: device.siteName,
   })), [deviceOptions.options]);
 

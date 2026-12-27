@@ -3,7 +3,7 @@ import { isExecutionGatedFeatureType, isRestrictOnlyFromNonExecutionGroup, isRes
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
 import { reviewListHref } from '../devices/admissions/admissionHash';
-import { FILTER_FIELDS } from './filterFields';
+import { fieldLabel } from './filterFields';
 
 type GroupExecutionNoticeProps = {
   verdict: GroupExecutionVerdict | undefined;
@@ -36,8 +36,6 @@ export function admissionChangesPolicy(verdict: GroupExecutionVerdict): boolean 
   const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
   return applies.some((type) => isExecutionGatedFeatureType(type) || isRestrictOnlyFromNonExecutionGroup(type));
 }
-
-const fieldLabel = (key: string) => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
 
 /** What a feature will do with a chosen group, before it is saved. Nothing when the group's members run. */
 export function GroupExecutionNotice({ verdict, context = 'execution', groupName, reviewable = true, className = '' }: GroupExecutionNoticeProps) {

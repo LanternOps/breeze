@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileUp, Loader2, PlusCircle, Trash2, CheckCircle2, Layers, Search, Copy, AlertCircle } from 'lucide-react';
+import { Loader2, PlusCircle, Trash2, CheckCircle2, Layers, Search, Copy, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
@@ -545,10 +545,6 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
             <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oidListDescription')}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-              <FileUp className="h-4 w-4" />
-              {t('longTail.snmp.SNMPTemplateEditor.importFromFile')}
-            </button>
             <button
               type="button"
               onClick={addOid}

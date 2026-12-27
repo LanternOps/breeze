@@ -92,6 +92,7 @@ import {
 } from './tunnelWs';
 import {
   EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL,
+  EARLY_FRAME_OVERHEAD_BYTES,
   MAX_EARLY_FRAME_BYTES_PER_DEVICE,
   MAX_EARLY_FRAME_BYTES_PER_PROCESS,
   MAX_EARLY_FRAME_BYTES_PER_TUNNEL,
@@ -107,6 +108,7 @@ import {
   sweepTunnelRelayState,
   takeTunnelEarlyFramesOnAttach,
   trackOpeningTunnel,
+  endTunnelWithoutViewer,
   endUnattachedTunnelsOnAgentMove,
   holdsTunnelRelays,
 } from './tunnelRelayState';
@@ -120,6 +122,9 @@ function tunnelId(): string {
 function frame(bytes: number): Uint8Array {
   return new Uint8Array(bytes);
 }
+
+/** A frame that counts as `bytes`, with the fixed amount for holding it. */
+const counted = (bytes: number): Uint8Array => frame(bytes - EARLY_FRAME_OVERHEAD_BYTES);
 
 function tunnelCloseCalls() {
   return vi.mocked(dispatchCommandToAgent).mock.calls
@@ -155,7 +160,7 @@ describe('early-frame buffer caps', () => {
 
     handleTunnelDataFromAgent(id, frame(100));
 
-    expect(getTunnelRelayStats('dev-1')).toEqual({ tunnels: 1, bufferedBytes: 100, deviceBufferedBytes: 100 });
+    expect(getTunnelRelayStats('dev-1')).toEqual({ tunnels: 1, bufferedBytes: 356, deviceBufferedBytes: 356 });
   });
 
   it('holds at most the per-tunnel limit for one tunnel; a frame past it drops the buffer', () => {
@@ -164,7 +169,7 @@ describe('early-frame buffer caps', () => {
     h.pendingUpdate = new Promise(() => undefined);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    handleTunnelDataFromAgent(id, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+    handleTunnelDataFromAgent(id, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(MAX_EARLY_FRAME_BYTES_PER_TUNNEL);
     handleTunnelDataFromAgent(id, frame(1));
 
@@ -178,7 +183,7 @@ describe('early-frame buffer caps', () => {
     for (let i = 0; i < perDeviceTunnels + 2; i += 1) {
       const id = tunnelId();
       registerTunnelOwnership(id, 'agent-1', 'dev-1');
-      handleTunnelDataFromAgent(id, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+      handleTunnelDataFromAgent(id, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     }
 
     expect(getTunnelRelayStats('dev-1').deviceBufferedBytes).toBe(MAX_EARLY_FRAME_BYTES_PER_DEVICE);
@@ -191,7 +196,7 @@ describe('early-frame buffer caps', () => {
       const id = tunnelId();
       const device = `dev-${Math.floor(i / perDeviceTunnels)}`;
       registerTunnelOwnership(id, `agent-${device}`, device);
-      handleTunnelDataFromAgent(id, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+      handleTunnelDataFromAgent(id, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     }
 
     expect(getTunnelRelayStats().bufferedBytes).toBe(MAX_EARLY_FRAME_BYTES_PER_PROCESS);
@@ -204,14 +209,14 @@ describe('early-frame buffer caps', () => {
       const id = tunnelId();
       const device = `busy-${Math.floor(i / perDeviceTunnels)}`;
       registerTunnelOwnership(id, `agent-${device}`, device);
-      handleTunnelDataFromAgent(id, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+      handleTunnelDataFromAgent(id, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     }
     expect(getTunnelRelayStats().bufferedBytes).toBe(MAX_EARLY_FRAME_BYTES_PER_PROCESS);
 
     const quiet = tunnelId();
     registerTunnelOwnership(quiet, 'agent-quiet', 'dev-quiet');
     handleTunnelDataFromAgent(quiet, frame(12));
-    handleTunnelDataFromAgent(quiet, frame(EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL - 12));
+    handleTunnelDataFromAgent(quiet, counted(EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL - 12 - EARLY_FRAME_OVERHEAD_BYTES));
 
     expect(getTunnelRelayStats('dev-quiet').deviceBufferedBytes).toBe(EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL);
   });
@@ -620,7 +625,7 @@ describe('a tunnel whose early frames passed a limit', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     handleTunnelDataFromAgent(id, frame(100));
-    handleTunnelDataFromAgent(id, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+    handleTunnelDataFromAgent(id, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     handleTunnelDataFromAgent(id, frame(10));
     handleTunnelDataFromAgent(id, frame(10));
 
@@ -645,20 +650,127 @@ describe('a tunnel whose early frames passed a limit', () => {
       const other = tunnelId();
       others.push(other);
       registerTunnelOwnership(other, 'agent-1', 'dev-1');
-      handleTunnelDataFromAgent(other, frame(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
+      handleTunnelDataFromAgent(other, counted(MAX_EARLY_FRAME_BYTES_PER_TUNNEL));
     }
     const id = tunnelId();
     registerTunnelOwnership(id, 'agent-1', 'dev-1');
     h.pendingUpdate = new Promise(() => undefined);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    handleTunnelDataFromAgent(id, frame(EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL + 1));
+    handleTunnelDataFromAgent(id, counted(EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL + 1));
     for (const other of others) releaseTunnelRelayState(other);
     handleTunnelDataFromAgent(id, frame(10));
 
     expect(getTunnelRelayStats('dev-1').deviceBufferedBytes).toBe(0);
     expect(takeTunnelEarlyFramesOnAttach(id)).toBeNull();
     warn.mockRestore();
+  });
+});
+
+describe('many tiny early frames', () => {
+  const TINY = 1 + 256; // a 1-byte frame, and what holding it costs
+  const nothing = { tunnels: 0, bufferedBytes: 0, deviceBufferedBytes: 0 };
+
+  /** Send 1-byte frames for a new tunnel of `device` until one is not held. */
+  function fill(device: string, atMost = Infinity): { id: string; held: number } {
+    const id = tunnelId();
+    registerTunnelOwnership(id, `agent-${device}`, device);
+    let held = 0;
+    for (let before = -1; held < atMost; held += 1) {
+      before = getTunnelRelayStats().bufferedBytes;
+      handleTunnelDataFromAgent(id, frame(1));
+      if (getTunnelRelayStats().bufferedBytes !== before + TINY) break;
+    }
+    return { id, held };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    h.pendingUpdate = new Promise(() => undefined);
+  });
+  afterEach(() => { vi.mocked(console.warn).mockRestore(); });
+
+  it('meet the limit of their tunnel', () => {
+    expect(fill('dev-1').held).toBe(Math.floor(MAX_EARLY_FRAME_BYTES_PER_TUNNEL / TINY));
+  });
+
+  it('meet the limit of the device', () => {
+    const perTunnel = Math.floor(MAX_EARLY_FRAME_BYTES_PER_TUNNEL / TINY);
+    const tunnels = MAX_EARLY_FRAME_BYTES_PER_DEVICE / MAX_EARLY_FRAME_BYTES_PER_TUNNEL;
+    for (let i = 0; i < tunnels; i += 1) expect(fill('dev-1', perTunnel).held).toBe(perTunnel);
+    const left = MAX_EARLY_FRAME_BYTES_PER_DEVICE - tunnels * perTunnel * TINY;
+    expect(fill('dev-1').held).toBe(Math.floor(Math.max(left, EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL) / TINY));
+  });
+
+  it('meet the limit of the process', () => {
+    const perTunnel = Math.floor(MAX_EARLY_FRAME_BYTES_PER_TUNNEL / TINY);
+    const tunnels = MAX_EARLY_FRAME_BYTES_PER_PROCESS / MAX_EARLY_FRAME_BYTES_PER_TUNNEL;
+    for (let i = 0; i < tunnels; i += 1) expect(fill(`dev-${i}`, perTunnel).held).toBe(perTunnel);
+    const left = MAX_EARLY_FRAME_BYTES_PER_PROCESS - tunnels * perTunnel * TINY;
+    expect(fill('dev-last').held).toBe(Math.floor(Math.max(left, EARLY_FRAME_BYTES_RESERVED_PER_TUNNEL) / TINY));
+  });
+
+  it('are given back in full when a browser attaches, on release and at the end', async () => {
+    const attached = fill('dev-1', 100);
+    expect(getTunnelRelayStats('dev-1').deviceBufferedBytes).toBe(100 * TINY);
+    expect(takeTunnelEarlyFramesOnAttach(attached.id)).toHaveLength(100);
+    expect(getTunnelRelayStats('dev-1')).toEqual({ ...nothing, tunnels: 1 });
+    releaseTunnelRelayState(attached.id);
+
+    releaseTunnelRelayState(fill('dev-1', 100).id);
+    expect(getTunnelRelayStats('dev-1')).toEqual(nothing);
+
+    h.pendingUpdate = null;
+    h.updateReturning = [{ id: 'row' }];
+    fill('dev-1'); // goes over the limit, which ends it
+    await settle();
+    expect(getTunnelRelayStats('dev-1')).toEqual(nothing);
+  });
+});
+
+describe('endTunnelWithoutViewer', () => {
+  it('ends the row with the reason, frees the frames and tells the agent', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent(id, frame(10));
+    h.updateReturning = [{ id }];
+    const ending = endTunnelWithoutViewer(id, 'too much');
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(0);
+    expect(takeTunnelEarlyFramesOnAttach(id), 'a browser gets no stream with a gap').toBeNull();
+    expect(await ending).toBe(true);
+    expect(h.updateSets).toEqual([expect.objectContaining({ status: 'disconnected', errorMessage: 'too much' })]);
+    expect(tunnelCloseCalls()).toHaveLength(1);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+  });
+
+  it('is tried again by the sweep, with the same reason, when the row cannot be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    h.updateError = new Error('no database');
+    expect(await endTunnelWithoutViewer(id, 'too much')).toBe(true);
+    expect(isTunnelOwnedByAgent(id, 'agent-1'), 'kept, or nobody would close the row').toBe(true);
+    expect(tunnelCloseCalls()).toHaveLength(0);
+
+    h.updateError = null;
+    h.updateSets = [];
+    h.statusRows = [{ id, status: 'connecting' }];
+    h.updateReturning = [{ id }];
+    await sweepTunnelRelayState();
+    expect(h.updateSets).toEqual([expect.objectContaining({ status: 'disconnected', errorMessage: 'too much' })]);
+    expect(tunnelCloseCalls()).toHaveLength(1);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+    error.mockRestore();
+  });
+
+  it('leaves a tunnel to the caller when a browser holds it or it is not known', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    takeTunnelEarlyFramesOnAttach(id);
+    expect(await endTunnelWithoutViewer(id, 'too much')).toBe(false);
+    expect(await endTunnelWithoutViewer(tunnelId(), 'too much')).toBe(false);
+    expect(h.updateSets).toEqual([]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(true);
   });
 });
 
@@ -778,7 +890,7 @@ describe('with slots configured, a tunnel no browser has opened yet ends when it
     registerTunnelOwnership(id, 'agent-1', 'dev-1');
     handleTunnelDataFromAgent(id, frame(64));
     trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
-    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(64);
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(64 + EARLY_FRAME_OVERHEAD_BYTES);
   });
 
   it('the agent\'s answer keeps the bytes the device sent before it: the VNC banner reaches the browser', () => {
@@ -788,7 +900,7 @@ describe('with slots configured, a tunnel no browser has opened yet ends when it
     handleTunnelDataFromAgent(id, banner);
     registerTunnelOwnership(id, 'agent-1', 'dev-1');
     handleTunnelDataFromAgent(id, frame(8));
-    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(banner.length + 8);
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(banner.length + 8 + 2 * EARLY_FRAME_OVERHEAD_BYTES);
     expect(takeTunnelEarlyFramesOnAttach(id)).toEqual([banner, frame(8)]);
   });
 

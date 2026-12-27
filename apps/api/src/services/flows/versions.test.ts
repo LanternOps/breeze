@@ -849,6 +849,16 @@ describe('pauseFlow', () => {
     expect(createNotification).not.toHaveBeenCalled();
   });
 
+  it('with lockTimeoutMs the lock wait is bounded before the write; without it nothing is set', async () => {
+    queues.update.push([], []);
+    await pauseFlow(FLOW_ID, 'event_dispatch_not_durable', { lockTimeoutMs: 2000 });
+    expect(calls.map((c) => c.kind)).toEqual(['execute', 'update']);
+    expect(JSON.stringify(calls[0])).toContain('lock_timeout');
+    calls.length = 0;
+    await pauseFlow(FLOW_ID, 'drift');
+    expect(calls.map((c) => c.kind)).toEqual(['update']);
+  });
+
   it('a notification failure does not fail the pause', async () => {
     queues.update.push([row({ status: 'paused', pausedReason: 'drift', enabledPublicationSeq: 1, enabledByUserId: USER })]);
     vi.mocked(createNotification).mockRejectedValue(new Error('boom'));

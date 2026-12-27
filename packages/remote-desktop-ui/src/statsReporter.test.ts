@@ -227,4 +227,73 @@ describe('createStatsReporter', () => {
       stop();
     });
   });
+
+  describe('after the line was cut', () => {
+    const pair = (bytesReceived?: number) => ({ type: 'candidate-pair', state: 'succeeded', bytesReceived });
+    /** Runs one tick per reading and returns after which of them a picture was asked for. */
+    async function asked(readings: (number | undefined)[], conn = makeConnection()) {
+      const at: number[] = [];
+      const stop = createStatsReporter({ getConnection: () => conn.conn, intervalMs: 1000 });
+      for (const [i, bytes] of readings.entries()) {
+        conn.setReports([pair(bytes), inboundRtp()]);
+        const before = conn.sent.length;
+        await tick(1000);
+        for (const m of conn.sent.slice(before)) if (JSON.parse(m).type === 'request_keyframe') at.push(i);
+      }
+      stop();
+      return at;
+    }
+
+    it('asks for one picture when the line is back', async () => {
+      expect(await asked([100, 200, 200, 200, 200, 300, 400, 500])).toEqual([5]);
+    });
+
+    it('asks again after each cut', async () => {
+      expect(await asked([100, 100, 100, 200, 300, 300, 300, 400])).toEqual([3, 7]);
+    });
+
+    it('asks for nothing while the line works, after one silent second, or while it is still cut', async () => {
+      expect(await asked([100, 200, 300, 400])).toEqual([]);
+      expect(await asked([100, 200, 200, 300])).toEqual([]);
+      expect(await asked([100, 200, 200, 200, 200])).toEqual([]);
+    });
+
+    it('asks for nothing when the browser does not count what arrives', async () => {
+      expect(await asked([undefined, undefined, undefined, 100, 200])).toEqual([]);
+      expect(await asked([100, 100, 100, undefined, 200])).toEqual([]);
+    });
+
+    it('counts what arrives on any candidate pair', async () => {
+      const { conn, sent, setReports } = makeConnection();
+      const stop = createStatsReporter({ getConnection: () => conn, intervalMs: 1000 });
+      for (const second of [100, 200, 300, 400, 500]) { // the first pair is not used any more
+        setReports([pair(9000), pair(second)]);
+        await tick(1000);
+      }
+      expect(sent.map((m) => JSON.parse(m).type)).not.toContain('request_keyframe');
+      stop();
+    });
+
+    it('does not take a new connection for the old line', async () => {
+      const first = makeConnection();
+      const second = makeConnection();
+      let current = first;
+      const stop = createStatsReporter({ getConnection: () => current.conn, intervalMs: 1000 });
+      first.setReports([pair(100)]);
+      await tick(4000);
+      current = second;
+      second.setReports([pair(200)]);
+      await tick(1000);
+      second.setReports([pair(300)]);
+      await tick(1000);
+      expect(second.sent.map((m) => JSON.parse(m).type)).toEqual(['viewer_stats', 'viewer_stats']);
+      stop();
+    });
+
+    it('sends nothing on a closed channel', async () => {
+      const closed = makeConnection({ readyState: 'closed' });
+      expect(await asked([100, 100, 100, 200], closed)).toEqual([]);
+      expect(closed.sent).toEqual([]);
+    });
+  });
 });

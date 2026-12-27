@@ -44,6 +44,7 @@ import ActionsEditor, {
   type NotificationChannel,
   type SoftwareCatalogItem,
 } from '../automations/ActionsEditor';
+import { actionParameterProblems, withActionAnswers } from '../automations/actionParameters';
 import MonitorConditionFields from './MonitorConditionFields';
 import NetworkCheckAssetBinding, { bindNetworkAsset, type NetworkAsset } from './NetworkCheckAssetBinding';
 import { RestartResponseFields } from './MonitorAuthoringFields';
@@ -54,6 +55,9 @@ import MonitorLifecycleFields from './MonitorLifecycleFields';
 import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
 import { useListLoad, type ListLoadResult } from './useListLoad';
 import ListLoadNotice from './ListLoadNotice';
+import { ListFetchError } from '@/lib/fetchAllPages';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { fetchAllSoftware } from '@/lib/softwareFetch';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -62,7 +66,10 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import { i18n } from '../../lib/i18n';
+import { formatNumber } from '../../lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -232,10 +239,20 @@ const loadSoftware = () => fetchAllSoftware<SoftwareCatalogItem>();
 /** `GET /ai/agents` is not paged: one answer holds every agent. */
 async function loadAiAgents(): Promise<ListLoadResult<AiAgent>> {
   const response = await fetchWithAuth('/ai/agents');
-  if (!response.ok) throw new Error(`AI agents read failed (status ${response.status})`);
+  if (!response.ok) throw new ListFetchError(response.status, `AI agents read failed (status ${response.status})`);
   const body = await response.json();
   if (!Array.isArray(body?.data)) throw new Error('AI agents response has no list');
   return { data: body.data, truncated: false };
+}
+
+async function loadTestDevices(): Promise<ListLoadResult<{ id: string; name: string }>> {
+  const response = await fetchWithAuth('/devices');
+  if (!response.ok) throw new ListFetchError(response.status, `Devices read failed (status ${response.status})`);
+  const data = asList(await response.json(), 'devices').map((d: { id: string; hostname?: string; displayName?: string }) => ({
+    id: d.id,
+    name: d.displayName || d.hostname || d.id,
+  }));
+  return { data, truncated: false };
 }
 
 export interface MonitorEditorProps {
@@ -287,6 +304,7 @@ export async function attachAfterCreate(
 
 export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const { t } = useTranslation(['monitoring', 'common']);
+  const { t: tScripts } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const isNew = !monitorId;
   const jwt = useJwtClaims();
@@ -314,7 +332,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deployOpen, setDeployOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
-  const [testDevices, setTestDevices] = useState<{ id: string; name: string }[]>([]);
+  const testDevices = useListLoad(loadTestDevices, testOpen);
   const [testDeviceId, setTestDeviceId] = useState('');
   const [testSubmitting, setTestSubmitting] = useState(false);
   const [testResult, setTestResult] = useState<
@@ -361,6 +379,15 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     reset,
     formState: { errors, isSubmitting, isDirty },
   } = methods;
+
+  // A finished save or delete leaves the page: through an effect, so the guard has let go first.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  useUnsavedGuard(isDirty && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  useEffect(() => {
+    if (leaveTo !== null) void navigateTo(leaveTo);
+  }, [leaveTo]);
+  const { can } = usePermissions();
+  const canWrite = can('alerts', 'write');
 
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
@@ -669,14 +696,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         autoResolve: values.autoResolve,
         rearmMode: values.rearmMode,
         rearmDelayMinutes: values.rearmMode === 'after_delay' ? values.rearmDelayMinutes : null,
-        responses: values.responses,
+        responses: withActionAnswers(values.responses, scripts.data),
         deliveryMode: values.deliveryMode,
         deliveryChannelIds: values.deliveryMode === 'channels' ? values.deliveryChannelIds : [],
         escalationPolicyId: values.escalationPolicyId || null,
         recurrenceThreshold: values.recurrenceThreshold || null,
         recurrenceWindowHours:
           values.recurrenceThreshold && values.recurrenceWindowDays ? values.recurrenceWindowDays * 24 : null,
-        recurrenceActions: values.recurrenceActions,
+        recurrenceActions: withActionAnswers(values.recurrenceActions, scripts.data),
         pauseResponsesOnEscalation: values.pauseResponsesOnEscalation,
         aiAgentId: values.aiAgentId || null,
       };
@@ -716,11 +743,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         const hash = window.location.hash;
         createdEditorUrl.current = `/alerts/monitors/${savedId}${hash}`;
         try {
-          void navigateTo(await attachAfterCreate(savedId, hash));
+          setLeaveTo(await attachAfterCreate(savedId, hash));
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) return;
           handleActionError(err, `${t('monitoring:editor.saved')}. ${t('monitoring:deploy.errors.attach')}`);
-          void navigateTo(createdEditorUrl.current);
+          setLeaveTo(createdEditorUrl.current);
         }
       } else {
         // What was submitted is stored now, so "unsaved" means edits after this.
@@ -746,7 +773,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         successMessage: t('monitoring:editor.deleted'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void navigateTo('/alerts/monitors');
+      setLeaveTo('/alerts/monitors');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:editor.errors.delete'));
@@ -781,18 +808,6 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const handleOpenTest = () => {
     setTestOpen(true);
     setTestResult(null);
-    if (testDevices.length > 0) return;
-    void fetchWithAuth('/devices')
-      .then((res) => (res.ok ? res.json() : { devices: [] }))
-      .then((data) =>
-        setTestDevices(
-          asList(data, 'devices').map((d: { id: string; hostname?: string; displayName?: string }) => ({
-            id: d.id,
-            name: d.displayName || d.hostname || d.id,
-          })),
-        ),
-      )
-      .catch(() => setTestDevices([]));
   };
 
   const handleRunTest = async () => {
@@ -813,7 +828,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         throw new Error(extractApiError(data, t('monitoring:editor.errors.test')));
       }
       const data = await response.json();
-      const deviceName = testDevices.find((d) => d.id === testDeviceId)?.name ?? testDeviceId;
+      const deviceName = testDevices.data.find((d) => d.id === testDeviceId)?.name ?? testDeviceId;
       setTestResult({ status: 'result', triggered: !!data?.data?.triggered, deviceName });
     } catch (err) {
       setTestResult({ status: 'error', message: err instanceof Error ? err.message : t('monitoring:editor.errors.test') });
@@ -832,7 +847,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   );
 
   const channelsLoaded = channelRail.status === 'success';
-  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.failure.notify.unknownChannel', { id }) : id);
+  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.notInList', { name: id }) : id);
   const channelsNotice = (
     <ListLoadNotice
       list={{ ...channelRail, truncated: false }}
@@ -955,7 +970,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         {!isNew && testOpen && (
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="monitor-editor-test-panel">
             <div className="flex flex-wrap items-end gap-3">
-              <div className="flex-1 space-y-1">
+              <StateRegion label={t('monitoring:editor.testDialog.selectDevice')} className="flex-1 space-y-1">
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="monitor-editor-test-device">
                   {t('monitoring:editor.testDialog.selectDevice')}
                 </label>
@@ -970,13 +985,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   }}
                 >
                   <option value="">—</option>
-                  {testDevices.map((device) => (
+                  {testDevices.data.map((device) => (
                     <option key={device.id} value={device.id}>
                       {device.name}
                     </option>
                   ))}
                 </select>
-              </div>
+                <ListLoadNotice list={testDevices} failedText={t('monitoring:editor.pickers.testDevicesFailed')} testId="monitor-editor-test-devices" />
+              </StateRegion>
               <button
                 type="button"
                 data-testid="monitor-editor-test-run"
@@ -1186,6 +1202,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <p className="text-xs text-muted-foreground">{t('monitoring:editor.responsesHint')}</p>
             <ActionsEditor
               name="responses"
+              parameterProblems={actionParameterProblems(watch('responses') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
@@ -1228,10 +1245,22 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 </div>
               )}
             />
-            {[channelRail, escalationRail].map((rail, index) => rail.status === 'error'
-              ? <div key={index} role="alert">{t('alerts:deliveryPage.loadFailed')}
-                  <button type="button" data-testid={`monitor-editor-delivery-rail-${index}-retry`} onClick={rail.reload}>{t('common:actions.retry')}</button></div>
-              : rail.status === 'loading' ? <p key={index} role="status">{t('alerts:deliveryPage.loading')}</p> : null)}
+            {[channelRail, escalationRail].map((rail, index) => (
+              <StateRegion key={index} label={t('alerts:deliveryPage.title')}>
+                {rail.status === 'loading' ? (
+                  <p role="status" data-state-loading="">{t('alerts:deliveryPage.loading')}</p>
+                ) : rail.error && !(index === 1 && rail.error.kind === 'forbidden' && channelRail.error?.kind === 'forbidden') ? (
+                  // Both lists refused is one refusal, said once.
+                  <LoadErrorState
+                    error={rail.error}
+                    onRetry={rail.reload}
+                    title={t('alerts:deliveryPage.loadFailed')}
+                    size="sm"
+                    testId={`monitor-editor-delivery-rail-${index}`}
+                  />
+                ) : null}
+              </StateRegion>
+            ))}
 
             {watchDeliveryMode === 'channels' && (
               <Controller
@@ -1391,6 +1420,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
             <ActionsEditor
               name="recurrenceActions"
+              parameterProblems={actionParameterProblems(watch('recurrenceActions') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
@@ -1412,14 +1442,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <section className="space-y-3" data-testid="monitor-editor-deployed-card">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">{t('monitoring:editor.sections.deployed')}</h2>
-                <button
+                {canWrite && <button
                   type="button"
                   data-testid="monitor-editor-deploy"
                   onClick={() => setDeployOpen(true)}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
                 >
                   {t('monitoring:editor.actions.deploy')}
-                </button>
+                </button>}
               </div>
               {attachmentsFailed && (
                 <p role="alert" className="text-sm text-destructive">
@@ -1447,14 +1477,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                       <a href={`/configuration-policies/${attachment.configPolicyId}`} className="text-primary hover:underline">
                         {attachment.policyName}
                       </a>
-                      <button
+                      {canWrite && <button
                         type="button"
                         data-testid={`monitor-editor-detach-${attachment.id}`}
                         onClick={() => void handleDetach(attachment.id)}
                         className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button>}
                     </li>
                   ))}
                 </ul>
@@ -1464,7 +1494,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           )}
 
           <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-            {!isNew ? (
+            {!isNew && canWrite ? (
               <button
                 type="button"
                 data-testid="monitor-editor-delete"
@@ -1479,7 +1509,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <button
               type="submit"
               data-testid="monitor-editor-save"
-              disabled={isLoading}
+              disabled={isLoading || !canWrite}
+              title={canWrite ? undefined : t('monitoring:list.readOnly')}
               className="flex h-11 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
@@ -1509,7 +1540,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           onClose={() => setConfirmingDelete(false)}
           onConfirm={() => void handleDelete()}
           title={t('monitoring:editor.actions.delete')}
-          message={t('monitoring:list.deleteConfirm', { name: watch('name') })}
+          message={
+            <>
+              {t('monitoring:list.deleteConfirm', { name: watch('name') })}
+              {attachments.length > 0 && (
+                <> {t('monitoring:list.attachedOne', { count: attachments.length, formatted: formatNumber(attachments.length) })}</>
+              )}
+            </>
+          }
           confirmLabel={t('monitoring:editor.actions.delete')}
           isLoading={deleting}
           confirmTestId="monitor-editor-delete-confirm"

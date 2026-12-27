@@ -45,6 +45,8 @@ export const RESOURCE_CLASSIFICATION: Record<PartnerExportResource, ResourceClas
   'device-relationships': { default: 'machine-observed' },
   scripts: { default: 'customer-authored' },
   automations: { default: 'customer-authored' },
+  // Flow documents (#12444): names, step inputs and templates are typed by people.
+  flows: { default: 'customer-authored' },
   'configuration-policies': { default: 'customer-authored' },
   'configuration-assignments': { default: 'customer-authored' },
   'backup-configurations': { default: 'customer-authored' },

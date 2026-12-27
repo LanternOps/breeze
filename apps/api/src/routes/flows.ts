@@ -36,6 +36,7 @@ import { disableFlow, enableFlow } from '../services/flows/versions';
 import { createOrRotateWebhookSecret } from '../services/flows/webhook/secret';
 import { listWebhookDeliveries } from '../services/flows/webhook/deliveries';
 import { runBodiesRestricted } from '../services/flows/runBodyAccess';
+import { decodeFlowRunsCursor } from '../services/flows/runsCursor';
 import { registerFlowLimitsRoutes } from './flowLimits';
 import { flowConversionRoutes } from './flowConversions';
 import { registerFlowBulkRoutes } from './flowsBulk';
@@ -186,12 +187,21 @@ flowsRoutes.delete(
 const requireAutomationWrite = [requirePermission('automations', 'write'), requireMfa()] as const;
 const runIdParamSchema = z.object({ runId: z.string().uuid() });
 const stepParamSchema = z.object({ runId: z.string().uuid(), stepRowId: z.string().uuid() });
+// `cursor` (a page's `startCursor` / `nextCursor`) pages by a stable key; `offset` still works, alone.
 const runsQuerySchema = z.object({
   status: z.enum(FLOW_RUN_STATUSES).optional(),
   orgId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
-});
+  cursor: z.string().transform((token, ctx) => {
+    const cursor = decodeFlowRunsCursor(token);
+    if (cursor) return cursor;
+    ctx.addIssue({ code: 'custom', message: 'Invalid cursor' });
+    return z.NEVER;
+  }).optional(),
+  /** `true` leaves the count out: `total` and `newer` are then null. */
+  skipCount: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+}).refine((q) => q.cursor === undefined || q.offset === undefined, { message: 'Use cursor or offset, not both', path: ['offset'] });
 
 type Status = 403 | 404 | 409 | 422 | 429;
 
@@ -264,7 +274,7 @@ flowsRoutes.post('/runs/:runId/cancel', ...requireAutomationWrite, zValidator('p
 flowsRoutes.get('/:id/runs', zValidator('param', idParamSchema), zValidator('query', runsQuerySchema), async (c) => {
   const { id } = c.req.valid('param');
   const q = c.req.valid('query');
-  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset }));
+  return c.json(await listFlowRuns(c.get('auth'), { flowId: id, orgId: q.orgId, status: q.status, limit: q.limit, offset: q.offset, cursor: q.cursor, ...(q.skipCount ? { skipCount: true } : {}) }));
 });
 
 flowsRoutes.post(

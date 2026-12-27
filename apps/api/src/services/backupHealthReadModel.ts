@@ -1,3 +1,5 @@
+import { laterSeriesSql } from './backupSeedBlock';
+import { laterCheckpointSql, laterSeriesOwners, unpromotedPartSql } from './backupSeedProtection';
 // apps/api/src/services/backupHealthReadModel.ts
 /**
  * The unified backup read model.
@@ -30,11 +32,13 @@ import { and, eq, gt, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type S
 import {
   BACKUP_CRITICAL_AFTER_HOURS,
   deriveBackupHealth,
+  isLargeBackupOutdated,
   saasWorkloadLabel,
   type BackupHealth,
   type BackupHealthRow,
   type BackupHealthSummary,
   type ExternalBackupStatus,
+  type LargeBackupState,
 } from '@breeze/shared';
 
 import { db } from '../db';
@@ -66,6 +70,7 @@ import {
   emptyBackupHealthSummary,
   invertBackupJobStatus,
   isConnectionStale,
+  markOutdatedLargeBackupDays,
   mergeSortedRows,
   toBreezeHealthRow,
   toProviderHealthRow,
@@ -171,7 +176,7 @@ function latestJobSubquery(orgIds: string[]) {
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
     .from(backupJobs)
-    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()}`))
+    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}`))
     .as('bh_latest_job');
 }
 
@@ -205,9 +210,25 @@ function latestSuccessSubquery(orgIds: string[]) {
       and(
         inArray(backupJobs.orgId, orgIds),
         inArray(backupJobs.status, [...RESTORABLE_BACKUP_JOB_STATUSES]),
+        sql`not ${unpromotedPartSql()}`,
       ),
     )
     .as('bh_last_success');
+}
+
+// The organization's grace period, for the open series of the row `s`.
+function seriesOverdueSql(now: Date) {
+  return sql`${now.toISOString()}::timestamptz >= s.opened_at + interval '24 hours' * coalesce((
+        select min(c.seed_overdue_grace_days) from backup_sla_configs c
+        where c.org_id = s.org_id and c.is_active and (
+          c.target_devices @> jsonb_build_array(s.device_id) or exists (
+            select 1 from device_group_memberships m
+            join device_groups g on g.id = m.group_id and g.org_id = s.org_id
+            where m.org_id = s.org_id and m.device_id = s.device_id
+              and c.target_groups @> jsonb_build_array(g.id)
+          )
+        )
+      ), 30)`;
 }
 
 // Device-wide health and RPO use the same open selection. Never let a new
@@ -222,23 +243,43 @@ export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
       'bytesCovered', s.bytes_covered, 'outstandingFiles', s.outstanding_files,
       'unknownSubtrees', s.unknown_subtrees, 'liveRoots', s.live_roots,
       'lastCheckpointAt', s.last_advance_at, 'stalled', s.hold is not distinct from 'stalled',
-      'overdue', ${now.toISOString()}::timestamptz >= s.opened_at + interval '24 hours' * coalesce((
-        select min(c.seed_overdue_grace_days) from backup_sla_configs c
-        where c.org_id = s.org_id and c.is_active and (
-          c.target_devices @> jsonb_build_array(s.device_id) or exists (
-            select 1 from device_group_memberships m
-            join device_groups g on g.id = m.group_id and g.org_id = s.org_id
-            where m.org_id = s.org_id and m.device_id = s.device_id
-              and c.target_groups @> jsonb_build_array(g.id)
-          )
-        )
-      ), 30)
+      'overdue', ${seriesOverdueSql(now)}
     )
-    from backup_seed_series s
-    where s.org_id = ${orgId} and s.device_id = ${deviceId} and s.closed_at is null
+    from (
+      select * from backup_seed_series
+      where org_id = ${orgId} and device_id = ${deviceId} and closed_at is null
+        and not ${laterSeriesSql(laterSeriesOwners)}
+    ) s
     order by (s.hold is not distinct from 'stalled') desc, s.opened_at, s.id
     limit 1
   )`;
+}
+
+const openLaterSeries = sql`select * from backup_seed_series
+  where closed_at is null and ${laterSeriesSql(laterSeriesOwners)}`;
+
+// Build the set of devices with open later series once for the page. Only a
+// device in it pays for the details. Its own last complete backup counts like
+// any last backup date, in the selection of the series: the columns that allow
+// one open series. The destination may have moved, so it is not one of them.
+function largeBackupsSql(orgId: SQL, deviceId: SQL, now: Date) {
+  return sql<LargeBackupState[] | null>`case when (${orgId}, ${deviceId}) in (
+    select org_id, device_id from (${openLaterSeries}) later
+  ) then (
+    select jsonb_agg(jsonb_build_object(
+      'stalled', s.hold is not distinct from 'stalled', 'stalledSince', s.stalled_since, 'openedAt', s.opened_at,
+      'overdue', ${seriesOverdueSql(now)},
+      'lastCompleteAt', (
+        select max(coalesce(bj.completed_at, bj.started_at)) from backup_jobs bj
+        where bj.org_id = s.org_id and bj.device_id = s.device_id and bj.config_id = s.config_id
+          and bj.feature_link_id is not distinct from s.feature_link_id
+          and bj.backup_mode is not distinct from s.backup_mode
+          and bj.status in ${RESTORABLE_BACKUP_JOB_STATUSES} and not ${unpromotedPartSql('bj')}
+      )
+    ) order by s.opened_at, s.id)
+    from (${openLaterSeries}) s
+    where s.org_id = ${orgId} and s.device_id = ${deviceId}
+  ) end`;
 }
 
 function buildBreezeLeg(
@@ -304,6 +345,7 @@ function buildBreezeLeg(
       deviceRole: devices.deviceRole,
       deviceStatus: devices.status,
       seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
+      largeBackups: largeBackupsSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('largeBackups'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
@@ -424,7 +466,11 @@ function buildProviderLeg(
 
 // ── 28-day history attachment ──────────────────────────────────────────────
 
-async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> {
+async function attachHistory(
+  rows: BackupHealthRow[],
+  now: Date,
+  largeBackups: ReadonlyMap<string, LargeBackupState[]>,
+): Promise<void> {
   if (rows.length === 0) return;
   const window = buildHistoryWindow(now, BACKUP_HISTORY_DAYS);
   const windowStart = window[0]!;
@@ -445,7 +491,7 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
           .where(
             and(
               inArray(backupJobs.deviceId, deviceIds),
-              sql`NOT ${intentionalSeedStop()}`,
+              sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}`,
               // ISO string, never a Date object, inside a raw fragment.
               sql`coalesce(${backupJobs.startedAt}, ${backupJobs.createdAt}) >= ${windowStart}::date`,
             ),
@@ -491,7 +537,8 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
             lastSuccessAt: row.lastSuccessAt,
             today,
           });
-    row.history28d = fillHistoryWindow(window, observed);
+    const large = largeBackups.get(row.key);
+    row.history28d = fillHistoryWindow(window, large ? markOutdatedLargeBackupDays(observed, large, now) : observed);
   }
 }
 
@@ -517,6 +564,7 @@ export async function listBackupHealthRows(
 
   let cursor = decodeBackupHealthCursor(opts.page.cursor);
   const kept: BackupHealthRow[] = [];
+  const largeBackups = new Map<string, LargeBackupState[]>();
   let exhausted = false;
   let batches = 0;
 
@@ -532,6 +580,7 @@ export async function listBackupHealthRows(
     ]);
 
     const breezeRows = breezeRaw.map((r) => toBreezeHealthRow(r, { now }));
+    for (const r of breezeRaw) if (r.largeBackups?.length) largeBackups.set(r.key, r.largeBackups);
     const providerRows = providerRaw.map((r) => toProviderHealthRow(r, { now, labels }));
     const merged = mergeSortedRows(breezeRows, providerRows, batchSize);
     if (merged.length === 0) break;
@@ -565,7 +614,7 @@ export async function listBackupHealthRows(
     nextCursor = encodeBackupHealthCursor(cursor);
   }
 
-  await attachHistory(rows, now);
+  await attachHistory(rows, now, largeBackups);
   return { rows, nextCursor };
 }
 
@@ -666,20 +715,34 @@ export async function getProviderCoverageForDevices(
   return out;
 }
 
+export interface FirstPartyCoverage {
+  seeding?: boolean;
+  /** A later backup in parts whose own last complete backup is old. It holds
+   *  the health at `warning` or `critical`, whatever else completed since. */
+  outdatedLargeBackup?: boolean;
+  largeBackupStalled?: boolean;
+  covered: boolean;
+  health: BackupHealth;
+  status: ExternalBackupStatus;
+  lastSuccessAt: string | null;
+}
+
 export async function getFirstPartyCoverageForDevices(
   orgId: string,
   deviceIds: string[],
   opts: { now?: Date } = {},
-): Promise<Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>> {
-  const out = new Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>();
+): Promise<Map<string, FirstPartyCoverage>> {
+  const out = new Map<string, FirstPartyCoverage>();
   if (deviceIds.length === 0) return out;
 
+  const now = opts.now ?? new Date();
   const latest = latestJobSubquery([orgId]);
   const success = latestSuccessSubquery([orgId]);
   const rows = await db
     .select({
       deviceId: devices.id,
-      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
+      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, now).as('seed'),
+      largeBackups: largeBackupsSql(sql`${devices.orgId}`, sql`${devices.id}`, now).as('largeBackups'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       errorsCount: latest.errorCount,
@@ -689,7 +752,6 @@ export async function getFirstPartyCoverageForDevices(
     .leftJoin(success, and(eq(success.deviceId, devices.id), eq(success.successRn, 1)))
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, deviceIds)));
 
-  const now = opts.now ?? new Date();
   for (const row of rows) {
     const projected = toBreezeHealthRow(
       {
@@ -703,6 +765,7 @@ export async function getFirstPartyCoverageForDevices(
         deviceRole: null,
         deviceStatus: 'offline',
         seed: row.seed,
+        largeBackups: row.largeBackups,
         jobStatus: row.jobStatus,
         lastSessionAt: null,
         lastSuccessAt: row.lastSuccessAt,
@@ -716,6 +779,8 @@ export async function getFirstPartyCoverageForDevices(
     );
     out.set(row.deviceId, {
       ...(projected.seed ? { seeding: true } : {}),
+      ...(row.largeBackups?.some((backup) => isLargeBackupOutdated(backup, now)) ? { outdatedLargeBackup: true } : {}),
+      ...(projected.largeBackupStalled ? { largeBackupStalled: true } : {}),
       covered: projected.covered,
       health: projected.health,
       status: projected.status,
@@ -723,6 +788,36 @@ export async function getFirstPartyCoverageForDevices(
     });
   }
   return out;
+}
+
+/**
+ * Devices of one org whose health is held down by a large backup in parts, for
+ * the dashboard's attention list. The verdict is the one of the overview row.
+ * An org without an open later series costs one read of `backup_seed_series`.
+ */
+export async function getLargeBackupAttention(
+  orgId: string,
+  opts: { allowedDeviceIds: string[] | null; now?: Date },
+): Promise<Array<{ deviceId: string; name: string; severity: 'warning' | 'critical'; stalled: boolean }>> {
+  if (opts.allowedDeviceIds?.length === 0) return [];
+  const open = await db
+    .select({ deviceId: devices.id, name: breezeNameExpr.as('name') })
+    .from(devices)
+    .where(and(
+      eq(devices.orgId, orgId),
+      eq(devices.isEphemeral, false), notParkedDeviceCondition(),
+      ne(devices.status, 'decommissioned'),
+      sql`${devices.id} in (select device_id from (${openLaterSeries}) later where org_id = ${orgId})`,
+      opts.allowedDeviceIds ? inArray(devices.id, opts.allowedDeviceIds) : undefined,
+    ))
+    .orderBy(devices.id);
+  if (open.length === 0) return [];
+  const coverage = await getFirstPartyCoverageForDevices(orgId, open.map((row) => row.deviceId), { now: opts.now });
+  return open.flatMap(({ deviceId, name }) => {
+    const row = coverage.get(deviceId);
+    if (!row?.outdatedLargeBackup) return [];
+    return [{ deviceId, name, severity: row.health === 'critical' ? 'critical' as const : 'warning' as const, stalled: !!row.largeBackupStalled }];
+  });
 }
 
 // ── attention items ────────────────────────────────────────────────────────

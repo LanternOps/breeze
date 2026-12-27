@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '../../lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -53,10 +53,11 @@ describe('AlertDetailPage: a refused action keeps the alert (#14905)', () => {
     install([() => json(ALERT)], () => json({ error: 'Refused by the server' }, status));
     render(<AlertDetailPage alertId="a-1" />);
     await click(name);
+    if (name === 'Resolve') fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: 'Refused by the server' }),
     ));
-    await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+    await waitFor(() => expect(within(screen.getByTestId('alert-detail-page')).getByRole('button', { name })).toBeEnabled());
     expect(record()).toBeInTheDocument();
     expect(screen.queryByText('Refused by the server')).toBeNull();
   });

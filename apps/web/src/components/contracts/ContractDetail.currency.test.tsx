@@ -179,8 +179,8 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
 
     const blockers = await screen.findByTestId('contract-currency-blockers');
     expect(blockers).toBeInTheDocument();
-    expect(screen.getByTestId('contract-currency-blocker-inv-a')).toHaveTextContent('inv-a');
-    expect(screen.getByTestId('contract-currency-blocker-inv-b')).toHaveTextContent('inv-b');
+    expect(screen.getByTestId('contract-currency-blocker-inv-a')).toHaveTextContent('View invoice');
+    expect(screen.getByTestId('contract-currency-blocker-inv-b')).toHaveTextContent('View invoice');
     // The remedy is named, not a bare token.
     expect(blockers.textContent).toMatch(/draft invoice/i);
     // Still open, nothing reloaded — the operator has work to do first.
@@ -188,7 +188,7 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('renders the offending ids for every 409 blocker code, not just draft invoices', async () => {
+  it('lists every blocking row for every 409 blocker code, not just draft invoices', async () => {
     const cases = [
       { code: 'ORPHANED_BILLING_PERIOD', details: { billingPeriodIds: ['bp-1'] }, id: 'bp-1' },
       { code: 'ORPHANED_CONTRACT_SOURCE', details: { lineIds: ['il-1'] }, id: 'il-1' },
@@ -205,7 +205,9 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
       const view = render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);
       await openDialog();
       await confirmWith('clear');
-      expect(await screen.findByTestId(`contract-currency-blocker-${kase.id}`)).toHaveTextContent(kase.id);
+      const row = await screen.findByTestId(`contract-currency-blocker-${kase.id}`);
+      expect(row.textContent).not.toBe('');
+      expect(row).not.toHaveTextContent(kase.id);
       view.unmount();
     }
   });

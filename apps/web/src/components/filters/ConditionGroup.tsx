@@ -1,5 +1,5 @@
 import { Plus, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { ConditionRow } from './ConditionRow';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,16 @@ interface ConditionGroupProps {
   onRemove: () => void;
   filterFields: FilterFieldDefinition[];
   depth?: number;
+  /** What an added condition starts as. Defaults to the device builder's hostname condition. */
+  createCondition?: () => FilterCondition;
+  /** The fields offered for the condition at a path, when they differ by place. Defaults to `filterFields`. */
+  fieldsAt?: (path: number[], condition: FilterCondition) => FilterFieldDefinition[];
+  /** One control per line, for a narrow drawer. */
+  stacked?: boolean;
+  /** This group's own place in the filter. */
+  path?: number[];
+  /** The page's own editor for a condition; see `ConditionRow`. */
+  conditionEditor?: ComponentProps<typeof ConditionRow>['conditionEditor'];
 }
 
 function isConditionGroup(item: FilterCondition | FilterConditionGroup): item is FilterConditionGroup {
@@ -24,10 +34,10 @@ function createEmptyCondition(): FilterCondition {
   };
 }
 
-function createEmptyGroup(operator: 'AND' | 'OR' = 'AND'): FilterConditionGroup {
+function createEmptyGroup(operator: 'AND' | 'OR', createCondition: () => FilterCondition): FilterConditionGroup {
   return {
     operator,
-    conditions: [createEmptyCondition()]
+    conditions: [createCondition()]
   };
 }
 
@@ -36,7 +46,12 @@ export function ConditionGroup({
   onChange,
   onRemove,
   filterFields,
-  depth = 0
+  depth = 0,
+  createCondition = createEmptyCondition,
+  fieldsAt,
+  stacked = false,
+  path = [],
+  conditionEditor
 }: ConditionGroupProps) {
   const { t } = useTranslation('common');
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -50,7 +65,7 @@ export function ConditionGroup({
   const handleAddCondition = () => {
     onChange({
       ...value,
-      conditions: [...value.conditions, createEmptyCondition()]
+      conditions: [...value.conditions, createCondition()]
     });
   };
 
@@ -59,7 +74,7 @@ export function ConditionGroup({
     const newOperator = value.operator === 'AND' ? 'OR' : 'AND';
     onChange({
       ...value,
-      conditions: [...value.conditions, createEmptyGroup(newOperator)]
+      conditions: [...value.conditions, createEmptyGroup(newOperator, createCondition)]
     });
   };
 
@@ -72,7 +87,7 @@ export function ConditionGroup({
   const handleRemoveCondition = (index: number) => {
     const newConditions = value.conditions.filter((_, i) => i !== index);
     if (newConditions.length === 0) {
-      newConditions.push(createEmptyCondition());
+      newConditions.push(createCondition());
     }
     onChange({ ...value, conditions: newConditions });
   };
@@ -88,7 +103,7 @@ export function ConditionGroup({
 
   return (
     <div className={`rounded-md border border-l-4 ${borderColor} bg-muted/20 p-3`}>
-      <div className="flex items-center justify-between mb-3">
+      <div className={`mb-3 flex items-center justify-between ${stacked ? 'flex-wrap gap-2' : ''}`}>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -105,7 +120,7 @@ export function ConditionGroup({
           <select
             value={value.operator}
             onChange={(e) => handleOperatorChange(e.target.value as 'AND' | 'OR')}
-            className="h-7 rounded border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
+            className="h-7 py-0 rounded border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
           >
             <option value="AND">{t('filters.group.all')}</option>
             <option value="OR">{t('filters.group.any')}</option>
@@ -145,15 +160,15 @@ export function ConditionGroup({
       </div>
 
       {!isCollapsed && (
-        <div className="space-y-2 pl-6">
+        <div className={stacked ? 'space-y-2' : 'space-y-2 pl-6'}>
           {value.conditions.map((condition, index) => (
-            <div key={index} className="flex items-start gap-2">
+            <div key={index} className={stacked ? 'space-y-2' : 'flex items-start gap-2'}>
               {index > 0 && (
                 <div className="flex h-9 w-10 items-center justify-center text-xs font-medium text-muted-foreground">
                   {value.operator}
                 </div>
               )}
-              <div className={`flex-1 ${index === 0 ? 'ml-12' : ''}`}>
+              <div className={`flex-1 ${index === 0 && !stacked ? 'ml-12' : ''}`}>
                 {isConditionGroup(condition) ? (
                   <ConditionGroup
                     value={condition}
@@ -161,14 +176,21 @@ export function ConditionGroup({
                     onRemove={() => handleRemoveCondition(index)}
                     filterFields={filterFields}
                     depth={depth + 1}
+                    createCondition={createCondition}
+                    fieldsAt={fieldsAt}
+                    stacked={stacked}
+                    path={[...path, index]}
+                    conditionEditor={conditionEditor}
                   />
                 ) : (
                   <ConditionRow
                     value={condition}
                     onChange={(newValue) => handleConditionChange(index, newValue)}
                     onRemove={() => handleRemoveCondition(index)}
-                    filterFields={filterFields}
+                    filterFields={fieldsAt?.([...path, index], condition) ?? filterFields}
                     canRemove={value.conditions.length > 1}
+                    stacked={stacked}
+                    conditionEditor={conditionEditor}
                   />
                 )}
               </div>

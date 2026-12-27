@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: {} }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: 'alerts', action: 'write' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
@@ -118,7 +118,7 @@ describe('MonitorEditor stored choices that the lists do not show (#14908)', () 
     await save();
     expect(patched).toMatchObject({ responses: MONITOR.responses });
     expect(shown(actionChannel(0))).toContain('NOC');
-    expect(shown(actionChannel(1))).toBe(`Unknown channel (${GONE})`);
+    expect(shown(actionChannel(1))).toBe(`${GONE} (not in the list)`);
   });
 
   it('keeps the script of a script monitor that is not in the list after a tab through it', async () => {
@@ -134,7 +134,7 @@ describe('MonitorEditor stored choices that the lists do not show (#14908)', () 
     await open();
     await listsRead();
     expect(channelBox(GONE)).toBeChecked();
-    expect(channelBox(GONE).closest('label')).toHaveTextContent(`Unknown channel (${GONE})`);
+    expect(channelBox(GONE).closest('label')).toHaveTextContent(`${GONE} (not in the list)`);
     expect(shown(policy())).toBe(`Unknown escalation policy (${GONE_POLICY})`);
   });
 

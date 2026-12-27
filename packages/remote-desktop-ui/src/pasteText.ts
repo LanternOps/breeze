@@ -26,6 +26,8 @@
  */
 
 import { textToKeyEvents, type PasteKeyEvent } from './paste';
+import { runPacedPaste } from './pasteHold';
+import { formatViewerString, type ViewerStrings } from './strings/types';
 
 /**
  * Max UTF-16 code units per `type_text` message.
@@ -39,6 +41,20 @@ import { textToKeyEvents, type PasteKeyEvent } from './paste';
 export const TYPE_TEXT_CHUNK_UNITS = 2000;
 
 /**
+ * Time between two synthesised keys when there is no control channel, i.e. on
+ * the WebSocket transport or before a WebRTC control channel is open (#15000).
+ *
+ * The API passes 60 events a second on to the agent and holds the rest in a
+ * bounded line. Staying under that keeps the line empty, so a long paste is
+ * never cut off at its bound, the progress shows what was really passed on,
+ * and Cancel stops the typing instead of only the sending.
+ */
+export const WEBSOCKET_KEY_INTERVAL_MS = 20;
+
+/** How far a late timer (a background tab) may be caught up at once. */
+const MAX_CATCH_UP_MS = 1000;
+
+/**
  * Turn the agent's `type_text_result` failure report into something an MSP
  * technician can act on.
  *
@@ -47,16 +63,16 @@ export const TYPE_TEXT_CHUNK_UNITS = 2000;
  * operator goes on believing the remote machine holds what their clipboard
  * holds. The agent only sends this message on failure.
  */
-export function pasteFailureMessage(result: { reason?: unknown; error?: unknown }): string {
+export function pasteFailureMessage(result: { reason?: unknown; error?: unknown }, strings: ViewerStrings): string {
   switch (result.reason) {
     case 'input_unavailable':
-      return 'Paste failed: the remote machine is not accepting input right now (it may be at the login window).';
-    case 'injection_failed': {
-      const detail = typeof result.error === 'string' && result.error ? ` (${result.error})` : '';
-      return `Paste may be incomplete — the remote machine rejected part of the text${detail}.`;
-    }
+      return strings.pasteNoInput;
+    case 'injection_failed':
+      return typeof result.error === 'string' && result.error.trim()
+        ? formatViewerString(strings.pasteIncompleteReason, { reason: result.error })
+        : strings.pasteIncomplete;
     default:
-      return 'Paste failed — the remote machine did not accept the text.';
+      return strings.pasteNotAccepted;
   }
 }
 
@@ -67,8 +83,12 @@ export interface PasteTextDeps {
   supportsTypeText: boolean;
   /** Sends a JSON string on the reliable control channel, or null when there isn't one. */
   sendControl: ((json: string) => void) | null;
-  /** Sends one synthesised key event on the input channel (the fallback path). */
-  sendInput: (event: PasteKeyEvent) => void;
+  /**
+   * Sends one synthesised key event on the input channel (the fallback path).
+   * `false` means it was not sent; a paced paste ends there, so that its rest is
+   * not typed into whatever is connected next.
+   */
+  sendInput: (event: PasteKeyEvent) => unknown;
   /** Reports progress to the toolbar; null clears the indicator. */
   onProgress: (progress: { current: number; total: number } | null) => void;
   /** True once the operator has cancelled the paste. */
@@ -77,6 +97,9 @@ export interface PasteTextDeps {
   yieldToUi: () => Promise<void>;
   /** Override for the chunk size; tests only. */
   chunkUnits?: number;
+  /** Clock and wait of the WebSocket pacing; tests only. */
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -119,6 +142,8 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
     isCancelled,
     yieldToUi,
     chunkUnits = TYPE_TEXT_CHUNK_UNITS,
+    now = () => performance.now(),
+    sleep = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
   } = deps;
 
   if (!text) return;
@@ -140,6 +165,15 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
   }
 
   const events = textToKeyEvents(text);
+  if (sendControl === null) {
+    // One paste at a time, or their characters would mix.
+    return runPacedPaste<PasteKeyEvent>(
+      (send) => typePaced({ ...deps, sendInput: send }, events, now, sleep),
+      sendInput,
+      () => sleep(WEBSOCKET_KEY_INTERVAL_MS),
+    );
+  }
+
   onProgress({ current: 0, total: events.length });
   try {
     for (let i = 0; i < events.length; i++) {
@@ -151,6 +185,28 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
         // Yield every 20 chars so the UI stays responsive.
         await yieldToUi();
       }
+    }
+  } finally {
+    onProgress(null);
+  }
+}
+
+async function typePaced(
+  { sendInput, onProgress, isCancelled }: PasteTextDeps,
+  events: PasteKeyEvent[],
+  now: () => number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  if (isCancelled()) return;
+  onProgress({ current: 0, total: events.length });
+  try {
+    let due = now();
+    for (let i = 0; i < events.length; i++) {
+      if (isCancelled() || sendInput(events[i]) === false) return;
+      onProgress({ current: i + 1, total: events.length });
+      due = Math.max(due, now() - MAX_CATCH_UP_MS) + WEBSOCKET_KEY_INTERVAL_MS;
+      const wait = due - now();
+      if (i + 1 < events.length && wait > 0) await sleep(wait);
     }
   } finally {
     onProgress(null);

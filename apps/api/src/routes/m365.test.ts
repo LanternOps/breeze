@@ -9,6 +9,10 @@ let insertedValues: unknown;
 let tokenResult: { accessToken: string; expiresIn: number };
 let graphResult: { ok: boolean; orgDisplayName?: string; error?: string };
 let tokenThrows = false;
+let updateRows: unknown[] = [];
+const updateSets: Array<Record<string, unknown>> = [];
+const updateWheres: unknown[] = [];
+let decryptThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
 
@@ -44,7 +48,13 @@ vi.mock('../db/schema/m365', () => ({
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/secretCrypto', () => ({ encryptSecret: vi.fn(() => 'ENCRYPTED-SECRET') }));
+vi.mock('../services/secretCrypto', () => ({
+  encryptSecret: vi.fn(() => 'ENCRYPTED-SECRET'),
+  decryptForColumn: vi.fn(() => {
+    if (decryptThrows) throw new Error('cannot decrypt');
+    return 'stored-secret';
+  }),
+}));
 vi.mock('./c2c/helpers', () => ({ resolveScopedOrgId: vi.fn(() => 'org-1') }));
 vi.mock('../services/c2cM365', () => ({
   acquireClientCredentialsToken: vi.fn(async () => {
@@ -63,6 +73,7 @@ vi.mock('../db', () => ({
         return { onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(async () => insertRows) })) };
       }),
     })),
+    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn((condition: unknown) => { updateWheres.push(condition); return { returning: vi.fn(async () => updateRows) }; }) }; }) })),
     delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => deleteRows) })) })),
   },
 }));
@@ -98,6 +109,7 @@ beforeEach(() => {
   graphResult = { ok: true, orgDisplayName: 'Contoso' };
   tokenThrows = false;
   insertedValues = undefined;
+  updateRows = []; updateSets.length = 0; updateWheres.length = 0; decryptThrows = false;
 });
 
 describe('m365 connection routes', () => {
@@ -198,6 +210,79 @@ describe('m365 connection routes', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/tenant guid/i);
     expect(encryptSecret).not.toHaveBeenCalled();
+  });
+
+  describe('a save without a secret keeps the stored one', () => {
+    const post = (body: unknown) => app().request('/m365/connection', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const NEW_TENANT = '22222222-2222-2222-2222-222222222222';
+    const noSecret = { tenantId: storedRow.tenantId, clientId: 'client-1' };
+
+    it('verifies with the stored secret, updates the row and never writes the secret column', async () => {
+      selectRows = [storedRow];
+      updateRows = [storedRow];
+      const res = await post(noSecret);
+      expect(res.status).toBe(201);
+      expect(acquireClientCredentialsToken).toHaveBeenCalledWith({ ...noSecret, clientSecret: 'stored-secret' });
+      expect(updateSets).toHaveLength(1);
+      expect(updateSets[0]).toMatchObject(noSecret);
+      expect(updateSets[0]).not.toHaveProperty('clientSecret');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(encryptSecret).not.toHaveBeenCalled();
+      expect(JSON.stringify(await res.json())).not.toContain('stored-secret');
+    });
+
+    it('stores nothing when the stored secret does not verify', async () => {
+      selectRows = [storedRow];
+      tokenThrows = true;
+      expect((await post(noSecret)).status).toBe(400);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['client id', { clientId: 'client-2' }],
+      ['tenant id', { tenantId: NEW_TENANT }],
+    ])('asks for the secret again when the %s changes', async (_name, changed) => {
+      selectRows = [storedRow];
+      const res = await post({ ...noSecret, ...changed });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'SECRET_REQUIRED', field: 'clientSecret' });
+      // The stored secret is not even read for, let alone sent to, another identity.
+      expect(acquireClientCredentialsToken).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('takes a changed tenant with its own secret', async () => {
+      selectRows = [storedRow];
+      insertRows = [{ ...storedRow, tenantId: NEW_TENANT }];
+      expect((await post({ ...noSecret, tenantId: NEW_TENANT, clientSecret: 'fresh' })).status).toBe(201);
+      expect(acquireClientCredentialsToken).toHaveBeenCalledWith({ tenantId: NEW_TENANT, clientId: 'client-1', clientSecret: 'fresh' });
+    });
+
+    it('asks for the secret when the stored one cannot be read', async () => {
+      selectRows = [storedRow];
+      decryptThrows = true;
+      const res = await post(noSecret);
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('STORED_SECRET_UNREADABLE');
+      expect(acquireClientCredentialsToken).not.toHaveBeenCalled();
+    });
+
+    it('asks for the secret when nothing is stored', async () => {
+      const res = await post(noSecret);
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('SECRET_REQUIRED');
+    });
+
+    it('refuses when the stored connection changed while it was verified', async () => {
+      selectRows = [storedRow];
+      updateRows = [];
+      expect((await post(noSecret)).status).toBe(409);
+      // Only the row that the check ran with, by its stored value.
+      expect(JSON.stringify(updateWheres)).toContain(JSON.stringify(storedRow.clientSecret));
+    });
   });
 
   it('DELETE /connection → connected:false', async () => {

@@ -48,17 +48,14 @@ beforeEach(() => {
   h.phone = false;
 });
 
-type Variant = 'compact' | 'desktop' | 'phone';
-const VARIANTS: Variant[] = ['compact', 'desktop', 'phone'];
+type Variant = 'desktop' | 'phone';
+const VARIANTS: Variant[] = ['desktop', 'phone'];
 
-// DeviceActions renders the menu three ways (compact "…", desktop "…", phone
-// sheet); each must carry the item.
+// More actions is one menu; it must carry the item at every width.
 async function openMenu(variant: Variant) {
   h.phone = variant === 'phone';
-  render(<DeviceActions device={silentDevice} compact={variant === 'compact'} onAction={vi.fn()} />);
-  await userEvent.click(
-    screen.getByTestId(variant === 'phone' ? 'device-actions-sheet-trigger' : 'device-actions-menu'),
-  );
+  render(<DeviceActions device={silentDevice} onAction={vi.fn()} />);
+  await userEvent.click(screen.getByTestId('device-actions-menu'));
 }
 
 describe('DeviceActions "Restart agent" is gated on devices:recover_agent (#9234)', () => {
@@ -79,7 +76,8 @@ describe('DeviceActions "Restart agent" is gated on devices:recover_agent (#9234
 
   it('is not offered for a decommissioned device', async () => {
     h.granted.add('devices:recover_agent');
-    render(<DeviceActions device={{ ...silentDevice, status: 'decommissioned' }} compact onAction={vi.fn()} />);
+    h.granted.add('devices:write'); // keeps the menu drawn
+    render(<DeviceActions device={{ ...silentDevice, status: 'decommissioned' }} onAction={vi.fn()} />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.queryByTestId('device-action-restart-agent')).toBeNull();
   });
@@ -89,7 +87,7 @@ describe('DeviceActions "Restart agent" confirms before dispatch (#9234)', () =>
   it('asks first, shows the watchdog last-seen state, then hands off restart-agent', async () => {
     h.granted.add('devices:recover_agent');
     const onAction = vi.fn();
-    render(<DeviceActions device={silentDevice} compact onAction={onAction} />);
+    render(<DeviceActions device={silentDevice} onAction={onAction} />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     await userEvent.click(screen.getByTestId('device-action-restart-agent'));
 
@@ -106,7 +104,7 @@ describe('DeviceActions "Restart agent" confirms before dispatch (#9234)', () =>
   it('warns that the request will be refused when the watchdog report is stale', async () => {
     h.granted.add('devices:recover_agent');
     const staleSeen = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    render(<DeviceActions device={{ ...silentDevice, watchdogLastSeen: staleSeen }} compact onAction={vi.fn()} />);
+    render(<DeviceActions device={{ ...silentDevice, watchdogLastSeen: staleSeen }} onAction={vi.fn()} />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     await userEvent.click(screen.getByTestId('device-action-restart-agent'));
 
@@ -116,7 +114,7 @@ describe('DeviceActions "Restart agent" confirms before dispatch (#9234)', () =>
   it('says so when the watchdog has never reported', async () => {
     h.granted.add('devices:recover_agent');
     render(
-      <DeviceActions device={{ ...silentDevice, watchdogStatus: null, watchdogLastSeen: null }} compact onAction={vi.fn()} />,
+      <DeviceActions device={{ ...silentDevice, watchdogStatus: null, watchdogLastSeen: null }} onAction={vi.fn()} />,
     );
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     await userEvent.click(screen.getByTestId('device-action-restart-agent'));

@@ -428,4 +428,21 @@ describe('useDeviceOptions', () => {
     expect(latest?.state).toBe('ready');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('reads all organizations without the one of the header: the list, the selected devices and the next page', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `d-${String(i).padStart(3, '0')}`);
+    fetchMock.mockImplementation(async (url) => {
+      const asked = new URL(String(url), 'http://x').searchParams;
+      const included = asked.get('includeIds')?.split(',') ?? ['later'];
+      return response(page(included.map((id) => option(id)), { hasMore: true, nextCursor: 'next' }));
+    });
+    render(<Probe input={{ allOrgs: true, orgId: 'org-1', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    await act(async () => latest?.loadMore());
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(String(url)).not.toContain('orgId=');
+      expect(init).toMatchObject({ skipOrgIdInjection: true });
+    }
+  });
 });

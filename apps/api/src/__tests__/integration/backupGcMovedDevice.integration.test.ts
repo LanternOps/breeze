@@ -173,17 +173,19 @@ afterEach(() => {
 });
 
 describe('storage cleanup and a device that moves to another organization', () => {
-  runDb('keeps the live snapshots of a device moved during the run, and still removes a folder without any record', async () => {
+  runDb('keeps the live snapshots of a device moved during the run and a backup without any record, and still removes an unfinished upload', async () => {
     const t = await seed();
     stored = new Map();
     fakeStorage();
     const live = `live-${t.u}`;
     const manifestOnly = `manifest-only-${t.u}`;
-    const abandoned = `abandoned-${t.u}`;
+    const noRecord = `no-record-${t.u}`;
+    const unfinished = `unfinished-${t.u}`;
     putSnapshot(live, [1, 2, 3].map((n) => `snapshots/${live}/files/${n}`));
     // An unchanged later backup: nothing in its own folder but the manifest.
     putSnapshot(manifestOnly, [1, 2, 3].map((n) => `snapshots/${live}/files/${n}`));
-    putSnapshot(abandoned, [1, 2, 3].map((n) => `snapshots/${abandoned}/files/${n}`));
+    putSnapshot(noRecord, [1, 2, 3].map((n) => `snapshots/${noRecord}/files/${n}`));
+    putSnapshot(unfinished, [1, 2, 3].map((n) => `snapshots/${unfinished}/files/${n}`), { manifest: false });
     await insertLive(t, live);
     await insertLive(t, manifestOnly);
     const moved = moveDuringRun(t);
@@ -193,7 +195,8 @@ describe('storage cleanup and a device that moves to another organization', () =
     expect(row?.org_id).toBe(t.to.orgId);
     expect(left(live)).toBe(4);
     expect(left(manifestOnly)).toBe(1);
-    expect(left(abandoned)).toBe(0);
+    expect(left(noRecord)).toBe(4);
+    expect(left(unfinished)).toBe(0);
     expect(result.blockedIdentities).toBe(0);
   }, 60_000);
 
@@ -442,14 +445,14 @@ describe('storage cleanup on storage that two organizations use', () => {
     expect(stored.has(c.used)).toBe(true);
   }, 60_000);
 
-  runDb('removes a folder without a record when every live snapshot in the shared storage was counted', async () => {
+  runDb('removes an unfinished upload without a record when every live snapshot in the shared storage was counted', async () => {
     const t = await seed();
     const c = chain(t);
     await insertLive(t, c.live);
     await shareStorage(t);
     const { second } = await insertSecondOrgSnapshot(t, [], { integrityStatus: 'unattested_legacy' });
     const noRecord = `no-record-${t.u}`;
-    putSnapshot(noRecord, [`snapshots/${noRecord}/files/unused`]);
+    putSnapshot(noRecord, [`snapshots/${noRecord}/files/unused`], { manifest: false });
     await run(t);
     expect(left(noRecord)).toBe(0);
     expect(left(second)).toBe(2);
@@ -475,9 +478,10 @@ describe('storage cleanup on storage that two organizations use', () => {
     expect(left(c.live)).toBe(2);
   }, 60_000);
 
-  runDb('removes the unused files of a folder without a record when only the sweeping organization has live snapshots there', async () => {
+  runDb('removes the unused files of an unfinished upload without a record when only the sweeping organization has live snapshots there', async () => {
     const t = await seed();
     const c = chain(t);
+    stored.delete(`snapshots/${c.older}/manifest.json`);
     await insertLive(t, c.live);
     await shareStorage(t);
     await run(t);

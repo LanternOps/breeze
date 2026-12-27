@@ -460,7 +460,8 @@ export interface RecordActVerifyFailureAlertArgs {
  * (after COMMIT). The raw insert this replaced reached the inbox but no
  * notification channel, routing rule or escalation. A model that retries the
  * same failing action in one run must not page twice, so an alert still open
- * for the same run, op and target is not raised (or published) again.
+ * for the same run, op and target is not raised (or published) again. The run
+ * identifies it, not its organization: a merge may have taken the alert along.
  */
 export async function recordActVerifyFailureAlert(args: RecordActVerifyFailureAlertArgs): Promise<void> {
   const { run, op, target, detail } = args;
@@ -474,7 +475,6 @@ export async function recordActVerifyFailureAlert(args: RecordActVerifyFailureAl
         .select({ id: alerts.id })
         .from(alerts)
         .where(and(
-          eq(alerts.orgId, run.orgId),
           eq(alerts.deviceId, run.deviceId),
           eq(alerts.configItemName, configItemName),
           inArray(alerts.status, ['active', 'acknowledged', 'suppressed']),

@@ -407,7 +407,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const res = await call(reviewer, 'POST', '/devices/query/export', { query: listQuery({ include: include(s.g.id), filter: stateIs('removal_proposed') }), columns: ['hostname'] });
     expect(res.status).toBe(200);
-    expect((await res.text()).split('\n').slice(1).sort()).toEqual(['"office-admitted-pinned"', '"office-gone"']);
+    expect((await res.text()).split('\n').slice(1).sort()).toEqual(['"office-admitted-pinned","office-admitted-pinned"', '"office-gone","office-gone"']);
   });
 });
 

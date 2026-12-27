@@ -5,7 +5,10 @@ package desktop
 import (
 	"log/slog"
 	"runtime"
+	"sync/atomic"
 	"unsafe"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 var (
@@ -40,7 +43,25 @@ func forceDesktopRepaint() {
 // input transition for repaint-sensitive secure surfaces.
 // Called from the capture loop after switching to a secure desktop to ensure
 // the first frame contains rendered content.
+//
+// While local input is blocked, only the input thread's SendInput arrives. The
+// capture loop does not wait for that thread.
 func nudgeSecureDesktop() {
+	if !windowsInputThread.blockOn() {
+		sendNudge()
+		return
+	}
+	if nudgePending.CompareAndSwap(false, true) {
+		go rtcguard.Func("desktop nudge", func() {
+			defer nudgePending.Store(false)
+			_ = windowsInputThread.inject(func() error { sendNudge(); return nil })
+		})()
+	}
+}
+
+var nudgePending atomic.Bool
+
+func sendNudge() {
 	nudges := [2]input{
 		{inputType: INPUT_MOUSE},
 		{inputType: INPUT_MOUSE},

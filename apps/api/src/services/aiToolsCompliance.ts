@@ -28,13 +28,15 @@ import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
 import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
-import { disarmsRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
+import { carriedSoftwareListRefusal, disarmsRemoval, emptyAllowlistRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import {
   auditSoftwarePolicyToolEvent,
   auditToolDisarmCancel,
   summarizeEnforcementChange,
   AI_AUTO_INSTALL_REFUSAL_MESSAGE,
+  AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE,
+  isPureDeactivation,
   remediationOptionsArmsAutoInstall,
 } from './aiToolsSoftwarePolicyAudit';
 import { managedSoftwarePolicyRefusal } from './securityAgents/managedSoftwarePolicyGuard';
@@ -98,9 +100,6 @@ export function registerComplianceTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
     aiTools.set(tool.definition.name, tool);
   }
-
-/** Input keys a pure manage_software_policy deactivation may carry (W04 review). */
-const PURE_DEACTIVATION_KEYS: ReadonlySet<string> = new Set(['action', 'policyId', 'orgId', 'isActive']);
 
 // ============================================
 // get_software_compliance - Tier 1 (auto-execute)
@@ -220,7 +219,7 @@ registerTool({
         orgId: { type: 'string', description: 'Organization ID (required for create in partner/system scope)' },
         name: { type: 'string', description: 'Policy name' },
         description: { type: 'string', description: 'Policy description' },
-        mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode' },
+        mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode. An update to or from allowlist needs software in the same call.' },
         software: {
           type: 'array',
           items: {
@@ -328,15 +327,20 @@ registerTool({
       if (createKeyModeRefusal) return JSON.stringify(createKeyModeRefusal);
 
       // #8959: never autoRemove the Breeze agent or Breeze Assist, and arming
-      // autoRemove needs devices.execute + MFA from the person, as the route does.
+      // removal (autoRemove on a rule, or autoUninstall for the whole policy)
+      // needs devices.execute + MFA from the person, as the route does.
       const createProtectedRefusal = protectedAutoRemoveRefusal(rules);
       if (createProtectedRefusal) return JSON.stringify(createProtectedRefusal);
-      const createArmRemovalRefusal = await aiCallerArmRemovalRefusal(auth, null, {
+      const createState = {
         mode: input.mode as string,
         enforceMode: input.enforceMode === true,
         isActive: true,
         rules,
-      });
+        remediationOptions: input.remediationOptions,
+      };
+      const createEmptyRefusal = emptyAllowlistRefusal(null, createState);
+      if (createEmptyRefusal) return JSON.stringify(createEmptyRefusal);
+      const createArmRemovalRefusal = await aiCallerArmRemovalRefusal(auth, null, createState);
       if (createArmRemovalRefusal) return JSON.stringify(createArmRemovalRefusal);
 
       // Contract-A D4: AI callers may never arm software installation.
@@ -441,26 +445,35 @@ registerTool({
         if (updateKeyModeRefusal) return JSON.stringify(updateKeyModeRefusal);
       }
 
-      // #8959: the same protected-title and removal-arming gates as the route
-      // PATCH, over the post-write state (a software[] replacement, else the
-      // stored rules).
-      const nextSoftwareRules = Array.isArray(input.software)
-        ? normalizeSoftwarePolicyRules({ software: input.software })
+      // The rules this update writes: a software[] replacement and allowUnknown
+      // each keep the other as stored. Judged below and stored as judged.
+      const existingRules = (existing.rules ?? {}) as { software?: unknown; allowUnknown?: boolean; executable?: unknown[] };
+      const nextRules = Array.isArray(input.software) || input.allowUnknown !== undefined
+        ? normalizeSoftwarePolicyRules({
+          software: Array.isArray(input.software) ? input.software : existingRules.software,
+          allowUnknown: typeof input.allowUnknown === 'boolean' ? input.allowUnknown : existingRules.allowUnknown === true,
+        })
         : undefined;
-      if (nextSoftwareRules) {
-        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextSoftwareRules);
+
+      // #8959: the same protected-title, empty-allowlist and removal-arming gates as the route
+      // PATCH, over the post-write state.
+      if (nextRules && Array.isArray(input.software)) {
+        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextRules);
         if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
       }
-      const updateArmRemovalRefusal = await aiCallerArmRemovalRefusal(
-        auth,
-        { mode: existing.mode, enforceMode: existing.enforceMode, isActive: existing.isActive, rules: existing.rules },
-        {
-          mode: typeof input.mode === 'string' ? input.mode : undefined,
-          enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
-          isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
-          rules: nextSoftwareRules,
-        },
-      );
+      const removalPatch = {
+        mode: typeof input.mode === 'string' ? input.mode : undefined,
+        enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
+        isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+        rules: nextRules,
+        // As the write below: only an object replaces the stored options.
+        remediationOptions: input.remediationOptions && typeof input.remediationOptions === 'object'
+          ? input.remediationOptions
+          : undefined,
+      };
+      const updateEmptyRefusal = emptyAllowlistRefusal(existing, removalPatch);
+      if (updateEmptyRefusal) return JSON.stringify(updateEmptyRefusal);
+      const updateArmRemovalRefusal = await aiCallerArmRemovalRefusal(auth, existing, removalPatch);
       if (updateArmRemovalRefusal) return JSON.stringify(updateArmRemovalRefusal);
 
       // #5480: this tool has no field to set rules.executable[] directly, but
@@ -468,10 +481,9 @@ registerTool({
       // executable rules set earlier through the HTTP route — the same change
       // `assertMayManageExecutableRules` requires PAM authority for.
       // Evaluated over the post-write merged state, same as the route.
-      const existingRulesForGate = (existing.rules ?? {}) as { executable?: readonly unknown[] };
       const updateExecRulesDenied = await aiCallerExecutableRulesRefusal(
         auth,
-        { mode: existing.mode, executable: existingRulesForGate.executable, isActive: existing.isActive },
+        { mode: existing.mode, executable: existingRules.executable, isActive: existing.isActive },
         {
           mode: typeof input.mode === 'string' ? input.mode : undefined,
           // Untouched: a software[] replacement below keeps the stored executable[].
@@ -497,18 +509,11 @@ registerTool({
           ? input.remediationOptions
           : undefined,
       });
-      // A PURE deactivation is protective — an inactive policy installs
-      // nothing — so the AI may switch an install-armed policy off (W04
-      // review). Only that: combined with any other field it could stage
-      // AI-authored rules or arming on an armed policy that a human's later
-      // re-activation would arm, so it is refused like any other update.
-      const pureDeactivation = existing.isActive === true && input.isActive === false
-        && Object.keys(input).every((key) => PURE_DEACTIVATION_KEYS.has(key));
-      if (resultingArmed && !pureDeactivation) {
-        return JSON.stringify({
-          error: 'This policy is armed for automatic install; the AI cannot change it. Edit it in the software policy page.',
-        });
+      if (resultingArmed && !isPureDeactivation(existing, input)) {
+        return JSON.stringify({ error: AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE });
       }
+      const carriedListRefusal = carriedSoftwareListRefusal(existing, input.mode, Array.isArray(input.software));
+      if (carriedListRefusal) return JSON.stringify(carriedListRefusal);
 
       const updates: Omit<Partial<typeof softwarePolicies.$inferInsert>, 'approvalGeneration'> & { approvalGeneration?: SQL } = {
         updatedAt: new Date(),
@@ -525,23 +530,16 @@ registerTool({
         updates.remediationOptions = input.remediationOptions as Record<string, unknown>;
       }
 
-      if (Array.isArray(input.software) || input.allowUnknown !== undefined) {
-        const existingRules = (existing.rules ?? {}) as { software?: unknown; allowUnknown?: boolean; executable?: unknown[] };
-        const rules = normalizeSoftwarePolicyRules({
-          software: Array.isArray(input.software) ? input.software : existingRules.software,
-          allowUnknown: typeof input.allowUnknown === 'boolean'
-            ? input.allowUnknown
-            : existingRules.allowUnknown === true,
-        });
-        if (rules.software.length === 0) {
+      if (nextRules) {
+        if (nextRules.software.length === 0) {
           return JSON.stringify({ error: 'At least one software rule is required' });
         }
         // This tool cannot express executable[] rules, so replacing the
         // software list keeps the stored ones (and the PAM check above judged
         // them untouched).
         updates.rules = Array.isArray(existingRules.executable) && existingRules.executable.length > 0
-          ? { ...rules, executable: existingRules.executable as typeof rules.executable }
-          : rules;
+          ? { ...nextRules, executable: existingRules.executable as typeof nextRules.executable }
+          : nextRules;
       }
 
       // Same transaction shape as REST PATCH: the write and the PAM elevation

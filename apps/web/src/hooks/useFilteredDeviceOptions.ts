@@ -39,9 +39,19 @@ const toOption = (row: DeviceRow): DeviceOption => ({
   displayName: row.displayName,
   osType: row.os ?? '',
   status: row.status,
+  maintenanceUntil: row.maintenanceUntil ?? null,
   siteId: row.siteId,
   siteName: row.siteName,
 });
+
+/**
+ * The list reads a connected device in maintenance as Maintenance, not Online.
+ * A picker that asks for Online means the devices that can be reached now, and
+ * its unfiltered read (`/devices/options`) offers these, so they stay.
+ */
+const statusCondition = (status: string) => (status === 'online'
+  ? { field: 'status', operator: 'in' as const, value: ['online', 'maintenance'] }
+  : { field: 'status', operator: 'equals' as const, value: status });
 
 const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
@@ -121,7 +131,7 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
         operator: 'AND',
         conditions: [
           { field: 'osType', operator: 'in', value: [...osTypes] },
-          ...(status ? [{ field: 'status', operator: 'equals' as const, value: status }] : []),
+          ...(status ? [statusCondition(status)] : []),
           ...(search
             ? [{
               operator: 'OR' as const,

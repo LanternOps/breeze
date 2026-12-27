@@ -260,7 +260,16 @@ describe('status', () => {
     expect(screen.queryByTestId(`device-${ID}-pending-reboot-badge`)).toBeNull();
   });
 
-  it('exports the raw status', () => {
+  it('shows Maintenance while the lease runs, although the heartbeat says online, and exports what it shows', () => {
+    const leased = row({ status: 'online', maintenanceUntil: new Date(Date.now() + 3_600_000).toISOString() });
+    cell('status', leased);
+    expect(cellText()).toContain('Maintenance');
+    expect(cellText()).not.toContain('Online');
+    expect(col('status').exportValue?.(leased)).toBe('maintenance');
+    cleanup();
+    const ended = row({ status: 'online', maintenanceUntil: new Date(Date.now() - 1000).toISOString() });
+    cell('status', ended);
+    expect(cellText()).toContain('Online');
     expect(col('status').exportValue?.(row({ status: 'offline' }))).toBe('offline');
   });
 });

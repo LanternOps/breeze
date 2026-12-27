@@ -366,6 +366,9 @@ vi.mock('../services/actionIntents/revalidateRelease', async (importOriginal) =>
   const actual = await importOriginal<typeof import('../services/actionIntents/revalidateRelease')>();
   return { ...actual, revalidateApprovedIntentForRelease: vi.fn(actual.revalidateApprovedIntentForRelease) };
 });
+// The target-org check has its own truth table (intentTargetRelease.test.ts) and reads through
+// the full schema graph, which this file mocks only in part.
+vi.mock('../services/actionIntents/intentTargetRelease', () => ({ refuseForeignTargetRelease: vi.fn(async () => null) }));
 // The release revalidation now consumes a caller verification for the two
 // protected M365 actions (#6354 W05). The gate/policy/backend are stubbed so
 // the worker tests exercise the worker, not the gate's own DB reads.
@@ -458,6 +461,15 @@ vi.mock('../services/actionIntents/laneCheckpoint', () => laneCheckpointMock);
 // reach this file's partial schema mocks.
 vi.mock('../services/actionIntents/scriptReviewerAutonomy', () => ({
   revalidateScriptReviewerEvidence: vi.fn(async () => ({ ok: true })),
+}));
+// The approver's place at the partner has its own suite (partnerAxisApprover.test.ts); here every approver qualifies.
+vi.mock('../services/actionIntents/partnerAxisApprover', () => ({
+  resolveApproverAudience: vi.fn(async () => null),
+  isApproverInAudience: vi.fn(async () => true),
+}));
+// A partner-axis release re-reads permissions uncached; the real module needs the full schema.
+vi.mock('../services/permissions', () => ({
+  runWithUncachedPermissionsFor: vi.fn(async (_userId: string, fn: () => unknown) => fn()),
 }));
 vi.mock('../services/tenantStatus', () => ({
   getActiveOrgTenant: tenantStatusMock.getActiveOrgTenant,

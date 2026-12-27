@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} dei {{total}} flussi selezionati hanno un passaggio che richiede approvazione. Attenderanno una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita ogni flusso da solo.",
     "enableNoneWaiting": "Nessuno dei {{total}} flussi selezionati ha un passaggio che richiede approvazione.",
     "webhookSecretCleared": "L'abilitazione ha cancellato il segreto del webhook dei flussi seguenti. Ogni richiesta viene rifiutata finché non crei un nuovo segreto e lo dai al mittente.",
+    "webhookSecretUnread": "I flussi seguenti sono stati abilitati, ma non è stato possibile leggere se il loro segreto del webhook è stato cancellato. In tal caso le richieste vengono rifiutate finché non crei un nuovo segreto.",
     "alreadyEnabled": "Già abilitato",
     "notEnabled": "Non abilitato",
     "notDraft": "Si può eliminare solo una bozza mai pubblicata",
@@ -55,7 +56,7 @@
       "binding_drift": "In pausa perché uno script o una destinazione pre-approvati sono cambiati.",
       "delegator_inactive": "In pausa perché la persona per conto della quale viene eseguito non è più attiva.",
       "org_merged": "In pausa perché l'organizzazione è stata unita.",
-      "event_dispatch_not_durable": "In pausa perché la consegna degli eventi non è durevole su questo server."
+      "event_dispatch_not_durable": "In pausa perché questo server non è configurato per consegnare ogni evento in modo affidabile."
     }
   },
   "trigger": {
@@ -81,7 +82,12 @@
     "deleteConfirmTitle": "Eliminare questa bozza?",
     "deleteConfirmMessage": "La bozza viene rimossa definitivamente. L'operazione non può essere annullata.",
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
-    "deleteHasHistoryLink": "Apri l'attività"
+    "deleteHasHistoryLink": "Apri l'attività",
+    "deleteVersionConflict": "Qualcuno ha modificato questo flusso nel frattempo, quindi non è stato eliminato. È stato ricaricato: controllalo ed eliminalo di nuovo se lo vuoi ancora."
+  },
+  "flowRecord": {
+    "object": "flusso",
+    "slug": "Identificativo"
   },
   "step": {
     "tool": "Strumento",
@@ -110,7 +116,8 @@
       "create_alert": "Genera un avviso"
     },
     "notify": {
-      "channel": "Canale: {{channel}}"
+      "channel": "Canale: {{channel}}",
+      "openDelivery": "Apri le impostazioni di consegna"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -141,7 +148,8 @@
       },
       "offlineQueue": "Dispositivi offline: in coda",
       "offlineSkip": "Dispositivi offline: saltati",
-      "alert": "Gravità {{severity}}"
+      "alert": "Gravità {{severity}}",
+      "scriptUnknown": "Uno script eliminato o che non puoi vedere"
     }
   },
   "issues": {
@@ -199,8 +207,7 @@
     },
     "eventScope": "I flussi a evento reagiscono agli eventi della piattaforma qualunque ne sia la causa, comprese le azioni di persone, di altri flussi o di automazioni. Controlla il filtro del trigger prima di abilitare.",
     "missingPermissions": "Ti mancano permessi necessari ai passaggi di questo flusso:",
-    "eventNotDurable": "La consegna degli eventi non è durevole su questo server, quindi al momento i flussi a evento non possono essere abilitati.",
-    "forEachConcurrency": "I passaggi ripetuti per ogni elemento elaborano un elemento alla volta.",
+    "eventNotDurable": "Questo server non è configurato per consegnare ogni evento in modo affidabile, quindi al momento un flusso che parte da un evento non può essere abilitato.",
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",
@@ -242,6 +249,9 @@
   "runs": {
     "empty": "Ancora nessuna esecuzione.",
     "emptyFiltered": "Nessuna esecuzione corrisponde a questo filtro.",
+    "newer_one": "{{count}} esecuzione più recente non è visualizzata.",
+    "newer_other": "{{count}} esecuzioni più recenti non sono visualizzate.",
+    "showNewest": "Mostra le esecuzioni più recenti",
     "status": {
       "queued": "In coda",
       "running": "In esecuzione",
@@ -278,12 +288,23 @@
     },
     "filter": {
       "label": "Stato",
-      "all": "Tutti gli stati"
+      "all": "Tutti gli stati",
+      "unknown": "Stato sconosciuto"
     },
-    "loadFailed": "Impossibile caricare le esecuzioni."
+    "scope": {
+      "limited": "Sono visualizzate solo le esecuzioni di {{org}}.",
+      "limitedUnnamed": "Sono visualizzate solo le esecuzioni dell'organizzazione selezionata.",
+      "all": "Sono visualizzate le esecuzioni di tutte le tue organizzazioni.",
+      "showAll": "Mostra tutte le organizzazioni",
+      "showOne": "Mostra solo {{org}}",
+      "showOneUnnamed": "Mostra solo l'organizzazione selezionata"
+    },
+    "loadFailed": "Impossibile caricare le esecuzioni.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Mostra le esecuzioni dell'ultima lettura."
   },
   "runDetail": {
     "title": "Esecuzione del flusso",
+    "object": "esecuzione del flusso",
     "back": "Torna alle esecuzioni",
     "awaitingApproval": "Questa esecuzione è in pausa finché qualcuno non approva un passaggio.",
     "openApprovals": "Apri approvazioni",
@@ -373,11 +394,17 @@
     "runStarted": "Esecuzione avviata",
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
-    "draftDeleted": "Bozza eliminata"
+    "draftDeleted": "Bozza eliminata",
+    "saved": "Flusso salvato"
   },
   "disable": {
-    "title": "Disattiva flusso",
-    "message": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito."
+    "title_one": "Disattiva flusso",
+    "title_other": "Disattiva {{count}} flussi",
+    "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
+    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
+    "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
+    "leftOut_other": "{{count}} dei flussi selezionati vengono esclusi perché non sono abilitati.",
+    "none": "Nessuno dei flussi selezionati è abilitato, quindi non c’è nulla da disattivare."
   },
   "webhook": {
     "title": "Webhook",
@@ -437,7 +464,6 @@
     "title": "Consegne recenti",
     "empty": "Ancora nessuna consegna.",
     "loadFailed": "Impossibile caricare le consegne.",
-    "loadMore": "Carica altro",
     "hidden": "Gli ID di consegna e i valori dell’organizzazione sono nascosti con il tuo livello di accesso.",
     "columns": {
       "received": "Ricevuta",
@@ -575,6 +601,14 @@
       "condition_unknown_type": {
         "title": "Condizione di destinazione sconosciuta",
         "line": "Un tipo di condizione che l'esecutore delle attività ignora; un flusso non può copiarla in sicurezza."
+      },
+      "target_filter_refused": {
+        "title": "Filtro su dati segnalati dal dispositivo",
+        "line": "Il filtro usa il nome host, i tag, il software o un altro dato che un dispositivo segnala su sé stesso. Nessuna esecuzione lo usa. Prima modifica il filtro o scegli un gruppo di dispositivi."
+      },
+      "event_target_not_carried": {
+        "title": "Attività su evento limitata ad alcuni dispositivi",
+        "line": "Un flusso avviato da un evento viene eseguito sul dispositivo dell'evento. Lo spostamento non può limitarlo ai dispositivi di questa attività, quindi l'attività resta com'è finché la sua destinazione non è tutti i dispositivi."
       },
       "targets_over_cap": {
         "title": "Troppi dispositivi",
@@ -816,6 +850,10 @@
       "convertAll": "Avvia l'ombra per tutte le attività convertibili",
       "converting": "Avvio…",
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
+      "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
+      "bulkNotAttempted_one": "{{count}} attività non è stata tentata perché i dati sono in uso. Riprova più tardi.",
+      "bulkNotAttempted_other": "{{count}} attività non sono state tentate perché i dati sono in uso. Riprova più tardi.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },
@@ -831,7 +869,9 @@
     "owner": {
       "title": "Proprietario",
       "organization": "Solo questa organizzazione",
-      "partner": "Tutte le organizzazioni"
+      "oneOrganization": "Una sola organizzazione",
+      "partner": "Tutte le organizzazioni",
+      "unset": "Prima di salvare, scegli se questo flusso è per una sola organizzazione o per tutte."
     },
     "enabledReadOnly": "Questo flusso è abilitato, quindi non può essere modificato. Disattivalo per apportare modifiche, poi abilitalo di nuovo.",
     "disableAndEdit": "Disattiva e modifica",
@@ -848,6 +888,11 @@
     "limits": "Ogni esecuzione raggiunge al massimo {{devices}} dispositivi e invia al massimo {{notices}} notifiche. Un flusso ha al massimo {{steps}} passaggi.",
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
+    "firstSave": {
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
+    },
     "shadow": {
       "title": "Reimpostare il confronto?",
       "message": "Questo flusso è stato spostato da un'attività ed è ancora confrontato con essa. Salvare una modifica reimposta le prove del confronto e il confronto riparte da capo."
@@ -924,7 +969,8 @@
         "notify": "Notifica",
         "notifyHelp": "Invia un avviso ai canali sottostanti per ogni dispositivo a cui non è stato possibile inviare lo script. Vengono inviati al massimo 20 avvisi per esecuzione.",
         "notifySummaryHelp": "Invia un avviso ai canali sottostanti per ogni script che non è stato possibile inviare a tutti i dispositivi, con il numero di dispositivi riusciti e non riusciti.",
-        "noChannels": "Aggiungi un canale di notifica per usare Notifica."
+        "noChannels": "Aggiungi un canale di notifica per usare Notifica.",
+        "channelsFailed": "Impossibile caricare i canali di notifica."
       },
       "triggers": {
         "triggers": "Trigger",
@@ -968,13 +1014,16 @@
         "every6Hours": "Ogni 6 ore",
         "dailyAtMidnight": "Ogni giorno a mezzanotte",
         "weekdaysAt9am": "Giorni feriali alle 9:00",
-        "weeklySunday": "Ogni settimana (domenica)"
+        "weeklySunday": "Ogni settimana (domenica)",
+        "quietPeriodSkipsRuns": "Tra due esecuzioni della pianificazione possono esserci solo {{distance}}. Un dispositivo salta ogni esecuzione che arriva prima della fine del periodo di quiete.",
+        "quietPeriodSetZero": "Imposta il periodo di quiete a 0"
       }
     },
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",
     "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
     "triggersInvalid": "Correggi i trigger segnalati sopra prima di salvare.",
     "targetUnset": "Scegli i dispositivi nella sezione Dispositivi prima di salvare.",
+    "orgUnset": "Scegli l’organizzazione a cui appartiene questo flusso prima di salvare.",
     "validation": {
       "name": "Dai un nome al flusso (fino a 120 caratteri).",
       "steps": "Un flusso richiede almeno un’azione, entro il limite massimo.",

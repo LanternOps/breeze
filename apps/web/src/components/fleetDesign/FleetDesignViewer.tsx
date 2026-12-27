@@ -272,6 +272,34 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
       </Section>
 
       <Section title={t("sections.unsure")} testId="fleet-design-section-unsure">
+        {sections.unsure.unreachableDevices.length > 0 && (
+          <details className="text-sm" data-testid="fleet-design-unreachable">
+            <summary className="cursor-pointer">
+              {t("items.unreachableCount", { count: sections.unsure.unreachableDevices.length })}
+            </summary>
+            {/* The design holds only ids: each opens the device's own page. */}
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {sections.unsure.unreachableDevices.map((id) => (
+                <li key={id}>
+                  <a href={`/devices/${encodeURIComponent(id)}`} className="font-mono text-xs text-primary hover:underline">
+                    {id}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {sections.unsure.lowConfidenceFunctions.map((f) => (
+          <div key={f.functionKey} className="text-sm" data-testid={`fleet-design-low-confidence-${f.functionKey}`}>
+            <p>
+              {t("items.lowConfidence", { role: getDeviceFunctionLabel(f.functionKey, f.label) })}{" "}
+              <span className="text-xs text-muted-foreground">
+                {t("items.functionMeta", { count: f.deviceIds.length, pct: Math.round(f.confidence * 100) })}
+              </span>
+            </p>
+            {f.evidence.length > 0 && <p className="text-xs text-muted-foreground">{f.evidence.join("; ")}</p>}
+          </div>
+        ))}
         {sections.unsure.needsHuman.length > 0 && (
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {sections.unsure.needsHuman.map((n, i) => (
@@ -288,7 +316,12 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
               meta={t("drawer.billingWarning")}
               selection={selection}
             />
-          ) : null,
+          ) : (
+            // A design without item references can be read, not applied.
+            <p key={rc.deviceId} className="text-sm">
+              {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+            </p>
+          ),
         )}
         {sections.unsure.lowConfidenceFunctions.length === 0 &&
           sections.unsure.unreachableDevices.length === 0 &&

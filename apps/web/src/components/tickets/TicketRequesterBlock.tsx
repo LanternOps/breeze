@@ -10,8 +10,9 @@ import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
 import OnboardPersonLauncher from '../aiOperator/OnboardPersonLauncher';
 import TicketAssistConversation from './TicketAssistConversation';
 import type { TicketAssistInfo, TicketDetail } from './ticketConfig';
-import { contactRequesterValue, loadTicketRequesters, type TicketRequesterOption } from '../../lib/ticketRequesters';
-import TicketRequesterOptions from './TicketRequesterOptions';
+import { StateRegion } from '../shared/states/StateRegion';
+import { contactRequesterValue, useTicketRequesters } from '../../lib/ticketRequesters';
+import TicketRequesterOptions, { TicketRequesterFailures } from './TicketRequesterOptions';
 
 // Sentinel for the "type a requester manually" choice in the requester editor.
 const MANUAL_REQUESTER = '__manual__';
@@ -49,8 +50,10 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
   const { t } = useTranslation('tickets');
   const [confirming, setConfirming] = useState(false);
   // Requester editor: organization contacts, portal users and manual entry.
-  const [requesters, setRequesters] = useState<TicketRequesterOption[]>([]);
   const [editing, setEditing] = useState(false);
+  // Each source can fail independently without preventing manual entry.
+  const requesterRead = useTicketRequesters(editing ? ticket.orgId : null);
+  const requesters = requesterRead.options;
   const [reqSel, setReqSel] = useState('');
   const [reqName, setReqName] = useState('');
   const [reqEmail, setReqEmail] = useState('');
@@ -67,16 +70,6 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
       conversationLinkRef.current?.focus();
     }
   }, [conversationOpen]);
-
-  // Each source can fail independently without preventing manual entry.
-  useEffect(() => {
-    const orgId = ticket.orgId;
-    setRequesters([]);
-    if (!editing || !orgId) return;
-    let cancelled = false;
-    void loadTicketRequesters(orgId).then((options) => { if (!cancelled) setRequesters(options); });
-    return () => { cancelled = true; };
-  }, [ticket.orgId, editing]);
 
   const initialSelection = ticket.submittedBy ?? (ticket.requesterContactId
     ? contactRequesterValue(ticket.requesterContactId)
@@ -143,7 +136,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     <section aria-labelledby="ticket-requester-heading">
       <h3 id="ticket-requester-heading" className="text-xs text-muted-foreground">{t('ticketWorkbench.requester.label')}</h3>
       {editing && !merged ? (
-        <div className="mt-1 space-y-2">
+        <StateRegion label={t('ticketWorkbench.requester.label')} className="mt-1 space-y-2">
           <select
             value={reqSel}
             onChange={(e) => { setReqSel(e.target.value); setSaveRequesterContact(false); }}
@@ -159,6 +152,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
             <TicketRequesterOptions options={requesters} />
             <option value={MANUAL_REQUESTER}>{t('ticketWorkbench.requester.someoneElse')}</option>
           </select>
+          <TicketRequesterFailures requesters={requesterRead} testId="ticket-workbench-requester" />
           <p className="text-xs text-muted-foreground">{t('requesterPicker.limitHint')}</p>
           {reqSel === MANUAL_REQUESTER && (
             <div className="space-y-1">
@@ -215,7 +209,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               {t('common:actions.save')}
             </button>
           </div>
-        </div>
+        </StateRegion>
       ) : (
         <div className="group mt-0.5 flex items-start gap-2">
           <div className="min-w-0 flex-1">

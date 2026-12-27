@@ -157,15 +157,42 @@ describe('BackupJobList on the shared list (#7947 W8b)', () => {
     expect(toast.detail).toMatch(/without reaching the device/i);
   });
 
-  it('keeps the row Stop on the row route, with no confirmation', async () => {
+  it('asks before a row Stop too, then stops on the row route and says so', async () => {
     mockApi();
     render(<BackupJobList />);
-    await screen.findByTestId('backup-jobs-table-row-q1');
-    const row = screen.getByTestId('backup-jobs-table-row-q1');
+    const row = await screen.findByTestId('backup-jobs-table-row-q1');
     fireEvent.click(within(row).getByRole('button', { name: /stop/i }));
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/backup/jobs/q1/cancel')).toBe(true),
-    );
+    expect((await screen.findByTestId('backup-jobs-stop-dialog')).textContent).toContain('Stop 1 backup job?');
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/cancel'))).toBe(false);
+    fireEvent.click(screen.getByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '1 stopped' })));
+    expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/backup/jobs/q1/cancel')).toBe(true);
     expect(bulkBody(fetchMock.mock.calls)).toBeNull();
+  });
+
+  it('keeps the ticks of other rows after a row Stop', async () => {
+    mockApi();
+    render(<BackupJobList />);
+    const row = await screen.findByTestId('backup-jobs-table-row-q1');
+    fireEvent.click(screen.getByTestId('backup-jobs-table-select-r1'));
+    fireEvent.click(within(row).getByRole('button', { name: /stop/i }));
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
+    expect((screen.getByTestId('backup-jobs-table-select-r1') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('a bulk Stop says how many stopped, and clears the ticks', async () => {
+    mockApi({
+      batchId: 'b3', total: 2, succeeded: 2, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {},
+      results: [{ id: 'q1', outcome: 'succeeded' }, { id: 'r1', outcome: 'succeeded' }],
+    });
+    render(<BackupJobList />);
+    await screen.findByTestId('backup-jobs-table-row-q1');
+    for (const id of ['q1', 'r1']) fireEvent.click(screen.getByTestId(`backup-jobs-table-select-${id}`));
+    fireEvent.click(await screen.findByTestId('backup-jobs-bulk-action-stop'));
+    fireEvent.click(await screen.findByTestId('backup-jobs-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '2 stopped' })));
+    await waitFor(() => expect(screen.queryByTestId('backup-jobs-bulk')).toBeNull());
+    expect((screen.getByTestId('backup-jobs-table-select-q1') as HTMLInputElement).checked).toBe(false);
   });
 });

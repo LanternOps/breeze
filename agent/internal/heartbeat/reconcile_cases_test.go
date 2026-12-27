@@ -18,7 +18,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
 
-// The real store and the real intake against the shared cases of
+// The real store, answerer and intake against the shared cases of
 // websocket/testdata/reconcile/answers (see its README), which the simulator's
 // model is held to as well.
 
@@ -51,39 +51,10 @@ type caseCommand struct {
 	DisownedFor string `json:"disownedFor"`
 }
 
-// answerFromStore is the answer table of spec §5.2 on top of the real store. The
-// agent's answerer takes its place with the next wave (W3c).
-func answerFromStore(t *testing.T, p *intakeAgentProcess, c reconcileCase) websocket.ReconcileAnswer {
-	t.Helper()
-	announced := p.store.Identity().StoreID
-	answer := websocket.ReconcileAnswer{Type: websocket.ReconcileAnswerType, RequestID: c.Request.RequestID,
-		StoreID: announced, Answers: []websocket.ReconcileAnswerItem{}}
-	for _, item := range c.Request.Commands {
-		state := websocket.ReconcileIndeterminate
-		entry, known := p.store.Lookup(item.ID)
-		switch {
-		case !journalable(Command{ID: item.ID, Type: item.Type}):
-		case known && entry.State != cmdstore.StateDisowned && entry.Type != item.Type:
-		case known && entry.State == cmdstore.StateAccepted:
-			state = websocket.ReconcileRunning
-		case known && entry.State != cmdstore.StateDisowned:
-			state = websocket.ReconcileFinished
-		case c.Store.Degraded, c.Store.DisownFails:
-		default:
-			identity, err := p.store.Disown(item.ID, c.Request.RequestID)
-			if err == nil && identity.StoreID == announced {
-				state = websocket.ReconcileNeverAccepted
-			}
-		}
-		answer.Answers = append(answer.Answers, websocket.ReconcileAnswerItem{ID: item.ID, State: state})
-	}
-	return answer
-}
-
 func TestSharedReconcileCasesAgainstTheRealStore(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", "websocket", "testdata", "reconcile", "answers", "*.json"))
-	if err != nil || len(files) < 21 {
-		t.Fatalf("%d cases (%v), want all 21", len(files), err)
+	if err != nil || len(files) < 22 {
+		t.Fatalf("%d cases (%v), want all 22", len(files), err)
 	}
 	frames := 0
 	for _, file := range files {
@@ -98,18 +69,40 @@ func TestSharedReconcileCasesAgainstTheRealStore(t *testing.T) {
 			if err := dec.Decode(&c); err != nil {
 				t.Fatal(err)
 			}
-			api := newRestAPI(t, 403)
-			p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-			p.pool = nil // commands run on the caller
-			for _, cmd := range c.Store.Commands {
+			p, api := startReconciling(t, t.TempDir())
+			told := api.awaitHello(t, 0)
+			for _, cmd := range c.Store.Commands { // after the connect, which replays what is stored
 				putCommand(t, p, cmd)
 			}
-
-			answer := answerFromStore(t, p, c)
-			c.Answer.StoreID = answer.StoreID // the case's own
-			if !reflect.DeepEqual(answer, c.Answer) {
-				t.Fatalf("%s: answer %+v, want %+v", c.Why, answer.Answers, c.Answer.Answers)
+			p.store.degraded.Store(c.Store.Degraded)
+			if c.Store.DisownFails {
+				p.store.hook(func(call, _ string) error {
+					if call == "Disown" {
+						return cmdstore.ErrNotDurable
+					}
+					return nil
+				}, nil)
 			}
+
+			api.writeFrame(t, c.Request)
+			answer := api.awaitAnswer(t, 0, c.Request.RequestID)
+			c.Answer.StoreID = told.StoreID // the case's own
+			if !reflect.DeepEqual(answer, c.Answer) {
+				t.Fatalf("%s: answer %+v, want %+v", c.Why, answer, c.Answer)
+			}
+			awaitCond(t, "the replays", func() bool {
+				api.mu.Lock()
+				defer api.mu.Unlock()
+				return len(api.wsFrames) >= len(c.Replays)
+			})
+			<-p.reconciles.replays.Flushed()
+			api.mu.Lock()
+			for i, frame := range api.wsFrames {
+				if len(api.wsFrames) != len(c.Replays) || frame.CommandID != c.Replays[i] {
+					t.Fatalf("sent %+v, want the results of %v", api.wsFrames, c.Replays)
+				}
+			}
+			api.mu.Unlock()
 			known := map[string]bool{}
 			for _, want := range c.StoreAfter {
 				known[want.ID] = true
@@ -119,8 +112,8 @@ func TestSharedReconcileCasesAgainstTheRealStore(t *testing.T) {
 				}
 			}
 			for _, item := range c.Request.Commands {
-				if _, ok := p.store.Lookup(item.ID); ok != known[item.ID] {
-					t.Fatalf("%s listed: %v, want %v", item.ID, ok, known[item.ID])
+				if _, ok := p.store.Lookup(item.ID); ok != known[strings.ToLower(item.ID)] {
+					t.Fatalf("%s listed: %v, want %v", item.ID, ok, known[strings.ToLower(item.ID)])
 				}
 			}
 
@@ -130,6 +123,7 @@ func TestSharedReconcileCasesAgainstTheRealStore(t *testing.T) {
 				then.Command.AgentSession = p.commandJournal.Session()
 				before := p.runs.of(then.Command.ID)
 				p.onWSResultHandedOff(p.HandleCommand(then.Command))
+				p.drainPool(t)
 				if ran := p.runs.of(then.Command.ID) > before; ran != then.Runs {
 					t.Fatalf("frame %d (%s): ran %v, want %v", i, then.Why, ran, then.Runs)
 				}

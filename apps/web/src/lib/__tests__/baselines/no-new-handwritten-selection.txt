@@ -4,7 +4,6 @@ components/backup/RestoreWizard.tsx
 components/backup/SnapshotBrowser.tsx
 components/billing/quotes/QuoteEditor.tsx
 components/billing/quotes/QuoteOrderBreakdown.tsx
-components/c2c/C2CRestoreDialog.tsx
 components/deliverables/DeliverableTable.tsx
 components/devices/CustomFieldDefinitionImportStep.tsx
 components/devices/CustomFieldValueImportStep.tsx
@@ -19,9 +18,7 @@ components/remote/TrashView.tsx
 components/reports/ReportBuilder.tsx
 components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx
-components/security/SecurityScanManager.tsx
 components/security/ThreatList.tsx
-components/security/VulnerabilitiesPage.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ContactsCard.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx

@@ -4,7 +4,7 @@ import ReportBuilder from './ReportBuilder';
 import { requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
-import { exportReport, getBrowserTimezone } from './reportExport';
+import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../shared/Toast';
 
@@ -131,8 +131,13 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
         if (!whole) return;
         report = whole;
       }
-      const rows = (report.data as { rows?: unknown[] })?.rows ?? [];
-      const saved = await exportReport(rows, { format, reportType: report.type, timezone: effectiveTimezone });
+      const data = report.data as { rows?: unknown[]; deviceGroups?: ReportDeviceGroups } | undefined;
+      const saved = await exportReport(data?.rows ?? [], {
+        format,
+        reportType: report.type,
+        timezone: effectiveTimezone,
+        deviceGroups: data?.deviceGroups,
+      });
       if (format === 'pdf' && saved === 'csv') {
         showToast({ type: 'info', message: t('reports.reportsList.notes.pdfTooLarge') });
       }

@@ -15,7 +15,7 @@
  *     an agent that disconnected and did not come back, and a session row
  *     ended by another process.
  *
- * Early-frame bytes are capped per tunnel, per device and per process, with a
+ * Early-frame bytes, with a fixed amount for each frame, are capped per tunnel, per device and per process, with a
  * small per-tunnel reserve the shared limits cannot take. Once a frame is
  * refused for a limit, every later frame for that tunnel is refused too and
  * the tunnel is ended, so a browser never receives a stream with a gap.
@@ -60,6 +60,11 @@ export const TUNNEL_RELAY_SWEEP_INTERVAL_MS = 30_000;
  * released anyway.
  */
 export const TUNNEL_CLOSE_MAX_ATTEMPTS = 10;
+/**
+ * What holding one frame costs besides its bytes. Counted in every limit, or
+ * many tiny frames would take far more memory than the limits say.
+ */
+export const EARLY_FRAME_OVERHEAD_BYTES = 256;
 /** Recorded on the session row, and sent to a browser that attaches meanwhile. */
 export const TUNNEL_EARLY_DATA_LIMIT_REASON = 'The device sent more data than can be held before the viewer connected';
 
@@ -190,7 +195,7 @@ function exceedsEarlyFrameLimit(entry: TunnelRelayEntry, size: number, deviceByt
 export function bufferTunnelEarlyFrame(tunnelId: string, data: Uint8Array): boolean {
   const entry = entries.get(tunnelId);
   if (!entry || entry.attached || entry.overflowed) return false;
-  const size = data.length;
+  const size = data.length + EARLY_FRAME_OVERHEAD_BYTES;
   const deviceBytes = deviceBufferedBytes.get(entry.deviceId) ?? 0;
   if (exceedsEarlyFrameLimit(entry, size, deviceBytes)) {
     entry.overflowed = true;
@@ -257,12 +262,28 @@ export function endUnattachedTunnelsOnAgentMove(agentId: string): void {
 }
 
 function endMovedTunnel(tunnelId: string, entry: TunnelRelayEntry): void {
+  void endUnattached(tunnelId, entry, AGENT_DISCONNECTED_REASON);
+}
+
+async function endUnattached(tunnelId: string, entry: TunnelRelayEntry, reason: string): Promise<void> {
   if (entry.attached || entry.closePending) return;
   freeBufferedBytes(entry);
   // Refuses later frames, and a browser that attaches meanwhile: it would get a stream with a gap.
   entry.overflowed = true;
-  entry.endReason = AGENT_DISCONNECTED_REASON;
-  void endTunnelThenRelease(tunnelId, entry, entry.endReason);
+  entry.endReason = reason;
+  await endTunnelThenRelease(tunnelId, entry, reason);
+}
+
+/**
+ * End a tunnel that no browser has opened yet. What fails, the row's update
+ * included, is tried again by the sweep. Returns false when a browser holds the
+ * tunnel, or it is not known here: then the caller ends it.
+ */
+export async function endTunnelWithoutViewer(tunnelId: string, reason: string): Promise<boolean> {
+  const entry = entries.get(tunnelId);
+  if (!entry || entry.attached) return false;
+  await endUnattached(tunnelId, entry, reason);
+  return true;
 }
 
 /**

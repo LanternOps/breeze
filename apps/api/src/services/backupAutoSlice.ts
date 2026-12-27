@@ -7,6 +7,7 @@ import { Counter } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
 import { seedSelectionLock } from './backupSeedBlock';
 import type { SeedJob } from './backupSeedPromotion';
+import { completeBackupSql } from './backupSeedProtection';
 import { pickSeedResult } from './backupSeedResultSchema';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -66,7 +67,7 @@ export function autoDispatch(job: Pick<SeedJob, 'seedResult'>) {
 // parent and write reservation. Keep those locks through snapshot insertion.
 export async function autoPublicationRefusal(
   tx: Tx, job: SeedJob, result: ParsedBackupCommandResult, orgId: string, legacyFull: boolean, skipped = false,
-): Promise<Refusal | null> {
+): Promise<Refusal | 'closed_retry' | null> {
   const stamp = autoDispatch(job);
   const {snapshot, seedFit, seedCoverageKind} = result;
   if (stamp && typeof stamp.orgId === 'string' && stamp.orgId !== job.orgId) return 'device_changed';
@@ -123,12 +124,14 @@ export async function autoPublicationRefusal(
   await tx.execute(seedSelectionLock(job, device.version));
   // A competing first checkpoint wins by opening the selection. A competing
   // fit leaves no series, so also fence on completed jobs since dispatch.
-  const [check] = await tx.execute<{id: string; reason?: Refusal}>(sql`
+  const completeRetry = job.seedSeriesId && (seedFit || declined || legacyFull);
+  const [check] = await tx.execute<{id: string; reason?: Refusal | 'closed_retry'}>(sql`
     WITH active AS (
       SELECT * FROM backup_seed_series
       WHERE org_id = ${orgId} AND device_id = ${job.deviceId} AND config_id = ${job.configId}
         AND feature_link_id IS NOT DISTINCT FROM ${job.featureLinkId}
-        AND backup_mode IS NOT DISTINCT FROM ${job.backupMode} AND closed_at IS NULL
+        AND backup_mode IS NOT DISTINCT FROM ${job.backupMode}
+        AND ${job.seedSeriesId ? sql`id = ${job.seedSeriesId}` : sql`closed_at IS NULL`}
       FOR UPDATE
     ), base AS (
       SELECT b.id, j.id AS base_job_id FROM backup_snapshots b
@@ -138,9 +141,7 @@ export async function autoPublicationRefusal(
         AND a.provider_snapshot_id = b.snapshot_id AND a.status = 'verified' AND a.manifest_sha256 = ${stamp.baseManifestSha256}
       WHERE b.id = ${stamp.baseSnapshotDbId} AND b.org_id = ${orgId} AND b.device_id = ${job.deviceId}
         AND b.config_id = ${job.configId} AND b.storage_identity = ${job.storageIdentity}
-        AND b.snapshot_id = ${job.baseSnapshotId} AND b.seed_dropped_at IS NULL
-        AND (b.coverage_kind IS NULL OR (b.coverage_kind = 'selection_complete' AND b.seed_promoted_at IS NOT NULL))
-        AND j.status IN ('completed', 'completed_with_errors')
+        AND b.snapshot_id = ${job.baseSnapshotId} AND ${completeBackupSql('b', 'j')}
         AND j.feature_link_id IS NOT DISTINCT FROM ${job.featureLinkId}
         AND j.backup_mode IS NOT DISTINCT FROM ${job.backupMode}
         AND NOT EXISTS (SELECT 1 FROM backup_snapshot_retirements t
@@ -154,14 +155,20 @@ export async function autoPublicationRefusal(
           AND r.storage_identity = ${job.storageIdentity} AND r.source = 'server_minted'
           AND r.state IN ('reserved', 'sealing', 'abandoned') AND r.published_snapshot_db_id IS NULL
         FOR SHARE) THEN 'reservation_mismatch'
+      ${completeRetry ? sql`WHEN EXISTS (SELECT 1 FROM active s
+        WHERE s.closed_at IS NOT NULL AND s.layout_fingerprint = ${stamp.layoutFingerprint}
+          AND s.filter_fingerprint = ${stamp.filterFingerprint})
+        THEN 'closed_retry'` : sql``}
       WHEN EXISTS (SELECT 1 FROM backup_jobs newer
         WHERE newer.org_id = ${orgId} AND newer.device_id = ${job.deviceId} AND newer.config_id = ${job.configId}
           AND newer.feature_link_id IS NOT DISTINCT FROM ${job.featureLinkId}
           AND newer.backup_mode IS NOT DISTINCT FROM ${job.backupMode} AND newer.id <> base.base_job_id AND newer.id <> ${job.id}
-          AND newer.status IN ('completed', 'completed_with_errors')
-          AND newer.completed_at >= ${stamp.dispatchedAt}::timestamptz)
+          AND newer.completed_at >= ${stamp.dispatchedAt}::timestamptz
+          AND (newer.status IN ('completed', 'completed_with_errors') OR EXISTS (
+            SELECT 1 FROM backup_snapshots done WHERE done.job_id = newer.id AND done.org_id = newer.org_id
+              AND done.device_id = newer.device_id AND ${completeBackupSql('done', 'newer')})))
       THEN 'newer_backup'
-      WHEN NOT (${job.seedSeriesId ? sql`EXISTS (SELECT 1 FROM active s WHERE s.id = ${job.seedSeriesId}
+      WHEN NOT (${job.seedSeriesId ? sql`EXISTS (SELECT 1 FROM active s WHERE s.id = ${job.seedSeriesId} AND s.closed_at IS NULL
         AND s.base_snapshot_db_id = base.id AND s.storage_identity = ${job.storageIdentity}
         AND s.layout_fingerprint = ${stamp.layoutFingerprint} AND s.filter_fingerprint = ${stamp.filterFingerprint}
         AND s.phase = 'reconciling' AND s.epoch = 0 AND s.next_ordinal = 1 AND s.pending_snapshot_db_id IS NULL)`
@@ -172,7 +179,7 @@ export async function autoPublicationRefusal(
 
 // A skip has no new restore point to verify. Wait for the selection's next
 // scheduled run, or one day for manual selections without a schedule.
-export async function nextSkippedRetry(job: SeedJob, now: Date) {
+export async function nextSkippedRetry(job: Pick<SeedJob, 'deviceId' | 'configId' | 'featureLinkId'>, now: Date) {
   if (job.featureLinkId) {
     const {resolveBackupConfigForDevice} = await import('./featureConfigResolver');
     const policy = await resolveBackupConfigForDevice(job.deviceId);
@@ -180,8 +187,12 @@ export async function nextSkippedRetry(job: SeedJob, now: Date) {
       const schedule = policy.settings?.schedule as import('../routes/backup/types').BackupPolicySchedule | undefined;
       if (schedule?.frequency && schedule.time) {
         const {getNextRun} = await import('../routes/backup/helpers');
-        const next = getNextRun(schedule, policy.resolvedTimezone);
-        if (next) return new Date(next);
+        try {
+          const next = getNextRun(schedule, policy.resolvedTimezone);
+          if (next) return new Date(next);
+        } catch {
+          // Date arithmetic on a stored value of another type: one day. The scheduler names such a schedule.
+        }
       }
     }
   }

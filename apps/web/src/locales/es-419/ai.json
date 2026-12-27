@@ -85,6 +85,7 @@
     "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones.",
     "openInApprovals": "Abrir en Aprobaciones",
     "codeRejected": "No se aceptó ese código. Cada código sirve una sola vez, así que espera el siguiente código de tu app de autenticación e inténtalo de nuevo.",
+    "partnerApproverRequired": "Esta acción es propia del partner, así que debe aprobarla alguien del partner, no la organización a la que se refiere.",
     "approverScopeRequired": "Esta aprobación afecta a todas las organizaciones del partner, así que requiere un aprobador a nivel de partner con acceso a todas las organizaciones.",
     "noApproverDevice": "Aprobar tu propia solicitud requiere Touch ID / Windows Hello.",
     "freshFactorRequired": "Esta verificación requiere una confirmación nueva con passkey (Touch ID, Windows Hello o una llave de hardware) para esta aprobación. Inténtalo de nuevo.",
@@ -335,7 +336,11 @@
       "ruleNameRequired": "Cada regla DLP personalizada necesita un nombre",
       "invalidPattern": "La regla DLP \"{{ruleName}}\" tiene un patrón no válido; corríjalo antes de guardar",
       "save": "No se pudo guardar la política",
-      "load": "No se pudo cargar la política de la organización."
+      "load": "No se pudo cargar la política de la organización.",
+      "loadUsers": "No se pudieron cargar los usuarios de esta organización.",
+      "limitRange": "Ingrese un número entero de {{min}} a {{max}}.",
+      "wholeOrBlank": "Ingrese un número entero de {{min}} a {{max}} o deje el campo en blanco.",
+      "amountOrBlank": "Ingrese un importe de {{min}} a {{max}} con dos decimales como máximo, o deje el campo en blanco para no tener límite."
     },
     "messages": {
       "saved": "Política guardada"
@@ -408,7 +413,12 @@
     "matchCount_other": "{{count}} coincide en la muestra",
     "patternCompiles": "Compilaciones de patrones: agregue una muestra de prueba arriba para ver coincidencias",
     "patternError": "Error de patrón: {{error}}",
-    "savePolicy": "Guardar política"
+    "savePolicy": "Guardar política",
+    "titleFor": "Política de {{organization}}",
+    "unsavedConfirm": "Esta política tiene cambios sin guardar. ¿Salir y descartarlos?",
+    "discardTitle": "¿Descartar los cambios de esta política?",
+    "discardMessage": "Los cambios no se han guardado. Al salir de la política se descartan.",
+    "discardConfirm": "Descartar cambios"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -537,10 +547,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "No se pudo realizar un borrador automático de esta conversación; puede completar el ticket manualmente.",
-      "createTicket": "No se pudo crear el ticket."
+      "createTicket": "No se pudo crear el ticket.",
+      "restore": "No se pudo cargar esta conversación.",
+      "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos."
     },
     "createTicket": "Crear ticket",
-    "dismiss": "Descartar"
+    "dismiss": "Descartar",
+    "conversation": "Conversación"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

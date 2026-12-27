@@ -44,6 +44,17 @@ func IsValidWingetPackageID(id string) bool {
 // even parse wipes rows nothing ever inspected (#2726).
 var errWingetNoTable = errors.New("winget output has no parsable table header")
 
+// errWingetSourceFailed reports a list for which winget got no answer from its
+// source. For a plain `winget upgrade` that is only a warning: winget leaves out
+// the results of the source and ends with "No installed package found", as on a
+// machine with nothing to upgrade. Callers treat it like errWingetNoTable.
+var errWingetSourceFailed = errors.New("winget could not search its source")
+
+// wingetSourceFailedMessage is the start of that warning. A failed refresh of a
+// source has another one ("Failed in attempting to update the source"), after
+// which winget goes on with the index it has.
+const wingetSourceFailedMessage = "failed when searching source"
+
 // wingetNoResultsMessages are the messages winget prints INSTEAD of a result
 // table when it ran correctly but matched nothing. This matters because
 // `winget upgrade` on a fully up-to-date machine emits no header at all — just
@@ -88,10 +99,14 @@ func wingetReportsNoResults(output string) bool {
 //
 // Returns errWingetNoTable when there is no header AND no recognized
 // "matched nothing" message — see that error's doc comment for why the caller
-// must not collapse that case into an empty slice.
+// must not collapse that case into an empty slice. errWingetSourceFailed is the
+// same for a "matched nothing" that comes from a source without an answer.
 func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version", "Available"})
 	if cols == nil {
+		if strings.Contains(strings.ToLower(output), wingetSourceFailedMessage) {
+			return nil, errWingetSourceFailed
+		}
 		if wingetReportsNoResults(output) {
 			return nil, nil
 		}

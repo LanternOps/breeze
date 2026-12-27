@@ -1,3 +1,4 @@
+import AccessDenied from '../shared/AccessDenied';
 import { Loader2, Play, Pencil, Trash2, List } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -19,6 +20,8 @@ type DiscoveryProfileListProps = {
   profiles: DiscoveryProfile[];
   loading?: boolean;
   error?: string;
+  /** The role may not read the profiles: said in place of the list, without a retry. */
+  denied?: boolean;
   onRetry?: () => void;
   onEdit?: (profile: DiscoveryProfile) => void;
   onDelete?: (profile: DiscoveryProfile) => void;
@@ -38,6 +41,7 @@ export default function DiscoveryProfileList({
   profiles,
   loading = false,
   error,
+  denied = false,
   onRetry,
   onEdit,
   onDelete,
@@ -57,6 +61,8 @@ export default function DiscoveryProfileList({
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="discovery-profiles-denied" />;
 
   if (error && profiles.length === 0) {
     return (

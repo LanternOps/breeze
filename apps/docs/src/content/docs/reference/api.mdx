@@ -431,6 +431,7 @@ tests. Read endpoints remain available for alert history:
 |---|---|---|
 | `GET` | `/alerts/channels` | List notification channels |
 | `POST` | `/alerts/channels` | Create channel (email, Slack, Teams, webhook, PagerDuty, SMS) |
+| `GET` | `/alerts/channels/:id` | Get one notification channel |
 | `PATCH` | `/alerts/channels/:id` | Update channel |
 | `DELETE` | `/alerts/channels/:id` | Delete channel |
 | `POST` | `/alerts/channels/:id/test` | Test channel |
@@ -471,11 +472,12 @@ correlation endpoints remain active.
 | `PUT` | `/scripts/:id` | Update script |
 | `DELETE` | `/scripts/:id` | Delete script |
 | `POST` | `/scripts/:id/execute` | Execute on device(s) or device groups |
+| `POST` | `/scripts/group-target/preview` | Count what a run on device groups takes, without running it |
 | `GET` | `/scripts/:id/executions` | List executions |
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
-`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 500 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. With `target`, the optional `confirmedCount` and `previewDigest` (from `POST /scripts/group-target/preview`) make the server refuse the run with `409` `GROUP_TARGET_CHANGED` when the groups stand for other devices by then. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
 
 | Status | Code | Meaning |
 |---|---|---|
@@ -515,8 +517,8 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 | `GET` | `/automations` | List automations |
 | `GET` | `/automations/runs/:runId` | Get automation run |
 | `GET` | `/automations/:id` | Get automation |
-| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
-| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) and matches on no field [that the device reports about itself](/features/automations/#filters-a-run-does-not-use) (`400` `TARGET_FILTER_REFUSED`, with `fields`) |
+| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) and matches on no field [that the device reports about itself](/features/automations/#filters-a-run-does-not-use) (`400` `TARGET_FILTER_REFUSED`, with `fields`) |
 | `DELETE` | `/automations/:id` | Delete automation |
 | `POST` | `/automations/:id/trigger` | Trigger automation |
 | `POST` | `/automations/:id/run` | Run automation immediately |
@@ -601,10 +603,11 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 | `GET` | `/security/status/:deviceId` | Device security status |
 | `GET` | `/security/threats` | List threats across org |
 | `GET` | `/security/threats/:deviceId` | List threats for device |
-| `POST` | `/security/threats/:id/quarantine` | Quarantine threat |
-| `POST` | `/security/threats/:id/remove` | Remove threat |
-| `POST` | `/security/threats/:id/restore` | Restore quarantined file |
+| `POST` | `/security/threats/:id/quarantine` | Quarantine threat (`devices:execute`, MFA) |
+| `POST` | `/security/threats/:id/remove` | Remove threat (`devices:execute`, MFA) |
+| `POST` | `/security/threats/:id/restore` | Restore quarantined file (`devices:execute`, MFA) |
 | `POST` | `/security/scan/:deviceId` | Trigger security scan |
+| `GET` | `/security/scans` | List the scans of all devices |
 | `GET` | `/security/scans/:deviceId` | List scan history |
 | `GET` | `/security/policies` | List security policies |
 | `POST` | `/security/policies` | Create security policy |
@@ -647,6 +650,8 @@ The vulnerabilities dashboard is a fleet-wide, fix-first queue. The `/software` 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/incidents/feed` | Unified tracked-incident + EDR-finding feed (see below) |
+| `POST` | `/incidents/:id/status` | Move an incident to `analyzing`, `contained` or `recovering` (requires `alerts:write`, and MFA when your MFA policy requires it) |
+| `POST` | `/incidents/:id/notes` | Add a note to the timeline of an incident (requires `alerts:write`, and MFA when your MFA policy requires it) |
 
 `GET /incidents/feed` merges native tracked incidents (`kind: "tracked"`, `source: "breeze"`) with not-yet-promoted Huntress and SentinelOne findings (`kind: "finding"`, `source: "huntress"` or `"s1"`) into a single feed, ordered by severity rank (p1 first) then detection time (most recent first).
 
@@ -945,7 +950,7 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
-| `GET` | `/policies/:id/compliance` | Policy compliance details |
+| `GET` | `/policies/:id/compliance` | Policy compliance details. For a Configuration Policy `overall` follows the `status` filter and `totals` does not; `coverage.organizations` describes the policy, not the organizations you see ([fields](/features/policy-management/)) |
 
 ## Deployments
 

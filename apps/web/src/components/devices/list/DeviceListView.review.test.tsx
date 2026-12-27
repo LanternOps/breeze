@@ -618,6 +618,21 @@ describe('DeviceListView: review decisions on all matching', () => {
     expect(decisions(server)).toHaveLength(0);
   });
 
+  it('a question about one state closes when another state is chosen', async () => {
+    everyGroupReviewed = true;
+    resolutionAnswer = () => resolved();
+    const server = serve();
+    renderView();
+    await selectAllMatching();
+    const dismiss = await bulk('group-dismiss');
+    await waitFor(() => expect(dismiss).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(dismiss);
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByTestId('admission-filter-removal_proposed'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(decisions(server)).toHaveLength(0);
+  });
+
   it('a question about one group closes when the list moves to another, and does not come back with the group', async () => {
     everyGroupReviewed = true;
     resolutionAnswer = () => resolved();

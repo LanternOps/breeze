@@ -94,7 +94,7 @@ Routine device work is supervised: running commands and scripts, file and regist
 
 The chat approval card offers a plain **Approve** / **Deny**. Approving is gated on your **own** permissions for the underlying action — if your role lets you do the operation by hand, you can approve the AI doing it; no second person is involved. The request is still stored durably and the execution is written to the audit trail, marked as a self-approval. A supervised request raised in chat waits for your decision for the [approval timeout](#approval-timeout) — 5 minutes unless your partner or organization has changed it.
 
-Each card says what approving does (v0.131.0). A patch install card names the patches and the device. A ticket action card says whether the requester sees the change or is emailed. An action that has no plain-language summary of its own shows a generic line naming the tool and action, and asks you to check its arguments before approving. Cards filed before v0.131.0 keep the text they were filed with.
+Each card says what approving does (v0.131.0). A patch install card names the patches and the device. A ticket action card says whether the requester sees the change or is emailed. An action that has no plain-language summary of its own shows a generic line naming the tool and action, and asks you to check its arguments before approving. Select **Show parameters** on the card, in the chat or in the approvals inbox, to see them; values that Breeze recognizes as secrets are hidden. Cards filed before v0.131.0 keep the text they were filed with.
 
 <Aside type="note">
   If your partner enforces an authentication-assurance floor, approving a supervised action prompts the corresponding step-up verification (for example Touch ID / Windows Hello) instead of accepting a plain click.
@@ -116,13 +116,11 @@ To decide a pending four-eyes request:
 
 <Steps>
 
-1. Open **AI → AI governance**.
+1. Open **Action approvals**.
 
-2. Click **Approval History**.
+2. Find the pending request and review the action details.
 
-3. Find the pending request and review the action details.
-
-4. Click **Approve** to allow execution, or **Reject** to cancel it.
+3. Click **Approve** to allow execution, or **Reject** to cancel it.
 
 </Steps>
 
@@ -130,7 +128,9 @@ Approved actions execute immediately. Rejected actions are logged and the AI is 
 
 If what the request refers to changes while it waits — the script is edited, the quote or invoice is revised, the organization's state moves on — the approved action does **not** run against the drifted content. It fails with a content-changed error instead, and the AI has to raise a fresh request.
 
-**An approval goes to the organization the action changes** (v0.127.0). When a partner technician asks the assistant to change a customer organization other than the one their session is open on, the approval request is filed in that organization and goes to its approvers. A request that names an organization or record the technician cannot access is refused, not filed elsewhere.
+**An approval goes to the organization the action changes** (v0.127.0). When a partner technician asks the assistant to change a customer organization other than the one their session is open on, the approval request is filed in that organization and goes to the people who may approve it there (see [Who can approve](#who-can-approve)). A request that names an organization or record the technician cannot access is refused, not filed elsewhere.
+
+A tool call is recorded in an organization's audit log when Breeze can confirm that it concerns only that organization. Otherwise a partner technician's call is recorded at the partner level: choose **All organizations** in the audit log to see it. Technicians limited to some organizations see the partner-level records of AI tool calls only for their own chats.
 
 #### Approval mode
 
@@ -161,13 +161,13 @@ A chat turn that is waiting on an approval is held open, so the wait is bounded.
 - A **supervised** Tier 3 request stops waiting and expires at the same moment. It never runs. To proceed, ask the AI again.
 - A **four-eyes** request stops holding the chat, but it stays open for its full 60 minutes. If a second person approves it in that time, it still runs.
 
-The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (**AI → AI governance → Approval History** and the mobile app), where a request stays open for 24 hours.
+The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (the **Action approvals** page and the mobile app), where a request stays open for 24 hours.
 
 #### Approving your own request when you are the only approver
 
 If the technician who asked for a four-eyes action is also the **only** user eligible to approve it (a sole-operator setup), the chat's approval card offers **Verify & Approve** directly inline. Clicking it runs a **Touch ID / Windows Hello** (WebAuthn platform authenticator) verification in the browser, and that verification — not the click — is what satisfies the assurance requirement for approving your own request. Cancel the prompt and nothing is approved.
 
-When other users are eligible to approve, the inline button does not appear: someone else must approve from **Approval History** or the mobile app. That four-eyes separation is deliberate. Disabled and invited (not-yet-accepted) users do not count as eligible approvers, so a team whose only other admin account is disabled behaves as a sole-operator setup.
+When other users are eligible to approve, the inline button does not appear: someone else must approve from **Action approvals** or the mobile app. That four-eyes separation is deliberate. Disabled and invited (not-yet-accepted) users do not count as eligible approvers, so a team whose only other admin account is disabled behaves as a sole-operator setup.
 
 #### Who can approve
 
@@ -175,23 +175,30 @@ Opening the assistant at all requires the **`ai_sessions:use`** permission, gran
 
 Approving or rejecting a **four-eyes** action requires the **`approvals:decide`** permission. It is granted by default to **Org Admin** (and to Partner Admin through its full-access role) and is deliberately **not** granted to Org Technician or Org Viewer. Approving a **supervised** action needs no extra permission — only the requester's own permission for the underlying action, which was already checked when the AI proposed it.
 
+Some four-eyes actions are the partner's side of the business, and the organization's own approvers are not asked for them:
+
+- **Partner staff who can access the organization** approve issuing or voiding an invoice, recording or voiding a payment, activating or cancelling a contract and generating its invoice, sending a quote, submitting a Pax8 order, opening sensitive data in the customer portal, changing an organization's status, and deleting a ticket checklist template. Moving a ticket to another organization needs someone who can access both.
+- **Partner staff with access to all organizations** approve what reaches past one organization: creating an organization, deleting the partner account, pushing invoices to accounting, deleting a mapped email domain, and deleting or creating a template, form, channel or policy that belongs to the partner.
+
+If you are the only person at the partner who can approve such an action, you approve your own request as described above.
+
 To let another role approve four-eyes actions, add `approvals:decide` to it under **Settings → Users & Roles**. See [Users and Roles](/reference/users-and-roles/).
 
 <Aside type="note">
-  If an organization has no user whose role grants `approvals:decide`, a four-eyes request has nobody who can act on it and is automatically cancelled rather than left pending indefinitely.
+  If nobody who may approve a four-eyes request holds `approvals:decide` (for a partner action, nobody at the partner), it has nobody who can act on it and is automatically cancelled rather than left pending indefinitely.
 </Aside>
 
 #### Pending approvals survive a restart
 
-Tier 3 requests raised from AI chat or the MCP server are stored durably, so a pending approval is no longer tied to the session that created it. If the server restarts — or you simply close the browser and come back later — the request is still waiting in **Approval History**, and approving it there executes the action.
+Tier 3 requests raised from AI chat or the MCP server are stored durably, so a pending approval is no longer tied to the session that created it. If the server restarts — or you simply close the browser and come back later — the request is still waiting in **Action approvals**, and approving it there executes the action.
 
 This also means an approved identity action against a connected Google Workspace or Microsoft 365 tenant (for example a password reset, sign-out, or user disable) runs against that organization's connection without needing the original chat session to still be open. Microsoft 365 write actions additionally require the Graph-actions executor to be enabled — see [Customer Microsoft 365 Graph-actions (write) executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional).
 
-When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **Approval History** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
+When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
 
 ### Rate limits
 
-Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged in the **Rejection & Denial Log**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
+Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged under **AI → AI governance → Denials**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
 
 When you ask which files a first backup left out, each user can read up to two checkpoints per organization every five minutes. `query_backups` and the backup API share this limit. If you reach it, the tool tells you how many seconds to wait. Checking progress does not count.
 
@@ -253,9 +260,9 @@ The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix
 |---|---|
 | **Tier Overview Matrix** | Tool counts per tier with colour-coded risk levels |
 | **Tool Execution Analytics** | Execution status breakdown, top tools, average duration |
-| **Approval History** | Pending, approved, and rejected Tier 3 requests |
+| **Approvals** | Actions that need approval, whatever their state: tool calls made in AI sessions, and the action requests that the **Action approvals** page shows you. Action requests that only other people can see are not listed. A request carries the same title as on the Action approvals page and links to it |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
-| **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Denials** | Failed, denied, and stopped tool calls, failed and denied action requests that the **Action approvals** page shows you, and security-denied operations, with the reason where one was recorded |
 | **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
 | **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
 
@@ -267,8 +274,9 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
-| GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?orgId=&since=ISO&until=ISO&toolName=&status=&needsApproval=true&limit=1–200, default 100`; `since` defaults to the last 7 days). `status` takes one value or several separated by commas: `pending`, `approved`, `executing`, `completed`, `failed`, `rejected`, `refused`; any other value gets `400`. `needsApproval=true` keeps only the actions that need approval. A call left waiting shows how its request ended, and a call whose request did not run gives the reason |
+| GET | `/ai/admin/action-requests` | Action requests of one organisation that the **Action approvals** page shows the caller and that `/ai/admin/tool-executions` does not list, newest first (`?orgId=&since=ISO&status=&limit=1–100, default 100`; `since` defaults to the last 7 days). `status` takes the values above except `refused`, and also `expired` and `cancelled`. Each has the title it has on the Action approvals page (`actionLabel`); the arguments are not returned. `truncated` and `completeSince` say how far back the list is complete |
+| GET | `/ai/admin/security-events` | Guardrail audit trail (`?orgId=&since=ISO&limit=1–100, default 50&action=filter&denied=true`). `denied=true` keeps only the events that were denied or blocked |
 | GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
@@ -550,7 +558,7 @@ The AI assistant can query, manage, and operate backups, disaster recovery plans
 | `restore_hyperv_vm` | 3 | Restore a Hyper-V VM from backup. Needs a second approver |
 | `restore_mssql_database` | 3 | Restore a SQL Server database. Needs a second approver |
 | `restore_c2c_items` | 3 | Restore cloud-to-cloud backup items by id. Needs a second approver |
-| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver, because a rehearsal of a non-bare-metal group runs the same restore as a failover. The approval covers every recovery group of the plan; if the plan changes after approval, the run is refused |
+| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver. A rehearsal runs only bare-metal rebuild groups; a plan with any other step type is refused, with the names of the groups. The approval covers every recovery group of the plan; if the plan changes after approval, the run is refused |
 
 Tier 3 actions in this table are approved by the requesting user unless the row says they need a second approver. A headless AI agent can call any of these tools, but every Tier 3 call becomes a proposal that a person approves. None of these actions can be pre-authorized for an in-product AI agent.
 
@@ -577,7 +585,7 @@ The AI can ask to lift an isolation with `release_containment`:
 | `execute_containment` | 3 | Isolate a supported device from the network through the isolation service (off by default behind `NETWORK_ISOLATION_ENABLED`), or kill a process. Account disable and USB block remain unimplemented. Needs both `devices.execute` and `alerts.write`, because it also records the action on the incident |
 | `release_containment` | 3 | Lift a device's network isolation through the isolation service. Four-eyes, needs `devices.execute`, and names the isolation episode to release. Works with `NETWORK_ISOLATION_ENABLED` off, like the console release |
 | `collect_evidence` | 3 | Collect forensic evidence from a device (logs, processes, connections). Evidence without a screenshot runs at Tier 2; a request that includes a screenshot needs approval |
-| `get_incident_timeline` | 1 | View the full timeline of an incident |
+| `get_incident_timeline` | 1 | View the timeline of an incident: the newest 100 entries, and how many came before them |
 | `generate_incident_report` | 1 | Generate a structured report with action and evidence summaries |
 
 See [Incident Response](/features/incident-response/) for the full workflow.
@@ -636,7 +644,7 @@ These tools change security settings or act on devices. They are available in AI
 | `trigger_agent_restart` | 3 | Restart a silent agent through the watchdog (needs `devices.recover_agent`) |
 | `trigger_agent_upgrade` | 3 | Bring an agent to the version it is meant to run. It never overrides an agent version pin, never re-pushes a version the agent already has, and never downgrades |
 | `manage_software_policy` (list/get) | 1 | Read software policies. No approval needed |
-| `manage_software_policy` (create/update/delete) | 3 | Change software policies |
+| `manage_software_policy` (create/update/delete) | 3 | Change software policies. Changing the mode to or from allowlist needs the software list in the same call. A policy that installs software automatically can only be switched off |
 | `manage_browser_policy` (list) | 1 | List browser policies. No approval needed |
 | `manage_browser_policy` (create/update/apply) | 3 | Change browser policies or roll one out to devices |
 | `manage_peripheral_policy` (create/update/disable/add_exception/remove_exception) | 3 | Create or change peripheral (USB) policies and exceptions |
@@ -1095,7 +1103,7 @@ The **Failovers** column on the AI usage page counts calls that a backup model s
 
 **Tier 3 action pending but never executing**
 
-Tier 3 actions require manual approval. Open **AI → AI governance → Approval History** and approve or reject the pending request.
+Tier 3 actions require manual approval. Open **Action approvals** and approve or reject the pending request.
 
 **The AI governance page shows no data**
 

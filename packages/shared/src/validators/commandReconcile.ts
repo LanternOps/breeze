@@ -21,7 +21,13 @@ export const RECONCILE_PROTOCOL = 1;
 
 export const RECONCILE_LIMITS = {
   commandsPerRequest: 100,
-  requestsPerConnection: 5,
+  /**
+   * The server sends at most this many requests on one connection in any window of
+   * `requestWindowMs`. The agent takes twice as many, so that requests which the
+   * network held back are not refused with those that follow them.
+   */
+  requestsPerWindow: 5,
+  requestWindowMs: 5 * 60_000,
   answerTtlMs: 30_000,
   /** A command delivered more recently than this may still be in flight, so it is not asked about. */
   inFlightWindowMs: 45_000,

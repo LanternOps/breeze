@@ -352,6 +352,7 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
         status: null,
         gates: { bios: 'open', firmware: 'open', driver: 'open', application: 'open' },
         notRunReason: null,
+        policyName: null,
       });
     });
 

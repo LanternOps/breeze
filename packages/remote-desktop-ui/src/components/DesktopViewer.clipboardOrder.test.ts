@@ -15,7 +15,7 @@ describe('DesktopViewer clipboard input-recency wiring (#11310)', () => {
   });
 
   it('no longer lets focus alone decide (no hasFocus-only controller)', () => {
-    const ctor = source.slice(source.indexOf('const sync = new ClipboardSync({'), source.indexOf('clipboardSyncRef.current = sync;'));
+    const ctor = source.slice(source.indexOf('const sync: ClipboardSync = new ClipboardSync({'), source.indexOf('clipboardSyncRef.current = sync;'));
     expect(ctor).toMatch(/hasFocus: \(\) => document\.hasFocus\(\),/);
     expect(ctor).toMatch(/lastInputAt:/);
   });

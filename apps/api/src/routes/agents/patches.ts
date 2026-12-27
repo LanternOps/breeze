@@ -16,6 +16,7 @@ import { NewCatalogRowAllowance } from './patchCatalogAllowance';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
+import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { compareBuilds } from '../../services/versionCompare';
 
 type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][number];
@@ -34,6 +35,63 @@ type PatchSource = (typeof patches.$inferInsert)['source'];
  */
 function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
+}
+
+/** The source of the operating system's own updates, by `devices.os_type`. */
+const OS_PATCH_SOURCE: Readonly<Record<string, PatchSource>> = { windows: 'microsoft', macos: 'apple', linux: 'linux' };
+
+/**
+ * Whether a stored pending report proves a patch scan of the device, for
+ * `devices.last_patch_scan_at`: a full one that looked at the operating
+ * system's own updates, all of whose rows were accepted and stored. An empty
+ * list proves it too.
+ *
+ * A source that could not be looked at is only absent from `coveredSources`.
+ * Third-party sources may be absent: they are often not there at all, and a
+ * failed one is shown beside the scan. Without the system's own source the
+ * report says nothing about the updates that matter most, so a device whose
+ * Windows Update scan fails while its package manager is clean is not scanned.
+ *
+ * `storedRows` is smaller than the list when the new catalog row allowance
+ * deferred an update, or a row could not be written: that update was found and
+ * is not stored. With the time set, a device with only such updates would read
+ * as scanned with nothing outstanding.
+ *
+ * Not a proof: a report limited to one source, and a full one without coverage
+ * (agents before #2217), which looks the same when a provider failed. The
+ * combined `PUT /:id/patches` of the oldest agents is never one, for the same
+ * reason: its body has neither `full` nor coverage, so an empty list there can
+ * be a failed scan.
+ */
+function provesFullScan(
+  data: { source?: string; full: boolean; coveredSources?: PatchSource[] },
+  admission: PatchAdmission<unknown>,
+  osType: string | null,
+  storedRows: number,
+): boolean {
+  const osSource = OS_PATCH_SOURCE[osType ?? ''];
+  return data.full && data.source === undefined
+    && osSource !== undefined && (data.coveredSources ?? []).includes(osSource)
+    && sweepIsSafe(admission) && storedRows === admission.admitted.length;
+}
+
+/**
+ * Set the device's last patch scan time, once the report is stored and
+ * committed, in a context of its own. Setting it with the rows would lock the
+ * device row for as long as the report is written, one statement after another
+ * for each patch, and every heartbeat of the device waits for that lock. Alone
+ * it also cannot invert the lock order (agentOwnDeviceRow.ts, "LOCK ORDER").
+ *
+ * In between, the device only reads as not scanned yet. An error is not caught:
+ * the agent then sends the report again. A new install that took the row over
+ * meanwhile has another agent id, so its row is left alone.
+ */
+async function stampLastPatchScan(agent: AgentAuthContext, identity: { deviceId: string; agentId: string }): Promise<void> {
+  const stamped = await withDbAccessContext(agentOrgDbContext(agent), () =>
+    updateOwnDeviceRow(db, identity, { lastPatchScanAt: new Date() }));
+  if (stamped.length === 0) {
+    console.warn(`[PATCHES] Agent ${identity.agentId}: last patch scan time not set, the device row is no longer this agent's`);
+  }
 }
 
 function logDeferred(agentId: string, deferred: number): void {
@@ -925,12 +983,13 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
       return upsertPendingPatches(tx, device, ordered, await loadPlan(tx));
     });
     await pruneStaleTombstones(db, device.id, device.orgId);
-    return { deviceId: device.id, ...counts };
+    return { deviceId: device.id, osType: device.osType, ...counts };
   });
   if (!stored) {
     return c.json({ error: 'Device not found' }, 404);
   }
-  const { deviceId, processed: pendingCount, deferred } = stored;
+  const { deviceId, osType, processed: pendingCount, deferred } = stored;
+  if (provesFullScan(data, pending, osType, pendingCount)) await stampLastPatchScan(agent, { deviceId, agentId });
   logDeferred(agentId, deferred);
 
   writeAuditEvent(c, {

@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Proxy de red",
     "remoteQuickSupport": "Soporte rápido",
     "remoteSessions": "Historial de sesiones",
+    "remoteDesktopDevice": "Escritorio remoto",
     "remoteTerminalDevice": "Terminal remota",
     "remoteTerminal": "Iniciar sesión de terminal",
     "remoteTools": "Herramientas remotas",
@@ -364,6 +365,9 @@
     "loading": "Cargando herramientas remotas...",
     "loadingHint": "Selecciona un dispositivo para acceder a las herramientas de gestión remota"
   },
+  "remoteDesktopPage": {
+    "loading": "Cargando el escritorio remoto..."
+  },
   "remoteTerminalPage": {
     "loading": "Cargando terminal remota...",
     "loadingDeviceName": "Cargando dispositivo..."
@@ -378,5 +382,8 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Esta función está en beta. Funciona, pero puede cambiar y no se ha probado en todas las configuraciones."
+  },
+  "breadcrumbs": {
+    "alertsDelivery": "Entrega"
   }
 }

@@ -70,11 +70,11 @@ interface Asked {
 const caseOf = ({ id, executedAt }: ReconcileRow): string => `${id}:${executedAt.getTime()}`;
 
 /**
- * The most rows one read looks at for a connection: all it can ever be asked
- * about, and one request more. A device with more open commands than that is
+ * The most rows one read looks at for a connection: all it can be asked about in
+ * one window, and one request more. A device with more open commands than that is
  * asked about its newer ones once the older have ended.
  */
-const MAX_ROWS_READ = RECONCILE_LIMITS.commandsPerRequest * (RECONCILE_LIMITS.requestsPerConnection + 1);
+const MAX_ROWS_READ = RECONCILE_LIMITS.commandsPerRequest * (RECONCILE_LIMITS.requestsPerWindow + 1);
 
 /** This process's connections whose agent said hello: what the sweep looks at. */
 const helloed = new Set<AgentReconcile>();
@@ -84,7 +84,8 @@ export class AgentReconcile {
   private helloAt = 0;
   private openCommands = false;
   private ended = false;
-  private requestsLeft: number = RECONCILE_LIMITS.requestsPerConnection;
+  /** When the requests of the current window went out, oldest first. */
+  private readonly requestedAt: number[] = [];
   private readonly outstanding = new Map<string, Asked>();
   /** The cases that are not asked about (again), with the time of their claim. */
   private readonly settled = new Map<string, number>();
@@ -123,7 +124,9 @@ export class AgentReconcile {
   }
 
   private onHello(message: unknown): void {
-    if (this.hello !== null) return; // the first one stands for the connection
+    // The first one that can vouch stands for the connection. After one whose store
+    // could not write, the agent says another once it can (#15086).
+    if (this.hello !== null && !this.hello.degraded) return;
     const parsed = reconcileHelloSchema.safeParse(message);
     if (!parsed.success) {
       recordReconcileDrop('malformed');
@@ -132,6 +135,7 @@ export class AgentReconcile {
     }
     // The deliveries on this connection are recorded under the header's session.
     if (parsed.data.sessionId.toLowerCase() !== this.socket.sessionId) return recordReconcileDrop('other_session');
+    if (this.hello !== null && parsed.data.storeId.toLowerCase() !== this.hello.storeId.toLowerCase()) return recordReconcileDrop('other_store');
     if (!this.live()) return recordReconcileDrop('not_current');
     this.hello = parsed.data;
     this.helloAt = performance.now();
@@ -144,6 +148,17 @@ export class AgentReconcile {
   /** How many rows to look at so that one request's worth of new ones is among them. */
   get rowsToRead(): number {
     return Math.min(RECONCILE_LIMITS.commandsPerRequest + this.settled.size, MAX_ROWS_READ);
+  }
+
+  /**
+   * Whether another request may go out now. The limit is for a window (#15086):
+   * for the whole life of a socket, commands lost later would never be asked
+   * about. The sweep takes up what had to wait.
+   */
+  private mayRequest(): boolean {
+    const windowStart = performance.now() - RECONCILE_LIMITS.requestWindowMs;
+    while (this.requestedAt.length > 0 && this.requestedAt[0]! <= windowStart) this.requestedAt.shift();
+    return this.requestedAt.length < RECONCILE_LIMITS.requestsPerWindow;
   }
 
   private settle(row: ReconcileRow): void {
@@ -167,12 +182,12 @@ export class AgentReconcile {
 
   /** Whether the sweep's rows hold one this connection has not been asked about. */
   hasNew(rows: readonly ReconcileRow[]): boolean {
-    return this.requestsLeft > 0 && rows.some((row) => !this.settled.has(caseOf(row)));
+    return this.mayRequest() && rows.some((row) => !this.settled.has(caseOf(row)));
   }
 
   /** Ask about what is open now. Never rejects; a pass that fails leaves its rows to the next one. */
   async pass(): Promise<void> {
-    if (this.passing || this.requestsLeft === 0 || !this.live() || this.socket.epoch() === null) return;
+    if (this.passing || !this.mayRequest() || !this.live() || this.socket.epoch() === null) return;
     if (!reconcileAskBudget.tryTake(this.socket.agentId)) {
       recordReconcileDeferral('over_budget');
       this.later('over_budget', Math.random() * RECONCILE_ASK_MAX_DEFER_MS);
@@ -236,7 +251,7 @@ export class AgentReconcile {
     }
     this.outstanding.set(request.requestId, { at: performance.now(), rows: new Map(rows.map((row) => [row.id.toLowerCase(), row])) });
     this.socket.send(JSON.stringify(request));
-    this.requestsLeft -= 1;
+    this.requestedAt.push(performance.now());
     for (const row of rows) this.settle(row);
     recordReconcileRequest(rows.length);
   }

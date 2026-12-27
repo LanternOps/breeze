@@ -28,7 +28,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
@@ -581,6 +581,23 @@ describe('AiAgentsPage', () => {
 
     await waitFor(() => expect(screen.getByText('Could not load agents.')).toBeInTheDocument());
     expect(screen.queryByTestId('ai-agents-empty')).toBeNull();
+  });
+
+  it('reads the agents again on Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'nope' }, false, 500));
+    render(<AiAgentsPage />);
+    const retry = await screen.findByTestId('ai-agents-error-retry');
+    mockEndpoints();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('ai-agent-edit-a1')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agents-error')).toBeNull();
+  });
+
+  it('says that access is missing on a 403, without a Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'forbidden' }, false, 403));
+    render(<AiAgentsPage />);
+    expect(await screen.findByTestId('ai-agents-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('ai-agents-error-retry')).toBeNull();
   });
 
   it("disables the 'act' mode option when the API does not list it", async () => {
@@ -1657,6 +1674,51 @@ describe('AiAgentsPage unsaved-schedule close guard (#4187 UI critique round 2)'
 
     expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
     expect(screen.getByTestId('ai-agent-schedule-editor')).toBeInTheDocument();
+  });
+
+  it('asks before Cancel discards an edited agent, and blocks the other ways out with the reason', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    render(<AiAgentsPage />);
+    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
+    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+    const name = await screen.findByTestId('ai-agent-name');
+    const stored = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+
+    fireEvent.keyDown(screen.getByTestId('ai-agent-editor-drawer'), { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('ai-agent-editor-drawer-backdrop'));
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night watch');
+    expect(screen.getByTestId('ai-agent-editor-drawer-close-blocked')).toHaveTextContent('agent');
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    // The agent's own Save is what the edit is for: it stays live.
+    expect(screen.getByTestId('ai-agent-save')).not.toBeDisabled();
+
+    // Taking the edit back leaves nothing to ask about.
+    fireEvent.change(name, { target: { value: stored } });
+    expect(screen.queryByTestId('ai-agent-editor-drawer-close-blocked')).toBeNull();
+
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+    fireEvent.click(screen.getByTestId('ai-agent-cancel'));
+    expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('ai-agent-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
+  });
+
+  it('a link to another agent does not take the place of an edited one, then or later', async () => {
+    mockEndpoints([PARTNER_AGENT, { ...PARTNER_AGENT, id: 'a2', name: 'Second agent' }]);
+    render(<AiAgentsPage />);
+    fireEvent.click(await screen.findByTestId('ai-agent-edit-a1'));
+    const name = await screen.findByTestId('ai-agent-name');
+    const stored = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+    window.history.replaceState(null, '', '#agent=a2');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night watch');
+    fireEvent.change(name, { target: { value: stored } });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue(stored);
+    window.history.replaceState(null, '', window.location.pathname);
   });
 
   it('closes straight away when nothing is unsaved', async () => {

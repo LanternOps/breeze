@@ -54,6 +54,7 @@ import {
 } from './agentCommandOneShot';
 import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 
 interface SocketLocal {
@@ -248,7 +249,8 @@ export type DispatchOutcome =
   | { status: 'expired' }
   | { status: 'owner_mismatch' }
   | { status: 'indeterminate' }
-  | { status: 'infrastructure_error'; message: string };
+  /** `reason`: `not_recorded` when only the delivery record was missing (`NOT_RECORDED`). An older relay consumer leaves it out. */
+  | { status: 'infrastructure_error'; message: string; reason?: 'not_recorded' };
 
 /**
  * How a caller holding a delivery claim must treat a {@link DispatchOutcome}
@@ -774,7 +776,7 @@ async function dispatchUnguarded(
         case 'not_recorded':
           // Without its delivery record nothing was written (#14621): the
           // caller gives its claim back and the heartbeat tries again.
-          return { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' };
+          return NOT_RECORDED;
         case 'withdrawn':
           return followUpExpired(command);
         default:
@@ -849,7 +851,7 @@ async function writeOnOneConnection(agentId: string, command: AgentCommand, opts
     case 'written': return { status: 'sent', via: 'local' };
     case 'write_failed': return { status: 'indeterminate' };
     case 'withdrawn': return { status: 'expired' };
-    case 'not_recorded': return { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' };
+    case 'not_recorded': return NOT_RECORDED;
     default: return { status: 'offline' };
   }
 }

@@ -46,7 +46,7 @@ vi.mock('../../lib/navVisibility', async (orig) => ({
 }));
 vi.mock('./KpiStrip', () => ({ default: () => null }));
 vi.mock('./AlertsFeed', () => ({ default: () => null }));
-vi.mock('./FleetStatusCard', () => ({ default: () => null }));
+vi.mock('./FleetStatusCard', () => ({ default: () => <div data-testid="fleet-status-stub" /> }));
 vi.mock('./SecurityPostureCard', () => ({ default: () => null }));
 vi.mock('./PatchComplianceCard', () => ({ default: () => null }));
 vi.mock('./VulnerabilitiesCard', () => ({ default: () => null }));
@@ -72,6 +72,13 @@ beforeEach(() => {
   state.groupsUnavailable = false;
   state.calls = [];
   state.countsRefused = false;
+});
+
+describe('DashboardPage on a narrow screen', () => {
+  it.each(['fleet-status-stub', 'recent-activity-stub'])('the grid of %s has one column no wider than the page', (testId) => {
+    render(<DashboardPage />);
+    expect(screen.getByTestId(testId).closest('.grid')).toHaveClass('grid-cols-1');
+  });
 });
 
 describe('DashboardPage — device groups card', () => {

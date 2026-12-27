@@ -7,6 +7,15 @@
 //
 // The lock is only honoured in fullscreen. While it holds, a short Esc goes to
 // the remote; the toolbar button and the fullscreen host key exit fullscreen.
+//
+// It is not taken while Ctrl, Alt or the Windows key is down. On Windows the
+// webview takes these keys before the OS records them, so one that goes down
+// before the lock and up after it stays held on the technician's own computer
+// (#15227). When the window gets the focus, the page cannot tell which keys are
+// down (Windows key and a number, #15229): then the lock waits for the first
+// key or click, or MODIFIERS_UNKNOWN_MS when there is none.
+
+export const MODIFIERS_UNKNOWN_MS = 500;
 
 export interface KeyboardLockApi {
   lock(keyCodes?: string[]): Promise<void>;
@@ -35,6 +44,8 @@ export function shouldLockKeyboard(state: {
 export interface KeyboardLockController {
   /** Lock when `want` is true, unlock when it turns false. Idempotent. */
   sync(want: boolean): void;
+  /** The keys held at a key event or a click, or null when the focus is lost and they are no longer known. */
+  noteModifiers(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey'> | null): void;
   /** Unlock unconditionally (session end, unmount). */
   release(): void;
   locked(): boolean;
@@ -45,6 +56,9 @@ export function createKeyboardLockController(
   log: (message: string) => void = (m) => console.debug('[keyboardLock]', m),
 ): KeyboardLockController {
   let wanted = false;
+  let asked = false;
+  let modifiers: 'up' | 'held' | 'unknown' = 'up';
+  let unknownTimer: ReturnType<typeof setTimeout> | undefined;
   let isLocked = false;
 
   const unlock = () => {
@@ -56,31 +70,53 @@ export function createKeyboardLockController(
     isLocked = false;
   };
 
+  // Once per time it is wanted: a refused lock is not asked for again on every key.
+  const lock = () => {
+    if (!api || !wanted || asked || modifiers === 'held') return;
+    if (modifiers === 'unknown') {
+      unknownTimer ??= setTimeout(() => {
+        modifiers = 'up';
+        lock();
+      }, MODIFIERS_UNKNOWN_MS);
+      return;
+    }
+    asked = true;
+    api.lock().then(
+      () => {
+        // The condition may have ended while the lock was being granted.
+        if (!wanted) {
+          unlock();
+          return;
+        }
+        isLocked = true;
+      },
+      (err) => {
+        log(`lock refused: ${err instanceof Error ? err.message : String(err)}`);
+        isLocked = false;
+      },
+    );
+  };
+
   return {
     sync(want) {
       if (!api || want === wanted) return;
       wanted = want;
-      if (!want) {
-        if (isLocked) unlock();
-        return;
-      }
-      api.lock().then(
-        () => {
-          // The condition may have ended while the lock was being granted.
-          if (!wanted) {
-            unlock();
-            return;
-          }
-          isLocked = true;
-        },
-        (err) => {
-          log(`lock refused: ${err instanceof Error ? err.message : String(err)}`);
-          isLocked = false;
-        },
-      );
+      asked = false;
+      if (want) lock();
+      else if (isLocked) unlock();
+    },
+    noteModifiers(event) {
+      clearTimeout(unknownTimer);
+      unknownTimer = undefined;
+      if (!event) modifiers = 'unknown';
+      else modifiers = event.ctrlKey || event.altKey || event.metaKey ? 'held' : 'up';
+      lock();
     },
     release() {
       wanted = false;
+      asked = false;
+      clearTimeout(unknownTimer);
+      unknownTimer = undefined;
       if (api) unlock();
     },
     locked: () => isLocked,

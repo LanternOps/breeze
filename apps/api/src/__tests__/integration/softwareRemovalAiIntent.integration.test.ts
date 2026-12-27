@@ -394,7 +394,7 @@ describe('AI keep_removing_off: approve and release (#14640, real Postgres, real
     expect(await statusOf(kept.otherTitle)).toBe('pending');
     const audits = await getTestDb().select().from(softwarePolicyAudit).where(eq(softwarePolicyAudit.policyId, kept.policyId));
     expect(audits).toEqual([expect.objectContaining({
-      action: 'inventory_keep_removing_off', actor: 'user', actorId: f.full.id,
+      action: 'inventory_keep_removing_off', actor: 'ai', actorId: f.full.id,
       details: expect.objectContaining({ softwareName: TITLE, vendor: VENDOR, cancelled: 1 }),
     })]);
 

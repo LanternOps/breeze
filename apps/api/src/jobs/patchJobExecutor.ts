@@ -34,7 +34,7 @@ import { ringFeatureUpdatesSchema, DEFAULT_RING_FEATURE_UPDATES, type RingFeatur
 // evaluation config.
 import {
   resolveApprovedPatchesForDevice,
-  areAllPendingPatchesManagedByVendorLane,
+  whyNoPendingPatchInstalls,
   resolveDevicePatchEvaluation,
 } from '../services/patchEligibility';
 import { requestedPatchIdsSchema } from '../services/patchJobRequestedPatchIds';
@@ -56,6 +56,7 @@ import {
   type PatchDeviceTerminal,
 } from '../services/patchJobFinalizer';
 import { cancelDeviceCommands } from '../services/commandCancelPropagation';
+import { ALL_PATCHES_LEFT_OUT_BY_DECISION, leftOutReasonOf, patchesLeftOutByDecision, type PatchLeftOutReason } from '../services/patchDecisionLeftOut';
 import { captureException } from '../services/sentry';
 import { RING_UNAVAILABLE_SKIP_REASON } from '../services/updateRingQueuedWork';
 
@@ -997,20 +998,24 @@ export function createPatchJobDeviceWorker(): Worker<PatchJobDeviceData> {
   );
 }
 
+/** A patch of the job that is not installed on this device, and the reason written on its result row. */
+type PatchSkip = { patchId: string; reason: InstallPayloadRefusal['reason'] | PatchLeftOutReason };
+
 type PreparedDeviceExecution = {
   kind: 'prepared';
   commandId: string;
   approvedPatches: readonly ApprovedPatchRef[];
   /**
-   * Patches the install payload helper refused (a held version, or an agent
-   * too old for a package with held versions, #14133). Recorded as `skipped`
+   * Patches of the job left out here: what the install payload helper refused
+   * (a held version, or an agent too old for a package with held versions,
+   * #14133), and requested patches held, declined or deferred when they were judged. Recorded as `skipped`
    * `patch_job_results` rows once the device's own rows exist (see
    * `recordHeldSkips`), never before: an all-terminal row set would trip the
    * finalizer's double-write fence and drop the device's result. Absent when
    * a re-run follows an install an earlier run sent (its refusals were that
    * run's to record).
    */
-  heldSkips?: readonly InstallPayloadRefusal[];
+  heldSkips?: readonly PatchSkip[];
   targets: { deployment?: { rebootPolicy?: string } };
   /**
    * The socket push for a command written with `deferDelivery`. Run only after
@@ -1576,8 +1581,13 @@ async function prepareDeviceExecution(
     ringConfig.ringPartnerId = ring.partnerId;
   }
 
-  // 1. Resolve approved patches
+  // 1. Resolve approved patches. A job that names its patches also learns which
+  //    of them a person's decision keeps out here: each is recorded, so the job
+  //    does not read as if it had installed them.
   let approvedPatches;
+  const heldSkips: PatchSkip[] = [];
+  let everyCandidateHeld = false;
+  let everyCandidateDecided = false;
   try {
     // Savepoint: the catch writes the skipped row on this same transaction (#11225).
     //
@@ -1588,7 +1598,20 @@ async function prepareDeviceExecution(
     // Installing a patch the approver saw as `superseded` would contradict it.
     // Jobs without a list keep their historical no-exclusion behaviour.
     approvedPatches = await dbModule.withDbTransaction(() => requestedPatchIds
-      ? resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig, { patchIds: requestedPatchIds, excludeSuperseded: true })
+      ? resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig, {
+        patchIds: requestedPatchIds,
+        excludeSuperseded: true,
+        onLeftOut: (entries) => {
+          // The list is the job's: a patch this device does not need was never a candidate here.
+          const candidates = entries.filter((e) => e.reason !== 'not_outstanding');
+          everyCandidateHeld = candidates.length > 0 && candidates.every((e) => e.reason === 'held_version');
+          everyCandidateDecided = candidates.length > 0 && candidates.every((e) => leftOutReasonOf(e.reason) !== null);
+          for (const { patchId, reason } of candidates) {
+            const recorded = reason === 'held_version' ? reason : leftOutReasonOf(reason);
+            if (recorded) heldSkips.push({ patchId, reason: recorded });
+          }
+        },
+      })
       : resolveApprovedPatchesForDevice(deviceId, orgId, ringConfig));
   } catch (err) {
     console.error(`[PatchJobExecutor] Failed to resolve patches for device ${deviceId}:`, err instanceof Error ? err.message : err);
@@ -1607,25 +1630,33 @@ async function prepareDeviceExecution(
   if (approvedPatches.length === 0 && requestedPatchIds) {
     // The vendor-lane and "nothing approved" reasons describe every pending
     // update on the device; this job asked about specific ones.
-    await markDeviceSkipped(patchJobId, deviceId, REQUESTED_PATCHES_NOT_ELIGIBLE_SKIP_REASON);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
+    await markDeviceSkipped(patchJobId, deviceId, everyCandidateHeld
+      ? ALL_PATCHES_HELD_SKIP_REASON
+      : everyCandidateDecided ? ALL_PATCHES_LEFT_OUT_BY_DECISION : REQUESTED_PATCHES_NOT_ELIGIBLE_SKIP_REASON);
     return { kind: 'skipped', skipped: true, reason: 'Requested patches are not eligible' };
   }
   if (approvedPatches.length === 0) {
-    // #11243: every pending update left to a vendor lane is not "nothing approved".
-    let allVendorManaged = false;
+    // #11243: every pending update left to a vendor lane, or declined or deferred
+    // by somebody, is not "nothing approved".
+    let why: Awaited<ReturnType<typeof whyNoPendingPatchInstalls>> = null;
     try {
       // Isolated: this runs inside the device transaction, so the read needs its
       // own savepoint for the catch below to contain a failure (CLAUDE.md).
-      allVendorManaged = await dbModule.withSystemDbAccessContextIsolated(() =>
-        areAllPendingPatchesManagedByVendorLane(deviceId, orgId, ringConfig));
+      why = await dbModule.withSystemDbAccessContextIsolated(() =>
+        whyNoPendingPatchInstalls(deviceId, orgId, ringConfig));
     } catch (err) {
       // Reason refinement only: fall back to the generic reason, never fail the device.
-      console.warn(`[PatchJobExecutor] vendor-lane skip classification failed for device ${deviceId}:`, err instanceof Error ? err.message : err);
+      console.warn(`[PatchJobExecutor] skip classification failed for device ${deviceId}:`, err instanceof Error ? err.message : err);
       captureException(err instanceof Error ? err : new Error(String(err)), undefined, { patchJobId, deviceId });
     }
-    if (allVendorManaged) {
+    if (why === 'vendor_lane') {
       await markDeviceSkipped(patchJobId, deviceId, ALL_MANAGED_BY_VENDOR_SKIP_REASON);
       return { kind: 'skipped', skipped: true, reason: 'All pending updates are managed by vendor updates' };
+    }
+    if (why === 'decisions') {
+      await markDeviceSkipped(patchJobId, deviceId, ALL_PATCHES_LEFT_OUT_BY_DECISION);
+      return { kind: 'skipped', skipped: true, reason: 'All pending updates are declined or deferred' };
     }
     await markDeviceSkipped(patchJobId, deviceId, 'no_approved_patches');
     return { kind: 'skipped', skipped: true, reason: 'No approved patches' };
@@ -1655,6 +1686,7 @@ async function prepareDeviceExecution(
       err instanceof Error ? err.message : err,
     );
     captureException(err);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(patchJobId, deviceId, 'error_resolving_restore_point');
     return { kind: 'error', error: 'Failed to resolve the System Restore checkpoint policy' };
   }
@@ -1712,7 +1744,7 @@ async function prepareDeviceExecution(
   // whether the agent restores a removed app. A patch it refuses (a held
   // version, or an agent too old for a package with held versions) is skipped
   // and the payload is built again without it; nothing installs a held version.
-  const heldSkips: InstallPayloadRefusal[] = [];
+  const refusals: InstallPayloadRefusal[] = [];
   const refusedIds = new Set<string>();
   let remainingRecords = patchRecords;
   let decision;
@@ -1742,14 +1774,15 @@ async function prepareDeviceExecution(
     if (decision.ok) break;
     // Every refusal names a ref of this call, so each pass removes at least one.
     for (const r of decision.refused) refusedIds.add(r.patchId);
-    heldSkips.push(...decision.refused);
+    refusals.push(...decision.refused);
     remainingRecords = remainingRecords.filter((r) => !refusedIds.has(r.id));
     if (remainingRecords.length === 0) break;
   }
-  if (heldSkips.length > 0) {
+  if (refusals.length > 0) {
+    heldSkips.push(...refusals);
     console.warn(
-      `[PatchJobExecutor] device ${deviceId} of job ${patchJobId}: ${heldSkips.length} patch(es) skipped for a version hold`,
-      heldSkips.map((r) => ({ patchId: r.patchId, reason: r.reason, packageId: r.packageId, version: r.version })),
+      `[PatchJobExecutor] device ${deviceId} of job ${patchJobId}: ${refusals.length} patch(es) skipped for a version hold`,
+      refusals.map((r) => ({ patchId: r.patchId, reason: r.reason, packageId: r.packageId, version: r.version })),
     );
   }
   if (!decision.ok) {
@@ -1780,6 +1813,7 @@ async function prepareDeviceExecution(
     // An offline device with `offlineBehavior: 'skip'` is still recorded
     // skipped, with the seam's own code as the reason. A stale-deadline
     // fallback gets its own reason so it is not mistaken for a configured skip.
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(
       patchJobId,
       deviceId,
@@ -1793,6 +1827,7 @@ async function prepareDeviceExecution(
   const commandId = res.command?.id;
   if (!commandId) {
     await discardRestorePointRequest(restorePoint);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
     await markDeviceSkipped(patchJobId, deviceId, 'command_creation_failed');
     return { kind: 'error', error: 'Failed to create command' };
   }
@@ -1871,10 +1906,13 @@ async function closeCancelledDevice(
   targets: PreparedDeviceExecution['targets'] | undefined,
   approvedPatches: PreparedDeviceExecution['approvedPatches'],
 ): Promise<CancelledDeviceExecution> {
+  // As the claim left it: it says which patches were left out for a decision.
+  const command = await readPatchCommand(commandId);
   const { applied } = await finalizePatchJobDevice({
     patchJobId,
     deviceId,
     commandId,
+    commandPayload: command?.payload ?? null,
     completedAt: new Date(),
     terminal: { kind: 'cancelled', reason },
     source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
@@ -1925,7 +1963,7 @@ async function recordDeviceQueued(
   patchJobId: string,
   deviceId: string,
   approvedPatches: readonly Pick<ApprovedPatchRef, 'patchId' | 'requiresReboot'>[],
-  heldSkips: readonly InstallPayloadRefusal[] = [],
+  heldSkips: readonly PatchSkip[] = [],
 ): Promise<boolean> {
   // ONE TRANSACTION, deliberately. The `install_patches` row is ALREADY
   // committed and deliverable by the time this runs, so a partial write here is
@@ -1978,9 +2016,9 @@ async function recordDeviceQueued(
 const ALL_PATCHES_HELD_SKIP_REASON = 'all_patches_held';
 
 /**
- * One `skipped` `patch_job_results` row per patch the install payload helper
- * refused (#14133), `errorMessage` its reason (`held_version` or
- * `agent_too_old_for_held_package`). Written only beside or after the device's
+ * One `skipped` `patch_job_results` row per patch left out of the install
+ * (#14133), `errorMessage` its reason (`held_version`,
+ * `agent_too_old_for_held_package`, `declined` or `deferred_by_decision`). Written only beside or after the device's
  * own rows (the queued rows, the synchronous terminal, the all-held summary):
  * a device whose only rows are terminal is one the finalizer treats as already
  * closed, and it would drop the agent's result.
@@ -1988,7 +2026,7 @@ const ALL_PATCHES_HELD_SKIP_REASON = 'all_patches_held';
 async function recordHeldSkips(
   patchJobId: string,
   deviceId: string,
-  heldSkips: readonly InstallPayloadRefusal[],
+  heldSkips: readonly PatchSkip[],
   executor: Pick<typeof db, 'insert'> = db,
 ): Promise<void> {
   const now = new Date();
@@ -2021,14 +2059,11 @@ const PATCH_POLL_WINDOW_MS = 30 * 60 * 1000;
 
 const TERMINAL_COMMAND_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
-async function readPatchCommand(commandId: string) {
-  const [row] = await runWithSystemDbAccess(() =>
-    db
-      .select()
-      .from(deviceCommands)
-      .where(eq(deviceCommands.id, commandId))
-      .limit(1),
-  );
+async function readPatchCommand(commandId: string, { lock = false } = {}) {
+  const [row] = await runWithSystemDbAccess(() => {
+    const read = db.select().from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    return lock ? read.for('update').limit(1) : read.limit(1);
+  });
   return row;
 }
 
@@ -2070,16 +2105,28 @@ async function pollForPatchCommandResult(commandId: string) {
  * task: the agent's result (`handleInstallPatchesResult`), or the stale-command
  * reaper once the command's own execution budget runs out.
  *
- * A result that landed between the last poll read and the rows written here
- * found no rows, and the finalizer leaves a rowless device to this task — so
- * read the command once more and record it synchronously if it is terminal.
+ * A result, or a claim that cancelled the command, that landed between the last
+ * poll read and the rows written here found no rows, and the finalizer leaves a
+ * rowless device to this task — so read the command once more and record it
+ * synchronously if it is terminal. The read locks the command row until these
+ * rows are committed, so nothing can close the command in between and miss them.
  */
 async function handOffRunningDevice(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
   owed: OwedRestart,
 ): Promise<unknown> {
-  const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches, prep.heldSkips ?? []);
+  const latest = await readPatchCommand(prep.commandId, { lock: true });
+  const closed = !latest || TERMINAL_COMMAND_STATUSES.has(latest.status);
+  // The claim left these out, so the device does not wait for them. For a command
+  // that is over the finalizer below says it: it needs a waiting row to close.
+  const leftOut = closed ? new Map<string, PatchLeftOutReason>() : patchesLeftOutByDecision(latest.payload);
+  const queued = await recordDeviceQueued(
+    data.patchJobId,
+    data.deviceId,
+    prep.approvedPatches.filter(({ patchId }) => !leftOut.has(patchId)),
+    [...(prep.heldSkips ?? []), ...[...leftOut].map(([patchId, reason]) => ({ patchId, reason }))],
+  );
   if (!queued) {
     // The completion check got here first: it already counted this device in
     // `devices_failed` and zeroed `devices_pending` (a late starter when the
@@ -2101,8 +2148,7 @@ async function handOffRunningDevice(
     };
   }
 
-  const latest = await readPatchCommand(prep.commandId);
-  if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
+  if (closed) {
     // The held-skip rows went in with the queued rows above; not again.
     return recordDeviceExecution(data, { ...prep, heldSkips: [] }, latest ?? null, owed);
   }
@@ -2182,6 +2228,7 @@ async function recordDeviceExecution(
     patchJobId,
     deviceId,
     commandId: prep.commandId,
+    commandPayload: finalCommand?.payload ?? null,
     completedAt: new Date(),
     terminal,
     source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { APPLICATION_INFO_EVENT_PROVIDERS, eventLogCollectionGap, type MonitorKind } from '@breeze/shared';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { UnlistedOption } from '../automations/ActionsEditor';
-import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, NO_SCRIPT_ID, type KindField } from './monitorKindFields';
+import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, NO_SCRIPT_ID, formatIntList, parseIntList, type KindField } from './monitorKindFields';
 import { CompositeConditionFields } from './MonitorAuthoringFields';
 
 /**
@@ -65,7 +65,7 @@ export default function MonitorConditionFields(props: MonitorConditionFieldsProp
 function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFieldsProps) {
   const { t } = useTranslation('monitoring');
   const fieldTestId = testIdFor ?? ((key: string) => `condition-field-${key}`);
-  const { register, watch, setValue, formState: { errors } } = useFormContext<FieldValues>();
+  const { register, watch, setValue, formState: { errors, isSubmitted } } = useFormContext<FieldValues>();
   const fields = MONITOR_KIND_FIELDS[kind];
 
   // `name` is a dotted react-hook-form path (`condition`, or
@@ -306,6 +306,31 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
           );
         }
 
+        if (field.kind === 'intList') {
+          const rawValue = conditionValues[field.key];
+          return (
+            <div key={field.key} className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
+                {label}
+              </label>
+              <IntListInput
+                id={fieldId(field.key)}
+                testId={fieldTestId(field.key)}
+                describedBy={hintId}
+                value={rawValue}
+                invalidMessage={
+                  typeof rawValue === 'string' || (Array.isArray(rawValue) && rawValue.some((n) => n < 0 || n > 65535))
+                    ? t('fields.eventIdsInvalid')
+                    : undefined
+                }
+                onChange={(next) => setValue(path, next, { shouldDirty: true, shouldValidate: true })}
+              />
+              {hint}
+              {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
+            </div>
+          );
+        }
+
         return (
           <div key={field.key} className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
@@ -320,25 +345,18 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               step={field.step ?? (field.kind === 'number' ? 1 : undefined)}
               aria-describedby={hintId}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register(
-                path,
-                field.kind === 'number'
-                  // `valueAsNumber` turns an emptied field into NaN, not
-                  // undefined — for an `optional()` condition field (most of
-                  // them), that serializes as `condition.<key>: null`, which
-                  // the wire schema rejects (optional accepts an ABSENT key,
-                  // not an explicit null), surfacing only as a generic
-                  // "Save failed" banner with no field pointed at. Map an
-                  // empty value to undefined so JSON.stringify drops the key
-                  // entirely, same as never having touched the field.
-                  // react-hook-form also runs `setValueAs` over the
-                  // registered default (not only live DOM events) — a kind
-                  // whose default condition omits this optional key mounts
-                  // it as `undefined`, which must stay undefined rather than
-                  // become `Number(undefined)` (NaN).
-                  ? { setValueAs: (v: string | number | undefined) => (v === '' || v == null ? undefined : Number(v)) }
-                  : {},
-              )}
+              // Controlled, not registered. react-hook-form shows the form's
+              // default for a registered field without a value, so after a change
+              // of kind an optional field showed the value of the kind the form
+              // opened with (CPU: 5 minutes) while the save left it out.
+              value={(conditionValues[field.key] as string | number | undefined) ?? ''}
+              onChange={(e) => {
+                const text = e.target.value;
+                // An emptied number is absent: the schema refuses an explicit null
+                // for an `optional()` field, and `Number('')` would be 0.
+                const next = field.kind !== 'number' ? text : text === '' ? undefined : Number(text);
+                setValue(path, next, { shouldDirty: true, shouldValidate: isSubmitted });
+              }}
             />
             {hint}
             {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
@@ -364,3 +382,48 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
 }
 
 const collectionProviders = APPLICATION_INFO_EVENT_PROVIDERS.join(', ');
+
+/**
+ * Comma-separated integer list (#14799). Keeps the typed text locally so a
+ * trailing comma survives while typing; the form holds `number[]` (or the raw
+ * text while it is not a valid list, which the schema rejects at save). When the
+ * form value changes from outside (an existing monitor loading, a reset), the
+ * text is re-derived from it.
+ */
+function IntListInput(props: {
+  id: string;
+  testId: string;
+  describedBy?: string;
+  value: unknown;
+  invalidMessage?: string;
+  onChange: (next: number[] | string | undefined) => void;
+}) {
+  const { value, onChange } = props;
+  const [text, setText] = useState(() => formatIntList(value));
+  useEffect(() => {
+    const current = parseIntList(text);
+    if (JSON.stringify(current) !== JSON.stringify(value ?? undefined)) setText(formatIntList(value));
+    // Only an outside change of the form value should re-derive the text.
+  }, [value]);
+  return (
+    <>
+    <input
+      id={props.id}
+      data-testid={props.testId}
+      type="text"
+      inputMode="numeric"
+      value={text}
+      aria-describedby={props.describedBy}
+      aria-invalid={props.invalidMessage ? true : undefined}
+      className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseIntList(e.target.value));
+      }}
+    />
+    {props.invalidMessage && (
+      <p data-testid={`${props.testId}-error`} className="text-xs text-destructive">{props.invalidMessage}</p>
+    )}
+    </>
+  );
+}

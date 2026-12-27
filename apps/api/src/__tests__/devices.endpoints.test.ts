@@ -516,6 +516,8 @@ describe('device endpoints (authenticated)', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe('alert-1');
+      // Present as null, as GET /alerts sends it: an absent field is unknown.
+      expect(body.data[0]).toHaveProperty('suppressedUntil', null);
     });
   });
 });

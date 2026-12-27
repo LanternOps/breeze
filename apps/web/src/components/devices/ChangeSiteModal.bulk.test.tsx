@@ -46,7 +46,7 @@ describe('ChangeSiteModal — bulk variant', () => {
   it('lists only the selection org\'s sites (the API narrows to the viewer\'s allowlist)', async () => {
     rigFetch(json(200, { results: [], summary: { moved: 0, total: 0 } }));
     render(<ChangeSiteModal devices={[dev('d1', 'site-hq', 'HQ'), dev('d2', 'site-lab', 'Lab')]} isOpen onClose={vi.fn()} onSaved={vi.fn()} onBulkMoved={vi.fn()} />);
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/sites?organizationId=org-1&page=1&limit=100', undefined));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/sites?organizationId=org-1&page=1&limit=100', { orgIdOverride: 'org-1' }));
     expect(await screen.findByRole('option', { name: 'Branch' })).toBeTruthy();
   });
 
@@ -108,7 +108,7 @@ describe('ChangeSiteModal — bulk variant', () => {
     await screen.findByRole('option', { name: 'Branch' });
     fireEvent.change(screen.getByLabelText(/New site/), { target: { value: 'site-branch' } });
     fireEvent.click(screen.getByTestId('change-site-submit'));
-    expect(await screen.findByText('Multi-factor authentication is required')).toBeTruthy();
+    expect(await screen.findByText('Multi-factor authentication is required. Sign out and sign in again with your second factor.')).toBeTruthy();
   });
 
   it('a 401 is left to the session-expiry path: no inline error, no toast, dialog untouched', async () => {

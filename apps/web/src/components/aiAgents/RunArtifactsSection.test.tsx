@@ -29,17 +29,17 @@ const artifact = {
 
 describe('RunArtifactsSection (spec §5.8, §8)', () => {
   it('renders nothing when the run produced no artifacts', () => {
-    const { container } = render(<RunArtifactsSection artifacts={[]} />);
+    const { container } = render(<RunArtifactsSection artifacts={[]} orgId="org-1" />);
     expect(container.firstChild).toBeNull();
   });
 
   it('the section heading carries the ai_analysis_runs Beta badge', () => {
-    const { getByTestId, getByRole } = render(<RunArtifactsSection artifacts={[artifact]} />);
+    const { getByTestId, getByRole } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
     expect(getByRole('heading', { level: 2 }).contains(getByTestId('maturity-badge-ai_analysis_runs'))).toBe(true);
   });
 
   it('lists name, kind and size with a download link marked as an attachment', () => {
-    const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} />);
+    const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
     const link = getByTestId('run-artifact-download-a1');
     expect(link.getAttribute('href')).toBe('/api/v1/ai/artifacts/a1');
     expect(link.getAttribute('download')).toBe('failed-logons.csv');
@@ -47,7 +47,7 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
   });
 
   it('hides the preview until asked, then shows head and tail as text', () => {
-    const { getByTestId, queryByTestId } = render(<RunArtifactsSection artifacts={[artifact]} />);
+    const { getByTestId, queryByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
     expect(queryByTestId('run-artifact-preview-a1')).toBeNull();
     fireEvent.click(getByTestId('run-artifact-preview-toggle-a1'));
     expect(getByTestId('run-artifact-preview-a1').textContent).toContain('alice,09:14');
@@ -58,7 +58,7 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ])('keeps downloads but hides historical binary previews for %s', (contentType) => {
-    const { getByTestId, queryByTestId } = render(<RunArtifactsSection artifacts={[{ ...artifact, contentType }]} />);
+    const { getByTestId, queryByTestId } = render(<RunArtifactsSection artifacts={[{ ...artifact, contentType }]} orgId="org-1" />);
     expect(getByTestId('run-artifact-download-a1')).toBeTruthy();
     expect(queryByTestId('run-artifact-preview-toggle-a1')).toBeNull();
     expect(queryByTestId('run-artifact-preview-a1')).toBeNull();
@@ -67,7 +67,7 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
   it('downloads through authenticated fetch when the artifact link is clicked', async () => {
     const blob = new Blob(['user,when\nalice,09:14']);
     vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, headers: new Headers(), blob: async () => blob } as Response);
-    const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} />);
+    const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
     fireEvent.click(getByTestId('run-artifact-download-a1'));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(blob, 'failed-logons.csv'));
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/v1/ai/artifacts/a1');
@@ -75,7 +75,7 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
 
   it('never interprets preview bytes as markup', () => {
     const hostile = { ...artifact, id: 'a2', headPreview: '<img src=x onerror=alert(1)>' };
-    const { getByTestId, container } = render(<RunArtifactsSection artifacts={[hostile]} />);
+    const { getByTestId, container } = render(<RunArtifactsSection artifacts={[hostile]} orgId="org-1" />);
     fireEvent.click(getByTestId('run-artifact-preview-toggle-a2'));
     expect(container.querySelector('img')).toBeNull();
     expect(getByTestId('run-artifact-preview-a2').textContent).toContain('<img src=x');

@@ -16,7 +16,7 @@ The system supports SNMP v1, v2c, and v3 (including SNMPv3 authentication and pr
 SNMP is managed from **Network** in the sidebar (`/monitoring`; called **Monitoring** before v0.114.0) and from the Network Discovery page. Printers monitored this way also get their own supplies and page-count view; see [Printer Supplies and Usage](/features/printer-supplies/):
 
 - **Monitoring > SNMP Templates tab** lists built-in and custom OID templates. **Add template** lets you name a template and add the OIDs to poll (name, OID, data type). Custom templates can be edited or deleted; built-in templates cannot.
-- **Monitoring > Assets tab** lists every asset with SNMP configured, showing its version, polling interval, last-polled time, and status (online/warning/offline). Each row can pause or resume polling.
+- **Monitoring > Assets tab** lists every asset with SNMP configured, showing its version, polling interval, last-polled time, and status (online/warning/offline). The asset's name opens its page. **Open Web UI** on a row opens the asset's own web page, and the row menu opens its page or its monitoring settings, pauses or resumes polling, and disables SNMP monitoring (after a question that names the asset and its address).
 - To enable SNMP on a new asset, go to **Network Discovery** (`/discovery`), open the asset's detail view, and use its Monitoring section's **Enable Monitoring** form: pick the SNMP version, enter credentials (community string for v1/v2c, or username/auth/priv protocol and passwords for v3), choose a template, and set the polling interval.
 
 ## Key Concepts

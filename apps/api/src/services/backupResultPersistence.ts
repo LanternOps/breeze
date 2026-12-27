@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -15,8 +16,8 @@ import {
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
+import { reconcileMssqlBackupChain, withVerifiedMssqlMetadata } from './mssqlBackupChain';
 import { captureException, captureMessage } from './sentry';
-import { backupChains } from '../db/schema/applicationBackup';
 import {
   applyGfsTagsToSnapshot,
   computeExpiresAt,
@@ -26,6 +27,7 @@ import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileInd
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
 import { autoDispatch, autoPublicationRefusal, canReconcileSnapshotSql, nextSkippedRetry, refuseAutoResult } from './backupAutoSlice';
 import { pickSeedResult } from './backupSeedResultSchema';
+import { completedWithoutRestorePoint, NO_RESTORE_POINT_ERROR } from './backupResultPayload';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
   applyBackupSnapshotImmutability,
@@ -572,130 +574,6 @@ async function resolveBackupConfigStorage(
   return config ?? null;
 }
 
-async function reconcileMssqlBackupChain(params: {
-  orgId: string;
-  deviceId: string;
-  configId: string | null;
-  snapshotDbId: string;
-  timestamp: Date;
-  metadata: Record<string, unknown>;
-}): Promise<void> {
-  const { orgId, deviceId, configId, snapshotDbId, timestamp, metadata } = params;
-
-  if ((metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') || !configId) {
-    return;
-  }
-
-  const instance = getFirstStringValue(metadata, ['instance', 'instanceName']);
-  const database = getFirstStringValue(metadata, ['database', 'databaseName']);
-  const backupSubtype = getFirstStringValue(metadata, ['backupSubtype', 'mssqlBackupType']) ?? 'full';
-  if (!instance || !database) {
-    return;
-  }
-
-  const firstLsn = getStringValue(metadata, 'firstLsn');
-  const lastLsn = getStringValue(metadata, 'lastLsn');
-  const databaseBackupLsn = getStringValue(metadata, 'databaseBackupLsn');
-
-  const [existingChain] = await db
-    .select({
-      id: backupChains.id,
-      fullSnapshotId: backupChains.fullSnapshotId,
-      chainMetadata: backupChains.chainMetadata,
-    })
-    .from(backupChains)
-    .where(
-      and(
-        eq(backupChains.orgId, orgId),
-        eq(backupChains.deviceId, deviceId),
-        eq(backupChains.configId, configId),
-        eq(backupChains.chainType, 'mssql'),
-        eq(backupChains.targetName, database),
-        eq(backupChains.targetId, instance)
-      )
-    )
-    .limit(1);
-
-  const existingMetadata =
-    existingChain?.chainMetadata &&
-    typeof existingChain.chainMetadata === 'object' &&
-    !Array.isArray(existingChain.chainMetadata)
-      ? { ...(existingChain.chainMetadata as Record<string, unknown>) }
-      : {};
-
-  const baseDatabaseBackupLsn =
-    backupSubtype === 'full'
-      ? databaseBackupLsn
-      : getStringValue(existingMetadata, 'baseDatabaseBackupLsn');
-
-  let health = 'active';
-  let continuity = 'ok';
-  let isActive = true;
-  if (backupSubtype !== 'full') {
-    if (!existingChain?.fullSnapshotId) {
-      health = 'broken';
-      continuity = 'missing_full_backup';
-      isActive = false;
-    } else if (
-      baseDatabaseBackupLsn &&
-      databaseBackupLsn &&
-      baseDatabaseBackupLsn !== databaseBackupLsn
-    ) {
-      health = 'broken';
-      continuity = 'database_backup_lsn_mismatch';
-      isActive = false;
-    }
-  }
-
-  const chainMetadata = {
-    ...existingMetadata,
-    health,
-    continuity,
-    instance,
-    database,
-    lastBackupAt: timestamp.toISOString(),
-    lastBackupType: backupSubtype,
-    lastFirstLsn: firstLsn,
-    lastLastLsn: lastLsn,
-    lastDatabaseBackupLsn: databaseBackupLsn,
-    baseDatabaseBackupLsn,
-    fullFirstLsn:
-      backupSubtype === 'full'
-        ? firstLsn
-        : getStringValue(existingMetadata, 'fullFirstLsn'),
-    fullLastLsn:
-      backupSubtype === 'full'
-        ? lastLsn
-        : getStringValue(existingMetadata, 'fullLastLsn'),
-  };
-
-  const values = {
-    orgId,
-    deviceId,
-    configId,
-    chainType: 'mssql',
-    targetName: database,
-    targetId: instance,
-    isActive,
-    fullSnapshotId: backupSubtype === 'full' ? snapshotDbId : existingChain?.fullSnapshotId ?? null,
-    chainMetadata,
-    updatedAt: new Date(),
-  };
-
-  if (existingChain?.id) {
-    await db
-      .update(backupChains)
-      .set(values)
-      .where(eq(backupChains.id, existingChain.id));
-    return;
-  }
-
-  await db.insert(backupChains).values({
-    ...values,
-    createdAt: new Date(),
-  });
-}
-
 /**
  * #3036 — one-shot guard for the diagnostic re-read's own failure capture. The
  * condition that breaks the re-read (renamed column, statement timeout) breaks
@@ -1052,6 +930,8 @@ async function applyBackupCommandResult(params: {
     }
   }
 
+  const noRestorePoint = completedWithoutRestorePoint(resultStatus, agentStatus, result);
+
   const snapshotOwnershipConflict = providerSnapshotId
     ? await findForeignSnapshotClaim({ snapshotId: providerSnapshotId, callerDeviceId: deviceId, callerOrgId: orgId })
     : null;
@@ -1069,6 +949,7 @@ async function applyBackupCommandResult(params: {
     captureException(new Error(msg));
   }
   const metadata = normalizeMetadata(result.metadata);
+  delete metadata.privateSeedCheckpoint;
   const now = new Date();
   // #11026: a file list too big to send with the result is not lost, it is in
   // the snapshot's manifest, so the helper's note about it is not a job problem
@@ -1421,7 +1302,7 @@ async function applyBackupCommandResult(params: {
       if (isReapedTerminal) {
         // Without a snapshot there is nothing to publish. Preserve the stall
         // diagnosis and completion time even if the publish lease has expired.
-        if (isSeedJob && providerSnapshotId === null) {
+        if (noRestorePoint || (isSeedJob && providerSnapshotId === null)) {
           return {duplicate: true as const, snapshotDbId: null};
         }
         const fence = await checkLateResultBaseFence(currentJob);
@@ -1463,10 +1344,11 @@ async function applyBackupCommandResult(params: {
         const autoPublication = ordinary || (reportsCheckpoint && (!isSeedJob || firstReconcile)) ||
           (automatic && hasSnapshot && !seedResult.seedDeclinedReason);
         const skipped = ordinaryRun && agentStatus === 'skipped' && !hasSnapshot;
-        const problem = !autoPublication ? null
+        const decision = !autoPublication ? null
           : !dispatchExpectationVerified ? 'dispatch_unconfirmed'
           : (!skipped && !reserved) || snapshotOwnershipConflict ? 'reservation_mismatch'
           : await autoPublicationRefusal(tx, currentJob, result, orgId, legacyFull, skipped);
+        const problem = decision === 'closed_retry' ? null : decision;
         const wireJob = automatic ? {...currentJob, seedSeriesId: null} : currentJob;
         const invalid = ordinary ? null : checkSeedResult(wireJob, seedResult, hasSnapshot);
         const withoutCoverage = !seedResult.seedCoverageKind && !seedResult.seedDeclinedReason;
@@ -1499,11 +1381,15 @@ async function applyBackupCommandResult(params: {
               sql`${backupSeedSeries.closedAt} IS NULL AND ${backupSeedSeries.pendingSnapshotDbId} IS NULL`,
             ));
           }
-          if (currentJob.seedSeriesId && !skipped) updateData.seedResult = {...details, ordinaryComplete: true};
+          const detached = decision === 'closed_retry';
+          if (currentJob.seedSeriesId && !skipped && !detached) updateData.seedResult = {...details, ordinaryComplete: true};
           else Object.assign(updateData, {seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null,
             seedSliceKind: null, seedResult: Object.keys(details).length ? details : null});
           // As for a checkpoint, finish only after the insert wins its reservation.
-          if (!skipped) return {rejected: false as const, row: currentJob, fitting: currentJob};
+          if (!skipped) {
+            const row = detached ? {...currentJob, seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null} : currentJob;
+            return {rejected: false as const, row, fitting: row};
+          }
           updateData.publishLeaseExpiresAt = null;
         } else {
           if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
@@ -1515,6 +1401,22 @@ async function applyBackupCommandResult(params: {
           }
           if (seedResult.seedDeclinedReason) declined = currentJob;
         }
+      }
+
+      // The device called it completed and named nothing it stored. Seed
+      // slices settled above under their own rules.
+      if (noRestorePoint) {
+        const [refused] = await tx.update(backupJobs).set({
+          status: 'failed',
+          errorLog: [NO_RESTORE_POINT_ERROR, ...(warning ? [warning] : [])].join('; '),
+          seedResult: clearBackupWriterPhase(), completedAt: now, updatedAt: now,
+          ...(vssMetadata !== undefined ? { vssMetadata } : {}),
+          ...(result.uploadedBytes !== undefined ? { transferredSize: result.uploadedBytes } : {}),
+          // The publish lease stays: something may have been uploaded.
+        }).where(and(
+          eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, IN_FLIGHT_BACKUP_JOB_STATUSES),
+        )).returning({ id: backupJobs.id });
+        return refused ? { rejected: true as const } : { rejected: false as const, row: undefined };
       }
 
       // Not reaped-terminal, or the fence passed: proceed with the SAME
@@ -1624,6 +1526,21 @@ async function applyBackupCommandResult(params: {
       }
     }
 
+    // The same result again: a backup started by hand gets it from the agent's
+    // post and from the request that waited for it. The restore point is there.
+    if (source === 'agent' && isSuccessResult && providerSnapshotId) {
+      const [recorded] = await db
+        .select({ id: backupSnapshots.id })
+        .from(backupSnapshots)
+        .where(and(
+          eq(backupSnapshots.jobId, jobId),
+          eq(backupSnapshots.deviceId, deviceId),
+          eq(backupSnapshots.snapshotId, providerSnapshotId),
+        ))
+        .limit(1);
+      if (recorded) return { applied: false, snapshotDbId: recorded.id, providerSnapshotId };
+    }
+
     // Narrowing the predicate above means a 0-row result now has one more
     // possible cause, so disambiguate it rather than letting a device mismatch
     // hide inside the pre-existing "not in an adoptable status" path. Diagnostic
@@ -1730,7 +1647,7 @@ async function applyBackupCommandResult(params: {
   const bareMetalRestorable = result.bareMetal?.restorable ?? null;
   const bareMetalReasons = result.bareMetal?.reasons ?? null;
   const snapshotMetadata: Record<string, unknown> = {
-    ...metadata,
+    ...withVerifiedMssqlMetadata(metadata, { jobCreatedAt: updatedJob.createdAt, snapshotAt: timestamp }),
     hasIndexedFiles: Boolean(result.snapshot?.files?.length),
     fileIndexVersion: result.snapshot?.files?.length ? 1 : 0,
     ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),
@@ -1759,7 +1676,15 @@ async function applyBackupCommandResult(params: {
     parentSnapshotId = baseRow?.id ?? null;
   }
   const adoptedTrial = source === 'reconcile' && updatedJob.seedSliceKind === 'reconcile';
-  const retrySeriesId = fitting?.seedSeriesId ?? (adoptedTrial ? updatedJob.seedSeriesId : null);
+  let retrySeriesId = fitting?.seedSeriesId ?? (adoptedTrial ? updatedJob.seedSeriesId : null);
+  // Reconciliation has no command result to run through the retry check.
+  // Lock its series before deciding whether the snapshot needs a pending slot.
+  if (adoptedTrial && retrySeriesId) {
+    const [owner] = await db.select({closedAt: backupSeedSeries.closedAt}).from(backupSeedSeries)
+      .where(and(eq(backupSeedSeries.id, retrySeriesId), eq(backupSeedSeries.orgId, effectiveOrgId),
+        eq(backupSeedSeries.deviceId, deviceId), eq(backupSeedSeries.configId, updatedJob.configId!))).for('update');
+    if (owner?.closedAt) retrySeriesId = null;
+  }
   const isIncremental = (fitting || adoptedTrial) ? !!baseSnapshotId :
     (result.referencedFiles !== undefined && result.referencedFiles > 0) ||
     (result.snapshot?.formatVersion !== undefined && result.snapshot.formatVersion >= 2);
@@ -1808,6 +1733,7 @@ async function applyBackupCommandResult(params: {
       id: backupSnapshots.id,
       deviceId: backupSnapshots.deviceId,
       resultProvenance: backupSnapshots.resultProvenance,
+      coverageKind: backupSnapshots.coverageKind, metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .where(
@@ -1831,6 +1757,10 @@ async function applyBackupCommandResult(params: {
       ...(fitting || (publishing && autoDispatch(publishing)) ? refuseAutoResult('reservation_mismatch', {}, jobId)
         : {errorLog: 'seed_epoch_conflict', seedResult: updateData.seedResult}),
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+    return { applied: true, snapshotDbId: null, providerSnapshotId };
+  }
+
+  if (existingSnapshot && isPrivateCheckpoint(existingSnapshot)) {
     return { applied: true, snapshotDbId: null, providerSnapshotId };
   }
 
@@ -1958,7 +1888,7 @@ async function applyBackupCommandResult(params: {
             }
             if (adoptedTrial && rows.length) {
               await tx.update(backupJobs).set(retrySeriesId ? {seedResult: {ordinaryComplete: true}} : {
-                seedResult: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null,
+                seedResult: null, seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null,
               }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, effectiveOrgId), eq(backupJobs.deviceId, deviceId)));
             }
             if (retrySeriesId && rows[0]) {
@@ -2032,6 +1962,7 @@ async function applyBackupCommandResult(params: {
     ));
   }
   // The protection update below also replaces metadata.
+  if (snapshot && isPrivateCheckpoint(snapshot)) snapshotMetadata.privateSeedCheckpoint = true;
   const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
   if (existingSnapshot && typeof recordedFormat === 'number') {
     snapshotMetadata.manifestFormatVersion = recordedFormat;

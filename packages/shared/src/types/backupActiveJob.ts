@@ -30,6 +30,8 @@ export type ActiveBackupJob = {
   verifiedFiles?: number | null;
   lastProgressAt: string | null;
   lastKeepaliveAt: string | null;
+  /** A pending job that has not been sent because its device is not connected. Absent on an older API. */
+  waitingForDevice?: boolean;
   /** Latest `resumed_at` of this job's `snapshot_write` storage sessions. */
   resumedAt: string | null;
   /**

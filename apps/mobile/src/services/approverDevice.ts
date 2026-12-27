@@ -35,7 +35,7 @@ import {
   writeApproverCredential,
 } from './approverCredentialStore';
 import { fetchWithAuthRefresh } from './authedFetch';
-import { commitIfCurrent } from './sessionGeneration';
+import { commitIfCurrent, currentSessionGeneration } from './sessionGeneration';
 import {
   attestationPlatform,
   getAttestingSigner,
@@ -156,7 +156,13 @@ export type ApproverRegistrationOutcome =
    * condition" (ApprovalGate's own description of what these banners are for)
    * hasn't changed at all.
    */
-  | { status: 'already_registered'; attested: boolean }
+  | { status: 'already_registered'; attested: true }
+  /**
+   * The phone still holds an unattested key, and `reason` says why it was not
+   * replaced (see {@link replaceUnattestedKey}). The existing registration
+   * keeps working at L2/L3 in every one of these cases.
+   */
+  | { status: 'already_registered'; attested: false; reason: string }
   | { status: 'deferred'; reason: 'no_reauth_grant' }
   | { status: 'unsupported'; reason: 'no_hardware' }
   /**
@@ -182,6 +188,14 @@ export type ApproverRegistrationOutcome =
 // (harmless, it just expires); otherwise it fires its own attempt with the
 // grant, still funnelled through the same single in-flight slot.
 let inFlight: Promise<ApproverRegistrationOutcome> | null = null;
+/** The session `inFlight` runs for. Its outcome is only that session's answer. */
+let inFlightGeneration = 0;
+
+// Approvals being signed right now. A replacement swaps the record and revokes
+// the old row, so it must not run under a proof that already read the old one.
+// The reverse wait is in `gatherApprovalProof`: a proof waits for a running
+// attempt before it reads the record, so the two can never wait on each other.
+const activeProofs = new Set<Promise<unknown>>();
 
 const DEVICE_LABEL = 'This device';
 const POP_PROMPT = 'Register this phone for approvals';
@@ -204,6 +218,14 @@ class AttestationProtocolAbsent extends Error {
   constructor() {
     super('attestation_protocol_absent');
     this.name = 'AttestationProtocolAbsent';
+  }
+}
+
+/** A failed replacement also lost the record it was replacing. */
+class PreviousRecordLost extends Error {
+  constructor(readonly original: unknown) {
+    super('previous approver record could not be restored');
+    this.name = 'PreviousRecordLost';
   }
 }
 
@@ -237,6 +259,7 @@ async function persistRegistration(
   res: Response,
   viaAttestedKey: boolean,
   owner: RecordOwner,
+  replacing?: string,
 ): Promise<ApproverRegistrationOutcome> {
   if (!res.ok) {
     return { status: 'failed', reason: `http_${res.status}` };
@@ -247,6 +270,12 @@ async function persistRegistration(
   }
   const basis: unknown = device.platformBoundBasis;
   const serverAttested = typeof basis === 'string' && basis !== 'unattested';
+  if (replacing && !serverAttested) {
+    // The new row is no better than the one this phone already signs for.
+    // Keep the old record, so the banner stays and the next sign-in retries.
+    await revokeRegistration(device.id);
+    return { status: 'registered', attested: false, reason: 'attestation_rejected_by_server' };
+  }
   // The marker is written in BOTH directions and BEFORE the credential id.
   // Both directions: a stale `'1'` left behind by an earlier attested enrolment
   // would make `gatherApprovalProof` offer an ES256 signature for an RSA row,
@@ -259,23 +288,65 @@ async function persistRegistration(
   // started. A sign-out during the round trip (the biometric prompt can sit
   // open for a while) advances it, and the record of the account that just
   // left is then never written.
-  const committed = await commitIfCurrent(owner.sessionGeneration, async () => {
-    await writeApproverCredential({
-      credentialId: device.id,
-      attested: viaAttestedKey,
-      ownerUserId: owner.userId,
+  let committed: boolean | undefined;
+  try {
+    committed = await commitIfCurrent(owner.sessionGeneration, async () => {
+      try {
+        await writeApproverCredential({
+          credentialId: device.id,
+          attested: viaAttestedKey,
+          ownerUserId: owner.userId,
+        });
+      } catch (error) {
+        if (replacing) await restoreUnattestedRecord(replacing, owner.userId, error);
+        throw error;
+      }
+      return true;
     });
-    return true;
-  });
+  } catch (error) {
+    // This phone will not sign with the new key, so do not leave its row active.
+    if (replacing) await revokeRegistration(device.id);
+    throw error;
+  }
   if (!committed) {
     return { status: 'failed', reason: 'session_ended' };
   }
+  if (replacing) await revokeRegistration(replacing);
   if (viaAttestedKey && !serverAttested) {
     return { status: 'registered', attested: false, reason: 'attestation_rejected_by_server' };
   }
   return viaAttestedKey && serverAttested
     ? { status: 'registered', attested: true }
     : { status: 'registered', attested: false };
+}
+
+/** Put back the record a failed replacement had started to overwrite. */
+async function restoreUnattestedRecord(
+  credentialId: string,
+  ownerUserId: string,
+  original: unknown,
+): Promise<void> {
+  try {
+    await writeApproverCredential({ credentialId, attested: false, ownerUserId });
+  } catch {
+    throw new PreviousRecordLost(original);
+  }
+}
+
+/**
+ * Disable a registration this phone no longer signs for. Best effort: a row
+ * left behind is a stale entry in the user's device list, never a reason to
+ * report a finished registration as failed.
+ */
+async function revokeRegistration(credentialId: string): Promise<void> {
+  try {
+    await authedFetch(`/api/v1/me/approver-devices/${credentialId}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'replaced_by_reregistration' }),
+    });
+  } catch {
+    // The user can still remove it from their security devices.
+  }
 }
 
 /**
@@ -315,6 +386,7 @@ async function registerAttested(
   attesting: AttestingSigner,
   registerGrant: string,
   owner: RecordOwner,
+  replacing?: string,
 ): Promise<ApproverRegistrationOutcome> {
   const platform = attestationPlatform();
   if (!platform) {
@@ -413,7 +485,59 @@ async function registerAttested(
   // Deliberately NO retry here. The attempt is single-use and already consumed
   // server-side, so replaying `attemptId` can only ever 400 again; the next
   // call mints a fresh attempt.
-  return persistRegistration(verifyRes, true, owner);
+  return persistRegistration(verifyRes, true, owner, replacing);
+}
+
+/**
+ * Replace this phone's unattested key with an attested one.
+ *
+ * A phone that registered before the app could attest keeps its legacy record
+ * across app updates, sign-outs and (on iOS, where the Keychain outlives the
+ * app) reinstalls. Without this step it could never reach L4.
+ *
+ * The old key is a separate key and stays valid until the server has accepted
+ * the new one, so a failure here leaves the phone as it was, with a reason.
+ * The one exception is a Keychain that refuses both the new record and the old
+ * one again, which is reported as `failed`. It never falls back to minting
+ * another legacy key.
+ */
+async function replaceUnattestedKey(
+  credentialId: string,
+  attesting: AttestingSigner,
+  registerGrant: string | undefined,
+  session: { sessionGeneration: number; userId: string | null },
+): Promise<ApproverRegistrationOutcome> {
+  const keep = (reason: string): ApproverRegistrationOutcome => ({
+    status: 'already_registered',
+    attested: false,
+    reason,
+  });
+  try {
+    if (!(await attesting.isAvailable())) return keep('attestation_unavailable');
+  } catch {
+    return keep('reattest_probe_failed');
+  }
+  if (!registerGrant) return keep('reattest_needs_sign_in');
+  const { sessionGeneration, userId } = session;
+  if (!userId) return keep('no_signed_in_user');
+  await Promise.allSettled([...activeProofs]);
+  try {
+    const outcome = await registerAttested(
+      attesting,
+      registerGrant,
+      { sessionGeneration, userId },
+      credentialId,
+    );
+    if (outcome.status === 'registered' && outcome.attested) return outcome;
+    return keep(('reason' in outcome && outcome.reason) || 'reattest_failed');
+  } catch (e) {
+    if (e instanceof AttestationProtocolAbsent) return keep('attestation_protocol_absent');
+    if (e instanceof AttestationFailed) return keep('reattest_failed');
+    if (e instanceof PreviousRecordLost) {
+      return { status: 'failed', reason: `exception:${(e.original as Error)?.name ?? 'unknown'}` };
+    }
+    return keep(`exception:${(e as Error)?.name ?? 'unknown'}`);
+  }
 }
 
 /** Run one registration attempt, occupying (and then releasing) `inFlight`. */
@@ -423,13 +547,15 @@ function runAttempt(
   attesting: AttestingSigner,
 ): Promise<ApproverRegistrationOutcome> {
   let owner: RecordOwner | null = null;
+  inFlightGeneration = currentSessionGeneration();
   inFlight = (async (): Promise<ApproverRegistrationOutcome> => {
     try {
       // First, before any other await: the record this attempt writes belongs
       // to the session that started it, and to the user signed in to that
       // session (readSessionOwner takes the generation, then reads the user).
       const session = await readSessionOwner();
-      // The same user signing back in keeps the record and registers nothing.
+      // The same user signing back in keeps the record; only an unattested
+      // key is replaced, when this phone can attest (replaceUnattestedKey).
       // A record left by another user is cleared by the read and this phone
       // registers afresh. A record from an older build that recorded no owner
       // is kept only when the server lists it as this user's.
@@ -450,7 +576,9 @@ function runAttempt(
         throw error;
       }
       if (existing) {
-        return { status: 'already_registered', attested: existing.attested };
+        return existing.attested
+          ? { status: 'already_registered', attested: true }
+          : await replaceUnattestedKey(existing.credentialId, attesting, registerGrant, session);
       }
       let canAttest: boolean;
       try {
@@ -523,18 +651,26 @@ export async function ensureApproverDevice(
   registerGrant?: string,
   attesting: AttestingSigner = getAttestingSigner(),
 ): Promise<ApproverRegistrationOutcome> {
-  if (inFlight) {
-    if (!registerGrant) return inFlight;
+  while (inFlight) {
+    // An attempt that belongs to an earlier session says nothing about the user
+    // signed in now: let it finish, then run our own.
+    const sameSession = inFlightGeneration === currentSessionGeneration();
+    if (sameSession && !registerGrant) return inFlight;
     // A grant-bearing call showed up while an attempt (almost certainly
     // grant-less, since grants are read-and-cleared before the attempt even
     // starts) is already running. Wait for it — if it already registered the
     // device, our grant is simply unused and expires harmlessly; otherwise run
     // our own attempt WITH the grant, still through the single in-flight slot.
+    // A phone still on its unattested key is not done: this grant is what
+    // lets it replace that key.
     const priorOutcome = await inFlight;
-    if (priorOutcome.status === 'registered' || priorOutcome.status === 'already_registered') {
+    if (
+      sameSession &&
+      (priorOutcome.status === 'registered' ||
+        (priorOutcome.status === 'already_registered' && priorOutcome.attested))
+    ) {
       return priorOutcome;
     }
-    return runAttempt(signer, registerGrant, attesting);
   }
   return runAttempt(signer, registerGrant, attesting);
 }
@@ -553,6 +689,21 @@ export async function gatherApprovalProof(
   approvalId: string,
   signer: HardwareSigner = getHardwareSigner(),
   attesting: AttestingSigner = getAttestingSigner(),
+): Promise<MobileApprovalProof | null> {
+  while (inFlight) await inFlight; // never rejects
+  const proof = signApproval(approvalId, signer, attesting);
+  activeProofs.add(proof);
+  try {
+    return await proof;
+  } finally {
+    activeProofs.delete(proof);
+  }
+}
+
+async function signApproval(
+  approvalId: string,
+  signer: HardwareSigner,
+  attesting: AttestingSigner,
 ): Promise<MobileApprovalProof | null> {
   const record = await readApproverRecord();
   if (!record) return null;

@@ -292,6 +292,21 @@ describe('reconcileOrphanedBackupSnapshots', () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ['2026-08-01T06:59:59.999Z', false],
+    ['2026-08-01T07:00:00Z', true],
+    [null, true],
+  ] as const)('checks an exact claim created at 08:00 against manifest write time %s', async (time, allowed) => {
+    queueSelects(baseSelects([claimingJob()]));
+    listBackupObjectsUnderPrefixMock.mockResolvedValue([
+      { key: 'snapshots/snap-1/manifest.json', lastModified: time && new Date(time) },
+    ]);
+    fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-1'));
+    const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID });
+    expect(result.candidates[0]).toMatchObject({ adopted: allowed, skipReason: allowed ? null : 'no-matching-job' });
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+
   it('refuses a config the caller org does not own', async () => {
     queueSelects([[]]);
 
@@ -745,6 +760,24 @@ describe('reconcileOrphanedBackupSnapshots', () => {
 
     expect(result.candidates[0]!.skipReason).toBe('job-on-another-config');
     expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['first publisher', {}, '08:10', true],
+    ['older than both', {}, '06:59', false],
+    ['different device', {deviceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}, '08:10', false],
+    ['different config', {configId: 'ffffffff-ffff-4fff-8fff-ffffffffffff'}, '08:10', false],
+  ] as const)('checks resumed ids against their earliest matching job (%s)', async (_, changes, time, allowed) => {
+    oneManifest('snap-1', `2026-08-01T${time}:00Z`);
+    fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-1'));
+    queueSelects(baseSelects([
+      claimingJob({id: 'resume', createdAt: new Date('2026-08-01T11:00:00Z')}),
+      claimingJob(changes),
+    ]));
+    const result = await reconcileOrphanedBackupSnapshots({orgId: ORG_ID, configId: CONFIG_ID});
+    expect(result.candidates[0]).toMatchObject({adopted: allowed, skipReason: allowed ? null : 'no-matching-job'});
+    if (allowed) expect(applyBackupCommandResultToJobMock.mock.calls[0]![0].jobId).toBe('resume');
+    else expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
   });
 
   it('prefers the newest job when a journal resume left two rows on one snapshot id', async () => {
@@ -1413,11 +1446,12 @@ describe('reconcileOrphanedBackupSnapshots', () => {
   // --- time-window boundaries ----------------------------------------------
 
   it.each([
+    ['before job creation despite an earlier start', '2026-08-01T08:30:00Z', false, '2026-08-01T10:00:00Z'],
     ['inside the leading skew', '2026-08-01T07:01:00Z', true],
     ['outside the leading skew', '2026-08-01T06:59:00Z', false],
     ['inside the trailing skew', '2026-08-01T11:59:00Z', true],
     ['outside the trailing skew', '2026-08-01T12:01:00Z', false],
-  ])('write time %s is %s', async (_label, writtenAt, shouldAdopt) => {
+  ])('write time %s is %s', async (_label, writtenAt, shouldAdopt, createdAt = '2026-08-01T08:00:00Z') => {
     oneManifest('snap-legacy', writtenAt);
     fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-legacy'));
     queueSelects([
@@ -1429,7 +1463,7 @@ describe('reconcileOrphanedBackupSnapshots', () => {
           deviceId: DEVICE_ID,
           startedAt: new Date('2026-08-01T08:00:00Z'),
           completedAt: new Date('2026-08-01T11:00:00Z'),
-          createdAt: new Date('2026-08-01T08:00:00Z'),
+          createdAt: new Date(createdAt),
         },
       ],
       [],

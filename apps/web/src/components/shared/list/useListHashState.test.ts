@@ -49,6 +49,39 @@ describe('filter codec', () => {
   });
 });
 
+describe('device conditions on another object\'s list', () => {
+  const custom = (field: string) => ({ field, operator: 'equals', value: '4' });
+  const link = (filter: unknown) => `#filters=${encodeListFilter(filter as FilterConditionGroup)}`;
+
+  it('reads device.custom.<key>', () => {
+    const filter = {
+      operator: 'AND',
+      conditions: [
+        custom('status'),
+        { operator: 'OR', conditions: [custom('device.custom.rack_no'), custom('custom.rack_no'), custom('device.osType')] },
+      ],
+    };
+    expect(parseListHash(link(filter))).toMatchObject({ filter });
+    expect(parseListHash(link(filter)).unreadableFilter).toBeUndefined();
+  });
+
+  it('writes it: an edit with such a condition is not taken for a row still being built', () => {
+    const { result } = renderHook(() => useListHashState());
+    const filter = { operator: 'AND', conditions: [custom('device.custom.rack_no')] } as unknown as FilterConditionGroup;
+    act(() => result.current.update({ filter }));
+    expect(parseListHash(window.location.hash).filter).toEqual(filter);
+  });
+
+  it.each(['device.custom.', 'device.custom.Rack', 'device.custom.9a', 'device.custom.a b', 'device.rack_no', 'device.device.custom.rack_no'])(
+    'still refuses a malformed key: %s',
+    (field) => {
+      const hash = link({ operator: 'AND', conditions: [custom('status'), custom(field)] });
+      expect(parseListHash(hash).filter).toBeNull();
+      expect(parseListHash(hash).unreadableFilter).toBe(hash.slice('#filters='.length));
+    },
+  );
+});
+
 describe('parse / write', () => {
   it('round trips every key', () => {
     expect(parseListHash(writeListHash('', FULL))).toEqual(FULL);
@@ -148,5 +181,102 @@ describe('useListHashState', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     act(() => result.current.update({ search: 'a' }));
     expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('a filter that cannot be read', () => {
+  const BAD = encodeListFilter({ operator: 'AND', conditions: [{ nope: true }] } as unknown as FilterConditionGroup);
+
+  it('reports unreadable for a filter that fails the schema', () => {
+    for (const raw of [BAD, '%%%', 'not-base64!', btoa('[1]').replace(/=/g, '')]) {
+      const state = parseListHash(`#filters=${raw}&q=web`);
+      expect(state.filter).toBeNull();
+      expect(state.unreadableFilter).toBeTruthy();
+      expect(state.search).toBe('web');
+    }
+  });
+
+  it('keeps the raw filter when search, sort or page changes', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}&tab=x`);
+    const { result } = renderHook(() => useListHashState());
+    expect(result.current.state.unreadableFilter).toBe(BAD);
+    const patches: Partial<ListHashState>[] = [
+      { search: 'web' },
+      { sort: { key: 'name', dir: 'asc' } },
+      { page: 2 },
+      { pageSize: 25 },
+      { groupIds: ['g1'] },
+      { cls: 'servers' },
+    ];
+    for (const patch of patches) {
+      act(() => result.current.update(patch));
+      expect(parseListHash(window.location.hash).unreadableFilter).toBe(BAD);
+      expect(result.current.state.unreadableFilter).toBe(BAD);
+    }
+    expect(window.location.hash).toContain('tab=x');
+  });
+
+  it('a row still being built is left out of the link, so the next change does not hold the list', () => {
+    window.history.replaceState(null, '', '/devices');
+    const { result } = renderHook(() => useListHashState());
+    const half = { field: 'software.version', operator: 'equals', value: { name: '', version: '' } };
+    const nested = { operator: 'OR', conditions: [half] };
+    act(() => result.current.update({ filter: { operator: 'AND', conditions: [...GROUP.conditions, half, nested] } as unknown as FilterConditionGroup }));
+    act(() => result.current.update({ search: 'web' }));
+    expect(result.current.state).toMatchObject({ filter: GROUP, search: 'web' });
+    expect(result.current.state).not.toHaveProperty('unreadableFilter');
+  });
+
+  it('a stored filter with a malformed part is written whole, so its link holds', () => {
+    for (const part of [{ field: 'os', operator: 'nope', value: 1 }, null, 'text', { operator: 'AND', conditions: [null] }]) {
+      const stored = { operator: 'AND', conditions: [...GROUP.conditions, part] } as unknown as FilterConditionGroup;
+      const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: stored });
+      expect(parseListHash(hash)).toMatchObject({ filter: null, unreadableFilter: expect.any(String) });
+      // Nor does the list's own change take only the readable part of it.
+      window.history.replaceState(null, '', '/devices');
+      const { result, unmount } = renderHook(() => useListHashState());
+      act(() => result.current.update({ filter: stored }));
+      act(() => result.current.update({ search: 'web' }));
+      expect(result.current.state.filter).toBeNull();
+      expect(result.current.state.unreadableFilter).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('a stored filter the list is set to holds when any value of it cannot be read', () => {
+    const half = { field: 'lastSeenAt', operator: 'between', value: { from: null, to: '2026-01-01' } };
+    const rule = { operator: 'AND', conditions: [...GROUP.conditions, half] } as unknown as FilterConditionGroup;
+    window.history.replaceState(null, '', '/devices');
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.setFilter(rule, { stored: true }));
+    expect(result.current.state).toMatchObject({ filter: null, unreadableFilter: expect.any(String) });
+    // The same row while the user builds it stays out of the link, and nothing holds.
+    act(() => result.current.setFilter(rule));
+    expect(result.current.state.unreadableFilter).toBeUndefined();
+    expect(parseListHash(window.location.hash).filter).toEqual(GROUP);
+    act(() => result.current.setFilter(GROUP, { stored: true }));
+    expect(result.current.state.filter).toEqual(GROUP);
+  });
+
+  it('drops it on clear', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}&q=web&page=3`);
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ filter: null }));
+    expect(window.location.hash).toBe('#q=web');
+    expect(result.current.state).toEqual({ ...EMPTY_LIST_HASH_STATE, search: 'web' });
+  });
+
+  it('an edit replaces it', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}`);
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ filter: GROUP }));
+    expect(result.current.state.unreadableFilter).toBeUndefined();
+    expect(parseListHash(window.location.hash)).toEqual({ ...EMPTY_LIST_HASH_STATE, filter: GROUP });
+  });
+
+  it('an absent filter is not unreadable', () => {
+    for (const hash of ['', '#q=web', '#filters=', '#filters=&q=web', `#other.filters=${BAD}`]) {
+      expect(parseListHash(hash)).not.toHaveProperty('unreadableFilter');
+    }
   });
 });

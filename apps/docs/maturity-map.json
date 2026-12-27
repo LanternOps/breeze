@@ -65,7 +65,6 @@
     "backup_client_encryption": [],
     "backup_vm_restore_new": [],
     "backup_instant_boot": [],
-    "hp_warranty_collection": [],
-    "remote_multi_monitor": []
+    "hp_warranty_collection": []
   }
 }

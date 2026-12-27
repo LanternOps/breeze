@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 import { featureOutranked, fetchPolicyPrecedence, parsePrecedence } from './precedenceApi';
 

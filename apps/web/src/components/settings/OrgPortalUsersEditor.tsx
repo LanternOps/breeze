@@ -64,6 +64,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [invitingPending, setInvitingPending] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<PortalUser | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<IdentityTarget | null>(null);
   const [removeIdentityTarget, setRemoveIdentityTarget] = useState<IdentityTarget | null>(null);
@@ -134,7 +135,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
     }
   };
 
-  const mutate = async (userId: string | null, path: string, method: string, body?: unknown, successMessage?: string) => {
+  const mutate = async (userId: string, path: string, method: string, body?: unknown, successMessage?: string) => {
     setBusyId(userId);
     try {
       await runAction({
@@ -152,6 +153,55 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setBusyId(null);
+    }
+  };
+
+  // The invitation answers say what was sent: an account can be invited without
+  // any e-mail having left (no mail provider, a refused address).
+  const resendInvite = async (userId: string) => {
+    setBusyId(userId);
+    try {
+      const result = await runAction<{ emailSent?: boolean }>({
+        request: () => fetchWithAuth(`${base(orgId)}/${userId}/resend-invite`, { method: 'POST' }),
+        errorFallback: t('orgPortalUsersEditor.errors.action'),
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+      if (result?.emailSent === true) showToast({ message: t('orgPortalUsersEditor.toasts.inviteResent'), type: 'success' });
+      else showToast({ message: t('orgPortalUsersEditor.toasts.resendEmailFailed'), type: 'warning' });
+      await load();
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const invitePending = async () => {
+    setInvitingPending(true);
+    try {
+      const result = await runAction<{ data?: Array<{ emailSent: boolean; skipped?: string }> }>({
+        request: () => fetchWithAuth(`${base(orgId)}/bulk-invite`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        }),
+        errorFallback: t('orgPortalUsersEditor.errors.action'),
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+      const rows = result?.data ?? [];
+      const sent = rows.filter((row) => row.emailSent).length;
+      const skipped = rows.filter((row) => row.skipped).length;
+      const failed = rows.length - sent - skipped;
+      if (rows.length > 0 && sent === rows.length) {
+        showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvited', { count: sent }), type: 'success' });
+      } else {
+        showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvitedPartly', { sent, failed, skipped }), type: 'warning' });
+      }
+      await load();
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+    } finally {
+      setInvitingPending(false);
     }
   };
 
@@ -204,8 +254,9 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
             <button
               type="button"
               data-testid="portal-users-bulk-invite"
-              onClick={() => void mutate(null, '/bulk-invite', 'POST', {}, t('orgPortalUsersEditor.toasts.pendingInvited', { count: pendingCount }))}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50"
+              disabled={invitingPending}
+              onClick={() => void invitePending()}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
             >
               {t('orgPortalUsersEditor.invitePending', { count: pendingCount })}
             </button>
@@ -297,7 +348,7 @@ export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
                         type="button"
                         data-testid={`portal-user-resend-${u.id}`}
                         disabled={busyId === u.id}
-                        onClick={() => void mutate(u.id, `/${u.id}/resend-invite`, 'POST', undefined, t('orgPortalUsersEditor.toasts.inviteResent'))}
+                        onClick={() => void resendInvite(u.id)}
                         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
                       >
                         {t('orgPortalUsersEditor.actions.resend')}

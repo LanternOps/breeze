@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceWorkspace from './InvoiceWorkspace';
@@ -167,10 +167,28 @@ describe('InvoiceWorkspace', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('Draft invoice'));
 
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
 
     await waitFor(() => expect(screen.getByTestId('invoice-workspace-title')).toHaveTextContent('INV-2026-0002'));
     // The draft editor is gone once issued — the read-only detail takes over.
     expect(screen.queryByTestId('invoice-editor')).not.toBeInTheDocument();
+  });
+
+  it('names the customer of an issued invoice as a link to its organization, and not on a draft', async () => {
+    let status: 'sent' | 'draft' = 'sent';
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/catalog') || input === '/invoices/inv-1/payments') return json({ data: [] });
+      if (input === '/invoices/inv-1') return json({ data: invoice({ status, invoiceNumber: 'INV-1', orgId: 'org-1', billToName: 'Acme Corp' }) });
+      return json({ data: {} });
+    });
+    const view = render(<InvoiceWorkspace id="inv-1" />);
+    const link = within(await screen.findByTestId('invoice-workspace-customer')).getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+    view.unmount();
+    status = 'draft';
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-editor');
+    expect(screen.queryByTestId('invoice-workspace-customer')).toBeNull();
   });
 
   it('keeps the draft editor MOUNTED (hidden, not unmounted) while another tab is active', async () => {
@@ -250,8 +268,9 @@ describe('InvoiceWorkspace', () => {
     fireEvent.click(screen.getByTestId('invoice-issue'));
     expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue'))).toBe(false);
 
-    // …the save lands → quiescence → the queued Issue fires.
+    // …the save lands → quiescence → the queued Issue asks, and fires on yes.
     resolvePatch(json({ data: {} }));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/issue') && (c[1] as RequestInit)?.method === 'POST')).toBe(true),
     );

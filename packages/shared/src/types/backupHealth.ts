@@ -61,6 +61,18 @@ export type BackupProviderAlertCondition =
   | 'completed_with_errors'
   | 'stale';
 
+/** A later backup that is being saved in parts, as the verdict needs it. */
+export interface LargeBackupState {
+  /** Same meaning as on a first backup (`BackupHealthRow['seed']`). */
+  stalled: boolean;
+  overdue: boolean;
+  stalledSince: Date | string | null;
+  openedAt: Date | string;
+  /** Newest complete backup of this backup's own selection. A system image or
+   *  another selection of the device does not count. Null = none is recorded. */
+  lastCompleteAt: Date | string | null;
+}
+
 /**
  * One row of the unified backup read model (W03,
  * `apps/api/src/services/backupHealthReadModel.ts`). Declared here in W01 so
@@ -93,6 +105,12 @@ export interface BackupHealthRow {
     stalled: boolean;
     overdue: boolean;
   } | null;
+  /** A later backup is being saved in parts. The dates still follow the last
+   *  complete backup; the verdict also looks at the age of this backup's own
+   *  last complete run (see {@link LargeBackupState}). Absent otherwise. */
+  largeBackupInParts?: boolean;
+  /** That backup no longer makes progress. Absent otherwise. */
+  largeBackupStalled?: boolean;
   /** `'breeze:<device id>'` | `'provider:<row id>'` — stable across pages. */
   key: string;
   source: 'breeze' | 'provider';

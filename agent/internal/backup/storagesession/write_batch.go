@@ -2,6 +2,7 @@ package storagesession
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -238,7 +239,19 @@ func (p *WriteProvider) resolveWithLookahead(ctx context.Context, req writeReque
 		close(done)
 	}()
 
-	resolved, denied, err := p.resolveBatch(ctx, batch)
+	requests := batch
+	resolved, denied, err := p.resolveBatch(ctx, requests)
+	// A renewal or a sibling can consume the last few slots. This local
+	// rejection sent no request. Trim only speculative keys, retaining the
+	// original batch above so every pending waiter is released.
+	for len(requests) > 1 && errors.Is(err, ErrSeedObjectsLimit) {
+		n := p.resolveLimit()
+		if n >= len(requests) {
+			break
+		}
+		requests = requests[:n]
+		resolved, denied, err = p.resolveBatch(ctx, requests)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,8 @@
 import { classifyAnswerPoll, resolveAnswerTimeoutMs } from './answerPoll';
 import { apiFetch, fetchFromAgentOwner, slotApiUrl } from './api';
 import { createIceTrickle } from './iceTrickle';
+import { formatViewerString, type ViewerStrings } from './strings/types';
+import { ViewerTextError, serverTextOr, type ViewerText } from './strings/viewerText';
 
 /**
  * Error thrown when the remote agent reports a session failure
@@ -13,14 +15,12 @@ import { createIceTrickle } from './iceTrickle';
  * Distinguished from local WebRTC setup errors so callers can
  * avoid futile fallback attempts.
  */
-export class AgentSessionError extends Error {
-  constructor(message: string) {
-    super(message);
+export class AgentSessionError extends ViewerTextError {
+  constructor(text: string | ViewerText) {
+    super(typeof text === 'string' ? serverTextOr(text, (s: ViewerStrings) => s.agentStartFailed) : text);
     this.name = 'AgentSessionError';
   }
 }
-
-export const RELAY_REQUIRED_MESSAGE = 'Remote desktop needs the TURN relay while this device is isolated';
 
 /**
  * A server-decided isolation restriction is terminal for this WebRTC attempt.
@@ -28,8 +28,8 @@ export const RELAY_REQUIRED_MESSAGE = 'Remote desktop needs the TURN relay while
  * specific refusal instead of a generic connection failure or automatic retry.
  */
 export class RelayRequiredError extends AgentSessionError {
-  constructor(message = RELAY_REQUIRED_MESSAGE) {
-    super(message);
+  constructor(text?: string | ViewerText) {
+    super(typeof text === 'function' ? text : serverTextOr(text, (s: ViewerStrings) => s.relayRequired));
     this.name = 'RelayRequiredError';
   }
 }
@@ -43,29 +43,22 @@ function relayRequiredErrorFromResponse(data: unknown): RelayRequiredError | und
 }
 
 /**
- * The bare fallback text SessionEndedError carries when no server-provided
- * reason is available. Exported so a caller (DesktopViewer) can tell a real
- * #5300 reason apart from "nothing was recorded" without string-matching on
- * a duplicated literal.
- */
-export const SESSION_ENDED_DEFAULT_MESSAGE = 'This remote session has ended.';
-
-/**
  * Error thrown when the server rejects access to the session because it has
  * already ended (HTTP 401 'Session ended' from the mid-session revocation
  * guard — see Finding #5). The single-session viewer token can never connect
  * to this session again, so callers MUST stop retrying the same sessionId and
  * surface a terminal "session ended" state rather than hammering the endpoint.
  *
- * message (#5300) carries the session's remote_sessions.errorMessage when the
+ * A string (#5300) carries the session's remote_sessions.errorMessage when the
  * caller looked one up (fetchSessionEndedReason) and the API had one to give
  * — e.g. the no-video watchdog's swallowed capture error — so a mid-session
  * failure can be shown the same way a failed start already is (#5284/#5295).
- * Defaults to the generic text when no such reason exists.
+ * Defaults to the generic text of the catalog when no such reason exists or it is blank, so a
+ * caller can tell the two apart by the type of `text`.
  */
-export class SessionEndedError extends Error {
-  constructor(message = SESSION_ENDED_DEFAULT_MESSAGE) {
-    super(message);
+export class SessionEndedError extends ViewerTextError {
+  constructor(text?: string | ViewerText) {
+    super(typeof text === 'function' ? text : serverTextOr(text, (s: ViewerStrings) => s.sessionEnded));
     this.name = 'SessionEndedError';
   }
 }
@@ -198,6 +191,8 @@ export interface WebRTCSessionHooks {
    * this start is waiting on the end user's consent dialog (#6818).
    */
   onAwaitingUserApproval?: () => void;
+  /** Every video track, after it was put on the video element (#12358). */
+  onVideoTrack?: (peer: { pc: RTCPeerConnection; controlChannel: RTCDataChannel }) => void;
 }
 export const ANSWER_POLL_MAX_INTERVAL_MS = 500;
 const ANSWER_POLL_BACKOFF_FACTOR = 1.5;
@@ -266,7 +261,7 @@ function createPeerConnection(iceServers: RTCIceServer[], relayOnly: boolean): {
       // a malformed TURN entry is a server-config fault, not missing TURN.
       console.warn('Relay-only ICE servers from the API were rejected by RTCPeerConnection:', firstErr);
       const cause = firstErr instanceof Error ? firstErr.message : String(firstErr);
-      throw new RelayRequiredError(`${RELAY_REQUIRED_MESSAGE} (relay configuration rejected: ${cause})`);
+      throw new RelayRequiredError((s) => formatViewerString(s.relayRejected, { reason: cause }));
     }
 
     // The ICE list comes from the API and is only checked for being a non-empty
@@ -389,6 +384,7 @@ export async function createWebRTCSession(
         if (receiver && 'jitterBufferTarget' in receiver) {
           (receiver as any).jitterBufferTarget = 0;
         }
+        hooks.onVideoTrack?.({ pc, controlChannel });
       }
     };
 
@@ -586,12 +582,12 @@ async function pollForAnswer(
       // attempt on this session. Never reconnect using stale signaling data.
       const verdict = classifyAnswerPoll(data);
       if (verdict.kind === 'failed') {
-        throw new AgentSessionError(verdict.message || 'Remote desktop failed to start on agent');
+        throw new AgentSessionError(verdict.message ?? ((s) => s.agentStartFailed));
       }
       if (verdict.kind === 'denied') {
         // The consent gate refused the start and the API revoked the viewer
         // token, so this sessionId can never connect: terminal, no fallback.
-        throw new SessionEndedError(verdict.message);
+        throw new SessionEndedError(serverTextOr(verdict.message, (s: ViewerStrings) => s.consentDenied));
       }
       if (verdict.kind === 'ended') {
         throw new SessionEndedError();

@@ -94,6 +94,10 @@ func (s *Session) followFrameGeometry(cap ScreenCapturer, enc *VideoEncoder, fra
 	case captureOrigin(cap) != s.captureOrigin:
 		s.applyCaptureGeometry(cap, w, h, geometryReasonOriginChange)
 	}
+	if s.fallbackOffsetStale(cap) {
+		// Not a case above: a capturer's first frame can be stale too.
+		s.applyCaptureGeometry(cap, w, h, geometryReasonOriginChange)
+	}
 	return s.ensureEncoderDimensions(enc, w, h)
 }
 
@@ -209,7 +213,8 @@ func (s *Session) refreshInputGeometry(cap ScreenCapturer, index int) {
 // monitor origin would displace every click. Every path that sets the offset
 // uses it — session start, monitor switch, desktop switch, geometry refresh —
 // because a session that starts on a secure desktop gets no desktop switch to
-// correct the offset afterwards.
+// correct the offset afterwards. On the GDI fallback the offset is where the
+// fallback's picture starts, not a second look at the monitor list (#15082).
 func (s *Session) applyInputOffset(cap ScreenCapturer, index int) {
 	if s.inputHandler == nil {
 		return
@@ -218,6 +223,12 @@ func (s *Session) applyInputOffset(cap ScreenCapturer, index int) {
 		s.inputHandler.SetDisplayOffset(0, 0)
 		s.cursorOffsetX.Store(0)
 		s.cursorOffsetY.Store(0)
+		return
+	}
+	if origin, active := gdiFallbackOrigin(cap); active {
+		s.inputHandler.SetDisplayOffset(origin.X, origin.Y)
+		s.cursorOffsetX.Store(int32(origin.X))
+		s.cursorOffsetY.Store(int32(origin.Y))
 		return
 	}
 	applySessionDisplayOffset(s.inputHandler, index, &s.cursorOffsetX, &s.cursorOffsetY)

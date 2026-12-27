@@ -2,8 +2,8 @@
  * `GET /security/password-policy`'s `commonFailures` (#13852): a device with
  * no security report adds nothing to the failures list, against a real
  * database (the report row's absence comes from the left join in
- * `listStatusRows`). Every other number of the response is unchanged: the
- * device is still listed and still counts in the total as non-compliant.
+ * `listStatusRows`). The device is still listed and counted in the total, as
+ * not reported: never as non-compliant.
  */
 import './setup';
 
@@ -20,7 +20,7 @@ import { getTestDb } from './setup';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 describe('password policy common failures', () => {
-  runDb('a device with no security report adds nothing to commonFailures; the rest of the response is unchanged', async () => {
+  runDb('a device with no security report adds nothing to commonFailures and is not non-compliant', async () => {
     const env = await setupTestEnvironment({ scope: 'organization' });
     const suffix = randomUUID().slice(0, 8);
     const device = (label: string) => ({
@@ -43,11 +43,11 @@ describe('password policy common failures', () => {
     const body = await res.json() as { data: Array<{ deviceId: string; compliant: boolean; checks: unknown[] }>; summary: unknown };
 
     expect(body.summary).toEqual({
-      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
       commonFailures: [{ rule: 'Minimum length', count: 1 }],
     });
     const listed = body.data.find((row) => row.deviceId === unreported.id);
-    expect(listed).toMatchObject({ compliant: false });
+    expect(listed).toMatchObject({ compliant: false, compliance: 'not_reported', reported: false });
     expect(listed!.checks).toHaveLength(5);
   });
 });

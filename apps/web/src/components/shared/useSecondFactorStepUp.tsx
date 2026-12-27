@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError } from '../../lib/runAction';
 import { mintStepUpGrant, sendStepUpSmsCode } from '../../lib/mfaStepUp';
+import { isWrongStepUpCode } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { apiGetMfaEnrollmentOptions, fetchWithAuth, restoreAccessTokenFromCookie } from '../../stores/auth';
 import { showToast } from './Toast';
 
@@ -256,8 +258,9 @@ export function useSecondFactorStepUp(): {
             ? { method: 'passkey' }
             : { method: active.mode === 'sms' ? 'sms' : 'totp', code },
         });
-      } catch {
-        if (live.current) setError(t('secondFactorStepUp.failed'));
+      } catch (cause) {
+        // Only a refused authenticator code has words of its own: anything else keeps the prompt's sentence.
+        if (live.current) setError(active.mode === 'code' && isWrongStepUpCode(cause) ? t('common:stepUp.codeWrong') : t('secondFactorStepUp.failed'));
         return;
       }
       lastGrant.current = { id: grant, at: Date.now() };
@@ -390,6 +393,7 @@ export function useSecondFactorStepUp(): {
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+            onKeyDown={submitOnEnter(code.length === 6 && (mode !== 'sms' || smsSent), () => void confirm())}
             disabled={busy}
           />
         </label>

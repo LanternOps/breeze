@@ -25,7 +25,11 @@ function formatBytes(bytes: number): string {
  * expanding them all by default would put kilobytes of unread log on screen
  * ahead of the finding the technician came for.
  */
-export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArtifactDto[] | undefined }) {
+export default function RunArtifactsSection({ artifacts, orgId }: {
+  artifacts: AiRunArtifactDto[] | undefined;
+  /** The run's organization, whose files these are; null when the run names none. */
+  orgId: string | null;
+}) {
   const { t } = useTranslation('settings');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -71,7 +75,7 @@ export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArt
                   {t('aiAgentsPage.runs.detail.artifacts.preview')}
                 </button>
               )}
-              <AttachArtifactToTicket artifactId={a.id} artifactName={a.name} />
+              <AttachArtifactToTicket artifactId={a.id} artifactName={a.name} orgId={orgId} />
             </div>
             {isTextArtifactContentType(a.contentType) && expanded[a.id] && (
               <pre

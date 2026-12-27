@@ -3,6 +3,7 @@ import { admissionReasonMessage } from './admissionReason';
 import { useTranslation } from 'react-i18next';
 import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -16,13 +17,16 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
-import { launchRunContextFor } from '../common/RunContext';
+import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext } from '../common/RunContext';
 import {
   MAX_SCRIPT_RUN_TARGETS,
   describeScriptExecuteError,
   type ScriptExecuteResult,
   type ScriptRunTarget,
 } from '../../lib/scriptExecute';
+import { ActionError } from '../../lib/runAction';
+import { isUnknownOutcome } from '../../lib/unknownOutcome';
+import { toastUnknownScriptOutcome } from '../devices/scriptOutcomeToast';
 
 export type Device = {
   id: string;
@@ -65,6 +69,18 @@ type ScriptExecutionModalProps = {
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
 
+/**
+ * True when the server said why it did not start the run. "Internal Server
+ * Error" is what the API answers for any failure, also one after the runs were
+ * stored, and a 503 can come from there too: neither says that nothing runs.
+ */
+function isClearRefusal({ status, code, body }: ActionError): boolean {
+  if (status === 408 || isUnknownOutcome(status, code, body)) return false;
+  if (status < 500) return true;
+  const reason = (body as { error?: unknown } | null)?.error;
+  return status === 500 && typeof reason === 'string' && reason !== 'Internal Server Error';
+}
+
 export default function ScriptExecutionModal({
   script,
   devices,
@@ -91,6 +107,7 @@ export default function ScriptExecutionModal({
   );
   const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({});
   const [runAs, setRunAs] = useState<'system' | 'user'>('system');
+  const mayChooseRunAs = useMayChooseRunContext();
   const [executionState, setExecutionState] = useState<ExecutionState>('idle');
   const [admissionResult, setAdmissionResult] = useState<ScriptExecuteResult | null>(null);
   // #8599 — what the operator is targeting. Component state, not the URL hash:
@@ -399,6 +416,11 @@ export default function ScriptExecutionModal({
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
+    // The values were checked when the question was asked; another value is checked and asked about again.
+    setShowConfirm(false);
+    // What was said about the value before is not about this one. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
   };
 
   const validateParameters = (): boolean => {
@@ -420,6 +442,7 @@ export default function ScriptExecutionModal({
         return;
       }
       if (overGroupCap) return;
+      setErrorMessage(undefined);
       setShowConfirm(true);
       return;
     }
@@ -447,8 +470,17 @@ export default function ScriptExecutionModal({
       // and the inline admission panel alone doesn't say so. `deliverBy` isn't
       // on the admission contract yet, so this is always the no-expiry copy
       // for now.
-      if (result.targets.some(target => target.delivery === 'queued_offline')) {
-        showToast({ type: 'success', message: t('scriptExecutionModal.toasts.runsWhenOnline') });
+      const waiting = result.targets.filter(target => target.delivery === 'queued_offline').length;
+      if (waiting > 0) {
+        showToast({
+          type: 'success',
+          // For some of them only: the others start at once.
+          message: result.targets.length > 1
+            ? t('scriptExecutionModal.toasts.someRunWhenOnline', {
+              count: waiting, formatted: formatNumber(waiting), total: formatNumber(result.targets.length),
+            })
+            : t('scriptExecutionModal.toasts.runsWhenOnline'),
+        });
       }
       // Keep the modal open when the server attached notes (a refused group,
       // devices dropped for site access): a fully admitted run that silently
@@ -465,7 +497,18 @@ export default function ScriptExecutionModal({
         }, 1500);
       }
     } catch (err) {
-      setExecutionState('transport_error');
+      if (toastUnknownScriptOutcome(err, script.id, t)) {
+        // It may be running. The toast stays and links to the runs; an open
+        // form with the same devices would only invite a second run.
+        setExecutionState('idle');
+        setShowConfirm(false);
+        onClose();
+        return;
+      }
+      // A clear refusal started nothing: the person can correct the form and try
+      // again, through the confirmation. Anything less clear stays final here.
+      const refused = err instanceof ActionError && isClearRefusal(err);
+      setExecutionState(refused ? 'idle' : 'transport_error');
       setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);
     }
@@ -527,12 +570,14 @@ export default function ScriptExecutionModal({
             <h3 className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
             <select
               value={runAs}
+              aria-describedby={mayChooseRunAs ? undefined : 'script-run-as-hint'}
               onChange={e => setRunAs(e.target.value as 'system' | 'user')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
             >
-              <option value="system">{t('scriptExecutionModal.runAs.system')}</option>
-              <option value="user">{t('scriptExecutionModal.runAs.user')}</option>
+              <option value="system" disabled={!mayChooseRunAs && runAs !== 'system'}>{t('scriptExecutionModal.runAs.system')}</option>
+              <option value="user" disabled={!mayChooseRunAs && runAs !== 'user'}>{t('scriptExecutionModal.runAs.user')}</option>
             </select>
+            <RunContextPermissionHint id="script-run-as-hint" />
             <p className="text-xs text-muted-foreground">
               {runAs === 'system'
                 ? t('scriptExecutionModal.runAs.systemDescription')

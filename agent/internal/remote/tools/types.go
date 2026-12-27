@@ -188,9 +188,16 @@ const (
 
 	// Network discovery
 	CmdNetworkDiscovery = "network_discovery"
+	// The same scan, run only behind a gateway the payload's expectedNetwork
+	// names and only through the interface that gateway was proven on (#12369).
+	CmdNetworkDiscoveryGuarded = "network_discovery_guarded"
 
 	// SNMP polling
 	CmdSnmpPoll = "snmp_poll"
+	// The same poll, run only behind a gateway the payload's expectedNetwork names
+	// and only through the interface that gateway was proven on (#12380). So are the
+	// other guarded types below.
+	CmdSnmpPollGuarded = "snmp_poll_guarded"
 	// Server-armed IF-MIB interface state/counter poll (topology M3). The payload
 	// names the exact ifIndex→interface bindings; the result is an if_metrics envelope.
 	CmdTopologyInterfacePoll = "topology_interface_poll"
@@ -202,6 +209,10 @@ const (
 	CmdNetworkTcpCheck         = "network_tcp_check"
 	CmdNetworkHttpCheck        = "network_http_check"
 	CmdNetworkDnsCheck         = "network_dns_check"
+	CmdNetworkPingGuarded      = "network_ping_guarded"
+	CmdNetworkTcpCheckGuarded  = "network_tcp_check_guarded"
+	CmdNetworkHttpCheckGuarded = "network_http_check_guarded"
+	CmdNetworkDnsCheckGuarded  = "network_dns_check_guarded"
 
 	// Script management (executor)
 	CmdScriptCancel      = "script_cancel"
@@ -523,7 +534,7 @@ type ScheduledTask struct {
 	Status      string   `json:"status"` // ready, running, disabled
 	LastRun     string   `json:"lastRun,omitempty"`
 	NextRun     string   `json:"nextRun,omitempty"`
-	LastResult  int      `json:"lastResult,omitempty"`
+	LastResult  *int     `json:"lastResult,omitempty"` // nil: no result; 0 is success
 	Triggers    []string `json:"triggers,omitempty"`
 	Author      string   `json:"author,omitempty"`
 	Description string   `json:"description,omitempty"`
@@ -567,6 +578,9 @@ type RegistryValue struct {
 	Name string `json:"name"`
 	Type string `json:"type"` // REG_SZ, REG_DWORD, REG_BINARY, etc.
 	Data string `json:"data"`
+	// Exact says whether Data carries the whole value, so that writing it back
+	// would not change it. Left out for bytes and for types that are not edited.
+	Exact *bool `json:"exact,omitempty"`
 }
 
 type RegistryKeysResponse struct {
@@ -754,14 +768,16 @@ type FilesystemAnalysisResponse struct {
 // ScreenshotResponse represents the result of a screenshot capture.
 // When the image is scaled down (e.g., from 2560x1440 to 1920x1080),
 // Width/Height reflect the IMAGE dimensions while ScreenWidth/ScreenHeight
-// reflect the actual screen resolution. Mouse coordinates should be in
-// screen space (ScreenWidth x ScreenHeight), not image space.
+// reflect the actual screen resolution. Pointer positions for computer_action
+// are in image space (Width x Height): the agent scales them to the screen
+// itself, unless the payload names another space with
+// coordinateSpaceWidth/coordinateSpaceHeight.
 type ScreenshotResponse struct {
 	ImageBase64  string `json:"imageBase64"`
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
-	ScreenWidth  int    `json:"screenWidth,omitempty"`  // Actual screen resolution
-	ScreenHeight int    `json:"screenHeight,omitempty"` // Use for mouse coordinate space
+	ScreenWidth  int    `json:"screenWidth,omitempty"`  // Actual screen resolution, for information
+	ScreenHeight int    `json:"screenHeight,omitempty"` // Not the space of pointer positions
 	Format       string `json:"format"`
 	SizeBytes    int    `json:"sizeBytes"`
 	Monitor      int    `json:"monitor"`

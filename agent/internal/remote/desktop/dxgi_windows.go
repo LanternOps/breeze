@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
@@ -166,9 +167,10 @@ type dxgiCapturer struct {
 	texHeight int
 	rotation  uint32 // DXGI_MODE_ROTATION (0=unspecified, 1=identity, 2=90, 3=180, 4=270)
 	inited    bool
-	// outputMonitor is the HMONITOR of the duplicated output, from
-	// IDXGIOutput::GetDesc (0 if unknown), and outputRect its desktop
-	// rectangle in virtual-screen coordinates. The one-shot GDI fallback
+	// outputMonitor is the HMONITOR of the selected output, from
+	// IDXGIOutput::GetDesc (0 if unknown), stored even when DuplicateOutput
+	// then fails. outputRect is the duplicated output's desktop rectangle in
+	// virtual-screen coordinates. The one-shot GDI fallback
 	// blits exactly this rectangle, and only while the monitor still has it.
 	outputMonitor uintptr
 	outputRect    image.Rectangle
@@ -206,6 +208,14 @@ type dxgiCapturer struct {
 	gdiFollowsSince   time.Time // when that attach failed; see gdiAlreadyFollowsInputDesktop
 	gdiNoFrameCount   int
 	lastGDIRepair     time.Time
+	lastRegionLog     time.Time // rate limit for newGDIFallbackLocked's warning
+
+	// origin is the current source's; see notePictureOriginLocked.
+	origin pictureOrigin
+	// dxgiInit is initDXGI and listMonitors is ListMonitors; nil means the
+	// real one. Tests set fakes (gdi_fallback_windows_test.go).
+	dxgiInit     func(*dxgiCapturer) error
+	listMonitors func() ([]MonitorInfo, error)
 
 	// Diagnostic counters for debugging capture failures
 	diagTimeouts      int
@@ -225,6 +235,9 @@ type dxgiCapturer struct {
 	// Desktop switch notification for the session layer.
 	desktopSwitchFlag atomic.Bool // set on switch, cleared by ConsumeDesktopSwitch
 	secureDesktopFlag atomic.Bool // true when on Winlogon/Screen-saver
+	// startedOnFallback: the constructor did not start DXGI and no desktop
+	// check has run since (desktopCheckSignals).
+	startedOnFallback bool
 
 	// Cross-thread cursor state: updated by the capture thread (which has the
 	// correct desktop via SetThreadDesktop), read by the cursor stream goroutine
@@ -236,6 +249,7 @@ type dxgiCapturer struct {
 }
 
 // newPlatformCapturer tries DXGI Desktop Duplication first, falls back to GDI.
+// While a secure desktop is shown it starts on GDI.
 func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
 	return newDXGICapturer(config, win32DesktopCalls{where: "newPlatformCapturer"}, (*dxgiCapturer).initDXGI), nil
 }
@@ -254,9 +268,18 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	// handle as currentDesktop, which Close releases. Left attached, the
 	// handle could not be closed, and every standalone capture (one capturer
 	// each) left one Desktop handle open.
-	c := &dxgiCapturer{config: config, desktopCalls: calls}
+	c := &dxgiCapturer{config: config, desktopCalls: calls, dxgiInit: initDXGI}
 	var initErr error
-	res := runInitOnInputDesktop(calls, func() { initErr = initDXGI(c) })
+	res := runInitOnInputDesktop(calls, func() {
+		if onSecureDesktop() {
+			// DXGI may start here, but the capture leaves it at the first desktop
+			// check. Until then clicks would go to the selected display, and a
+			// secure desktop is shown and captured from the origin.
+			initErr = errSecureDesktopShown
+			return
+		}
+		initErr = c.startDXGILocked()
+	})
 	c.currentDesktop = res.owned
 	if res.attachErr != nil {
 		slog.Debug("DXGI capturer init: could not attach to the input desktop", "error", res.attachErr.Error())
@@ -269,19 +292,45 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	}
 
 	if initErr != nil {
-		slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", initErr.Error())
+		if errors.Is(initErr, errSecureDesktopShown) {
+			slog.Info("Secure desktop shown at the start of capture, using GDI capture")
+		} else {
+			slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", initErr.Error())
+		}
 		// Return the dxgiCapturer with GDI fallback instead of a standalone
 		// gdiCapturer. The dxgiCapturer's checkDesktopSwitch() will detect
 		// desktop transitions (e.g. login after lock screen) and reinit DXGI
 		// when the desktop becomes available. A standalone gdiCapturer has no
 		// desktop switch detection and would be stuck forever.
-		c.setGDIFallbackLocked(&gdiCapturer{config: config})
-		c.secureDesktopFlag.Store(true)
+		// The flag first: it decides where the fallback starts. On the ordinary
+		// desktop that is the selected display, on any other, or when the
+		// desktop cannot be read, the origin. Windows also refuses DXGI for a
+		// display that another capturer still duplicates, as after a choice of
+		// the display that is already shown.
+		c.secureDesktopFlag.Store(!onOrdinaryDesktop())
+		c.startedOnFallback = true
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		return c
 	}
 	slog.Info("DXGI Desktop Duplication initialized",
 		"display", config.DisplayIndex, "width", c.width, "height", c.height)
 	return c
+}
+
+// startDXGILocked is initDXGI, and records where the output starts. Caller holds
+// c.mu (or is the constructor).
+func (c *dxgiCapturer) startDXGILocked() error {
+	init := c.dxgiInit
+	if init == nil {
+		init = (*dxgiCapturer).initDXGI
+	}
+	if err := init(c); err != nil {
+		return err
+	}
+	if !c.outputRect.Empty() {
+		c.notePictureOriginLocked(c.outputRect.Min)
+	}
+	return nil
 }
 
 func (c *dxgiCapturer) initDXGI() error {
@@ -366,6 +415,9 @@ func (c *dxgiCapturer) initDXGI() error {
 		outputMonitor = outDesc.Monitor
 		outputRect = image.Rect(int(outDesc.Left), int(outDesc.Top), int(outDesc.Right), int(outDesc.Bottom))
 	}
+	// Stored now, not on success: the GDI fallback asks this monitor for its
+	// rectangle while DuplicateOutput keeps failing.
+	c.outputMonitor = outputMonitor
 
 	// QueryInterface → IDXGIOutput1
 	var output1 uintptr
@@ -501,7 +553,6 @@ func (c *dxgiCapturer) initDXGI() error {
 	c.width = alignedW
 	c.height = alignedH
 	c.rotation = rot
-	c.outputMonitor = outputMonitor
 	c.outputRect = outputRect
 	c.inited = true
 

@@ -8,7 +8,10 @@ export interface LoadError {
   kind: LoadFailureKind;
   /** The server's own message, when it sent one. */
   message?: string;
-  /** False when the same request would fail again: the page then offers no Retry. */
+  /**
+   * False when the same request would fail again: the page then offers no Retry.
+   * A refused record page offers one all the same (`RecordState`): access can come back.
+   */
   retryable: boolean;
 }
 

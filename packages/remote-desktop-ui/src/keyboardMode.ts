@@ -13,6 +13,8 @@
 // own keysyms) has neither `code` nor `type_text`, WebSocket has no control
 // channel for `type_text`, and Physical needs an agent with keyCodes (W08).
 
+import type { PlainStringKey } from './strings/types';
+
 export type KeyboardMode = 'text' | 'physical';
 
 export const DEFAULT_KEYBOARD_MODE: KeyboardMode = 'text';
@@ -26,8 +28,8 @@ export interface KeyboardModeSupport {
   applies: boolean;
   /** "Physical keys" can be chosen. */
   physical: boolean;
-  /** Tooltip for a disabled Physical option; null when it is available. */
-  physicalUnavailableReason: string | null;
+  /** Text key of the tooltip for a disabled Physical option; null when it is available. */
+  physicalUnavailableReason: PlainStringKey | null;
   /** IME / dead-key capture can deliver composed text (WebRTC + typeText). */
   composition: boolean;
 }
@@ -39,13 +41,13 @@ export function keyboardModeSupport(input: {
 }): KeyboardModeSupport {
   const { transport, keyCodes, typeText } = input;
   if (transport === null) {
-    return { applies: false, physical: false, physicalUnavailableReason: 'Not connected', composition: false };
+    return { applies: false, physical: false, physicalUnavailableReason: 'physicalKeysNotConnected', composition: false };
   }
   if (transport === 'vnc') {
     return {
       applies: false,
       physical: false,
-      physicalUnavailableReason: 'Keyboard mode does not apply to VNC sessions: VNC sends keys its own way.',
+      physicalUnavailableReason: 'physicalKeysNotOnVnc',
       composition: false,
     };
   }
@@ -54,16 +56,14 @@ export function keyboardModeSupport(input: {
     return {
       applies: true,
       physical: false,
-      physicalUnavailableReason: 'Physical keys needs a WebRTC session.',
+      physicalUnavailableReason: 'physicalKeysNeedWebRTC',
       composition: false,
     };
   }
   return {
     applies: true,
     physical: keyCodes,
-    physicalUnavailableReason: keyCodes
-      ? null
-      : 'The remote agent does not support physical key codes yet. Update the agent to use this mode.',
+    physicalUnavailableReason: keyCodes ? null : 'physicalKeysNeedNewerAgent',
     composition: typeText,
   };
 }

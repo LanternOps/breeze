@@ -88,7 +88,7 @@ describe('ready-made conditions the group dialog receives (#14356)', () => {
   it.each(Object.entries(SOURCES))('the dialog saves a group from the %s', async (_name, conditions) => {
     const rule: FilterConditionGroup = { operator: 'AND', conditions };
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="create" devices={[]} organizationOnly ownerOrgId={ORG}
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId={ORG}
       initialFilter={rule} onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Ready made');

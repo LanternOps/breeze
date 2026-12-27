@@ -18,6 +18,12 @@ describe('listHeldVersions', () => {
     auth.fetchWithAuth.mockResolvedValue(res(false, {}));
     await expect(listHeldVersions()).rejects.toThrow();
   });
+  it('keeps the status of a refusal and of an ended session', async () => {
+    auth.fetchWithAuth.mockResolvedValue(res(false, { error: 'Permission denied' }, 403));
+    await expect(listHeldVersions()).rejects.toMatchObject({ status: 403, body: { error: 'Permission denied' } });
+    auth.fetchWithAuth.mockResolvedValue(res(false, {}, 401));
+    await expect(listHeldVersions()).rejects.toMatchObject({ status: 401 });
+  });
   it('throws on a 200 with no list, so it is not shown as "nothing is held"', async () => {
     auth.fetchWithAuth.mockResolvedValue(res(true, {}));
     await expect(listHeldVersions()).rejects.toThrow(/malformed/);

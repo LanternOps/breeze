@@ -133,6 +133,44 @@ describe('PsaConnectionsPage alert tickets', () => {
     expect(screen.getByText('CW Prod')).toBeInTheDocument();
     expect(within(ticketLink.closest('tr') as HTMLElement).getByText('ConnectWise')).toBeInTheDocument();
   });
+
+  it('says that the tickets could not be read, not that there are none, and reads them again on Retry', async () => {
+    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }] } }, []);
+    const base = fetchWithAuthMock.getMockImplementation() as typeof fetchWithAuth;
+    let fail = true;
+    fetchWithAuthMock.mockImplementation(async (url, init) =>
+      fail && String(url).startsWith('/psa/tickets') ? makeResponse({ error: 'boom' }, false, 500) : base(url, init));
+
+    render(<PsaConnectionsPage />);
+
+    const retry = await screen.findByTestId('psa-tickets-error-retry');
+    expect(screen.getByText('CW Prod')).toBeInTheDocument();
+    expect(screen.queryByText('No PSA tickets')).toBeNull();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('No PSA tickets')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['partner', /stops new alert tickets.*after resume/i],
+    ['organization', /create no alert tickets, so pause stops nothing/i],
+  ])('says what Pause stops for a connection of the %s', async (ownerScope, text) => {
+    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active', ownerScope }] } }, []);
+    render(<PsaConnectionsPage />);
+    expect(await screen.findByTestId('psa-pause-help')).toHaveTextContent(text);
+  });
+
+  it('a test that passes but leaves alert tickets paused says so', async () => {
+    installFetchRouter({
+      'GET /psa/connections': { data: [{ id: 'c1', provider: 'jira', name: 'Primary', status: 'active' }] },
+      'GET /psa/connections/c1': { data: { id: 'c1', provider: 'jira', name: 'Primary', status: 'active', settings: {}, credentials: {}, hasCredentials: true, credentialFields: {} } },
+      'POST /psa/connections/c1/test': { success: true, message: 'Credentials verified', warning: 'not resumed' },
+    }, []);
+    render(<PsaConnectionsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
+    fireEvent.click(await screen.findByTestId('psa-test-connection'));
+    expect(await screen.findByTestId('psa-test-warning')).toHaveTextContent(/alert tickets are still paused/i);
+  });
 });
 
 describe('PsaConnectionsPage round-trip contract', () => {

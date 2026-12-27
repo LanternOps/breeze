@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   Loader2,
   Pause,
@@ -11,24 +11,46 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import type { HypervCheckpoint } from './HypervDashboard';
+import {
+  type CheckpointAction,
+  flattenCheckpoints,
+  isCheckpointNamed,
+  type PowerAction,
+  readCheckpointTime,
+  type VmAction,
+  type VmActionKey,
+  type VmActionRequest,
+} from '@/lib/unansweredActions';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
 
 type VmState = 'Running' | 'Off' | 'Saved' | 'Paused' | 'Starting' | 'Stopping' | 'Unknown';
 
-type PowerAction = 'start' | 'stop' | 'force_stop' | 'pause' | 'resume' | 'save';
+/** The actions that always ask first. */
+const ASKS_FIRST: readonly VmActionKey[] = ['stop', 'force_stop', 'checkpoint-apply', 'checkpoint-delete'];
 
-type CheckpointAction = 'create' | 'delete' | 'apply';
+/** An action waiting for the user's yes. `again`: the answer to the last one never came. */
+type Confirmation = { key: VmActionKey; checkpointName?: string; again: boolean };
 
 type HypervVMActionsProps = {
   vmName: string;
   vmId: string;
+  /** The id the host gives the machine: only with it can a discovery show what an action did. */
+  hostVmId?: string;
   deviceId: string;
   currentState: VmState;
-  onStateChange?: () => void;
+  /** From the last discovery; gives the checkpoint to apply its time. */
+  checkpoints?: HypervCheckpoint[];
+  /** The action of this VM that has no answer yet. Kept by the page, so it survives closing the row. */
+  pendingAction: VmActionKey | null;
+  /** Actions of this VM whose answer never came: off until a discovery shows their effect or the user says yes again. */
+  unknownActions: readonly VmAction[];
+  onAction: (request: VmActionRequest, onDone?: () => void) => Promise<void>;
 };
 
 // ── Visibility rules ──────────────────────────────────────────────
@@ -42,6 +64,17 @@ const powerActionVisibility: Record<PowerAction, VmState[]> = {
   save: ['Running'],
 };
 
+/** What a button is called, in a sentence about it. */
+export function useVmActionLabel(): (key: VmActionKey) => string {
+  const { t } = useTranslation('backup');
+  return (key) => {
+    if (key === 'checkpoint-create') return t('hypervVMActions.createConfirm');
+    if (key === 'checkpoint-apply') return t('hypervVMActions.applyConfirm');
+    if (key === 'checkpoint-delete') return t('hypervVMActions.deleteConfirm');
+    return powerActionConfig[key].label;
+  };
+}
+
 const powerActionConfig: Record<PowerAction, { label: string; icon: typeof Play; destructive?: boolean }> = {
   start: { label: 'Start', icon: Play },
   stop: { label: 'Stop', icon: Square, destructive: true },
@@ -51,120 +84,133 @@ const powerActionConfig: Record<PowerAction, { label: string; icon: typeof Play;
   save: { label: 'Save', icon: Save },
 };
 
+/** The time of the checkpoint with this name (in any case, as the host compares), unless none or several carry it. */
+function checkpointTime(checkpoints: HypervCheckpoint[], name: string): string | null {
+  const wanted = name.toLowerCase();
+  const times: Array<string | null> = [];
+  const visit = (list: HypervCheckpoint[]) => {
+    for (const checkpoint of list) {
+      if (checkpoint.name.toLowerCase() === wanted) times.push(readCheckpointTime(checkpoint.createdAt));
+      if (checkpoint.children) visit(checkpoint.children);
+    }
+  };
+  visit(checkpoints);
+  return times.length === 1 ? times[0] ?? null : null;
+}
+
 // ── Component ─────────────────────────────────────────────────────
 
 export default function HypervVMActions({
   vmName,
   vmId,
+  hostVmId,
   deviceId,
   currentState,
-  onStateChange,
+  checkpoints,
+  pendingAction,
+  unknownActions,
+  onAction,
 }: HypervVMActionsProps) {
   const { t } = useTranslation('backup');
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [error, setError] = useState<string>();
-  const [confirmAction, setConfirmAction] = useState<PowerAction | CheckpointAction | null>(null);
+  const actionLabel = useVmActionLabel();
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [checkpointName, setCheckpointName] = useState('');
-  const confirmDialogRef = useRef<HTMLDialogElement>(null);
 
   const visiblePowerActions = (Object.keys(powerActionVisibility) as PowerAction[]).filter(
     (action) => powerActionVisibility[action].includes(currentState)
   );
 
-  const handlePowerAction = useCallback(
-    async (action: PowerAction) => {
-      // Destructive actions need confirmation
-      if ((action === 'stop' || action === 'force_stop') && confirmAction !== action) {
-        setConfirmAction(action);
-        confirmDialogRef.current?.showModal();
-        return;
-      }
-      try {
-        setActionLoading(action);
-        setError(undefined);
-        confirmDialogRef.current?.close();
-        setConfirmAction(null);
-        const response = await fetchWithAuth(
-          `/backup/hyperv/vm-state/${deviceId}/${vmId}`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ state: action }),
-          }
-        );
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? `Failed to ${action} VM`);
-        }
-        onStateChange?.();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : `Failed to ${action} VM`);
-      } finally {
-        setActionLoading(null);
-      }
-    },
-    [deviceId, vmId, confirmAction, onStateChange]
-  );
+  // A name typed since the action started stays.
+  const send = ({ key, checkpointName: name }: { key: VmActionKey; checkpointName?: string }) => {
+    // After an earlier create without an answer, a new checkpoint can be that one's.
+    const known = key === 'checkpoint-create' && name !== undefined && !unknownActions.some((action) => action.key === key)
+      ? flattenCheckpoints(checkpoints)?.filter(isCheckpointNamed(name)).map(({ id }) => id)
+      : undefined;
+    void onAction(
+      {
+        vmId, deviceId, vmName, key, hostVmId,
+        ...(name !== undefined ? { checkpointName: name } : {}),
+        ...(known ? { knownCheckpointIds: known } : {}),
+      },
+      name !== undefined ? () => setCheckpointName((typed) => (typed === name ? '' : typed)) : undefined,
+    );
+  };
 
-  const handleCheckpointAction = useCallback(
-    async (action: CheckpointAction) => {
-      // Delete needs confirmation
-      if (action === 'delete' && confirmAction !== 'delete') {
-        setConfirmAction('delete');
-        confirmDialogRef.current?.showModal();
-        return;
-      }
-      try {
-        setActionLoading(`checkpoint-${action}`);
-        setError(undefined);
-        confirmDialogRef.current?.close();
-        setConfirmAction(null);
-        const response = await fetchWithAuth(
-          `/backup/hyperv/checkpoints/${deviceId}/${vmId}`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              action,
-              checkpointName: action === 'create' ? checkpointName || `${vmName}-checkpoint` : checkpointName,
-            }),
-          }
-        );
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? `Failed to ${action} checkpoint`);
-        }
-        setCheckpointName('');
-        onStateChange?.();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : `Failed to ${action} checkpoint`);
-      } finally {
-        setActionLoading(null);
-      }
-    },
-    [deviceId, vmId, vmName, checkpointName, confirmAction, onStateChange]
-  );
+  const request = (action: { key: VmActionKey; checkpointName?: string }) => {
+    if (ASKS_FIRST.includes(action.key)) setConfirmation({ ...action, again: false });
+    else send(action);
+  };
 
-  const handleConfirm = useCallback(() => {
-    if (!confirmAction) return;
-    if (confirmAction === 'delete') {
-      handleCheckpointAction('delete');
-    } else if (confirmAction === 'stop' || confirmAction === 'force_stop') {
-      handlePowerAction(confirmAction);
-    }
-  }, [confirmAction, handleCheckpointAction, handlePowerAction]);
+  const handleCheckpointAction = (action: CheckpointAction) => request({
+    key: `checkpoint-${action}`,
+    checkpointName: checkpointName || (action === 'create' ? `${vmName}-checkpoint` : ''),
+  });
 
-  const handleCancelConfirm = useCallback(() => {
-    confirmDialogRef.current?.close();
-    setConfirmAction(null);
-  }, []);
+  const handleConfirm = () => {
+    setConfirmation(null);
+    if (confirmation) send(confirmation);
+  };
+
+  const isOff = (key: VmActionKey) => pendingAction !== null || unknownActions.some((action) => action.key === key);
+
+  const confirmText = (() => {
+    const key = confirmation?.key ?? 'stop';
+    const names = { vm: vmName, checkpoint: confirmation?.checkpointName ?? '' };
+    const appliedTime = checkpointTime(checkpoints ?? [], names.checkpoint);
+    const own = {
+      stop: {
+        title: t('hypervVMActions.stopTitle', names),
+        message: t('hypervVMActions.stopMessage', names),
+        label: t('hypervVMActions.stopConfirm'),
+      },
+      force_stop: {
+        title: t('hypervVMActions.forceStopTitle', names),
+        message: [
+          unknownActions.some((action) => action.key === 'stop')
+            ? t('hypervVMActions.forceStopStillStopping', { action: actionLabel('stop') })
+            : undefined,
+          t('hypervVMActions.forceStopMessage', names),
+        ].filter(Boolean).join(' '),
+        label: t('hypervVMActions.forceStopConfirm'),
+      },
+      'checkpoint-apply': {
+        title: t('hypervVMActions.applyTitle', names),
+        message: appliedTime
+          ? t('hypervVMActions.applyMessage', { ...names, time: formatDateTime(appliedTime) })
+          : t('hypervVMActions.applyMessageTimeUnknown', names),
+        label: t('hypervVMActions.applyConfirm'),
+      },
+      'checkpoint-delete': {
+        title: t('hypervVMActions.deleteTitle', names),
+        message: t('hypervVMActions.deleteMessage', names),
+        label: t('hypervVMActions.deleteConfirm'),
+      },
+    }[key as 'stop' | 'force_stop' | 'checkpoint-apply' | 'checkpoint-delete'] as
+      | { title: string; message: string; label: string }
+      | undefined;
+    if (own && !confirmation?.again) return own;
+    const action = actionLabel(key);
+    // What a second run does when the first one did run.
+    const secondRun: Record<VmActionKey, string> = {
+      start: t('hypervVMActions.runAgainStart'),
+      stop: t('hypervVMActions.runAgainStop'),
+      force_stop: t('hypervVMActions.runAgainForceStop'),
+      pause: t('hypervVMActions.runAgainPause'),
+      resume: t('hypervVMActions.runAgainResume'),
+      save: t('hypervVMActions.runAgainSave'),
+      'checkpoint-create': t('hypervVMActions.runAgainCreate', names),
+      'checkpoint-delete': t('hypervVMActions.runAgainDelete', names),
+      'checkpoint-apply': t('hypervVMActions.runAgainApply', names),
+    };
+    return {
+      title: t('hypervVMActions.runAgainTitle', { action, vm: vmName }),
+      message: [t('hypervVMActions.runAgainMessage'), secondRun[key], own?.message].filter(Boolean).join(' '),
+      label: t('hypervVMActions.runAgain', { action }),
+    };
+  })();
 
   return (
     <div className="space-y-3">
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {error}
-        </div>
-      )}
-
       {/* Power Actions */}
       <div>
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -173,13 +219,13 @@ export default function HypervVMActions({
           {visiblePowerActions.map((action) => {
             const cfg = powerActionConfig[action];
             const Icon = cfg.icon;
-            const isLoading = actionLoading === action;
+            const isLoading = pendingAction === action;
             return (
               <button
                 key={action}
                 type="button"
-                onClick={() => handlePowerAction(action)}
-                disabled={actionLoading !== null}
+                onClick={() => request({ key: action })}
+                disabled={isOff(action)}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50',
                   cfg.destructive
@@ -221,10 +267,10 @@ export default function HypervVMActions({
           <button
             type="button"
             onClick={() => handleCheckpointAction('create')}
-            disabled={actionLoading !== null}
+            disabled={isOff('checkpoint-create')}
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
-            {actionLoading === 'checkpoint-create' ? (
+            {pendingAction === 'checkpoint-create' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Plus className="h-3.5 w-3.5" />
@@ -233,10 +279,10 @@ export default function HypervVMActions({
           <button
             type="button"
             onClick={() => handleCheckpointAction('apply')}
-            disabled={actionLoading !== null || !checkpointName}
+            disabled={isOff('checkpoint-apply') || !checkpointName}
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
           >
-            {actionLoading === 'checkpoint-apply' ? (
+            {pendingAction === 'checkpoint-apply' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RotateCcw className="h-3.5 w-3.5" />
@@ -245,10 +291,10 @@ export default function HypervVMActions({
           <button
             type="button"
             onClick={() => handleCheckpointAction('delete')}
-            disabled={actionLoading !== null || !checkpointName}
+            disabled={isOff('checkpoint-delete') || !checkpointName}
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
           >
-            {actionLoading === 'checkpoint-delete' ? (
+            {pendingAction === 'checkpoint-delete' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Trash2 className="h-3.5 w-3.5" />
@@ -257,34 +303,33 @@ export default function HypervVMActions({
         </div>
       </div>
 
-      {/* Confirmation dialog */}
-      <dialog
-        ref={confirmDialogRef}
-        className="rounded-lg border bg-card p-6 shadow-xl backdrop:bg-black/50"
-      >
-        <h3 className="text-base font-semibold text-foreground">{t('hypervVMActions.confirmAction')}</h3>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {confirmAction === 'delete'
-            ? `Are you sure you want to delete checkpoint "${checkpointName}" for ${vmName}?`
-            : confirmAction === 'force_stop'
-              ? `Are you sure you want to force stop ${vmName}? This may cause data loss.`
-              : `Are you sure you want to stop ${vmName}?`}
-        </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={handleCancelConfirm}
-            className="rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-          >
-            {t('hypervVMActions.cancel')} </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:bg-destructive/90"
-          >
-            {t('hypervVMActions.confirm')} </button>
+      {unknownActions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {unknownActions.map(({ key, checkpointName: name }) => (
+            <button
+              key={key}
+              type="button"
+              data-testid={`hyperv-run-again-${key}`}
+              onClick={() => setConfirmation({ key, checkpointName: name, again: true })}
+              disabled={pendingAction !== null}
+              className="rounded-md border border-warning/40 px-3 py-1.5 text-xs font-medium text-foreground hover:bg-warning/10 disabled:opacity-50"
+            >
+              {t('hypervVMActions.runAgain', { action: actionLabel(key) })}
+            </button>
+          ))}
         </div>
-      </dialog>
+      )}
+
+      <ConfirmDialog
+        open={confirmation !== null}
+        onClose={() => setConfirmation(null)}
+        onConfirm={handleConfirm}
+        title={confirmText.title}
+        message={confirmText.message}
+        confirmLabel={confirmText.label}
+        confirmTestId="hyperv-action-confirm"
+        dialogTestId="hyperv-action-dialog"
+      />
     </div>
   );
 }

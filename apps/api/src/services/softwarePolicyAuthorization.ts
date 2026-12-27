@@ -7,7 +7,7 @@ import {
   ARM_REMOVE_EXECUTE_DENIED_MESSAGE,
   willBeArmedForRemoval,
   type SoftwarePolicyRemovalArmingPatch,
-  type SoftwarePolicyRemovalArmingState,
+  type SoftwarePolicyRemovalState,
 } from './softwarePolicyRemovalArming';
 
 export {
@@ -15,7 +15,7 @@ export {
   protectedAutoRemoveRefusal,
   willBeArmedForRemoval,
   type SoftwarePolicyRemovalArmingPatch,
-  type SoftwarePolicyRemovalArmingState,
+  type SoftwarePolicyRemovalState,
 } from './softwarePolicyRemovalArming';
 
 /**
@@ -115,10 +115,12 @@ export async function assertMayArmInstall(
 
 // ---------------------------------------------------------------------------
 // Removal arming (#8959 W4a): `autoRemove` on a blocklist rule ("keep
-// removing") uninstalls that title from every device the list governs. Running
-// a removal needs devices.execute and MFA (routes/softwareInventoryRemoval.ts),
-// and arming one is the same authority, so a write that arms a rule needs both
-// on top of the policy write gate, as autoInstall does above.
+// removing") uninstalls that title from every device the list governs, and
+// `remediationOptions.autoUninstall` uninstalls every title a blocklist names,
+// or an allowlist does not. Running a removal needs devices.execute and MFA
+// (routes/softwareInventoryRemoval.ts), and a policy that removes more by
+// itself is the same authority, so such a write needs both on top of the
+// policy write gate, as autoInstall does above.
 // ---------------------------------------------------------------------------
 
 /**
@@ -127,7 +129,7 @@ export async function assertMayArmInstall(
  */
 export async function assertMayArmRemoval(
   c: Context,
-  stored: SoftwarePolicyRemovalArmingState | null,
+  stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
 ): Promise<Response | null> {
   if (!willBeArmedForRemoval(stored, patch)) return null;
@@ -148,17 +150,30 @@ export async function assertMayArmRemoval(
 }
 
 /**
- * The same decision for the AI/MCP tools that write software policies
- * directly, judged against the person behind the session. An autonomous agent
- * or flow run has no devices.execute of its own and is refused.
+ * The same decision for a write that has no route context: the AI/MCP tools
+ * that write software policies directly, and the inventory's default lists
+ * (softwareInventoryPolicy.ts). Judged against the person behind the session.
+ * An autonomous agent or flow run has no devices.execute of its own and is
+ * refused.
  */
 export async function aiCallerArmRemovalRefusal(
   auth: AuthContext,
-  stored: SoftwarePolicyRemovalArmingState | null,
+  stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
-): Promise<{ error: string; code: 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED' } | null> {
-  if (!willBeArmedForRemoval(stored, patch)) return null;
-  const denied = { error: ARM_REMOVE_EXECUTE_DENIED_MESSAGE, code: 'ARM_REMOVE_EXECUTE_DENIED' as const };
+): Promise<ArmRemovalRefusal | null> {
+  return willBeArmedForRemoval(stored, patch) ? aiCallerRemovalRefusal(auth, ARM_REMOVE_EXECUTE_DENIED_MESSAGE) : null;
+}
+
+export type ArmRemovalRefusal = { error: string; code: 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED' };
+
+/**
+ * devices.execute and MFA of the person behind the session, for a write with
+ * no route context that makes Breeze uninstall software by itself. Also used
+ * by the configuration-policy tools and the inventory's re-link, which bring
+ * such a software policy into force.
+ */
+export async function aiCallerRemovalRefusal(auth: AuthContext, deniedMessage: string): Promise<ArmRemovalRefusal | null> {
+  const denied = { error: deniedMessage, code: 'ARM_REMOVE_EXECUTE_DENIED' as const };
   if (isAutomationPrincipal(auth)) return denied;
   const perms = await getUserPermissions(auth.user.id, {
     partnerId: auth.partnerId || undefined,

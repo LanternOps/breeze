@@ -1339,7 +1339,11 @@ export const useAiStore = create<AiState>()(
     }
 
     const currentSessionId = get().sessionId;
-    if (!currentSessionId) return;
+    if (!currentSessionId) {
+      // The create was refused (its error is shown): the message goes back in the composer.
+      set((s) => ({ composerDraft: restoredDraft(trimmedContent, s.composerDraft) }));
+      return;
+    }
 
     const userMsgId = retry ? retriedBubble!.id : randomUuid();
     const userMsg: AiMessage = {

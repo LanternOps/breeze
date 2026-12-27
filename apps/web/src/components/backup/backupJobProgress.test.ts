@@ -1,5 +1,7 @@
+import { i18n } from '@/lib/i18n';
 import { describe, expect, it } from 'vitest';
 import {
+  translateSeedLog,
   STALL_MS,
   deriveActivePhase,
   estimateRemainingMs,
@@ -8,6 +10,18 @@ import {
   stallState,
   writerWaitRemainingMs,
 } from './backupJobProgress';
+
+it.each([
+  'dispatch_unconfirmed', 'stamp_mismatch', 'echo_mismatch', 'parent_mismatch', 'unexpected_coverage',
+  'incomplete_result', 'reservation_mismatch', 'device_changed', 'attestation_mismatch', 'base_unavailable',
+  'series_changed', 'entry_mismatch',
+])('explains %s without replacing earlier log lines', code => {
+  const t = i18n.getFixedT('en', 'backup');
+  const message = translateSeedLog('folder/file\nServer text', t, code);
+  expect(message).toMatch(/^folder\/file\n.+Retry the backup to create a restore point\.$/);
+  expect(translateSeedLog(code, t, code)).toBe(message?.split('\n')[1]);
+  if (code !== 'base_unavailable') expect(translateSeedLog(code, t)).toBe(message?.split('\n')[1]);
+});
 
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -90,10 +104,22 @@ describe('estimateRemainingMs', () => {
 });
 
 describe('deriveActivePhase', () => {
-  const base = { lastKeepaliveAt: null, resumedAt: null, transferredSize: null, totalSize: null };
+  const base = { lastKeepaliveAt: null, lastProgressAt: null, resumedAt: null, transferredSize: null, totalSize: null };
 
-  it('waiting_for_device: pending with no keepalive', () => {
-    expect(deriveActivePhase({ ...base, status: 'pending' })).toBe('waiting_for_device');
+  it('waiting_for_device: pending, and the API says the device is not connected', () => {
+    expect(deriveActivePhase({ ...base, status: 'pending', waitingForDevice: true })).toBe('waiting_for_device');
+  });
+
+  it('waiting_for_turn: pending and not sent yet', () => {
+    expect(deriveActivePhase({ ...base, status: 'pending', waitingForDevice: false })).toBe('waiting_for_turn');
+    // An older API sends no waitingForDevice.
+    expect(deriveActivePhase({ ...base, status: 'pending' })).toBe('waiting_for_turn');
+  });
+
+  it('sent: running, and the device has not answered yet', () => {
+    expect(deriveActivePhase({ ...base, status: 'running' })).toBe('sent');
+    expect(deriveActivePhase({ ...base, status: 'running', lastKeepaliveAt: iso(1000) })).toBe('scanning');
+    expect(deriveActivePhase({ ...base, status: 'running', lastProgressAt: iso(1000) })).toBe('scanning');
   });
 
   it('queued_on_device: pending with a keepalive', () => {
@@ -140,11 +166,11 @@ describe('deriveActivePhase', () => {
 });
 
 describe('writer wait (#12693)', () => {
-  const base = { lastKeepaliveAt: iso(1000), resumedAt: null, transferredSize: 0, totalSize: null };
+  const base = { lastKeepaliveAt: iso(1000), lastProgressAt: null, resumedAt: null, transferredSize: 0, totalSize: null };
   const until = (msAhead: number) => new Date(NOW + msAhead).toISOString();
 
   it('deriveActivePhase: a pending job keeps its queue phase even with a wait time', () => {
-    expect(deriveActivePhase({ ...base, status: 'pending', lastKeepaliveAt: null, writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_device');
+    expect(deriveActivePhase({ ...base, status: 'pending', lastKeepaliveAt: null, writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_turn');
   });
 
   it('writerWaitRemainingMs: milliseconds left while a running job waits', () => {

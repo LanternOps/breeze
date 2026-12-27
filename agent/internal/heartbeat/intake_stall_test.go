@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/executor"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
@@ -35,8 +37,19 @@ func (p *intakeAgentProcess) stall(t *testing.T) (release func()) {
 
 func within(t *testing.T, limit time.Duration, what string, run func()) {
 	t.Helper()
+	withinOn(t, func(run func()) { go run() }, limit, what, run)
+}
+
+// within is the same for a run that hands p a command: see background.
+func (p *intakeAgentProcess) within(t *testing.T, limit time.Duration, what string, run func()) {
+	t.Helper()
+	withinOn(t, p.background, limit, what, run)
+}
+
+func withinOn(t *testing.T, start func(func()), limit time.Duration, what string, run func()) {
+	t.Helper()
 	done := make(chan struct{})
-	go func() { defer close(done); run() }()
+	start(func() { defer close(done); run() })
 	select {
 	case <-done:
 	case <-time.After(limit):
@@ -85,7 +98,7 @@ func TestStalledStoreDoesNotHoldUpTheHeartbeat(t *testing.T) {
 	p.commandJournal.store.patient()
 	release := p.stall(t)
 	id := uuid.NewString()
-	within(t, hangs, "the heartbeat", func() {
+	p.within(t, hangs, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType}})
 	})
 	p.wantRuns(t, id, 0)
@@ -112,7 +125,7 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 		}
 
 		// The next command does not wait its turn behind the same disk.
-		within(t, 3*time.Second, "a second command", func() {
+		p.within(t, 3*time.Second, "a second command", func() {
 			cmd := Command{ID: asBefore, Type: deliveryTestType}
 			if got := p.admit(&cmd); got != admitted {
 				t.Errorf("%v, %+v; want it to run without a record", got, cmd)
@@ -231,7 +244,7 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 			t.Fatalf("answered %+v", res)
 		}
 		second := uuid.NewString()
-		within(t, hangs, "the next command", func() {
+		p.within(t, hangs, "the next command", func() {
 			if res := deliver(Command{ID: second}); res == nil || res.Status != "completed" {
 				t.Errorf("answered %+v", res)
 			}
@@ -247,5 +260,17 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 			b, _ := p.store.Lookup(second)
 			return a.State == cmdstore.StateAcked && (b.State == cmdstore.StateAcked || b.State == cmdstore.StateFinished)
 		})
+	})
+}
+
+// The in-flight files are on the same disk as the store. A worker that hangs in
+// one of them must not keep a command waiting that is there to stop other work.
+func TestLifecycleCommandsDoNotWaitForTheInFlightFiles(t *testing.T) {
+	p, _ := startConnected(t)
+	p.executor = executor.New(nil)
+	p.commandJournal.disk.Lock() // held across the work on a file
+	defer p.commandJournal.disk.Unlock()
+	p.within(t, hangs, "script_list_running", func() {
+		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: tools.CmdScriptListRunning})
 	})
 }

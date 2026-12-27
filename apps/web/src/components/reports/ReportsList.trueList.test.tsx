@@ -34,7 +34,7 @@ const run = (n: number) => ({
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 type Reply = { status?: number; body?: unknown };
-let server: { reports: unknown[]; runs: unknown[]; runsStatus: number; onDelete: () => Reply };
+let server: { reports: unknown[]; runs: unknown[]; runsStatus: number; reportsStatus: number; onDelete: () => Reply };
 const urls = () => fetchWithAuth.mock.calls.map(([url]) => String(url));
 
 beforeEach(() => {
@@ -42,7 +42,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/reports');
   org.currentOrgId = null;
   claims.scope = 'partner';
-  server = { reports: [report(1)], runs: [run(1)], runsStatus: 200, onDelete: () => ({}) };
+  server = { reports: [report(1)], runs: [run(1)], runsStatus: 200, reportsStatus: 200, onDelete: () => ({}) };
   vi.spyOn(console, 'error').mockImplementation(() => {});
   fetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) => {
     const reply = ({ status = 200, body = {} }: Reply) => ({ ok: status < 400, status, json: async () => body });
@@ -53,7 +53,7 @@ beforeEach(() => {
       return { data: rows.slice((at - 1) * size, at * size), pagination: { page: at, limit: size, total: rows.length } };
     };
     if (url.startsWith('/reports/runs')) return reply({ status: server.runsStatus, body: page(server.runs, 20) });
-    if (url === '/reports' || url.startsWith('/reports?')) return reply({ body: page(server.reports, 50) });
+    if (url === '/reports' || url.startsWith('/reports?')) return reply({ status: server.reportsStatus, body: page(server.reports, 50) });
     return reply({ status: 404 });
   });
 });
@@ -102,7 +102,45 @@ describe('Saved Reports says when it is cut (F1)', () => {
   });
 });
 
+describe('a read of the reports that fails', () => {
+  it('refused: says "Access denied", without Retry', async () => {
+    server.reportsStatus = 403;
+    render(<ReportsList />);
+    expect(await screen.findByTestId('reports-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    expect(screen.queryByText('Failed to fetch reports')).toBeNull();
+  });
+
+  it('any other failure has Retry, which reads again', async () => {
+    server.reportsStatus = 500;
+    render(<ReportsList />);
+    expect(await screen.findByTestId('reports-error')).toHaveTextContent('Failed to fetch reports');
+    server.reportsStatus = 200;
+    fireEvent.click(screen.getByTestId('reports-error-retry'));
+    expect(await screen.findByTestId('report-row-rep-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('reports-error')).toBeNull();
+  });
+
+  it('keeps the rows on screen when loading more fails', async () => {
+    server.reports = range(73).map((n) => report(n));
+    render(<ReportsList />);
+    await screen.findByTestId('reports-list-cut');
+    server.reportsStatus = 500;
+    fireEvent.click(screen.getByTestId('reports-list-cut-more'));
+    expect(await screen.findByTestId('reports-error-retry')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^report-row-/)).toHaveLength(50);
+  });
+});
+
 describe('Recent Runs', () => {
+  it('a refused read says "Access denied", without Retry', async () => {
+    server.runsStatus = 403;
+    await openRuns();
+    expect(await screen.findByTestId('reports-runs-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('reports-runs-error-retry')).toBeNull();
+    expect(screen.queryByText('No recent runs')).toBeNull();
+  });
+
   it('a failed read is an error with Retry, not "No recent runs" (F2)', async () => {
     server.runsStatus = 500;
     await openRuns();

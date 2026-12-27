@@ -256,6 +256,8 @@ export const PATCH_INELIGIBLE_REASONS = [
    * blocks or pins feature updates.
    */
   'awaiting_device_report',
+  /** Somebody deferred this patch for the ring or for all rings (`patch_approvals.status='deferred'`) and the date has not come, or there is none. */
+  'deferred_by_decision',
   /** An operator explicitly declined this patch (`patch_approvals.status='rejected'`) — terminal, beats auto-approve (#9369). */
   'explicitly_declined',
   /** The device resolves to no update ring, so only a manual approval could admit it — and none does. */

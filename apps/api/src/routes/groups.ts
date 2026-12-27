@@ -31,7 +31,8 @@ import { PERMISSIONS, canAccessSite, hasPermission, type UserPermissions } from 
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { groupSiteAllowed } from '../services/groupSiteAccess';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from '../services/deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from '../services/deviceGroupDelete';
+import { codeAuthorityFor } from '../services/configPolicyCodeAuthoring';
 
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { previewPartnerGroup } from '../services/partnerGroupPreview';
@@ -985,13 +986,17 @@ groupRoutes.delete(
 
     let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
     try {
-      if (group.orgId !== null) result = await deleteDeviceGroup(id, { orgId: group.orgId });
-      else if (group.partnerId) result = await deleteDeviceGroup(id, { partnerId: group.partnerId });
+      const codeAuthority = codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined);
+      if (group.orgId !== null) result = await deleteDeviceGroup(id, { orgId: group.orgId }, { codeAuthority });
+      else if (group.partnerId) result = await deleteDeviceGroup(id, { partnerId: group.partnerId }, { codeAuthority });
       else return c.json({ error: 'Group not found' }, 404);
     } catch (err) {
+      const refusal = groupDeleteAuthorityRefusal(err);
+      if (refusal) return c.json(refusal.body, refusal.status);
       if (err instanceof DeviceGroupDeleteError) {
         if (err.code === 'NOT_FOUND') return c.json({ error: 'Group not found' }, 404);
         if (err.code === 'HAS_CHILDREN') return c.json({ error: 'Cannot delete group with child groups' }, 400);
+        if (err.code === 'HAS_OTHER_ASSIGNMENTS') return c.json({ error: err.message, code: 'GROUP_HAS_OTHER_ASSIGNMENTS' }, 409);
         // Contract and quote names/numbers are billing data — disclose each
         // list only to a caller with that domain's read permission.
         const perms = c.get('permissions') as UserPermissions | undefined;

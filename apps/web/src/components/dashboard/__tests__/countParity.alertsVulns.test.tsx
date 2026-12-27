@@ -38,14 +38,13 @@ import {
   type VulnQuery,
 } from './parityFixtures.alertsVulns';
 
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
   applyOrgSwitch: vi.fn(() => Promise.resolve()),
@@ -196,8 +195,9 @@ describe('alerts destination: link ⇒ chips ⇒ rows equal the tile', () => {
             .filter((a) => expectation.status.split(',').includes(a.status) && (!expectation.severities.length || expectation.severities.includes(a.severity)))
             .map((a) => `alert-${a.id}`);
           // The chips show every selected severity.
-          for (const sev of expectation.severities) {
-            await screen.findByTestId(`alert-severity-chip-${sev}`);
+          if (expectation.severities.length > 0) {
+            const chip = await screen.findByTestId('alert-filter-chip-severity');
+            for (const sev of expectation.severities) expect(chip).toHaveTextContent(new RegExp(sev, 'i'));
           }
           await waitFor(() => expect(calls.some((u) => u.startsWith('/alerts?'))).toBe(true));
           await waitFor(() => {

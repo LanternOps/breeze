@@ -11,18 +11,20 @@ import { fetchWithAuth } from '../../stores/auth';
  * (or the auto-resolve sweep) transitions the alert first, this request gets a
  * 409 and the server publishes nothing on its behalf. `runAction` already
  * toasts the server's reason for that before `handleResolve`'s catch even runs.
- * What the catch's `err.status === 409` branch (AlertsPage.tsx ~288-302) adds on
- * top is: close the now-stale detail panel and refetch the list, so the row
- * stops offering Resolve on an alert that is already finished. A plain 500 must
- * NOT take that extra refetch/close path — the alert is not actually resolved,
- * so there is nothing to refresh.
+ * What the 409 branch of `useAlertActions` adds on top is: re-read the list and
+ * the open panel's alert, so neither keeps offering Resolve on an alert that is
+ * already finished. The panel itself stays open: a refused request leaves the
+ * page as it was. A plain 500 must NOT take that extra read — the alert is not
+ * actually resolved, so there is nothing to refresh.
  *
  * Reuses the mocking approach from the sibling AlertsPage.test.tsx and the
  * narrative style of AlertDetailPage.resolveConflict.test.tsx.
  */
 
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -30,12 +32,6 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
-
-// The device filter bar issues its own fetches; stub it out so the page's
-// alert/device fetches are the only traffic under test.
-vi.mock('../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: () => null
-}));
 
 // Pin the org-scope selector so the page doesn't try to read a real store.
 // Fields beyond orgScope/currentOrgId satisfy useOrgScope() (#4147 gate): a
@@ -87,18 +83,12 @@ const activeAlert = {
   triggeredAt: new Date().toISOString()
 };
 
-/**
- * The row's Resolve button does NOT call handleResolve directly — AlertsPage
- * wires the row's onResolve to `setSelectedAlert; setDetailOpen(true)` (see
- * AlertsPage.tsx ~617), and it's AlertDetails' own two-step confirm (Resolve ->
- * reveal note form -> Resolve Alert) that invokes the real onResolve prop,
- * i.e. the real handleResolve under test here.
- */
+/** Opens the drawer from the row, presses its Resolve and confirms the question. */
 async function openDetailAndSubmitResolve() {
-  fireEvent.click(await screen.findByRole('button', { name: /Resolve: High CPU on SRV-01/i }));
+  fireEvent.click(await screen.findByTestId(`alert-row-${ALERT_ID}`));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: /^Resolve$/i }));
-  fireEvent.click(await within(dialog).findByRole('button', { name: /^Resolve Alert$/i }));
+  fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
   return dialog;
 }
 
@@ -107,6 +97,7 @@ async function openDetailAndSubmitResolve() {
  *  so tests can assert on the extra post-409 refetch precisely. */
 function mockAlerts(resolveResponse: () => Promise<Response>) {
   let listCalls = 0;
+  let current: Record<string, unknown> = activeAlert;
   fetchMock.mockImplementation((input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -124,7 +115,13 @@ function mockAlerts(resolveResponse: () => Promise<Response>) {
       }));
     }
     if (url === `/alerts/${ALERT_ID}/resolve` && method === 'POST') {
-      return resolveResponse();
+      return resolveResponse().then((response) => {
+        if (response.status === 409) current = { ...activeAlert, status: 'resolved' };
+        return response;
+      });
+    }
+    if (url === `/alerts/${ALERT_ID}` && method === 'GET') {
+      return Promise.resolve(makeJsonResponse({ ...current, notifications: [] }));
     }
     return Promise.resolve(makeJsonResponse({ error: 'unexpected' }, false, 404));
   });
@@ -136,7 +133,7 @@ describe('AlertsPage — resolve compare-and-swap (#4094)', () => {
     vi.clearAllMocks();
   });
 
-  it('refetches the list and closes the panel, while still toasting an error, when resolve loses the race (409)', async () => {
+  it('re-reads the list and the open panel, while still toasting an error, when resolve loses the race (409)', async () => {
     const getListCalls = mockAlerts(() =>
       Promise.resolve(
         makeJsonResponse({ error: 'Alert was already resolved or dismissed by another request' }, false, 409)
@@ -155,18 +152,18 @@ describe('AlertsPage — resolve compare-and-swap (#4094)', () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
 
-    // Mutation target: deleting the `if (err.status === 409) { handleCloseDetail();
-    // fetchAlerts(); }` block leaves exactly ONE list call (the initial mount
-    // fetch) and the dialog still open — this assertion catches that.
+    // Mutation target: without the 409 branch there is exactly ONE list call
+    // (the initial mount fetch) and the panel keeps offering Resolve.
     await waitFor(() => {
       expect(getListCalls()).toBeGreaterThanOrEqual(2); // mount fetch + post-409 refetch
     });
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /^Resolve$/i })).toBeNull();
     });
+    expect(within(screen.getByRole('dialog')).getByText('Resolved')).toBeInTheDocument();
   });
 
-  it('does NOT trigger the extra refetch/close on a plain 500 (the branch keys on the 409 status, not "any error")', async () => {
+  it('does NOT trigger the extra read on a plain 500 (the branch keys on the 409 status, not "any error")', async () => {
     const getListCalls = mockAlerts(() => Promise.resolve(makeJsonResponse({ error: 'boom' }, false, 500)));
 
     render(<AlertsPage />);
@@ -180,7 +177,9 @@ describe('AlertsPage — resolve compare-and-swap (#4094)', () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
     expect(getListCalls()).toBe(1); // only the mount-time list fetch
-    expect(screen.getByRole('dialog')).toBeInTheDocument(); // panel stays open
+    // The panel stays open, and so does the question with its note.
+    expect(screen.getByRole('dialog', { name: /High CPU on SRV-01/ })).toBeInTheDocument();
+    expect(screen.getByTestId('alert-resolve-confirm')).toBeEnabled();
   });
 });
 

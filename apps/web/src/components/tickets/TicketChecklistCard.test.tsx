@@ -209,10 +209,37 @@ describe('TicketChecklistCard', () => {
     });
   });
 
+  it('asks before it deletes a step, naming the step; Cancel deletes nothing', async () => {
+    fetchWithAuth.mockImplementation(fakeServer([item({ id: 'i-1', label: 'Swap the disk' })]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    expect(await screen.findByTestId('ticket-checklist-delete-dialog')).toHaveTextContent('Swap the disk');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('ticket-checklist-delete-dialog')).toBeNull());
+    expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit)?.method === 'DELETE')).toBe(false);
+  });
+
+  it('a step delete without an answer says that the result is not known and reads the steps again', async () => {
+    const server = fakeServer([item({ id: 'i-1' })]);
+    let reads = 0;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') throw new TypeError('Failed to fetch');
+      if (url === checklistUrl()) reads += 1;
+      return server(url, init);
+    });
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(await screen.findByTestId('ticket-checklist-item-i-1')).toBeInTheDocument();
+  });
+
   it('deletes a step', async () => {
     fetchWithAuth.mockImplementation(fakeServer([item({ id: 'i-1' })]));
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-delete-i-1'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
     await waitFor(() =>
       expect(fetchWithAuth).toHaveBeenCalledWith(itemUrl('i-1'), expect.objectContaining({ method: 'DELETE' })),
     );
@@ -456,6 +483,7 @@ describe('operator_task items (recipe spec §6.5)', () => {
     });
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-delete-it-op'));
+    fireEvent.click(await screen.findByTestId('ticket-checklist-delete-confirm'));
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'An AI task is still waiting on this step, so it can\'t be deleted. Tick it when the work is done, or stop the task first.' }),

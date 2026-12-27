@@ -55,15 +55,20 @@ const backupManifestProtocolVersion = 1
 // single JSON object (breeze-backup --protocol-info). The main agent reads it
 // from the installed binary and reports it in its heartbeat.
 func printProtocolInfo(w io.Writer) error {
-	return json.NewEncoder(w).Encode(backupipc.ProtocolInfo{
+	return json.NewEncoder(w).Encode(protocolInfoFor(backupSeedProtocolVersion, backup.SeedAutoSliceEnabled))
+}
+
+func protocolInfoFor(seedVersion int, autoEnabled bool) backupipc.ProtocolInfo {
+	return backupipc.ProtocolInfo{
 		BackupReadProtocolVersion:      storagesession.ProtocolVersion,
 		BackupIntegrityProtocolVersion: backup.IntegrityProtocolVersion,
 		BackupWriteProtocolVersion:     storagesession.WriteProtocolVersion,
 		// Advertised only by a build that restores what it backs up.
 		BackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolVersion,
 		BackupManifestProtocolVersion:         backupManifestProtocolVersion,
-		BackupSeedProtocolVersion:             backupSeedProtocolVersion,
-	})
+		BackupSeedProtocolVersion:             seedVersion,
+		BackupSeedAutoSlice:                   seedVersion == 1 && autoEnabled,
+	}
 }
 
 // loadStorageSessionCredentials returns the agent identity used to
@@ -223,7 +228,7 @@ func executeBrokeredWrite(req backupipc.BackupCommandRequest, conn *ipc.Conn, co
 			return fail(err.Error()), true
 		}
 		ctx = backup.WithSeedStop(ctx, func(request func()) func() {
-			return commandCanceller.registerSeedStop(req.CommandID, request)
+			return commandCanceller.registerSeedStop(req, request)
 		})
 		// No vault sync: it reads the snapshot back through the agent.yaml
 		// storage, which a brokered backup never uses.

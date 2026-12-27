@@ -74,7 +74,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/software/removal/TitleRemovalStatus.tsx:16-17`, `:196-206` and `:317`; the drawer does say so and has a Retry (`components/software/ApplicationDevicesDrawer.tsx:265-277`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: a short "status not available" line with a retry. Filed: . Fixed: .
+- Fix: a short "status not available" line with a retry. Filed: . Fixed: #15225.
 
 ### F6. On `/software-inventory`, choosing a security agent state on the Policies tab throws the user back to the Inventory tab.
 - Rule: 12. Mark: Partial.
@@ -186,7 +186,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/software/RemediateConfirmDialog.tsx:225-229`, against `components/software/removal/SoftwareRemovalDialog.tsx:301-312`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the same Retry. Filed: . Fixed: .
+- Fix: the same Retry. Filed: . Fixed: #15225.
 
 ### F22. The policy name, its device count and "Managed by configuration policy" do not lead to the thing they name.
 - Rule: 2. Mark: Partial.

@@ -1,4 +1,4 @@
-import { and, eq, isNull, SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   patchInlineSettingsSchema,
@@ -424,6 +424,35 @@ export async function loadPolicyLocalPatchConfig(
     settings,
     ring,
   };
+}
+
+/**
+ * Only the patch sources of many policies, in one read. Same effective link and
+ * normalized row as `loadPolicyLocalPatchConfig`; a policy with no
+ * `config_policy_patch_settings` row is absent, as such a policy wins no device
+ * (`resolvePatchPolicyWinnersForDevices`).
+ */
+export async function loadPatchPolicySources(
+  configPolicyIds: readonly string[]
+): Promise<Map<string, PatchInlineSettings['sources']>> {
+  if (configPolicyIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
+      sources: configPolicyPatchSettings.sources,
+    })
+    .from(configPolicyEffectiveFeatureLinks)
+    .innerJoin(
+      configPolicyPatchSettings,
+      eq(configPolicyPatchSettings.featureLinkId, configPolicyEffectiveFeatureLinks.id)
+    )
+    .where(
+      and(
+        inArray(configPolicyEffectiveFeatureLinks.configPolicyId, [...configPolicyIds]),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'patch')
+      )
+    );
+  return new Map(rows.map((row) => [row.configPolicyId, normalizePatchInlineSettings({ sources: row.sources }).sources]));
 }
 
 export async function backfillMissingPatchSettings(): Promise<{

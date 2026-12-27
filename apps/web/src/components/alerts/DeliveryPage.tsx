@@ -11,6 +11,10 @@ import { useDeliveryResource } from './delivery/useDeliveryResource';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { navigateTo } from '@/lib/navigation';
+import AccessDenied from '../shared/AccessDenied';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { type LoadError } from '../shared/states/loadError';
 import '../../lib/i18n';
 export default function DeliveryPage() {
   const { t } = useTranslation('alerts');
@@ -27,13 +31,30 @@ export default function DeliveryPage() {
   const onChanged = async () => { channels.reload(); routing.reload(); policies.reload(); setRulesVersion(v => v + 1); };
   const choices = [...channels.data.map(({ id, name, type, enabled }) => ({ id, name, type, enabled })), ...channels.inherited];
   const props = { currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized };
-  const state = (resource: { status: string; reload: () => void }, key: string) => resource.status === 'error'
-    ? <div role="alert" data-testid={`delivery-${key}-error`}>{t('deliveryPage.loadFailed')}
-        <button type="button" data-testid={`delivery-${key}-retry`} onClick={resource.reload}>{t('common:actions.retry')}</button></div>
-    : resource.status === 'loading' ? <p role="status">{t('deliveryPage.loading')}</p> : null;
+  const sectionTitle = {
+    channels: t('deliveryPage.sections.channels'),
+    routing: t('deliveryPage.sections.routing'),
+    escalation: t('deliveryPage.sections.escalation'),
+  };
+  // A failed part keeps its heading, which says what is missing.
+  const state = (resource: { status: string; error: LoadError | null; reload: () => void }, key: keyof typeof sectionTitle) => {
+    if (resource.status === 'loading') return <p role="status" data-state-loading="">{t('deliveryPage.loading')}</p>;
+    if (!resource.error) return null;
+    return <section className="space-y-3">
+      <h2 className="text-lg font-semibold">{sectionTitle[key]}</h2>
+      <LoadErrorState error={resource.error} title={t('deliveryPage.loadFailed')} onRetry={resource.reload} testId={`delivery-${key}-error`} />
+    </section>;
+  };
+  // One refusal for the page, not the same one three times.
+  if ([channels, routing, policies].every(resource => resource.error?.kind === 'forbidden')) return <div className="space-y-8">
+    <AlertsTabStrip currentPath="/alerts/delivery" />
+    <h1 className="text-xl font-semibold tracking-tight">{t('deliveryPage.title')}</h1>
+    <AccessDenied testId="delivery-denied" />
+  </div>;
   return <div className="space-y-8">
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <div><h1 className="text-xl font-semibold tracking-tight">{t('deliveryPage.title')}</h1><p className="text-muted-foreground">{t('deliveryPage.subtitle')}</p></div>
+    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-8">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
       <ChannelsSection {...props} channels={channels.data} />
@@ -50,11 +71,17 @@ export default function DeliveryPage() {
         </div>)}</div>
       </section>}
     </>}
-    {state(routing, 'routing')}{state(policies, 'escalation')}
+    </StateRegion>
+    <StateRegion label={t('deliveryPage.sections.routing')}>
+    {state(routing, 'routing')}
     {channels.status === 'success' && routing.status === 'success' && policies.status === 'success' &&
       <RoutingSection {...props} channels={choices} rules={routing.data} policies={policies.data} />}
+    </StateRegion>
     <DeliveryRuleSetPreview orgId={currentOrgId} refreshToken={rulesVersion} />
+    <StateRegion label={t('deliveryPage.sections.escalation')}>
+    {state(policies, 'escalation')}
     {channels.status === 'success' && policies.status === 'success' &&
       <EscalationPoliciesSection {...props} channels={choices} policies={policies.data} />}
+    </StateRegion>
   </div>;
 }

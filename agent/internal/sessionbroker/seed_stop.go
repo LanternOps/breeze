@@ -1,7 +1,6 @@
 package sessionbroker
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backupipc"
@@ -9,18 +8,7 @@ import (
 )
 
 func seedGrace(req backupipc.BackupCommandRequest) time.Duration {
-	if req.CommandType != backupRunCommandType {
-		return 0
-	}
-	var p struct {
-		Seed *struct {
-			StopPublishSeconds int `json:"stopPublishSeconds"`
-		} `json:"seed"`
-	}
-	if json.Unmarshal(req.Payload, &p) != nil || p.Seed == nil {
-		return 0
-	}
-	return time.Duration(min(900, max(1, p.Seed.StopPublishSeconds))) * time.Second
+	return req.SeedStopGrace()
 }
 
 // StopSeedRuns requests early publication once per seed and returns the latest

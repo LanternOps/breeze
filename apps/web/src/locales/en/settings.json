@@ -13,7 +13,8 @@
         "duration": "Duration"
       },
       "showCost": "Show cost",
-      "hideCost": "Hide cost"
+      "hideCost": "Hide cost",
+      "notStarted": "Not started"
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -79,6 +80,27 @@
       "triage": {
         "categoryLabel": "Category",
         "categoryUnresolved": "Suggested — name not available on this view"
+      },
+      "failure": {
+        "failedTitle": "Why this run failed",
+        "blockedTitle": "Why this run was blocked",
+        "notRecorded": "No reason was recorded.",
+        "wallClock": "It reached its time limit before it had a result.",
+        "budget": "It reached its budget for one run before it had a result.",
+        "orgBudget": "The organization's AI budget is used up.",
+        "maxTurns": "It used all its allowed steps before it had a result.",
+        "modelUnavailable": "The AI model could not be reached.",
+        "modelRefused": "The AI model turned this request down.",
+        "modelUnderpowered": "The chosen AI model cannot do this agent's work.",
+        "modelError": "The AI model ended the run with an error.",
+        "badOutput": "The AI model did not give its result in a usable form.",
+        "stalled": "It stopped responding and was ended.",
+        "notStarted": "It could not be started.",
+        "grantInactive": "The permission it worked under was paused, withdrawn or had expired.",
+        "ownership": "The device or the agent no longer belongs to the organization the run started in.",
+        "evidence": "The data it needed could not be read.",
+        "unexpected": "It ended with an unexpected error.",
+        "other": "Error code: {{code}}"
       }
     },
     "headerLinks": {
@@ -162,7 +184,6 @@
     "saveFailed": "Failed to save service principal",
     "loading": "Loading service principals…",
     "loadFailed": "Failed to load service principals.",
-    "retry": "Try again",
     "empty": "No service principals yet. Create one to get started.",
     "name": "Name",
     "principalDescription": "Description",
@@ -247,7 +268,18 @@
       "ai_write": "MCP tools that change data.",
       "ai_execute": "MCP tools that run actions on devices.",
       "ai_execute_admin": "MCP tools that run administrative actions. Grant only to a client you fully trust."
-    }
+    },
+    "enable": "Enable",
+    "enabled": "Service principal enabled",
+    "enableFailed": "Failed to enable service principal",
+    "ownerOnlyEnableTooltip": "Only {{owner}} can enable it again",
+    "disableTitle": "Disable service principal?",
+    "disableConfirm": "Everything that uses \"{{name}}\" loses access until its owner enables it again. Keys that stop working: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" has no active keys. No key can be issued for it until its owner enables it again.",
+    "rotateTitle": "Rotate key?",
+    "rotateConfirm": "The key \"{{name}}\" of {{principal}} stops working at once. Whatever uses it needs the new key, which is shown once.",
+    "revokeTitle": "Revoke key?",
+    "revokeConfirm": "The key \"{{name}}\" of {{principal}} stops working at once, and whatever uses it loses access. This cannot be undone."
   },
   "language": {
     "title": "Language",
@@ -284,7 +316,8 @@
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
-      "languageDescription": "Default language for partner settings."
+      "languageDescription": "Default language for partner settings.",
+      "notSet": "Not set"
     }
   },
   "partnerAiBudgets": {
@@ -1009,7 +1042,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colombia"
-    }
+    },
+    "nameRequired": "Enter a company name."
   },
   "partnerBranding": {
     "trayIcon": "Assist tray icon",
@@ -1422,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Default remote-tool provider"
       }
+    },
+    "orgChoice": {
+      "notSet": "Not set, each organization decides",
+      "yes": "Yes, for every organization",
+      "no": "No, for every organization"
     }
   },
   "partnerSendingDomains": {
@@ -1674,10 +1713,28 @@
     "deleting": "Deleting...",
     "deleteKey": "Delete Key",
     "rotateTitle": "Rotate Enrollment Key",
-    "rotateConfirm": "Rotate \"{{name}}\" now? Existing enrollments will continue to work, but new enrollments must use the new key.",
+    "rotateConfirm": "Rotate \"{{name}}\" now? Devices that are already enrolled are not affected. For everything else:",
     "rotateKey": "Rotate Key",
     "deleteExpiredTitle": "Delete expired enrollment keys",
-    "deleteExpiredConfirm": "Delete all expired enrollment keys? Keys still backing a live installer download link are kept. This cannot be undone."
+    "validUntil": "Valid until {{date}}",
+    "rotateStopsKey": "The current key stops working for new enrollments.",
+    "rotateStopsInstallers": "Installers made from it that have not been used yet stop working. Download them again afterwards.",
+    "rotateStopsLink": "The short link gets a new address. The one you have shared stops working.",
+    "rotateResetsUses": "The use count goes back to 0.",
+    "rotateExpired": "This key has expired. The new one gets a new end date, shown with the new key.",
+    "deleteExpiredKept": "Keys that an installer link still depends on are kept. This cannot be undone.",
+    "deleteExpiredScope": "Whose expired keys to delete",
+    "deleteExpiredScopeOne": "Only {{organization}}",
+    "deleteExpiredScopeAll": "All organizations",
+    "deleteExpiredCounting": "Counting expired keys…",
+    "deleteExpiredCountFailed": "The expired keys could not be counted, so nothing can be deleted yet.",
+    "deleteExpiredNone": "There are no expired enrollment keys to delete.",
+    "deleteExpiredCountOne": "Delete {{count}} expired enrollment keys of {{organization}}?",
+    "deleteExpiredCountOne_one": "Delete {{count}} expired enrollment key of {{organization}}?",
+    "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",
+    "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
+    "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
+    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?"
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -1778,13 +1835,15 @@
       "invoice_autopay": "Invoice with automatic payment notice",
       "payment_reminder": "Payment reminder",
       "payment_overdue": "Overdue payment reminder"
-    }
+    },
+    "resetConfirm": "Your subject, heading, button label and text for this email are deleted, and customers get the default ones. This cannot be undone.",
+    "resetConfirmNoButton": "Your subject, heading and text for this email are deleted, and customers get the default ones. This cannot be undone."
   },
   "inboundEmail": {
     "saveError": "Could not save inbound email settings — your session may need MFA re-verification. Retry.",
     "orgNotAccessible": "That organization is not available under your partner.",
     "saved": "Inbound email settings saved",
-    "changeAddressConfirm": "Customers using your current address will still reach you. New replies will be sent from the new address. Change it?",
+    "changeAddressConfirm": "Customers using {{current}} will still reach you. New replies will be sent from {{next}}.",
     "addressUpdated": "Inbound address updated",
     "addressCopied": "Inbound address copied",
     "loadFailed": "Inbound email settings failed to load.",
@@ -1836,7 +1895,10 @@
       "ticketSubject": "Email not syncing",
       "requesterName": "Sample Requester",
       "partnerName": "Your Company"
-    }
+    },
+    "changeAddressTitle": "Change the inbound address?",
+    "changeAddress": "Change address",
+    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consent not completed",
@@ -1890,7 +1952,30 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Display name (optional)",
     "namePlaceholder": "Support",
-    "connect": "Connect"
+    "connect": "Connect",
+    "loadFailed": "Could not load mailboxes."
+  },
+  "imapMailbox": {
+    "title": "IMAP mailboxes",
+    "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "unavailable": "IMAP setup is disabled by the server operator.",
+    "loadFailed": "Could not load IMAP mailboxes.",
+    "verified": "Connection verified",
+    "add": "Add IMAP mailbox",
+    "edit": "Edit connection",
+    "address": "Mailbox address",
+    "host": "IMAP hostname",
+    "username": "IMAP username",
+    "password": "IMAP app password",
+    "folder": "IMAP folder",
+    "save": "Test and save",
+    "cancel": "Cancel",
+    "saved": "IMAP connection verified and saved.",
+    "saveFailed": "Could not save the IMAP connection.",
+    "disable": "Disable mailbox",
+    "disableDescription": "This removes the stored app password. You will need to enter it again to reconnect.",
+    "disabled": "Mailbox disabled",
+    "disableFailed": "Could not disable the IMAP mailbox."
   },
   "gmailMailbox": {
     "title": "Google Workspace support mailbox",
@@ -2022,7 +2107,6 @@
       "help": "Shown in this organization's customer portal and on its quotes, invoices and reports. Leave empty to use the partner's logo.",
       "inheritedSource": "Partner logo",
       "remove": "Remove",
-      "loadError": "Could not load the saved logo. Uploading is disabled until this loads.",
       "legacyNotice": "This logo was saved earlier but was never shown to customers. Save to start using it, or remove it."
     },
     "colors": {
@@ -2031,17 +2115,14 @@
       "primaryInheritedSource": "Partner brand color",
       "primaryHelp": "Accent color on this organization's quotes, invoices and other customer documents. Leave blank to use the partner's brand color.",
       "primaryInvalid": "Enter a hex color such as #2563eb.",
-      "primaryLoadError": "Could not load the saved primary color. Editing is disabled until this loads.",
       "secondaryInheritedSource": "Partner secondary color",
-      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color.",
-      "secondaryLoadError": "Could not load the saved secondary color. Editing is disabled until this loads."
+      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color."
     },
     "customCss": {
       "title": "Custom CSS (advanced)",
-      "description": "Use custom styles to fine tune spacing, typography, or layout.",
-      "loadError": "Could not load your currently saved custom CSS. Editing is disabled until this loads.",
-      "saveBlockedByLoadError": "Custom CSS was not saved: the current value could not be verified. Reload the page and try again."
-    }
+      "description": "Use custom styles to fine tune spacing, typography, or layout."
+    },
+    "loadError": "The branding settings could not be loaded"
   },
   "orgDefaultsEditor": {
     "title": "Default settings",
@@ -2179,7 +2260,6 @@
       "smtpHost": "SMTP host",
       "port": "Port",
       "username": "Username",
-      "password": "Password",
       "encryption": "Encryption",
       "tls": "TLS",
       "ssl": "SSL",
@@ -2188,9 +2268,7 @@
     "slack": {
       "title": "Slack integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Default channel",
-      "test": "Test",
-      "testSent": "Test sent to {{channel}}."
+      "defaultChannel": "Default channel"
     },
     "webhooks": {
       "title": "Webhook notifications",
@@ -2214,7 +2292,8 @@
         "updates": "Agent updates",
         "billing": "Billing notices"
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2558,9 @@
       "reactivated": "User reactivated",
       "disabled": "User disabled",
       "removed": "User removed",
-      "browserAccessGranted": "Browser access granted"
+      "browserAccessGranted": "Browser access granted",
+      "resendEmailFailed": "The invitation email could not be sent.",
+      "pendingInvitedPartly": "Invitations sent: {{sent}}. Email not sent: {{failed}}. Skipped: {{skipped}}."
     },
     "errors": {
       "load": "Portal users failed to load.",
@@ -2499,12 +2580,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(No sites in this organization)",
-      "activeCount": "{{count}} active"
-    },
-    "policy": {
-      "title": "Effective Policy",
-      "edit": "Edit policy",
-      "empty": "(No remote access policy assigned)"
+      "activeCount": "{{count}} active",
+      "search": "Search sites"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2523,7 +2600,12 @@
         "discovery": "discovery",
         "policy": "policy",
         "manual": "manual"
-      }
+      },
+      "added": "Rule added",
+      "updated": "Rule updated",
+      "deleted": "Rule deleted",
+      "deleteTitle": "Delete this rule?",
+      "deleteMessage": "The destination {{pattern}} is no longer allowed by this rule."
     },
     "tunnels": {
       "title": "Active Tunnels",
@@ -2537,32 +2619,32 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Target",
-        "viaAgent": "Via Agent",
-        "duration": "Duration",
-        "bytes": "Bytes"
-      }
+        "duration": "Duration"
+      },
+      "openDevice": "Open device",
+      "closed": "Tunnel closed",
+      "closeTitle": "Close this tunnel?",
+      "closeMessage": "The connection to {{target}} ends at once for the person who uses it."
     },
     "errors": {
       "loadAllowlist": "Failed to load allowlist",
       "loadActiveTunnels": "Failed to load active tunnels",
-      "loadTunnels": "Failed to load tunnels",
       "addRule": "Failed to add rule",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
-      "closeTunnel": "Failed to close tunnel"
+      "closeTunnel": "Failed to close tunnel",
+      "loadSites": "The sites could not be loaded"
+    },
+    "policy": {
+      "note": "Configuration policies decide which kinds of remote access a device allows.",
+      "link": "Policies of this site"
     }
   },
   "accessReviewForm": {
     "reviewNameIsRequired": "Review name is required",
     "basics": "Basics",
-    "scopeReviewers": "Scope & Reviewers",
     "deadline": "Deadline",
     "createAccessReview": "Create Access Review",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Start a new access review to audit user permissions. This will generate review items for all users in scope.",
@@ -2571,25 +2653,20 @@
     "q12024AccessReview": "Q1 2024 Access Review",
     "descriptionOptional": "Description (optional)",
     "describeThePurposeOfThisAccessReview": "Describe the purpose of this access review...",
-    "scope": "Scope",
-    "currentWorkspace": "Current workspace",
-    "organization": "Organization",
-    "partner": "Partner",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Scope is determined by your current organization or partner context.",
-    "reviewers": "Reviewers",
     "searchReviewers": "Search reviewers",
     "noReviewersFound": "No reviewers found.",
-    "reviewer": "reviewer",
-    "selected": "selected.",
+    "reviewer": "Reviewer",
     "setADeadlineToKeepReviewersOnSchedule": "Set a deadline to keep reviewers on schedule.",
-    "emailReviewersWhenTheCampaignStarts": "Email reviewers when the campaign starts.",
     "cancel": "Cancel",
     "back": "Back",
     "next": "Next",
     "creating": "Creating...",
     "createReview": "Create Review",
-    "reviewersSelectedCount_one": "{{count}} reviewer selected.",
-    "reviewersSelectedCount_other": "{{count}} reviewers selected."
+    "oneReviewer": "A review has one reviewer. If you choose nobody, you are the reviewer.",
+    "youDefault": "You (default)",
+    "coversPartnerStaff": "This reviews everyone on your partner's staff. People of customer organizations are not part of it.",
+    "coversOrganization": "This reviews everyone in your organization.",
+    "emailReviewerWhenTheReviewStarts": "Email the reviewer when the review starts."
   },
   "accessReviewList": {
     "noDeadline": "No deadline",
@@ -2625,7 +2702,6 @@
     "dueToday": "Due today",
     "pleaseReviewAllItemsBeforeCompleting": "Please review all items before completing",
     "loadingAccessReviews": "Loading access reviews...",
-    "tryAgain": "Try again",
     "accessReviews": "Access Reviews",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Conduct periodic reviews of user access and permissions to ensure compliance.",
     "reviewHistory": "Review History",
@@ -2695,7 +2771,6 @@
     "noReviewerEmailsAvailableForNotifications": "No reviewer emails available for notifications",
     "unableToLaunchEmailNotification": "Unable to launch email notification",
     "reviewersEmailed": "Assigned reviewer notified by email",
-    "assignedReviewerEmailedOnly": "Assigned reviewer notified by email. Other selected reviewers were not emailed — a review stores one assigned reviewer.",
     "fallbackToMailClient": "{{reason}} Opening your mail client instead.",
     "fallbackEmailNotConfigured": "Email delivery isn't configured on this server.",
     "fallbackNoReviewerEmail": "The assigned reviewer has no email address on file.",
@@ -2720,7 +2795,11 @@
     "selfDecidedHint": "Decided by the user it is about, because no other administrator could review it (single-admin exception).",
     "ownItemBlocked": "You can't decide on your own access. Another administrator with user management rights must review this item.",
     "ownItemBlockedShort": "Needs another reviewer",
-    "ownItemSelfDecisionWarning": "You are the only administrator who can review this, so you may decide your own access. It will be recorded as a self-decision."
+    "ownItemSelfDecisionWarning": "You are the only administrator who can review this, so you may decide your own access. It will be recorded as a self-decision.",
+    "reviewCreated": "Access review created",
+    "reviewCompleted": "Access review completed",
+    "createdButNotNotified": "The review was created, but the reviewer was not told about it.",
+    "reviewerNotNotified": "The reviewer was not told about this review."
   },
   "aiUsagePage": {
     "aIUsageBudget": "AI Usage",
@@ -2791,7 +2870,11 @@
     "todaysCost": "Today's cost",
     "monthlyCost": "Monthly cost",
     "messagesToday": "Messages today",
-    "tokensThisMonth": "Tokens this month"
+    "tokensThisMonth": "Tokens this month",
+    "usageLoadFailed": "The AI usage could not be loaded",
+    "sessionsLoadFailed": "The AI sessions could not be loaded",
+    "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
+    "noFlaggedSessions": "No flagged AI sessions"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3327,7 +3410,8 @@
           "no_ring_resolved": "The device has no update ring",
           "ring_reference_invalid": "Policy's update ring is invalid",
           "unsupported_user_scope": "Per-user install Breeze cannot apply yet",
-          "device_not_in_org": "Device not in this organization"
+          "device_not_in_org": "Device not in this organization",
+          "deferred_by_decision": "Deferred: waits until its date or a new decision"
         },
         "failureClasses": {
           "transient": "Transient",
@@ -3440,7 +3524,8 @@
           "preview": "Preview",
           "attachToTicket": "Attach as internal note",
           "attach": "Attach {{name}} as internal note",
-          "ticketIdPlaceholder": "Ticket ID",
+          "chooseTicket": "Ticket the file goes to",
+          "ticketMissing": "Choose the ticket the file goes to.",
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
@@ -5432,35 +5517,26 @@
       "split": "Spent today in {{org}}: {{total}} (alert verdicts {{verdict}}, alert triage {{alertTriage}}, Wisp assessments {{assessment}}, other runs {{other}}).",
       "total": "Spent today in {{org}}: {{total}}.",
       "shareRule": "Alert verdicts, alert triage and Wisp assessments can each use up to {{percent}}% of the daily budget. Once one reaches its share, only that type is refused; other runs continue until the daily budget is used up."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Save the changes to this agent, or choose Cancel to discard them.",
+      "discardTitle": "Discard changes to this agent?",
+      "discardMessage": "Your changes have not been saved. Closing the editor discards them, and any schedule you were editing.",
+      "discardConfirm": "Discard changes",
+      "discardNewTitle": "Discard this new agent?",
+      "discardNewMessage": "The agent has not been created yet. Leaving discards everything you entered.",
+      "leaveConfirm": "This agent has unsaved changes. Leave this page and discard them?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Devices: Read",
-    "viewDeviceInformationAndStatus": "View device information and status",
     "devicesWrite": "Devices: Write",
-    "createUpdateAndDeleteDevices": "Create, update, and delete devices",
-    "scriptsRead": "Scripts: Read",
-    "viewScriptsAndExecutionHistory": "View scripts and execution history",
-    "scriptsWrite": "Scripts: Write",
-    "createAndModifyScripts": "Create and modify scripts",
-    "scriptsExecute": "Scripts: Execute",
-    "runScriptsOnDevices": "Run scripts on devices",
-    "alertsRead": "Alerts: Read",
-    "viewAlertsAndNotifications": "View alerts and notifications",
-    "alertsWrite": "Alerts: Write",
-    "createAndManageAlertRules": "Create and manage alert rules",
-    "reportsRead": "Reports: Read",
-    "viewAndDownloadReports": "View and download reports",
-    "reportsWrite": "Reports: Write",
-    "createAndScheduleReports": "Create and schedule reports",
     "aIRead": "AI: Read",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Query devices, alerts, and metrics via AI/MCP",
     "aIWrite": "AI: Write",
     "createAutomationsAndManageAlertsViaAIMCP": "Create automations and manage alerts via AI/MCP",
     "aIExecute": "AI: Execute",
     "executeCommandsAndScriptsViaAIMCP": "Execute commands and scripts via AI/MCP",
-    "usersRead": "Users: Read",
-    "viewUserInformation": "View user information",
     "aPIKeyCreated": "API Key Created",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Your new API key has been created successfully.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "This key will only be shown once. Please copy and store it securely.",
@@ -5484,7 +5560,10 @@
     "createKey": "Create Key",
     "organization": "Organization",
     "selectOrganization": "Select an organization…",
-    "organizationRequired": "Pick the organization this key belongs to"
+    "organizationRequired": "Pick the organization this key belongs to",
+    "readCustomFieldValues": "Read the custom field values of devices",
+    "writeCustomFieldValues": "Change the custom field values of devices",
+    "closeWithoutCopying": "Close without copying the key?"
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
@@ -5508,13 +5587,13 @@
     "next": "Next",
     "allStatuses": "All statuses",
     "createYourFirstAPIKeyToGetStarted": "Create your first API key to get started.",
-    "tryAdjustingYourSearchOrFilters": "Try adjusting your search or filters.",
     "active": "Active",
     "revoked": "Revoked",
     "expired": "Expired",
     "statusFilterLabel": "Status",
     "expires": "Expires",
-    "neverExpires": "Never"
+    "neverExpires": "Never",
+    "organizationUnknown": "Organization name not available"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Loading API keys...",
@@ -5639,10 +5718,10 @@
     "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
     "importedWithoutCleanup": "Imported \"{{name}}\" — AI clean-up was unavailable, kept the original title.",
-    "couldNotImportTheDistributorItem": "Could not import the distributor item."
+    "couldNotImportTheDistributorItem": "Could not import the distributor item.",
+    "markupNotRead": "The default markup could not be read. The start price is the list price."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Could not load this item’s components and pricing. Reopen to retry before saving.",
     "pickAnOrganization": "Pick an organization.",
     "enterAValidOverridePrice": "Enter a valid override price.",
     "overrideSaved": "Override saved",
@@ -5679,6 +5758,9 @@
     "saveTheItemFirstThenAddAProductImage": "Save the item first, then add a product image.",
     "thisItemIsABundle": "This item is a bundle",
     "groupsOtherCatalogItemsSoldTogether": "Groups other catalog items sold together.",
+    "taxable": "Taxable",
+    "taxableHint": "New lines take this value. Lines on quotes and invoices keep their value; the next invoice from a contract takes the item’s new value. Ticket parts are always invoiced as taxable.",
+    "taxableBundleHint": "A bundle added to an invoice is always taxable, whatever is set here. New lines take this value. Lines on quotes and invoices keep their value; the next invoice from a contract takes the item’s new value. Ticket parts are always invoiced as taxable.",
     "itemsIncludedInThisBundle": "Items included in this bundle",
     "addComponent": "Add component",
     "loadingComponents": "Loading components.",
@@ -5738,7 +5820,11 @@
     "frequencyAnnual": "Annual",
     "commitmentTerm": "Commitment term (months)",
     "commitmentTermPlaceholder": "e.g. 12",
-    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months."
+    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months.",
+    "itemDetails": "Item details",
+    "detailNotRead": "This item's prices per organization and bundle contents could not be read",
+    "orgPricesUnknown": "Not known: the prices per organization could not be read.",
+    "choicesNotRead": "The items you can add could not be read"
   },
   "catalogItemsTab": {
     "viewActive": "Active",
@@ -5759,16 +5845,15 @@
     "importFromPax8": "Import from Pax8",
     "addItem": "Add item",
     "catalogFailedToLoad": "Catalog failed to load.",
-    "tryAgain": "Try again",
     "noArchivedItems": "No archived items.",
     "buildYourCatalog": "Build your catalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Add the hardware, software, and service items you sell. Catalog items power quotes, contracts, and invoices.",
     "addYourFirstItem": "Add your first item",
-    "noItemsMatchTheseFilters": "No items match these filters.",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Cost",
     "bundle": "Bundle",
+    "notTaxable": "Not taxable",
     "loadingComponents": "Loading components.",
     "couldnRsquoTLoadComponents": "Couldn’t load components.",
     "retry": "Retry",
@@ -5776,7 +5861,6 @@
     "onInvoice": "on invoice",
     "componentCost": "Component cost",
     "bundleMargin": "Bundle margin",
-    "capNote": "Showing the first {{limit}} items. Use search to narrow the list.",
     "archiveItem": "Archive item",
     "rowActions": "Row actions",
     "edit": "Edit",
@@ -5798,7 +5882,8 @@
     "marginUnavailable": "Margin unavailable",
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "marginUnknownMissingCost_one": "Margin unknown — {{count}} component has no cost",
-    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost"
+    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost",
+    "listLabel": "Catalog items"
   },
   "catalogSettingsPage": {
     "productCatalog": "Product Catalog",
@@ -5974,7 +6059,11 @@
     "removeTotpBackupDescription": "You'll keep signing in with your passkey. Your recovery codes stay the same.",
     "removeTotpPrimaryDescription": "Your passkey becomes your primary sign-in method. Your recovery codes stay the same.",
     "removeTotpConfirmWithPasskey": "You'll confirm with your passkey.",
-    "removing": "Removing..."
+    "removing": "Removing...",
+    "smsNoLongerAllowed": "Your organization no longer allows SMS codes, so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in.",
+    "smsPasskeysFirst": "Remove your passkeys first. SMS codes can be turned off after that.",
+    "smsSentToVerifiedPhone": "SMS codes are sent to your verified phone.",
+    "smsWillBeSentToVerifiedPhone": "SMS codes will be sent to your verified phone."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import from Pax8",
@@ -6019,7 +6108,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
-    "failedToFetchUserData": "Failed to fetch user data",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
@@ -6190,7 +6278,8 @@
     "inheritedFromParentRole": "Inherited from parent role",
     "waitingForPermissionCatalog": "Waiting for permission catalog to load",
     "summary": "{{filtered}} of {{total}} roles",
-    "typeFilterLabel": "Role type"
+    "typeFilterLabel": "Role type",
+    "inheritedPermissionsNotLoaded": "The inherited permissions could not be loaded"
   },
   "roleSelector": {
     "currentRole": "Current role",
@@ -6215,7 +6304,9 @@
     "failedToCloneRole": "Failed to clone role",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
-    "anErrorOccurred": "An error occurred"
+    "anErrorOccurred": "An error occurred",
+    "roleClonedWithoutParent": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It lacks: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It has every permission the original has now."
   },
   "settingsSectionNav": {
     "settingsSection": "Settings section",
@@ -6378,7 +6469,8 @@
     "providerUpdated": "Provider updated",
     "providerDeleted": "Provider deleted",
     "providerEnabled": "Provider enabled",
-    "providerDisabled": "Provider disabled"
+    "providerDisabled": "Provider disabled",
+    "loadDetailsFailed": "The settings of {{name}} could not be loaded"
   },
   "ssoCallbackAddress": {
     "title": "Redirect URI",
@@ -6449,7 +6541,6 @@
     "description": "Description",
     "cancel": "Cancel",
     "imported": "Imported {{name}}",
-    "failed": "failed",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX settings failed to save.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX connection test failed.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX item import failed.",
@@ -6659,7 +6750,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "These are your partner-wide SLA defaults. Each ticket uses the most specific SLA that applies — a per-ticket override, then its category, then an organization override — and falls back to these defaults otherwise. Leave a field blank to use the built-in default (Urgent and High only).",
     "couldnTSavePrioritiesAndSLAsRetry": "Couldn't save priorities and SLAs. Retry.",
     "saving": "Saving…",
-    "save": "Save"
+    "save": "Save",
+    "slaTimeFormat": "Enter targets in minutes, or with hours, such as 4h or 1h 30m.",
+    "slaTimeInvalid": "Not a time. Enter minutes, or hours and minutes such as 4h or 1h 30m, up to one year."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status updated",
@@ -6862,7 +6955,8 @@
         "autoReissueDescription": "The agent automatically receives a new certificate when the current one expires. This ensures uninterrupted connectivity.",
         "quarantineDescription": "The device is quarantined when its certificate expires. An administrator must manually approve the device before it can reconnect."
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",
@@ -7407,6 +7501,14 @@
         "payment_in_flight": "A payment for the organization being merged away is still in flight. Wait for it to settle, then try the merge again.",
         "lineage_depth": "These organizations have been merged too many times already, and this merge would exceed the maximum merge history depth.",
         "entra_tenant_conflict": "The organization being merged away has a proven Microsoft tenant, and the surviving organization is also linked to a Microsoft tenant. Remove one of the tenant links, then try the merge again."
+      },
+      "progressUnknown": {
+        "title": "The progress of the merge could not be read",
+        "hint": "The merge goes on without this window. You can close it, or try to read the progress again."
+      },
+      "progressNotFound": {
+        "title": "The result of the merge is not known",
+        "hint": "The server has no record of this merge any more. Close this window and check the organization list."
       }
     },
     "archive": {
@@ -7465,7 +7567,8 @@
       "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
-      "removeAssignment": "Failed to remove policy assignment"
+      "removeAssignment": "Failed to remove policy assignment",
+      "loadPolicyChoices": "The policies to choose from could not be loaded"
     },
     "saveStatus": {
       "unsaved": "Unsaved changes",
@@ -7804,7 +7907,9 @@
     "ownerScope": {
       "legend": "Applies to",
       "allOrganizations": "All organizations (partner-wide)",
-      "thisOrganizationOnly": "This organization only"
+      "thisOrganizationOnly": "This organization only",
+      "oneOrganizationOnly": "One organization only",
+      "chooseOrganization": "Choose an organization"
     },
     "actions": {
       "add": "Add Custom Field",
@@ -7821,9 +7926,12 @@
       "nameRequired": "Name is required",
       "keyRequired": "Field key is required",
       "keyFormat": "Field key must start with a letter and contain only lowercase letters, numbers, and underscores",
-      "dropdownChoices": "Dropdown fields need at least 2 choices",
+      "dropdownChoices": "Dropdown fields need at least 2 choices with a label and a value",
       "save": "Failed to save custom field",
-      "delete": "Failed to delete custom field"
+      "delete": "Failed to delete custom field",
+      "organizationRequired": "Choose the organization this field is for.",
+      "organizationUnknown": "The organization could not be determined. Reload the page and try again.",
+      "limitsContradict": "The minimum cannot be larger than the maximum."
     },
     "empty": {
       "filtered": "No custom fields match your filters",
@@ -7888,7 +7996,8 @@
       "deviceTypesHelp": "Leave empty to show on all device types",
       "requiredField": "Required field",
       "scriptWrite": "Allow scripts to write this field",
-      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way."
+      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way.",
+      "minLength": "Min Length (optional)"
     },
     "delete": {
       "title": "Delete Custom Field",
@@ -7930,7 +8039,8 @@
       "email": "Enter a valid email address",
       "nameRequired": "Name is required",
       "roleRequired": "Select a role",
-      "orgRequired": "Provide at least one organization"
+      "orgRequired": "Provide at least one organization",
+      "siteRequired": "Select at least one site"
     },
     "actions": {
       "sendInvite": "Send Invite",
@@ -7944,6 +8054,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Choose a role"
+    },
+    "siteAccess": {
+      "title": "Site access",
+      "all": "All sites",
+      "selected": "Specific sites",
+      "sites": "Sites",
+      "searchPlaceholder": "Search sites...",
+      "noSites": "This organization has no sites.",
+      "noMatches": "No sites match your search.",
+      "removeSite": "Remove {{name}}",
+      "loadError": "The sites could not be loaded."
     },
     "orgAccess": {
       "title": "Organization access",
@@ -7961,7 +8082,7 @@
   },
   "userList": {
     "title": "Users",
-    "description": "Manage access, roles, and activity for your organization.",
+    "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
       "resendInvite": "Resend invite",
@@ -7972,7 +8093,13 @@
     "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
     "count": "{{filtered}} of {{total}} users",
+    "siteAccess": {
+      "all": "All sites",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} sites"
+    },
     "columns": {
+      "siteAccess": "Site access",
       "email": "Email",
       "role": "Role",
       "lastLogin": "Last login",
@@ -7991,7 +8118,11 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search."
+    "empty": "No users match your search.",
+    "partnerTitle": "Partner staff",
+    "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
+    "organizationTitle": "Organization users",
+    "organizationDescription": "The people who sign in for this organization, with their roles and last sign-in."
   },
   "usersPage": {
     "loading": "Loading users...",
@@ -8024,7 +8155,8 @@
     },
     "edit": {
       "title": "Edit User",
-      "description": "Update role and permissions for {{name}}."
+      "description": "Update role and permissions for {{name}}.",
+      "roleHint": "A new role signs this user out everywhere."
     },
     "fields": {
       "email": "Email",
@@ -8036,6 +8168,7 @@
       "messageSuffix": " They will lose access immediately."
     },
     "toasts": {
+      "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
       "resendManual": "Invite resent for {{email}} but the email could not be sent. Copy the invite link to share manually.",
       "resent": "Invitation resent to {{email}}",
       "inviteManual": "Invite created for {{email}} but the email could not be sent. Copy the invite link to share manually.",
@@ -8043,7 +8176,7 @@
       "copied": "Copied!",
       "copyLink": "Copy link",
       "mfaReset": "MFA reset for {{email}}",
-      "roleUpdated": "Role updated",
+      "roleUpdated": "Role updated. The user was signed out everywhere.",
       "orgAccessUpdated": "Organization access updated",
       "userRemoved": "{{name}} removed"
     },
@@ -8052,6 +8185,65 @@
       "messagePrefix": "This removes the second factor for",
       "messageSuffix": " They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
+    }
+  },
+  "moveUserToOrg": {
+    "action": "Move to organization…",
+    "actionFor": "Move {{name}} to this organization…",
+    "title": "Move to organization",
+    "description": "{{person}} leaves your team and becomes a member of one organization.",
+    "descriptionTo": "{{person}} leaves your team and becomes a member of {{orgName}}.",
+    "fields": {
+      "org": "Organization"
+    },
+    "placeholders": {
+      "org": "Choose an organization"
+    },
+    "noOrgs": "No active organization",
+    "orgsError": "The organizations could not be loaded.",
+    "rolesError": "The organization's roles could not be loaded.",
+    "consequences": {
+      "heading": "What changes for {{name}}",
+      "access": "They leave your team and lose access to every other organization. From then on they work only in {{orgName}}.",
+      "sessions": "They are signed out everywhere, and their live remote sessions end.",
+      "signIn": "They sign in again with the same password or passkey and the same MFA.",
+      "signInSso": "{{orgName}} enforces single sign-on, so from then on they sign in through its provider.",
+      "signInUnknown": "They sign in again with the same password or passkey, or through the provider of {{orgName}} if it enforces single sign-on.",
+      "apiKeys": "Every API key they created themselves, in any of your organizations, is revoked.",
+      "servicePrincipalKeys": "Keys of an organization's service principals that they created keep working. Rotate them after the move.",
+      "tickets": "Open tickets of other organizations are no longer assigned to them.",
+      "noUndo": "There is no single step that undoes this."
+    },
+    "keys": {
+      "heading": "Active API keys they created ({{total}})",
+      "note": "This list can't tell which keys belong to a service principal. Those keep working; the others are revoked.",
+      "error": "The active API keys they created could not be loaded, so they are not listed here."
+    },
+    "noFactor": "This move needs an authenticator app or a passkey on your own account, and it has neither. Set one up, then try again.",
+    "submit": "Move to organization",
+    "confirm": "Verify and move",
+    "moving": "Moving…",
+    "success": "{{name}} was moved to {{orgName}}",
+    "error": "This person could not be moved",
+    "outcomeUnknown": "Breeze got no clear answer, so this person may already have been moved. Check the list before you try again.",
+    "links": {
+      "servicePrincipals": "Open service principals",
+      "sso": "Open single sign-on settings"
+    },
+    "refusals": {
+      "self": "You can't move yourself. Ask another administrator of your team to do it.",
+      "platformAdmin": "This person is a platform administrator, and such an account can't belong to an organization. Contact support to have that access removed first.",
+      "otherPartner": "This person also belongs to another partner, so they can't be moved. They have to leave the other partner first, or you can invite a different email address into the organization.",
+      "partnerMismatch": "This account belongs to another partner and can't be moved. Contact support, or invite a different email address into the organization.",
+      "hasOrgMembership": "This person is on your team and already a member of an organization, so they can't be moved. Neither membership can be removed in Breeze while the other exists: contact support.",
+      "ownsServicePrincipals": "This person owns active service principals, and their keys would stop working after the move. Disable each one first. Once the owner has left the team, a disabled service principal can't be enabled again, so plan a replacement.",
+      "notActive": "Only an active account can be moved. If this person hasn't accepted the invitation yet, remove them from your team and invite them into the organization instead. A disabled account has to be enabled first.",
+      "noSignIn": "This person has no password and the organization has no active single sign-on provider, so they could not sign in after the move. Set up single sign-on for the organization first.",
+      "outranked": "This person's role on your team is above yours. Ask someone with that role or a higher one to move them.",
+      "notFound": "This person is no longer on your team, or you can't reach the organization anymore. Check the list and open this dialog again.",
+      "choiceUnavailable": "The role or one of the sites can't be used in this organization anymore. Choose them again.",
+      "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it. Choose another one.",
+      "changed": "Nobody was moved. This person or your own access changed while this was running, or the organization is suspended. Check the list and try again."
     }
   },
   "tenantVariablesPage": {
@@ -8064,8 +8256,7 @@
       "save": "Save",
       "cancel": "Cancel",
       "edit": "Edit variable",
-      "delete": "Delete variable",
-      "confirmDelete": "Confirm"
+      "delete": "Delete variable"
     },
     "fields": {
       "key": "Key",
@@ -8114,6 +8305,18 @@
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "message": "The stored value is removed and cannot be brought back. A script that uses the variable fails, unless another value applies to the device's organization.",
+      "usageLoading": "Checking which scripts use it…",
+      "usageUnknown": "It could not be checked which scripts use this variable.",
+      "usageNone": "No script that you can see uses this variable.",
+      "usedBy_one": "{{count}} script uses this variable:",
+      "usedBy_other": "{{count}} scripts use this variable:",
+      "moreScripts_one": "and {{count}} more",
+      "moreScripts_other": "and {{count}} more",
+      "packagesNote": "Software packages can use variables too; they are not checked here."
     }
   },
   "officeAddinBindings": {
@@ -8276,7 +8479,9 @@
     "unknownSite": "Site unavailable",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
+    "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
+    "deleteNotKnown": "No answer came back, so it is not known whether {{name}} was deleted. The list is being read again.",
     "actions": {
       "add": "Add contact",
       "import": "Import CSV",
@@ -8402,12 +8607,14 @@
       "title": "Partner ceiling",
       "description": "The widest setting any organization under this partner may use. Individual organizations can only narrow it.",
       "readOnly": "Only a partner administrator with full organization access can change the ceiling.",
+      "readFailed": "The partner ceiling could not be read.",
       "missing": "Your partner has not granted a ceiling yet, so the unattended lane cannot be enabled here."
     },
     "orgCard": {
       "title": "This organization",
       "description": "An explicit grant. The unattended lane stays off until both the partner ceiling and this switch allow it.",
-      "noOrgSelected": "Select an organization to manage its script authoring settings."
+      "noOrgSelected": "Select an organization to manage its script authoring settings.",
+      "notSavedAfterSwitch": "The organization was changed before the settings were saved. Nothing was saved."
     },
     "fields": {
       "proposingEnabled": "Allow the AI to propose scripts",
@@ -8786,6 +8993,15 @@
       "description": "A platform administrator switched these features on for your account before they are finished.",
       "unsupported": "Unsupported preview: it may not work and may change.",
       "since": "Since {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Checks per run",
+      "maxRepairsPerStep": "Repair attempts per step",
+      "perRunCostCents": "Highest cost per run",
+      "maxVerifiedPackages": "Verified packages",
+      "maxGrants": "Number of Wisps",
+      "budgetCentsPerDayCeiling": "Highest daily budget",
+      "minFloorTickMinutes": "Shortest check interval (minutes)"
     }
   },
   "ticketRouting": {
@@ -8802,6 +9018,7 @@
     "limitedOrgs": "{{count}} orgs only",
     "catchAll": "Matches every ticket",
     "noActions": "Sets nothing",
+    "categoryOff": "Category switched off: {{name}}",
     "enabledLabel": "Enable rule {{name}}",
     "enabledOn": "Rule enabled",
     "enabledOff": "Rule disabled",
@@ -8878,6 +9095,9 @@
       "noChange": "No change",
       "unavailableUser": "Unavailable user",
       "unavailableStatus": "Unavailable status",
+      "unavailableCategory": "Unavailable category",
+      "categoryOff": "{{name}} (switched off)",
+      "categoryNotRead": "Stored category, its name could not be read",
       "enabled": "Enabled",
       "save": "Save",
       "saving": "Saving...",
@@ -9448,5 +9668,26 @@
       "saveError": "Failed to save the disclosure",
       "loadFailed": "Failed to load the disclosure"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
+    "link": "Open alert delivery",
+    "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
+  },
+  "discardChanges": {
+    "title": "Discard unsaved changes?",
+    "message": "What you entered has not been saved. Closing the window discards it.",
+    "confirm": "Discard"
+  },
+  "remoteToolSettings": {
+    "title": "Preferred remote tool",
+    "description": "Which remote-access tool Connect uses for you. Only affects your own sessions.",
+    "loadFailed": "Couldn't load the available remote tools. Reload the page to try again.",
+    "noneConfigured": "No remote tools are configured for your organization yet.",
+    "useDefault": "Use organization default",
+    "useDefaultNamed": "Use organization default ({{name}})",
+    "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
+    "saved": "Preferred remote tool saved.",
+    "saveFailed": "Failed to save your preferred remote tool"
   }
 }

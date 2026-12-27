@@ -102,6 +102,7 @@ vi.mock('../db', () => {
     runOutsideDbContext: (fn: () => unknown) => fn(),
     withSystemDbAccessContext: (fn: () => unknown) => fn(),
     db: dbObj,
+    withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   };
 });
 

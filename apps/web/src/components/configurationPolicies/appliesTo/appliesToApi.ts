@@ -288,7 +288,9 @@ export async function fetchReach(ids: readonly string[]): Promise<Record<string,
     const chunk = unique.slice(i, i + REACH_BATCH_LIMIT);
     const response = await fetchWithAuth(`/configuration-policies/reach?ids=${chunk.join(',')}`);
     const body = await readJson(response);
-    if (!response.ok || !isRecord(body) || !isRecord(body.data)) throw new Error(`reach ${response.status}`);
+    // With the status, so that the caller can tell a refusal from a fault.
+    if (!response.ok) throw Object.assign(new Error(`reach ${response.status}`), { status: response.status, body });
+    if (!isRecord(body) || !isRecord(body.data)) throw new Error('reach: malformed response');
     for (const [id, raw] of Object.entries(body.data)) {
       const reach = parseReach(raw);
       if (reach) out[id] = reach;

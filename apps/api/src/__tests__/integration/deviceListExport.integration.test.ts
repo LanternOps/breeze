@@ -52,8 +52,8 @@ describe('POST /devices/query/export', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/^text\/csv/);
     const [header, ...rows] = parseCsv(await res.text());
-    expect(header).toEqual(['Device', 'Class', 'Last Seen']);
-    expect(rows.map((row) => `${row[0]}:${row[1]}`)).toEqual(['a-net:Network', 'b-agent:Agent', 'c-manual:Manual', 'd-agent:Agent']);
+    expect(header).toEqual(['Device', 'Hostname', 'Class', 'Last Seen']);
+    expect(rows.map((row) => `${row[0]}:${row[2]}`)).toEqual(['a-net:Network', 'b-agent:Agent', 'c-manual:Manual', 'd-agent:Agent']);
   });
 
   runDb("writes today's Devices export values from stored rows: labels, Yes/No, VPN names, blanks for an offline device", async () => {
@@ -77,10 +77,10 @@ describe('POST /devices/query/export', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="devices-\d{4}-\d{2}-\d{2}\.csv"$/);
     expect((await res.text()).split('\n')).toEqual([
-      '"Device","Status","OS","OS Version","Role","Headless","Pending Reboot","CPU %","RAM %","VPN"',
+      '"Device","Hostname","Status","OS","OS Version","Role","Headless","Pending Reboot","CPU %","RAM %","VPN"',
       // An online agent with no metric sample is blank, as the list shows it (#14306); connected VPNs first.
-      '"a-online","Online","macOS","macOS 14.4.1","Server","Yes","Yes","","","Tailscale, ZeroTier"',
-      '"b-offline","Offline","Linux","Test","Unknown","No","","","",""',
+      '"a-online","a-online","Online","macOS","macOS 14.4.1","Server","Yes","Yes","","","Tailscale, ZeroTier"',
+      '"b-offline","b-offline","Offline","Linux","Test","Unknown","No","","","",""',
     ]);
   });
 
@@ -109,9 +109,9 @@ describe('POST /devices/query/export', () => {
     }
     const columns = fields.map((field) => `custom.${field.fieldKey}`);
     const expected = [
-      '"Device","QA Text","QA Number","QA Bool","QA Date","QA Pick"',
-      '"a-valued","TAG-001","4.5","No","2026-12-01","Gold"',
-      '"b-blank","","","","",""',
+      '"Device","Hostname","QA Text","QA Number","QA Bool","QA Date","QA Pick"',
+      '"a-valued","a-valued","TAG-001","4.5","No","2026-12-01","Gold"',
+      '"b-blank","b-blank","","","","",""',
     ];
     const orgUser = await orgCaller(f.p1.id, f.p1.orgA);
     for (const caller of [await partnerCaller(f.p1.id), orgUser]) {
@@ -146,19 +146,19 @@ describe('POST /devices/query/export', () => {
     };
 
     for (const caller of [await partnerCaller(f.p1.id), await orgCaller(f.p1.id, f.p1.orgA)]) {
-      expect(await exportTier(caller)).toEqual([['Device', 'Support Tier'], ['a-first', 'Bronze']]);
+      expect(await exportTier(caller)).toEqual([['Device', 'Hostname', 'Support Tier'], ['a-first', 'a-first', 'Bronze']]);
       // With no row, the header is the name every definition the caller can read agrees on. The read has no
       // tenant condition of its own, so only RLS keeps the other partner's name from making this the key.
-      expect(await exportTier(caller, {}, [])).toEqual([['Device', 'Support Tier']]);
+      expect(await exportTier(caller, {}, [])).toEqual([['Device', 'Hostname', 'Support Tier']]);
     }
 
     const system = await systemCaller(f.p1.id);
-    expect(await exportTier(system, {}, [])).toEqual([['Device', 'tier']]);
+    expect(await exportTier(system, {}, [])).toEqual([['Device', 'Hostname', 'tier']]);
     // Each row has its own partner's label; the partners name the field differently, so the header is the key.
-    expect(await exportTier(system)).toEqual([['Device', 'tier'], ['a-first', 'Bronze'], ['b-second', 'Gold']]);
+    expect(await exportTier(system)).toEqual([['Device', 'Hostname', 'tier'], ['a-first', 'a-first', 'Bronze'], ['b-second', 'b-second', 'Gold']]);
     // One partner's rows only: that partner's name and label.
-    expect(await exportTier(system, { orgIds: [f.p1.orgA] })).toEqual([['Device', 'Support Tier'], ['a-first', 'Bronze']]);
-    expect(await exportTier(system, { orgIds: [f.p2.orgC] })).toEqual([['Device', 'Account Level'], ['b-second', 'Gold']]);
+    expect(await exportTier(system, { orgIds: [f.p1.orgA] })).toEqual([['Device', 'Hostname', 'Support Tier'], ['a-first', 'a-first', 'Bronze']]);
+    expect(await exportTier(system, { orgIds: [f.p2.orgC] })).toEqual([['Device', 'Hostname', 'Account Level'], ['b-second', 'b-second', 'Gold']]);
   });
 
   runDb("labels a custom column from the row's own organization's definition (#14305)", async () => {
@@ -171,10 +171,10 @@ describe('POST /devices/query/export', () => {
 
     const asPartner = await (await partnerCaller(f.p1.id)).post(body, '/query/export');
     expect(asPartner.status).toBe(200);
-    expect(parseCsv(await asPartner.text())).toEqual([['Device', 'rack'], ['a-org', 'Top'], ['b-org', 'Bottom']]);
+    expect(parseCsv(await asPartner.text())).toEqual([['Device', 'Hostname', 'rack'], ['a-org', 'a-org', 'Top'], ['b-org', 'b-org', 'Bottom']]);
     const asOrg = await (await orgCaller(f.p1.id, f.p1.orgB)).post(body, '/query/export');
     expect(asOrg.status).toBe(200);
-    expect(parseCsv(await asOrg.text())).toEqual([['Device', 'Rack B'], ['b-org', 'Bottom']]);
+    expect(parseCsv(await asOrg.text())).toEqual([['Device', 'Hostname', 'Rack B'], ['b-org', 'b-org', 'Bottom']]);
   });
 
   runDb('rowIds outside the query scope are dropped, and a site-restricted user exports only the allowlist', async () => {
@@ -190,10 +190,10 @@ describe('POST /devices/query/export', () => {
       rowIds: [`agent:${a1}`, `agent:${a2}`, `agent:${c1}`, `agent:${randomUUID()}`],
     }, '/query/export');
     expect(res.status).toBe(200);
-    expect(parseCsv(await res.text())).toEqual([['Device'], ['in-site']]);
+    expect(parseCsv(await res.text())).toEqual([['Device', 'Hostname'], ['in-site', 'in-site']]);
 
     const all = await siteUser.post({ query: listQuery(), columns: ['hostname'] }, '/query/export');
-    expect(parseCsv(await all.text())).toEqual([['Device'], ['in-site']]);
+    expect(parseCsv(await all.text())).toEqual([['Device', 'Hostname'], ['in-site', 'in-site']]);
   });
 
   runDb("network and manual rows of another partner or outside the site allowlist are not exported", async () => {
@@ -207,9 +207,9 @@ describe('POST /devices/query/export', () => {
     const body = { query: listQuery({ class: 'all', sort: { key: 'hostname', dir: 'asc' } }), columns: ['hostname'] };
 
     const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
-    expect(parseCsv(await (await siteUser.post(body, '/query/export')).text())).toEqual([['Device'], ['manual-in'], ['net-in']]);
+    expect(parseCsv(await (await siteUser.post(body, '/query/export')).text())).toEqual([['Device', 'Hostname'], ['manual-in', 'manual-in'], ['net-in', 'net-in']]);
     const partner = await partnerCaller(f.p1.id);
-    expect(parseCsv(await (await partner.post(body, '/query/export')).text()).slice(1).flat())
+    expect(parseCsv(await (await partner.post(body, '/query/export')).text()).slice(1).map((row) => row[0]))
       .toEqual(['manual-in', 'manual-other-site', 'net-in', 'net-other-site']);
   });
 
@@ -273,7 +273,7 @@ describe('POST /devices/query/export: a projection in the query (W4a)', () => {
       columns: ['hostname', 'class'],
     }, '/query/export');
     expect(filtered.status).toBe(200);
-    expect(parseCsv(await filtered.text())).toEqual([['Device', 'Class'], ['ex-two', 'Agent'], ['ex-ten', 'Agent']]);
+    expect(parseCsv(await filtered.text())).toEqual([['Device', 'Hostname', 'Class'], ['ex-two', 'ex-two', 'Agent'], ['ex-ten', 'ex-ten', 'Agent']]);
 
     // Unfiltered, sorted by the projection: the asset and the agent without the app are last.
     const sorted = await partner.post({
@@ -281,8 +281,8 @@ describe('POST /devices/query/export: a projection in the query (W4a)', () => {
       columns: ['hostname'],
     }, '/query/export');
     const [header, ...rows] = parseCsv(await sorted.text());
-    expect(header).toEqual(['Device']);
-    expect(rows.slice(0, 2)).toEqual([['ex-ten'], ['ex-two']]);
+    expect(header).toEqual(['Device', 'Hostname']);
+    expect(rows.slice(0, 2)).toEqual([['ex-ten', 'ex-ten'], ['ex-two', 'ex-two']]);
     expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['ex-none', 'ex-net']));
   });
 });

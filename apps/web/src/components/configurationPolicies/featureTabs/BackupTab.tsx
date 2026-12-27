@@ -23,6 +23,7 @@ import BackupDestinationSection, {
   capabilitySummary,
   destinationPrefixError,
   supportsProviderImmutability,
+  testReasonText,
 } from "./BackupDestinationSection";
 import type {
   BackupConfig,
@@ -45,6 +46,8 @@ import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import AccessDenied from "../../shared/AccessDenied";
+import { ErrorState } from "../../shared/states/ErrorState";
+import { StateRegion } from "../../shared/states/StateRegion";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 type ScheduleFrequency = "daily" | "weekly" | "monthly";
@@ -691,6 +694,15 @@ export default function BackupTab({
   const [configsError, setConfigsError] = useState<"none" | "denied" | "other">(
     "none",
   );
+  // Until this holds, nothing can be said about what a destination supports.
+  const destinationsKnown = configsLoaded && configsError === "none";
+  const storedProviderMode =
+    inflateSettings(
+      effectiveLink?.inlineSettings as Record<string, unknown> | null,
+    ).immutabilityMode === "provider";
+  // A partner-wide policy goes to each organization's own default destination,
+  // which the list read here does not hold: a lock it already has is saved as stored.
+  const keepsPartnerWideLock = isPartnerWide && storedProviderMode;
   const [selectedConfigId, setSelectedConfigId] = useState<string>(() => {
     if (storedDestinationId) return storedDestinationId;
     // Legacy custom links stored the destination in featurePolicyId; profile
@@ -704,6 +716,9 @@ export default function BackupTab({
     useState<ConfigFormState>(emptyConfigForm);
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string>();
+  // A save refused because the destinations were not read. Nothing was saved,
+  // so it stays when they arrive, until the person saves or edits.
+  const [unreadRefusal, setUnreadRefusal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [testMessage, setTestMessage] = useState<string>();
@@ -979,7 +994,7 @@ export default function BackupTab({
           ? data?.error || "This destination is not tested from the server."
           : capability?.supported === true
             ? "Connection succeeded and object lock support was verified."
-            : capability?.error || data?.error || "Connection test completed.",
+            : testReasonText(data?.reason) || capability?.error || data?.error || "Connection test completed.",
       );
       setTestStatus(
         notTested
@@ -1296,6 +1311,7 @@ export default function BackupTab({
   }) => {
     clearError();
     setConfigError(undefined);
+    setUnreadRefusal(false);
     setFieldErrors({});
 
     // Block the save only when a profile link is actually at stake: we're
@@ -1309,6 +1325,17 @@ export default function BackupTab({
           "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailed",
         ),
       );
+      return;
+    }
+
+    // Neither the provider lock nor "org default" can be checked against a list
+    // that is not read: say that, not that the provider or the default lacks it.
+    const checksDestinations =
+      !isPartnerWide &&
+      (settings.immutabilityMode === "provider" ||
+        selectedConfigId === ORG_DEFAULT_DESTINATION);
+    if (!destinationsKnown && checksDestinations) {
+      setUnreadRefusal(true);
       return;
     }
 
@@ -1329,6 +1356,7 @@ export default function BackupTab({
       const selected = destinationConfigForCapabilities(destination.destinationConfigId);
       const providerModeInvalid =
         settings.immutabilityMode === "provider" &&
+        !keepsPartnerWideLock &&
         !supportsProviderImmutability(selected);
       if (providerModeInvalid && !options?.downgradeInvalidProvider) {
         setConfigError(
@@ -1392,6 +1420,7 @@ export default function BackupTab({
     const selected = destinationConfigForCapabilities(destination.destinationConfigId);
     const providerModeInvalid =
       settings.immutabilityMode === "provider" &&
+      !keepsPartnerWideLock &&
       !supportsProviderImmutability(selected);
     if (providerModeInvalid && !options?.downgradeInvalidProvider) {
       setConfigError(
@@ -1430,14 +1459,14 @@ export default function BackupTab({
 
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "backup");
   };
 
@@ -1453,7 +1482,12 @@ export default function BackupTab({
     !isPartnerWide &&
     (mode === "create" || mode === "edit") &&
     destinationPrefixError(configForm) !== null;
-  const combinedError = configError || error;
+  const combinedError =
+    unreadRefusal
+      ? i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.destinationsNotReadNotSaved",
+        )
+      : configError || error;
   const retentionInfo = retentionPresets.find(
     (p) => p.value === settings.retentionPreset,
   );
@@ -1478,7 +1512,14 @@ export default function BackupTab({
   const selectedConfigSupportsProvider =
     supportsProviderImmutability(selectedConfig);
   const invalidSavedProviderMode =
-    settings.immutabilityMode === "provider" && !selectedConfigSupportsProvider;
+    !isPartnerWide &&
+    destinationsKnown &&
+    settings.immutabilityMode === "provider" &&
+    !selectedConfigSupportsProvider;
+  // While that is not known, the stored lock can still be chosen back.
+  const providerModeOffered =
+    keepsPartnerWideLock ||
+    (destinationsKnown ? selectedConfigSupportsProvider : storedProviderMode);
 
   const backupTypeOptions = [
     {
@@ -1571,6 +1612,7 @@ export default function BackupTab({
       saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
+      onEdit={() => setUnreadRefusal(false)}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
       {...change.shellProps}
@@ -2720,7 +2762,61 @@ export default function BackupTab({
             </div>
           )}
 
-          <div>
+          <StateRegion
+            label={i18n.t(
+              "policies:configurationPolicies.featureTabs.backupTab.immutability",
+            )}
+          >
+            {isPartnerWide && settings.immutabilityMode === "provider" && (
+              <p
+                data-testid="backup-lock-per-organization"
+                className="mb-3 text-xs text-muted-foreground"
+              >
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.lockPerOrganization",
+                )}
+              </p>
+            )}
+            {!isPartnerWide && !destinationsKnown && settings.immutabilityMode === "provider" && (
+              <div className="mb-3">
+                {configsError === "none" ? (
+                  <p
+                    role="status"
+                    data-state-loading=""
+                    data-testid="backup-lock-destinations-loading"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsReading",
+                    )}
+                  </p>
+                ) : configsError === "denied" ? (
+                  <p
+                    data-testid="backup-lock-destinations-denied"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsDenied",
+                    )}
+                  </p>
+                ) : (
+                  <div data-feature-dirty-ignore>
+                    <ErrorState
+                      size="sm"
+                      title={i18n.t(
+                        "policies:configurationPolicies.featureTabs.backupTab.destinationsLoadFailed",
+                      )}
+                      hint={i18n.t(
+                        "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsUnread",
+                      )}
+                      // A read-only viewer's controls are disabled with the tab.
+                      onRetry={readOnly ? undefined : () => void fetchConfigs()}
+                      testId="backup-lock-destinations-error"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <label className="text-xs text-muted-foreground">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.immutability",
@@ -2741,7 +2837,7 @@ export default function BackupTab({
               </option>
               <option
                 value="provider"
-                disabled={!selectedConfigSupportsProvider}
+                disabled={!providerModeOffered}
               >
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.providerEnforcedWORM",
@@ -2753,7 +2849,14 @@ export default function BackupTab({
                 "policies:configurationPolicies.featureTabs.backupTab.applicationLevelProtectionBlocksDeletionInBreeze",
               )}
             </p>
-          </div>
+            {!isPartnerWide && !destinationsKnown && configsError !== "denied" && !providerModeOffered && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.providerLockOnceRead",
+                )}
+              </p>
+            )}
+          </StateRegion>
           {settings.immutabilityMode !== "none" && (
             <div>
               <label className="text-xs text-muted-foreground">

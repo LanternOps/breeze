@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseAlertsHash } from '../alerts/alertsHash';
 import { parseListHash } from '../shared/list/useListHashState';
 import { topLevelNav, navSections } from '../layout/Sidebar';
 import { canOpenDestination, pickNavGate, type NavViewer } from '../../lib/navVisibility';
@@ -237,4 +238,18 @@ describe('gates match the Sidebar item for the same destination', () => {
       expect(gate).toEqual(expected);
     });
   }
+});
+
+// #14888: the alert links carry the shared filter bar's key and open what the old keys did.
+describe('alert links', () => {
+  it.each([
+    ['kpi.critical', 'severity=critical'],
+    ['kpi.high', 'severity=high'],
+    ['alerts.mediumCount', 'severity=medium'],
+    ['alerts.shownOfTotal', ''],
+  ] as const)('%s builds the new keys', (key, severity) => {
+    const href = metricHref(key, { devices: stats })!;
+    expect(href).toMatch(/^\/alerts#filters=[\w-]+$/);
+    expect(parseAlertsHash(href.slice('/alerts'.length))).toEqual(parseAlertsHash(`#status=active,acknowledged${severity && `&${severity}`}`));
+  });
 });

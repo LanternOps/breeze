@@ -80,7 +80,9 @@ describe('device group target judging', () => {
       // standing in the groups a peripheral_control row comes through, judged whole, one scan.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group', 'group+scan'],
       'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
-      'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
+      // The groups an inline filter names; then a groups target, with the scan of a caller that
+      // also words the verdicts (a script run's preview).
+      'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],
       // The save-time rule for a standalone automation's or a deployment's groups target.
       'apps/api/src/services/groupTargetSaveRule.ts': ['group'],
       // The groups an automation's or a flow step's condition array names.
@@ -90,6 +92,8 @@ describe('device group target judging', () => {
       'apps/api/src/services/partnerGroupTargets.ts': ['group+scan'],
       // A security-scan sweep's groups scope: protective (every stored member and a reviewed group's admitted devices).
       'apps/api/src/services/securityScanSweepTargets.ts': ['group'],
+      // The number of the target picker: a filter's groups, judged as its run does, one scan for all organizations.
+      'apps/api/src/services/targetCount.ts': ['group+scan'],
       // A message sent to groups: each group's execution members (#13950).
       'apps/api/src/routes/endpointMessages/resolveTargets.ts': ['group'],
       // The heartbeat's execution-gated features and acting monitors: one device's own rows (#13950).

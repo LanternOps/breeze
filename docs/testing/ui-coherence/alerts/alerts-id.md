@@ -64,13 +64,13 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:317` to `components/alerts/AlertDetailPage.tsx:340`. Not found has its own text (`components/alerts/AlertDetailPage.tsx:142`). Verified in code.
 - Cost: B. Size: S.
-- Fix: The error state with a retry and the not-found state. Filed: . Fixed: .
+- Fix: The error state with a retry and the not-found state. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a fault offers Retry and an alert that is not found has its own state (`RecordState`).
 
 ### F8. A person without access sees a general load error, not the no-permission state.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:141`: only 404 differs. Verified in code.
 - Cost: B. Size: S.
-- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
+- Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a refused alert shows the no-access state with a link to the list and no Retry.
 
 ### F9. Resolve asks for a note in one place, asks for a confirmation in a second and asks nothing in a third.
 - Rule: 8 and 9. Mark: 8: Partial; 9: Fail.
@@ -106,7 +106,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:529`, `components/alerts/AlertDetailPage.tsx:565`. Verified in code.
 - Cost: C. Size: S.
-- Fix: The error state with a retry. Filed: . Fixed: .
+- Fix: The error state with a retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: a failed read offers Retry in the section, a refused one says that access is missing.
 
 ### F15. The rule and the users are plain text, and the monitor link does not say the monitor's name.
 - Rule: 2. Mark: Partial.

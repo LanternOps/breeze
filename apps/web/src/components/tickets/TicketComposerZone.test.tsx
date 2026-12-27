@@ -7,6 +7,7 @@ import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
 import TicketComposerZone from './TicketComposerZone';
 import type { TicketAiDraft, TicketReplyState } from './ticketWorkbenchTypes';
 import type { AssistLive } from './useAssistLive';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 vi.mock('../../stores/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../stores/auth')>(), fetchWithAuth: vi.fn(),
@@ -308,7 +309,7 @@ describe('TicketComposerZone Join live', () => {
   it.each([
     { elsewhere: { id: 'tk-2', number: 'T-2' }, elsewhereUnknown: false },
     { elsewhere: null, elsewhereUnknown: true },
-  ])('offers to switch from another live ticket (unknown: $elsewhereUnknown)', (state) => {
+  ])('offers to switch from another live ticket (unknown: $elsewhereUnknown)', async (state) => {
     const live = liveState(state);
     renderLiveZone(live);
     expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent(state.elsewhere?.number ?? 'another ticket');
@@ -317,6 +318,7 @@ describe('TicketComposerZone Join live', () => {
       expect(link).toHaveAttribute('href', '/tickets#T-2');
       expect(link).toHaveTextContent(/^T-2$/);
       expect(screen.getByTestId('ticket-assist-live-status')).toHaveTextContent('You are live on T-2.');
+      await expectSamePageClick(link!);
     } else {
       expect(link).toBeNull();
     }

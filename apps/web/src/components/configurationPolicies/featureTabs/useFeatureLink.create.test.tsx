@@ -6,7 +6,7 @@ import { useFeatureLink } from './useFeatureLink';
 import { PolicyCreateContext, type PolicyCreateApi } from './policyCreateContext';
 import { fetchWithAuth } from '../../../stores/auth';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 

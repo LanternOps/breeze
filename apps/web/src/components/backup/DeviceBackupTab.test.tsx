@@ -198,6 +198,48 @@ describe('DeviceBackupTab', () => {
     expect(screen.queryByText(/already running/i)).toBeNull();
   });
 
+  it('shows the stable refusal in the last run and history', async () => {
+    const job = {id: 'one', status: 'failed', autoRefusal: 'series_changed', errorLog: 'Server text', failureSummary: 'Server text'};
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job}});
+      return makeJsonResponse({data: String(input).includes('/jobs') ? [job] : []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findAllByText(/The backup changed before this run finished/)).toHaveLength(2);
+    expect(screen.queryByText('Server text')).toBeNull();
+  });
+
+  it.each([
+    [undefined, 'Part saved, continues in the next run'], [true, 'Part no longer needed'],
+  ])('uses the later job status and protected date in both summaries and lists (unused %s)', async (partUnused, label) => {
+    const job = {id: 'one', status: 'checkpointed', laterSeries: true, partUnused};
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job, lastFinishedJob: job}});
+      if (input === '/backup/jobs?deviceId=device-1') return makeJsonResponse({data: [job]});
+      if (input === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({data: [{
+        id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z', expiresAt: '2024-01-01T00:00:00Z',
+      }]});
+      return makeJsonResponse({data: []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent(label);
+    expect(screen.getByTestId('device-backup-job-status')).toHaveTextContent(label);
+    expect(screen.getAllByTestId('restore-point-protected')).toHaveLength(2);
+    expect(screen.queryByText(/2024/)).toBeNull();
+  });
+
+  it('does not call an ongoing later backup the first run when history is empty', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true}});
+      return makeJsonResponse({data: String(input).includes('seed-series') ? [
+        {id: 'later', deviceId: 'device-1', laterSeries: true, jobPhase: 'publishing'},
+      ] : []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findByTestId('mock-series')).toHaveTextContent('later');
+    expect(screen.queryAllByText(/first backup/i)).toHaveLength(0);
+  });
+
   it('labels checkpoints in history and the last run, translating diagnostics and failure summaries', async () => {
     const checkpoint = { id: 'one', status: 'checkpointed', errorLog: 'seed_snapshot_dropped', dataAccounting: {
       protectedBytes: null, uploadedBytes: null, reusedBytes: null, processedBytes: 1073741824, runKind: null, fullRunReason: null,
@@ -1041,6 +1083,20 @@ describe('DeviceBackupTab', () => {
       expect(banner.className).not.toMatch(/destructive/);
     });
 
+    it.each([
+      ['Cancelled by user', 'Last backup was cancelled'],
+      ['Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)', 'The last scheduled backup was skipped'],
+    ])('says a run that ended with "%s" did not complete, without a warning colour', async (errorLog, title) => {
+      mockStatusWithVss(null, { status: 'cancelled', errorLog });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const banner = await screen.findByTestId('backup-last-job-diagnostic');
+      expect(banner.textContent).toContain(title);
+      expect(banner.textContent).not.toMatch(/completed|2026-12-08T/);
+      expect(banner.className).not.toMatch(/warning|destructive/);
+    });
+
     it('does not frame a historic run as "completed with warnings" over the recoverable index drop note (#11026)', async () => {
       mockStatusWithVss(null, {
         status: 'completed',
@@ -1297,9 +1353,9 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
       expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
-      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Failed to load some data (500)').parentElement, { block: 'center', behavior: 'smooth' });
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('device-backup-status-failed').parentElement, { block: 'center', behavior: 'smooth' });
 
       // The next poll is in flight: the banner must not blink off.
       await act(async () => {
@@ -1307,7 +1363,7 @@ describe('DeviceBackupTab', () => {
         await flush();
       });
       expect(statusCalls).toBe(3);
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         releasePoll(failed());
@@ -1341,13 +1397,13 @@ describe('DeviceBackupTab', () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.getByText('Failed to load some data (500)')).toBeTruthy();
+      expect(screen.getByTestId('device-backup-status-failed')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5000);
         await flush();
       });
-      expect(screen.queryByText('Failed to load some data (500)')).toBeNull();
+      expect(screen.queryByTestId('device-backup-status-failed')).toBeNull();
     });
 
     it('does not let an older poll response bring back a job that Stop already removed', async () => {

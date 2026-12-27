@@ -13,6 +13,21 @@ import (
 
 const maxScreenshotBase64Bytes = 1_000_000
 
+// maxPictureWidth is the widest picture a screenshot is sent as.
+const maxPictureWidth = 1920
+
+// pictureSize is the one rule for shrinking a screenshot: the size of the
+// picture made from a frame, and the factor that shrinks it (1 = not shrunk).
+// The encoder applies it, and pointer positions are scaled back with it.
+func pictureSize(frameW, frameH int) (w, h int, factor float64) {
+	factor = 1.0
+	if frameW > maxPictureWidth {
+		factor = maxPictureWidth / float64(frameW)
+	}
+	w, h = desktop.ScaledSize(frameW, frameH, factor)
+	return w, h, factor
+}
+
 // errNoFrame is returned when a capturer reports success but hands back no
 // image. Without this guard the nil frame reaches the JPEG encoder and panics,
 // which the IPC caller only sees as a 65 s timeout (#10304).
@@ -101,19 +116,16 @@ func encodeScreenshotResponse(img *image.RGBA, width, height, monitor int) (*Scr
 		return nil, errNoFrame
 	}
 
-	// Preserve original screen resolution for mouse coordinate mapping.
-	// The AI must send click coordinates in screen space, not image space.
+	// Keep the screen resolution for the response. Pointer positions are sent
+	// in the picture's space; computer_action scales them (pictureToDisplay).
 	screenWidth := width
 	screenHeight := height
 
-	// Scale down if wider than 1920px
-	if width > 1920 {
-		factor := 1920.0 / float64(width)
-		img = desktop.ScaleImageFast(img, factor)
-		bounds := img.Bounds()
-		width = bounds.Dx()
-		height = bounds.Dy()
-	}
+	// The frame decides the picture's size: on Windows the GDI capturer reports
+	// an odd screen size but delivers the frame rounded down to even.
+	frame := img.Bounds()
+	width, height, factor := pictureSize(frame.Dx(), frame.Dy())
+	img = desktop.ScaleImageFast(img, factor)
 
 	// Encode as JPEG at quality 85
 	jpegData, err := desktop.EncodeJPEG(img, 85)

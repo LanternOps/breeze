@@ -431,6 +431,20 @@ describe('restore routes', () => {
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
   });
 
+  it('offers the complete backup instead of dispatching a private listed-file restore', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: 'snap-db-1', orgId: 'org-1', coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      fileIndexStatus: 'complete', metadata: { privateSeedCheckpoint: true },
+    }]));
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'selective', selectedPaths: ['C:/a.txt'] }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('complete backup');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['full', new Date(), 'complete', null, 'checkpoint_selective_only'],
     ['selective', null, 'complete', null, 'checkpoint_not_ready'],
@@ -1310,6 +1324,8 @@ describe('restore routes', () => {
     });
 
     expect(res.status).toBe(502);
+    // With a code: a 502 without one can also come from a proxy, and then says nothing.
+    expect(await res.json()).toEqual({ error: 'Command bus unavailable', code: 'dispatch_refused' });
     expect(updateMock).toHaveBeenCalled();
   });
 

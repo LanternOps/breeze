@@ -140,8 +140,10 @@ export function oemWindowTooShort(lane: OemLane, windowHours: number): boolean {
  * - `restart_never`: Restart is "Never restart", and every category it asks for needs a
  *   restart Breeze controls.
  * - `window_too_short`: see `oemMinWindowHours`.
+ * And one that a Breeze release changes:
+ * - `vendor_not_available`: Breeze runs no category of this manufacturer yet.
  */
-export const OEM_NOT_RUN_REASONS = ['restart_never', 'window_too_short'] as const;
+export const OEM_NOT_RUN_REASONS = ['restart_never', 'window_too_short', 'vendor_not_available'] as const;
 export type OemNotRunReason = (typeof OEM_NOT_RUN_REASONS)[number];
 
 export const OEM_OUTCOMES = [

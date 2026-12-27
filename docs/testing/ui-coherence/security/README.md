@@ -82,7 +82,7 @@ A fault that repeats on many pages, described once. Each page file names the one
 ### SF2. A failed read shows an error with no Retry of its own (some pages have a Refresh elsewhere), and on most of these pages the text for an empty list stands below it, as if there were nothing.
 - Rule: 15. Pages: 13.
 - Cost: B. Size: S.
-- Fix: `ErrorState` with Retry, in place of the list and not above it. Filed: . Fixed: .
+- Fix: `ErrorState` with Retry, in place of the list and not above it. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 | Page | Evidence |

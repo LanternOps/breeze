@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { deviceListQuerySchema } from '@breeze/shared';
+import { deviceListQuerySchema, shownDeviceStatus } from '@breeze/shared';
 import type { DeviceListQuery, DeviceSummary, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -40,7 +40,7 @@ function matches(device: DeviceSummary, node: FilterCondition | FilterConditionG
     const results = node.conditions.map((child) => matches(device, child));
     return node.operator === 'AND' ? results.every(Boolean) : results.some(Boolean);
   }
-  const held = node.field === 'osType' ? device.os : (device as unknown as Record<string, unknown>)[node.field];
+  const held = node.field === 'osType' ? device.os : node.field === 'status' ? shownDeviceStatus(device) : (device as unknown as Record<string, unknown>)[node.field];
   if (node.operator === 'contains') return String(held ?? '').toLowerCase().includes(String(node.value).toLowerCase());
   if (node.operator === 'equals') return held === node.value;
   if (node.operator === 'in') return (node.value as string[]).includes(String(held));
@@ -143,6 +143,18 @@ describe('ScriptExecutionModal advanced filter', () => {
     fireEvent.click(selectAll()!);
     expect(await run()).toContain('2');
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(1), uuid(2)]);
+  });
+
+  it('keeps offering a connected device in maintenance, as it does without a filter', async () => {
+    const leased = summary(6, { hostname: 'alpha-leased', maintenanceUntil: new Date(Date.now() + 3_600_000).toISOString() });
+    serveFleet([...fleet, leased]);
+    openDialog();
+    await waitFor(() => expect(box('alpha-leased')).toBeInTheDocument());
+    toggleFilter();
+    filterBy('alpha');
+    await waitFor(() => expect(box('beta-1')).toBeNull());
+    await waitFor(() => expect(box('alpha-leased')).toBeInTheDocument());
+    expect(box('alpha-off')).toBeNull();
   });
 
   it('applies search, status and site together with an any-of filter', async () => {

@@ -113,6 +113,22 @@ describe('ReportsList download', () => {
     expect(screen.queryByTestId('report-download-note')).not.toBeInTheDocument();
   });
 
+  it('hands the device groups the run was limited to on to the PDF', async () => {
+    const deviceGroups = [{ name: 'Servers', evaluationState: 'current', evaluatedAt: null, static: true }];
+    mountWith((url) => (url === '/reports/runs/run-1/download'
+      ? Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: () => Promise.resolve({ type: 'device_inventory', format: 'pdf', data: { rows: [{ hostname: 'pc-1' }], deviceGroups } }),
+      })
+      : undefined));
+
+    render(<ReportsList />);
+    await userEvent.click(await screen.findByText('Recent Runs'));
+    await userEvent.click(await screen.findByText('Download'));
+    await waitFor(() => expect(exportReport).toHaveBeenCalledWith([{ hostname: 'pc-1' }], expect.objectContaining({ deviceGroups })));
+  });
+
   it('renders PDF client-side from the JSON snapshot', async () => {
     mountWith((url) => {
       if (url === '/reports/runs/run-1/download') {

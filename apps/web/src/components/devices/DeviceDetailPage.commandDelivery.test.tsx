@@ -113,7 +113,7 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     });
 
     const success = toasts.find((t) => t.type === 'success');
-    expect(success?.message).toMatch(/reboot command sent to ws-detail-01/i);
+    expect(success?.message).toMatch(/reboot: command sent to ws-detail-01/i);
   });
 
   it('reports the runs-when-online copy — even though the UI showed the device online — when the server queued it offline', async () => {
@@ -148,7 +148,7 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     });
 
     const success = toasts.find((t) => t.type === 'success');
-    expect(success?.message).toMatch(/reboot command sent to ws-detail-01/i);
+    expect(success?.message).toMatch(/reboot: command sent to ws-detail-01/i);
     expect(success?.message).not.toMatch(/runs when the device is online/i);
   });
 

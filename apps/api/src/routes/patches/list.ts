@@ -10,6 +10,7 @@ import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { patches, patchApprovals, devices, devicePatches } from '../../db/schema';
 import { listPatchDevicesSchema, listPatchesSchema, listSourcesSchema, patchIdParamSchema } from './schemas';
 import { getPagination, inferPatchOs, resolvePartnerIdForOrg } from './helpers';
+import { listedApprovals } from '../../services/patchManualDecisions';
 import { loadPatchInstallFailures } from '../../services/patchInstallFailures';
 import { catalogSeveritySource, loadCatalogReportedSeverities } from '../../services/patchSeveritySource';
 import {
@@ -377,7 +378,7 @@ listRoutes.get(
     // never widens tenant visibility. Without the no-orgId branch the all-orgs
     // list silently shows every patch as 'pending' on reload even though the
     // approval row exists (issue #2597).
-    let approvalStatuses: Record<string, string> = {};
+    let approvals = new Map<string, { status: string; deferUntil: string | null }>();
     const approvalPartnerId = query.orgId
       ? await resolvePartnerIdForOrg(query.orgId)
       : (auth.scope !== 'organization' ? auth.partnerId : null);
@@ -404,22 +405,21 @@ listRoutes.get(
       // second-connection system escape otherwise (#7663). The partner is
       // SERVER-DERIVED (from the access-checked org, or from the caller's own
       // token) and the query stays pinned to it.
-      const approvals = await readOwnPartnerAxisRows(approvalPartnerId, () =>
+      approvals = listedApprovals(await readOwnPartnerAxisRows(approvalPartnerId, () =>
         db
           .select({
             patchId: patchApprovals.patchId,
-            status: patchApprovals.status
+            status: patchApprovals.status,
+            ringId: patchApprovals.ringId,
+            updatedAt: patchApprovals.updatedAt,
+            deferUntil: patchApprovals.deferUntil
           })
           .from(patchApprovals)
           .where(and(...approvalConditions))
-      );
-
-      approvalStatuses = Object.fromEntries(
-        approvals.map(a => [a.patchId, a.status])
-      );
+      ));
     }
     // If approvalPartnerId is null (see the scope cases above) no approvals
-    // apply — leave approvalStatuses empty.
+    // apply — leave approvals empty.
 
     // Deployment axis (#4223): approval alone cannot say that the last install
     // attempt failed on a device (e.g. the agent's battery preflight), so the
@@ -452,7 +452,9 @@ listRoutes.get(
     const data = patchList.map(patch => ({
       ...patch,
       os: inferPatchOs(patch.osTypes, patch.source, patch.inferredOs),
-      approvalStatus: approvalStatuses[patch.id] || 'pending',
+      approvalStatus: approvals.get(patch.id)?.status || 'pending',
+      // When a running deferral ends; null without a date, or when not deferred.
+      deferUntil: approvals.get(patch.id)?.deferUntil ?? null,
       installFailure: installFailures.get(patch.id) ?? null,
       outstandingDeviceCount: outstandingCounts.get(patch.id) ?? 0,
       severitySource: catalogSeveritySource(patch.severity, reportedSeverities.get(patch.id))

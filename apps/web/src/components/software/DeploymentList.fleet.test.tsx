@@ -1,17 +1,21 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ fleet: { eligible: true, active: true }, list: vi.fn() }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
 vi.mock('../../lib/api/softwareDeploymentRequests', () => ({
   listFleetRequests: (...args: unknown[]) => h.list(...args),
 }));
 
+import { useOrgStore } from '../../stores/orgStore';
 import DeploymentList from './DeploymentList';
 import { fetchWithAuth } from '../../stores/auth';
+
+// These read for one organization, which is known.
+beforeEach(() => useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown): Response =>
@@ -22,6 +26,13 @@ const counts = { pending: 0, inProgress: 0, completed: 1, failed: 0, cancelled: 
 beforeEach(() => {
   vi.clearAllMocks();
   h.fleet = { eligible: true, active: false };
+  window.history.replaceState(null, '', '/software');
+});
+
+const runnerZone = process.env.TZ;
+afterEach(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
 });
 
 describe('DeploymentList fleet chip and fleet view', () => {
@@ -60,6 +71,31 @@ describe('DeploymentList fleet chip and fleet view', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(row);
     expect(onSelectFleetRequest).toHaveBeenCalledWith('r1');
+    const link = screen.getByRole('link', { name: 'Zoom latest' });
+    expect(link).toHaveAttribute('href', '/software#fleet-request=r1');
+    fireEvent.click(link);
+    expect(onSelectFleetRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['America/Los_Angeles', '2026-07-20T07:00:00.000Z', '2026-07-21T07:00:00.000Z'],
+    ['Asia/Tokyo', '2026-07-19T15:00:00.000Z', '2026-07-20T15:00:00.000Z'],
+  ])('filters the fleet requests on the server too, with the whole chosen day: %s', async (zone, createdFrom, createdBefore) => {
+    process.env.TZ = zone;
+    h.fleet = { eligible: true, active: true };
+    const row = (id: string) => ({ requestId: id, name: id, createdAt: '2026-07-20T10:00:00Z', createdBy: null, organizationCount: 1, deviceCount: 1, status: 'failed' });
+    h.list.mockImplementation(async (_page: number, _limit: number, filters: Record<string, string>) =>
+      filters.status
+        ? { data: [row('found')], pagination: { page: 1, limit: 20, total: 7 } }
+        : { data: [row('any')], pagination: { page: 1, limit: 20, total: 90 } });
+    const { container } = render(<DeploymentList />);
+    await screen.findByTestId('fleet-request-row-any');
+    expect(h.list).toHaveBeenLastCalledWith(1, 20, {});
+    for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: '2026-07-20' } });
+    fireEvent.change(screen.getByTestId('deployment-status-filter'), { target: { value: 'failed' } });
+    await screen.findByTestId('fleet-request-row-found');
+    expect(h.list).toHaveBeenLastCalledWith(1, 20, { status: 'failed', createdFrom, createdBefore });
+    expect(screen.getByTestId('deployment-list-count')).toHaveTextContent('7 fleet requests found');
   });
 
   it('a user without full access keeps the existing deployments list in the all-organizations view', async () => {
@@ -74,7 +110,7 @@ describe('DeploymentList fleet chip and fleet view', () => {
     h.fleet = { eligible: true, active: true };
     h.list.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ data: [], pagination: { page: 1, limit: 20, total: 0 } });
     render(<DeploymentList />);
-    fireEvent.click(await screen.findByTestId('deployment-list-retry'));
+    fireEvent.click(await screen.findByTestId('deployment-list-error-retry'));
     expect(await screen.findByTestId('deployment-list-empty')).toHaveTextContent('No fleet requests yet');
   });
 });

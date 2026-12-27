@@ -225,8 +225,11 @@ describe('OrgTicketSettingsEditor', () => {
     mockApi();
     render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-ticket-sla-normal-response')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '240' } });
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('save button is disabled while saving', async () => {
@@ -267,6 +270,19 @@ describe('OrgTicketSettingsEditor', () => {
       // enforcement is inherited from the partner: blank override, source shown
       expect((screen.getByTestId('org-approval-enforcement') as HTMLSelectElement).value).toBe('');
       expect(screen.getByTestId('org-approval-enforcement-source')).toHaveTextContent(/partner/i);
+    });
+
+    it('keeps an approval field edited while the save runs', async () => {
+      mockApi();
+      const onSaving = vi.fn();
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+      const ttl = (await screen.findByTestId('org-approval-ttl')) as HTMLInputElement;
+      fireEvent.change(ttl, { target: { value: '72' } });
+      fireEvent.click(screen.getByTestId('org-ticket-save'));
+      expect(onSaving).toHaveBeenCalledTimes(1);
+      fireEvent.change(ttl, { target: { value: '96' } });
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      expect(ttl.value).toBe('96');
     });
 
     it('clearing an override sends null for that field only', async () => {

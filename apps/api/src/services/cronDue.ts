@@ -4,7 +4,16 @@
  * networkBaselineWorker via discovery, sensitiveDataJobs) can evaluate cron
  * windows without pulling in the automation runtime's import graph
  * (heavy, and it was what pinned them to socket-owner placement in the worker
- * registry). No imports on purpose.
+ * registry). It imports nothing but `@breeze/shared`, which imports nothing of
+ * the API, and reads an expression with the parser of the shared next
+ * occurrence, so a list and the scheduler agree (cronDue.sharedReader.test.ts).
+ */
+import { CRON_FIELD_RANGES, fiveCronFields, readCronItem } from '@breeze/shared';
+
+/**
+ * Whether a field has the value, read by its leading numbers alone. The
+ * scheduler uses it for a list item that the shared parser refuses (`20-24` in
+ * the hours): the values it has still count.
  */
 export function matchesCronField(
   field: string,
@@ -146,31 +155,91 @@ function getZonedDateParts(date: Date, timeZone: string): {
   };
 }
 
-export function isCronDue(cronExpression: string, timeZone: string, date: Date = new Date()): boolean {
-  const fields = cronExpression.trim().split(/\s+/);
-  if (fields.length !== 5) {
-    console.warn(`[CronDue] Invalid cron expression "${cronExpression}" (expected 5 fields, got ${fields.length})`);
+/** Why a stored schedule cannot be evaluated at any time. */
+export type CronScheduleFault = 'unknown_time_zone' | 'invalid_cron';
+
+/** Null for a stored value that is no text, and for an expression without five fields or over the length limit. */
+function cronFields(cronExpression: string): string[] | null {
+  return typeof cronExpression === 'string' ? fiveCronFields(cronExpression) : null;
+}
+
+function isKnownZone(timeZone: string): boolean {
+  try {
+    zonedFormatter(timeZone);
+    return true;
+  } catch {
     return false;
   }
+}
 
-  const [minuteField, hourField, dayOfMonthField, monthField, dayOfWeekField] = fields;
+/** The position of each field, as `readCronItem` counts them. */
+const MINUTE = 0;
+const HOUR = 1;
+const DAY_OF_MONTH = 2;
+const MONTH = 3;
+const DAY_OF_WEEK = 4;
+
+function fieldHas(fields: readonly string[], field: number, value: number): boolean {
+  return fields[field]!.split(',').some((listItem) => {
+    const item = readCronItem(listItem, field);
+    if (!item) return matchesCronField(listItem, value, ...CRON_FIELD_RANGES[field]!);
+    return value >= item.from && value <= item.to && (value - item.from) % item.step === 0;
+  });
+}
+
+/** `dayOfWeek`: 0 (Sunday) to 6. Sunday is 0 and 7 in an expression. */
+function weekdayMatches(fields: readonly string[], dayOfWeek: number): boolean {
+  return fieldHas(fields, DAY_OF_WEEK, dayOfWeek) || (dayOfWeek === 0 && fieldHas(fields, DAY_OF_WEEK, 7));
+}
+
+/** With a `*` in one day field the other decides; without one, either does. */
+function dayMatches(fields: readonly string[], byMonthDay: boolean, byWeekday: boolean): boolean {
+  return fields[DAY_OF_MONTH] === '*' || fields[DAY_OF_WEEK] === '*' ? byMonthDay && byWeekday : byMonthDay || byWeekday;
+}
+
+/** The most days each month can have. */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function someInRange(min: number, max: number, matches: (value: number) => boolean): boolean {
+  for (let value = min; value <= max; value += 1) if (matches(value)) return true;
+  return false;
+}
+
+/** Whether the fields match any minute of any year; `isCronDue` decides one minute by the same rules. */
+function cronCanMatch(fields: readonly string[]): boolean {
+  const months = MONTH_DAYS.flatMap((days, index) => (fieldHas(fields, MONTH, index + 1) ? [days] : []));
+  if (
+    months.length === 0
+    || !someInRange(0, 59, (value) => fieldHas(fields, MINUTE, value))
+    || !someInRange(0, 23, (value) => fieldHas(fields, HOUR, value))
+  ) return false;
+  return dayMatches(
+    fields,
+    someInRange(1, Math.max(...months), (value) => fieldHas(fields, DAY_OF_MONTH, value)),
+    someInRange(0, 6, (value) => weekdayMatches(fields, value)),
+  );
+}
+
+/**
+ * Why this schedule cannot be evaluated, or null when it can. `isCronDue`
+ * answers false for both "not due" and "cannot be evaluated"; a caller that
+ * must tell them apart (to report the row) asks this first. See
+ * `scheduleIsEvaluable` (unevaluableScheduleReport.ts) for a loop over stored
+ * schedules.
+ */
+export function cronScheduleFault(cronExpression: string, timeZone: string): CronScheduleFault | null {
+  const fields = cronFields(cronExpression);
+  if (!fields || !cronCanMatch(fields)) return 'invalid_cron';
+  return isKnownZone(timeZone) ? null : 'unknown_time_zone';
+}
+
+/** A schedule that cannot be evaluated is never due (`cronScheduleFault` says why). */
+export function isCronDue(cronExpression: string, timeZone: string, date: Date = new Date()): boolean {
+  const fields = cronFields(cronExpression);
+  if (!fields || !isKnownZone(timeZone)) return false;
   const zoned = getZonedDateParts(date, timeZone);
-
-  const minuteMatches = matchesCronField(minuteField ?? '*', zoned.minute, 0, 59);
-  const hourMatches = matchesCronField(hourField ?? '*', zoned.hour, 0, 23);
-  const monthMatches = matchesCronField(monthField ?? '*', zoned.month, 1, 12);
-
-  const dayOfMonthMatches = matchesCronField(dayOfMonthField ?? '*', zoned.dayOfMonth, 1, 31);
-  const normalizedDowValue = zoned.dayOfWeek === 0 ? 7 : zoned.dayOfWeek;
-  const dayOfWeekMatches = matchesCronField(dayOfWeekField ?? '*', zoned.dayOfWeek, 0, 7)
-    || matchesCronField(dayOfWeekField ?? '*', normalizedDowValue, 1, 7);
-
-  const isDomWildcard = (dayOfMonthField ?? '*') === '*';
-  const isDowWildcard = (dayOfWeekField ?? '*') === '*';
-
-  const dayMatches = isDomWildcard || isDowWildcard
-    ? dayOfMonthMatches && dayOfWeekMatches
-    : dayOfMonthMatches || dayOfWeekMatches;
-
-  return minuteMatches && hourMatches && monthMatches && dayMatches;
+  return fieldHas(fields, MINUTE, zoned.minute)
+    && fieldHas(fields, HOUR, zoned.hour)
+    && fieldHas(fields, MONTH, zoned.month)
+    && dayMatches(fields, fieldHas(fields, DAY_OF_MONTH, zoned.dayOfMonth), weekdayMatches(fields, zoned.dayOfWeek));
 }

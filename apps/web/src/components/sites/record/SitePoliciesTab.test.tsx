@@ -134,6 +134,48 @@ describe('SitePoliciesTab', () => {
     expect(call?.[1]).toEqual(expect.objectContaining({ orgIdOverride: ORG_ID }));
   });
 
+  it('offers every active policy, not only the first page', async () => {
+    granted.add('devices:write');
+    const all = Array.from({ length: 130 }, (_, i) => ({ id: `p-${i}`, name: `Policy ${i}`, status: 'active' }));
+    route();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const u = new URL(String(url), 'http://x');
+      if (u.pathname !== '/configuration-policies') return base(url, init);
+      const limit = Math.min(Number(u.searchParams.get('limit') ?? 25), 100);
+      const page = Number(u.searchParams.get('page') ?? 1);
+      return json(200, { data: all.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: all.length } });
+    });
+    render(<SitePoliciesTab site={site} />);
+    const select = await screen.findByTestId('site-policy-select');
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(131));
+    expect(within(select).getByRole('option', { name: 'Policy 129' })).toBeInTheDocument();
+    for (const [url, init] of fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/configuration-policies?'))) {
+      expect(String(url)).toContain('status=active');
+      expect(init).toEqual(expect.objectContaining({ orgIdOverride: ORG_ID }));
+    }
+  });
+
+  it.each([
+    ['answers 500', async () => json(500, {})],
+    ['gets no answer', async () => { throw new TypeError('Failed to fetch'); }],
+    ['is not a list', async () => json(200, { oops: true })],
+  ])('says when the policies cannot be read (%s), with Retry', async (_name, failure) => {
+    granted.add('devices:write');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    route();
+    const base = fetchMock.getMockImplementation()!;
+    let up = false;
+    fetchMock.mockImplementation(async (url, init) =>
+      !up && String(url).startsWith('/configuration-policies?') ? (failure as () => Promise<Response>)() : base(url, init));
+    render(<SitePoliciesTab site={site} />);
+    expect(await screen.findByTestId('site-policy-choices-error')).toHaveTextContent('The policies to choose from could not be loaded');
+    expect(screen.queryByTestId('site-policy-select')).toBeNull();
+    up = true;
+    fireEvent.click(screen.getByTestId('site-policy-choices-error-retry'));
+    expect(await screen.findByRole('option', { name: 'Extra' })).toBeInTheDocument();
+  });
+
   it('Remove asks first, then DELETEs the assignment', async () => {
     granted.add('devices:write');
     route();

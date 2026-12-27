@@ -19,6 +19,7 @@ type sliceSummary struct {
 	Ordinal    int     `json:"seedOrdinal"`
 	BaseEpoch  int     `json:"seedBaseEpoch"`
 	StopReason string  `json:"seedStopReason,omitempty"`
+	Fit        bool    `json:"seedFit,omitempty"`
 	*inventorySummary
 	*checkpointSummary
 }
@@ -57,13 +58,19 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 	r := job.SeedResult
 	// Success without coverage is rejected as seed_result_missing. Preserve
 	// the ordinary skipped status and give the retry a visible cause.
-	if err == nil && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
+	if err == nil && (!r.Block.AutoSlice || job.SeedDecline == nil) && job.Status == "skipped" && job.Snapshot == nil && r.Block.SliceKind == "reconcile" {
 		err = errors.New("empty selection after reconcile filters; no snapshot published")
 	}
 	s := sliceSummary{
 		BackupJob: withoutSecurityDescriptorTable(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,
 		BaseEpoch: r.Block.BaseEpoch, StopReason: r.StopReason,
+	}
+	// A fitting run carries only its dispatch echoes alongside the ordinary
+	// result. In particular, do not send the transient inventory counters.
+	if r.Fit && err == nil && job.Snapshot != nil && job.Snapshot.CoverageKind == "" && r.Coverage == nil {
+		s.Fit, s.StopReason = true, ""
+		return marshalResult(s, nil)
 	}
 	if r.Coverage != nil || r.FilesInventoried != 0 || r.BytesInventoried != 0 || r.UnknownSubtrees != 0 || r.OutstandingFiles != 0 {
 		s.inventorySummary = &inventorySummary{

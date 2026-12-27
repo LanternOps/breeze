@@ -22,7 +22,8 @@
  *
  * The file is today's Devices export (`apps/web/src/components/devices/
  * deviceCsvExport.ts`, owner ruling 2026-12-13), so a spreadsheet built on it
- * keeps working: the Device column first, then the requested columns in
+ * keeps working: the Device column first (the name the list shows) with the
+ * Hostname beside it, then the requested columns in
  * request order; the header is the Column chooser's English label, with the
  * unit for a numeric cell (`deviceListExportHeader`); each cell is the value
  * the list shows, machine-friendly: display labels (class, type, role, OS,
@@ -44,6 +45,7 @@ import {
   csvRow,
   DEVICE_LIST_COLUMN_IDS,
   deviceListExportHeader,
+  shownDeviceStatus,
   deviceListQuerySchema,
   deviceRoleLabel,
   formatDeviceOsVersion,
@@ -237,7 +239,10 @@ const COLUMN_VALUE: Record<ExportableColumn, (row: DeviceSummary, ctx: ExportCel
   architecture: (row) => row.architecture,
   role: (row) => (isAgent(row) ? deviceRoleLabel(row.deviceRole ?? 'unknown') : null),
   isHeadless: (row) => yesNo(row.isHeadless),
-  status: (row) => own(DEVICE_STATUS_EXPORT_LABELS, row.status) ?? row.status,
+  status: (row) => {
+    const shown = shownDeviceStatus(row);
+    return own(DEVICE_STATUS_EXPORT_LABELS, shown) ?? shown;
+  },
   pendingReboot: (row) => (row.pendingReboot ? 'Yes' : null),
   cpu: (row) => (isAgent(row) && isOnline(row) ? listPercent(row.cpuPercent) : null),
   ram: (row) => (isAgent(row) && isOnline(row) ? listPercent(row.ramPercent) : null),
@@ -344,8 +349,8 @@ function columnHeader(column: ExportColumn, orgIds: readonly string[], ctx: Expo
 }
 
 /**
- * The file's columns: the Device column first (always, as today's export
- * writes it), then the requested columns in request order; or the 400 for the
+ * The file's columns: the Device column first (always; `devicesToCsv` writes
+ * the hostname beside it), then the requested columns in request order; or the 400 for the
  * first requested column the server cannot write.
  */
 export function exportableColumns(columns: readonly (DeviceListColumnId | CustomExportColumn)[]): ExportColumn[] {
@@ -418,6 +423,9 @@ export function rowIdConditions(rowIds: readonly string[]): Record<DeviceRowClas
   return { agent: condition('agent'), network: condition('network'), manual: condition('manual') };
 }
 
+/** The device's own name, always written beside the Device column, which shows the display name where there is one. */
+const HOSTNAME_HEADER = 'Hostname';
+
 /** The CSV text: the header labels, then one line per row. */
 export function devicesToCsv(
   columns: readonly ExportColumn[],
@@ -428,10 +436,13 @@ export function devicesToCsv(
   const definitionFor = definitionLookup(ctx);
   const orgIds = [...new Set(rows.map((row) => row.orgId))];
   return [
-    csvRow([...columns.map((column) => columnHeader(column, orgIds, ctx, definitionFor)), ...projectionColumns.map((column) => column.header)]),
+    csvRow([...columns.flatMap((column) => [columnHeader(column, orgIds, ctx, definitionFor), ...(column === 'hostname' ? [HOSTNAME_HEADER] : [])]), ...projectionColumns.map((column) => column.header)]),
     ...rows.map((row) =>
       csvRow([
-        ...columns.map((column) => (isCustomColumn(column) ? customFieldCell(row, column, definitionFor) : COLUMN_VALUE[column](row, ctx))),
+        ...columns.flatMap((column) => [
+          isCustomColumn(column) ? customFieldCell(row, column, definitionFor) : COLUMN_VALUE[column](row, ctx),
+          ...(column === 'hostname' ? [row.hostname] : []),
+        ]),
         ...projectionColumns.map((column) => projectionValue(row, column)),
       ])),
   ].join('\n');

@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} de los {{total}} flujos seleccionados tienen un paso que necesita aprobación. Esperarán a una persona en ese paso en cada ejecución. Para aprobar pasos por adelantado, habilita cada flujo por separado.",
     "enableNoneWaiting": "Ninguno de los {{total}} flujos seleccionados tiene un paso que necesite aprobación.",
     "webhookSecretCleared": "Al habilitar se borró el secreto del webhook de los flujos siguientes. Se rechazan todas sus solicitudes hasta que crees un secreto nuevo y se lo entregues al remitente.",
+    "webhookSecretUnread": "Los flujos siguientes se habilitaron, pero no se pudo leer si eso borró su secreto del webhook. Si fue así, sus solicitudes se rechazan hasta que crees un secreto nuevo.",
     "alreadyEnabled": "Ya está habilitado",
     "notEnabled": "No está habilitado",
     "notDraft": "Solo se puede eliminar un borrador que nunca se publicó",
@@ -55,7 +56,7 @@
       "binding_drift": "En pausa porque cambió un script o destino preaprobado.",
       "delegator_inactive": "En pausa porque la persona en cuyo nombre se ejecuta ya no está activa.",
       "org_merged": "En pausa porque la organización se fusionó.",
-      "event_dispatch_not_durable": "En pausa porque la entrega de eventos no es duradera en este servidor."
+      "event_dispatch_not_durable": "En pausa porque este servidor no está configurado para entregar todos los eventos de forma fiable."
     }
   },
   "trigger": {
@@ -81,7 +82,12 @@
     "deleteConfirmTitle": "¿Eliminar este borrador?",
     "deleteConfirmMessage": "El borrador se elimina de forma permanente. No se puede deshacer.",
     "deleteHasHistory": "Este flujo se habilitó o se movió desde un trabajo, por lo que ya no se puede eliminar. Deshabilítalo en su lugar.",
-    "deleteHasHistoryLink": "Abrir el trabajo"
+    "deleteHasHistoryLink": "Abrir el trabajo",
+    "deleteVersionConflict": "Alguien cambió este flujo mientras tanto, por lo que no se eliminó. Se volvió a cargar: revíselo y elimínelo de nuevo si aún lo desea."
+  },
+  "flowRecord": {
+    "object": "flujo",
+    "slug": "Identificador"
   },
   "step": {
     "tool": "Herramienta",
@@ -110,7 +116,8 @@
       "create_alert": "Generar una alerta"
     },
     "notify": {
-      "channel": "Canal: {{channel}}"
+      "channel": "Canal: {{channel}}",
+      "openDelivery": "Abrir la configuración de entrega"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -141,7 +148,8 @@
       },
       "offlineQueue": "Dispositivos sin conexión: en cola",
       "offlineSkip": "Dispositivos sin conexión: omitidos",
-      "alert": "Gravedad {{severity}}"
+      "alert": "Gravedad {{severity}}",
+      "scriptUnknown": "Un script que se eliminó o que usted no puede ver"
     }
   },
   "issues": {
@@ -199,8 +207,7 @@
     },
     "eventScope": "Los flujos por evento reaccionan a los eventos de la plataforma sin importar qué los causó, incluidas acciones de personas, de otros flujos o de automatizaciones. Revise el filtro del disparador antes de habilitar.",
     "missingPermissions": "Le faltan permisos que necesitan los pasos de este flujo:",
-    "eventNotDurable": "La entrega de eventos no es duradera en este servidor, por lo que los flujos por evento no se pueden habilitar por ahora.",
-    "forEachConcurrency": "Los pasos que se repiten para cada elemento procesan un elemento a la vez.",
+    "eventNotDurable": "Este servidor no está configurado para entregar todos los eventos de forma fiable, por lo que un flujo que se inicia con un evento no se puede habilitar por ahora.",
     "confirm": "Habilitar flujo",
     "tier3Heading": "Pasos que requieren aprobación",
     "noTier3": "Ningún paso de este flujo requiere aprobación.",
@@ -242,6 +249,9 @@
   "runs": {
     "empty": "Aún no hay ejecuciones.",
     "emptyFiltered": "Ninguna ejecución coincide con este filtro.",
+    "newer_one": "{{count}} ejecución más reciente no se muestra.",
+    "newer_other": "{{count}} ejecuciones más recientes no se muestran.",
+    "showNewest": "Mostrar las ejecuciones más recientes",
     "status": {
       "queued": "En cola",
       "running": "En ejecución",
@@ -278,12 +288,23 @@
     },
     "filter": {
       "label": "Estado",
-      "all": "Todos los estados"
+      "all": "Todos los estados",
+      "unknown": "Estado desconocido"
     },
-    "loadFailed": "No se pudieron cargar las ejecuciones."
+    "scope": {
+      "limited": "Solo se muestran las ejecuciones de {{org}}.",
+      "limitedUnnamed": "Solo se muestran las ejecuciones de la organización seleccionada.",
+      "all": "Se muestran las ejecuciones de todas tus organizaciones.",
+      "showAll": "Mostrar todas las organizaciones",
+      "showOne": "Mostrar solo {{org}}",
+      "showOneUnnamed": "Mostrar solo la organización seleccionada"
+    },
+    "loadFailed": "No se pudieron cargar las ejecuciones.",
+    "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones de la última lectura."
   },
   "runDetail": {
     "title": "Ejecución del flujo",
+    "object": "ejecución del flujo",
     "back": "Volver a las ejecuciones",
     "awaitingApproval": "Esta ejecución está en pausa hasta que alguien apruebe un paso.",
     "openApprovals": "Abrir aprobaciones",
@@ -373,11 +394,17 @@
     "runStarted": "Ejecución iniciada",
     "runCancelled": "Ejecución cancelada",
     "draftSaved": "Borrador guardado",
-    "draftDeleted": "Borrador eliminado"
+    "draftDeleted": "Borrador eliminado",
+    "saved": "Flujo guardado"
   },
   "disable": {
-    "title": "Desactivar flujo",
-    "message": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde."
+    "title_one": "Desactivar flujo",
+    "title_other": "Desactivar {{count}} flujos",
+    "message_one": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde.",
+    "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde.",
+    "leftOut_one": "Se omite {{count}} de los flujos seleccionados porque no está habilitado.",
+    "leftOut_other": "Se omiten {{count}} de los flujos seleccionados porque no están habilitados.",
+    "none": "Ninguno de los flujos seleccionados está habilitado, así que no hay nada que desactivar."
   },
   "webhook": {
     "title": "Webhook",
@@ -437,7 +464,6 @@
     "title": "Entregas recientes",
     "empty": "Aún no hay entregas.",
     "loadFailed": "No se pudieron cargar las entregas.",
-    "loadMore": "Cargar más",
     "hidden": "Los ID de entrega y los valores de organización están ocultos con tu nivel de acceso.",
     "columns": {
       "received": "Recibida",
@@ -575,6 +601,14 @@
       "condition_unknown_type": {
         "title": "Condición de destino desconocida",
         "line": "Un tipo de condición que el ejecutor de trabajos ignora; un flujo no puede copiarla de forma segura."
+      },
+      "target_filter_refused": {
+        "title": "Filtro sobre datos que informa el dispositivo",
+        "line": "El filtro usa el nombre de host, las etiquetas, el software u otro dato que un dispositivo informa sobre sí mismo. Ninguna ejecución lo usa. Primero cambia el filtro o elige un grupo de dispositivos."
+      },
+      "event_target_not_carried": {
+        "title": "Trabajo de evento limitado a algunos dispositivos",
+        "line": "Un flujo que inicia un evento se ejecuta en el dispositivo del evento. Al mover el trabajo no se puede limitar el flujo a los dispositivos del trabajo, así que el trabajo queda como está hasta que su destino sean todos los dispositivos."
       },
       "targets_over_cap": {
         "title": "Demasiados dispositivos",
@@ -816,6 +850,10 @@
       "convertAll": "Iniciar sombra para todos los convertibles",
       "converting": "Iniciando…",
       "bulkSummary": "Iniciados {{created}}, omitidos {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} trabajo falló. Inténtalo de nuevo.",
+      "bulkFailedJobs_other": "{{count}} trabajos fallaron. Inténtalo de nuevo.",
+      "bulkNotAttempted_one": "{{count}} trabajo no se intentó porque los datos están en uso. Inténtalo de nuevo más tarde.",
+      "bulkNotAttempted_other": "{{count}} trabajos no se intentaron porque los datos están en uso. Inténtalo de nuevo más tarde.",
       "newJobOpensFlows": "Flujo nuevo"
     }
   },
@@ -831,7 +869,9 @@
     "owner": {
       "title": "Propietario",
       "organization": "Solo esta organización",
-      "partner": "Todas las organizaciones"
+      "oneOrganization": "Una organización",
+      "partner": "Todas las organizaciones",
+      "unset": "Antes de guardar, elige si este flujo es para una organización o para todas."
     },
     "enabledReadOnly": "Este flujo está habilitado, por lo que no se puede editar. Deshabilítalo para hacer cambios y vuelve a habilitarlo después.",
     "disableAndEdit": "Deshabilitar y editar",
@@ -848,6 +888,11 @@
     "limits": "Cada ejecución llega como máximo a {{devices}} dispositivos y envía como máximo {{notices}} notificaciones. Un flujo tiene como máximo {{steps}} pasos.",
     "save": "Guardar",
     "saveAndEnable": "Guardar y habilitar",
+    "firstSave": {
+      "eventLimit": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización.",
+      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción \"Ejecutar ahora\" queda disponible.",
+      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción \"Ejecutar ahora\" queda disponible."
+    },
     "shadow": {
       "title": "¿Restablecer la comparación?",
       "message": "Este flujo se movió desde un trabajo y aún se está comparando con él. Al guardar un cambio se restablece la evidencia de la comparación y esta vuelve a empezar."
@@ -924,7 +969,8 @@
         "notify": "Notificar",
         "notifyHelp": "Envía un aviso a los canales de abajo por cada dispositivo al que no se pudo enviar el script. Se envían como máximo 20 avisos por ejecución.",
         "notifySummaryHelp": "Envía un aviso a los canales de abajo por cada script que no se pudo enviar a todos los dispositivos, con cuántos dispositivos tuvieron éxito y cuántos fallaron.",
-        "noChannels": "Agrega un canal de notificación para usar Notificar."
+        "noChannels": "Agrega un canal de notificación para usar Notificar.",
+        "channelsFailed": "No se pudieron cargar los canales de notificación."
       },
       "triggers": {
         "triggers": "Desencadenadores",
@@ -968,13 +1014,16 @@
         "every6Hours": "Cada 6 horas",
         "dailyAtMidnight": "Diariamente a medianoche",
         "weekdaysAt9am": "Entre semana a las 9 a.m.",
-        "weeklySunday": "Semanal (domingo)"
+        "weeklySunday": "Semanal (domingo)",
+        "quietPeriodSkipsRuns": "Entre dos ejecuciones de la programación puede haber solo {{distance}}. Un dispositivo omite cada ejecución que llega antes de que termine el período de espera.",
+        "quietPeriodSetZero": "Poner el período de espera en 0"
       }
     },
     "disableWebhookNote": "Este flujo tiene un disparador de webhook. Si lo vuelves a habilitar después de editarlo, se borra el secreto del webhook y el remitente necesitará el nuevo secreto.",
     "shadowLine": "Este flujo está en modo sombra para un trabajo. Entra en vivo desde el cambio del trabajo, no desde aquí.",
     "triggersInvalid": "Corrige los desencadenadores marcados arriba antes de guardar.",
     "targetUnset": "Elige los dispositivos en la sección Dispositivos antes de guardar.",
+    "orgUnset": "Elige la organización a la que pertenece este flujo antes de guardar.",
     "validation": {
       "name": "Ponle un nombre al flujo (hasta 120 caracteres).",
       "steps": "Un flujo necesita al menos una acción y no más que el límite.",

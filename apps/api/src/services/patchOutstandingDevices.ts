@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devicePatches, devices, OUTSTANDING_DEVICE_PATCH_STATUSES } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
@@ -86,7 +86,17 @@ function callerOrgCondition(
   return auth.orgCondition(column);
 }
 
-const outstanding = () => inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]);
+/**
+ * The device still needs the patch: an outstanding row of a device that was not
+ * removed. The number leads to the device list filtered by `patch.missing`
+ * (services/deviceListQuery/projections/patch.ts), which shows no removed
+ * device either; the two are the same devices
+ * (deviceListPatchMissing.integration.test.ts).
+ */
+const outstanding = () => and(
+  inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+  ne(devices.status, 'decommissioned'),
+);
 
 /**
  * Outstanding device count per patch id, for one page of the list. One grouped

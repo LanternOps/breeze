@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `apps/api/src/routes/security/dashboard.ts:238-251` and `apps/api/src/routes/security/helpers.ts:900-901`; drawn at `components/security/ScoreDetailPage.tsx:163-207`, verified in code.
 - Cost: A. Size: S.
-- Fix: an empty state when no device was measured. Filed: . Fixed: .
+- Fix: an empty state when no device was measured. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F2. A category without data still gets a score, and the page shows it as measured.

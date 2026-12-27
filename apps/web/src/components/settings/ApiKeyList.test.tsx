@@ -1,6 +1,6 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import ApiKeyList from './ApiKeyList';
 
 describe('ApiKeyList status filter select accessible name (#7156)', () => {
@@ -65,5 +65,26 @@ describe('ApiKeyList MCP domains badge (#6156)', () => {
     expect(screen.queryByTestId('api-key-mcp-domains-k-none')).toBeNull();
     // A row without the field (older API) is unrestricted.
     expect(screen.getByTestId('api-key-mcp-domains-k-legacy').textContent).toBe('All tools');
+  });
+});
+
+describe('ApiKeyList in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('translates "Never" for an unused key and "None" for one without scopes', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    render(
+      <ApiKeyList
+        apiKeys={[{
+          id: 'k-1', name: 'CI', keyPrefix: 'brz_abc', scopes: [], createdAt: '2026-09-01T00:00:00.000Z',
+          lastUsedAt: null, status: 'active', expiresAt: '2027-01-15T12:00:00.000Z', rateLimit: null,
+        }]}
+      />,
+    );
+    expect(screen.getByText('Niemals')).toBeInTheDocument();
+    expect(screen.getByText('Keine')).toBeInTheDocument();
+    expect(screen.queryByText('Never')).toBeNull();
+    expect(screen.queryByText('None')).toBeNull();
   });
 });

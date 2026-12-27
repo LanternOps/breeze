@@ -24,6 +24,7 @@ import {
 } from './desktopWs';
 import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
 import {
+  endTunnelWithoutViewer,
   noteTunnelAgentDisconnected,
   noteTunnelAgentReconnected,
   releaseTunnelRelayState,
@@ -50,6 +51,7 @@ import {
 } from '../services/vaultSyncPersistence';
 import { claimConsumeOnce, consumeDispatchedExpectation, recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import {
+  applyBackupCommandAck,
   applyBackupProgress,
   applyBackupStartedAck,
   isBackupStartedAck,
@@ -59,6 +61,7 @@ import {
 } from '../services/backupProgress';
 import { applyCommandProgress } from '../services/commandProgress';
 import { backupCommandResultSchema } from './backup/resultSchemas';
+import { unreadableBackupResultError } from '../services/backupResultPayload';
 import { describeZodIssues } from '../lib/zodIssues';
 import { matchRoleScopedAgentTokenHash, suspendAgentToken, type AgentCredentialRole } from '../middleware/agentAuth';
 import { PARKED_DEVICE_REFUSAL, PARKED_REFUSAL_HEADER } from '../middleware/agentAuthParked';
@@ -189,7 +192,8 @@ import {
   loadTrustState,
   partnerIdForDevice,
 } from '../services/partnerTrust';
-import { checkAgentWsMessageBudget } from '../services/agentWsMessageBudget';
+import { checkAgentWsMessageBudget, checkAgentWsTunnelBudget, readTunnelFrame, rememberTunnelOverLimit } from '../services/agentWsMessageBudget';
+import { teardownDisconnectedTunnels } from '../services/remoteSessionTeardown';
 import {
   agentIceCandidateMessageSchema,
   appendAgentIceCandidate,
@@ -208,6 +212,7 @@ import {
   recordCommandDeliveries,
   trackAgentSessionConnection,
 } from '../services/commandDeliveryRecord';
+import { deliveryHeld, inDeliveryTurn } from '../services/commandDeliveryOrder';
 import { commandReconcileEnabledForOrg } from '../services/commandReconcileRollout';
 import { AgentReconcile, isReconcileFrame } from './agentWsReconcile';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
@@ -316,6 +321,29 @@ async function isEndedTunnelOfDevice(tunnelId: string, authenticatedDeviceId: st
   return row !== undefined && !(OPEN_TUNNEL_STATUSES as readonly string[]).includes(row.status);
 }
 
+const TUNNEL_OVER_BUDGET_REASON =
+  'The device sent more data than the server accepts for one session. Start the session again.';
+
+/**
+ * End a tunnel whose agent sent more than its lane takes: a piece was refused,
+ * and a stream with a gap is of no use. The reason goes on the row first, so the
+ * teardown, which closes the viewer and the agent's side, does not write its own.
+ */
+async function endTunnelOverBudget(tunnelId: string, authenticatedDeviceId: string): Promise<void> {
+  rememberTunnelOverLimit(tunnelId);
+  if (await endTunnelWithoutViewer(tunnelId, TUNNEL_OVER_BUDGET_REASON)) return;
+  try {
+    await updateTunnelSessionForAuthenticatedDevice(tunnelId, authenticatedDeviceId, {
+      status: 'disconnected',
+      endedAt: new Date(),
+      errorMessage: TUNNEL_OVER_BUDGET_REASON,
+    }, FIRST_VERDICT_ONLY);
+  } catch (err) {
+    console.error(`[AgentWs] Failed to record why tunnel ${tunnelId} ended:`, err);
+  }
+  await teardownDisconnectedTunnels([{ id: tunnelId, type: 'tunnel', deviceId: authenticatedDeviceId }]);
+}
+
 function extractDesktopSessionId(commandId: string, prefix: 'desk-disconnect-' | 'desk-clipsum-' | 'desk-userend-'): string | null {
   if (!commandId.startsWith(prefix)) return null;
   const sessionId = commandId.slice(prefix.length);
@@ -422,12 +450,11 @@ interface ActiveAgentConnection {
   /** The agent session the upgrade named (#14621), or null: an agent without a command store, or an unusable header. */
   agentSessionId: string | null;
   /**
-   * The newest write that is still waiting for its delivery record (#14621,
-   * {@link recordThenWrite}): whether its command was given back to the heartbeat.
+   * Whether this connection's welcome offers reconcile (#14621). Settled at the
+   * upgrade, by this process's switch. A claim made elsewhere, or later, can want
+   * its delivery recorded all the same.
    */
-  recordTurn?: Promise<boolean>;
-  /** Until then no command is written that needs a record: one was just given back, and its claim is on its way. */
-  recordHeldUntil?: number;
+  reconcileOffered: boolean;
 }
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
@@ -2335,19 +2362,12 @@ export async function processOrphanedCommandResult(
       // result.stdout), never a pre-parsed object. Decode it so the schema can
       // read snapshot id / total size / file count (F13). Without this a
       // completed backup shows Size "-" and Storage Used stays 0 B.
-      let backupStructured: unknown = result.result ?? result.stdout;
-      if (typeof backupStructured === 'string') {
-        try {
-          backupStructured = JSON.parse(backupStructured);
-        } catch {
-          backupStructured = undefined;
-        }
-      }
-      const parsedBackup = backupCommandResultSchema.safeParse(backupStructured ?? {});
+      const parsedBackup = backupCommandResultSchema.safeParse(
+        tryParseBackupResultPayload(result.result, result.stdout) ?? {});
       const backupData = parsedBackup.success ? parsedBackup.data : undefined;
-      const malformedPayloadError = parsedBackup.success
-        ? null
-        : `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`;
+      // A success without details at all is refused where it is recorded.
+      const ownError = result.error || result.stderr;
+      const resultError = parsedBackup.success ? ownError : unreadableBackupResultError(result.status, parsedBackup.error, ownError);
 
       if (isRedisAvailable()) {
         // Exit the held org-scoped transaction context for the Redis
@@ -2410,7 +2430,7 @@ export async function processOrphanedCommandResult(
               seedLiveRoots: backupData.seedLiveRoots,
               seedDeclinedReason: backupData.seedDeclinedReason,
             } : {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           {
             actorType: 'agent',
@@ -2431,7 +2451,7 @@ export async function processOrphanedCommandResult(
           agentStatus: backupData?.status,
           result: {
             ...(backupData ?? {}),
-            error: malformedPayloadError || result.error || result.stderr,
+            error: resultError,
           },
           dispatchExpectationVerified: true,
         });
@@ -3196,7 +3216,22 @@ async function processCommandResult(
       console.warn(`[AgentWs] Ignoring stale or already-processed command result ${result.commandId} for agent ${agentId}`);
       return 'handled';
     }
-    if (finalized === 'queue_ack') return 'handled';
+    if (finalized === 'queue_ack') {
+      // The job records that the device took the backup, whoever queued it. In
+      // its own transaction: the command's ack is settled, and a failure here
+      // must not undo it — the helper's next progress frame repairs the job.
+      try {
+        await runWithAgentOrgDbAccess('agentWs.commandResult.backupAck', orgId, partnerId, () =>
+          applyBackupCommandAck({
+            command: { deviceId: resolvedDeviceId!, payload: finalizedCommand.payload },
+            queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedResult.result, stdout)),
+          }));
+      } catch (err) {
+        console.error(`[AgentWs] Failed to record the backup acknowledgement of command ${result.commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return 'handled';
+    }
 
     // #12502: the finalize transaction (and any lock its handler took) has
     // committed. Awaited, so the agent is acknowledged only after the queue
@@ -3793,6 +3828,7 @@ function buildAgentWsHandlers(
         presence,
         identity: { deviceId: agentDb.deviceId, orgId: agentDb.orgId, siteId: agentDb.siteId, partnerId: agentDb.partnerId },
         agentSessionId,
+        reconcileOffered: reconcile !== null,
       });
       socketEpoch = installAgentSocketEpoch(agentId);
       openedWs = ws;
@@ -3969,7 +4005,12 @@ function buildAgentWsHandlers(
         const rawFrameText = typeof event.data === 'string' ? event.data : null;
         const terminalMessageType = rawFrameText ? sniffTerminalMessageType(rawFrameText) : null;
         const budgetKind = terminalMessageType ?? 'general';
-        const budgetVerdict = checkAgentWsMessageBudget(ws, agentId, Date.now(), budgetKind);
+        // The data of a tunnel the agent owns has a lane of its own as well.
+        const tunnelFrame = readTunnelFrame(event.data);
+        const budgetVerdict = tunnelFrame
+          ? checkAgentWsTunnelBudget(ws, agentId, tunnelFrame, isTunnelOwnedByAgent(tunnelFrame.tunnelId, agentId))
+          : checkAgentWsMessageBudget(ws, agentId, Date.now(), budgetKind);
+        if (budgetVerdict === 'late') return;
         if (budgetVerdict === 'close') {
           if (terminalMessageType) {
             // Sustained abuse dressed up as terminal-status frames is still
@@ -4014,6 +4055,10 @@ function buildAgentWsHandlers(
         // This is deliberately the first frame operation: stale oversized or
         // malformed input must not allocate/convert/parse, log, or reach a sink.
         if (!(await reauthorizeCredentialGeneration(ws))) return;
+        if (budgetVerdict === 'end') {
+          if (tunnelFrame) await endTunnelOverBudget(tunnelFrame.tunnelId, agentDb.deviceId);
+          return;
+        }
 
         // Binary fast-path for desktop frames: [0x02][36-byte sessionId][JPEG data]
         if (event.data instanceof ArrayBuffer || Buffer.isBuffer(event.data)) {
@@ -5905,6 +5950,8 @@ export function registerConnection(
     ...(trust.credentialTokenHash !== undefined ? { credentialTokenHash: trust.credentialTokenHash } : {}),
     ...(trust.identity !== undefined ? { identity: trust.identity } : {}),
     agentSessionId: trust.agentSessionId ?? null,
+    // A test socket has no welcome. One that is not offered it goes through the real route.
+    reconcileOffered: true,
     ...(trust.presenceEpoch !== undefined
       ? {
           presence: {
@@ -6123,25 +6170,23 @@ export function writeCommandToLocalSocket(
   return opts.only ? 'not_recorded' : writeAdmittedCommand(agentId, found, command);
 }
 
-/**
- * How long after a command was given back no other that needs a record is
- * written. It returns to `pending` in this time, where a newer restart schedule
- * sees it and waits behind it (`hasOlderPendingCommandOfType`).
- */
-const GIVEN_BACK_HOLD_MS = 2_000;
 /** A `confirm` that takes longer counts as a no: the writes behind it wait for it. */
 const CONFIRM_WAIT_MS = 2_000;
 
 /**
- * Record the delivery, then write, in the order the writes to this connection
- * began: each waits until the one before it was written or given up. A command
- * is given back when Redis does not take its record in time (counted and logged
- * there), or when its deadline passed in that wait. Those already waiting behind
- * it are given back with it: it arrives with a heartbeat later, so a newer one
- * written now would reach the agent before it, and an agent keeps the last
- * restart schedule or setting it receives. Given back together, the heartbeat
- * hands them over in the order they were created. A re-send that its `confirm`
- * stops is not given back: its row stays `sent`, so it holds up nothing.
+ * Record the delivery, then write, in the order the writes to this agent began
+ * (services/commandDeliveryOrder.ts): each waits until the one before it was
+ * written or given up. A command is given up when Redis does not take its record
+ * in time (counted and logged there), or when its deadline passed or its
+ * connection ended in that wait. It arrives later, with a heartbeat as a rule, so
+ * those of its group already waiting behind it go to the heartbeat, also when they
+ * were to go out on the socket that took its place: written now, they would reach
+ * the agent before it. Commands that only read hold up nothing.
+ *
+ * A re-send (`only`) gives nothing back: its row stays `sent` whatever becomes
+ * of it. So it holds up nothing. Nor does a command that was given back hold it
+ * up: that one was queued after it, and the agent has already disowned the
+ * re-sent command, so there is no second chance for it.
  */
 function recordThenWrite(
   agentId: string,
@@ -6150,43 +6195,37 @@ function recordThenWrite(
   claimedAt: Date,
   { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) {
+  if (!only && deliveryHeld(agentId, command)) {
     countWithheldDelivery();
     return Promise.resolve('not_recorded');
   }
-  const ahead = conn.recordTurn;
   // The record names this connection's session. A socket that took its place has its own.
   const gone = (): 'superseded' | 'not_connected' | null => {
     if (conn.superseded) return 'superseded';
     return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
   };
-  let givenBack = false;
-  const giveBack = <T extends LocalCommandWrite>(why: T): T => {
-    givenBack = true;
-    conn.recordHeldUntil = performance.now() + GIVEN_BACK_HOLD_MS;
-    return why;
-  };
-  const written = (async (): Promise<LocalCommandWrite> => {
+  return inDeliveryTurn(agentId, command, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
-    const behindGivenBack = await ahead;
-    if (behindGivenBack && recorded) countWithheldDelivery();
-    if (behindGivenBack || !recorded) return giveBack('not_recorded');
+    const behindGivenBack = (await ahead) === true;
     if (only) {
+      if (behindGivenBack) giveBack(); // for those behind both
+      if (!recorded) return 'not_recorded';
       const already = gone();
       if (already) return already;
       if (!(await confirmed(command.id, only.confirm))) return 'withdrawn';
+    } else if (behindGivenBack || !recorded) {
+      if (recorded) countWithheldDelivery();
+      giveBack();
+      return 'not_recorded';
     }
     // From here to the write nothing is awaited.
-    const now = gone();
-    if (now) return now;
-    if (stillWanted?.() === false) return giveBack('withdrawn');
+    const why = gone() ?? (stillWanted?.() === false ? 'withdrawn' as const : null);
+    if (why) {
+      if (!only) giveBack();
+      return why;
+    }
     return writeAdmittedCommand(agentId, conn, command);
-  })();
-  const turn = written.then(() => givenBack);
-  conn.recordTurn = turn;
-  const settled = (): void => { if (conn.recordTurn === turn) conn.recordTurn = undefined; };
-  void turn.then(settled, settled);
-  return written;
+  });
 }
 
 async function confirmed(commandId: string, confirm: () => Promise<boolean>): Promise<boolean> {
@@ -6218,11 +6257,15 @@ async function recordSocketDelivery(
   claimedAt: Date,
 ): Promise<boolean> {
   const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload), claimedAt }];
+  // Without the offer the agent may run a command that its store does not have,
+  // so its session cannot say later that it never got it (#14985).
+  const sessionId = conn.reconcileOffered ? conn.agentSessionId : null;
   try {
     await recordCommandDeliveries(
       agentId,
       deliveries,
-      { sessionId: conn.agentSessionId, epoch: conn.presence?.identity.epoch ?? null, transport: 'ws' },
+      { sessionId, epoch: conn.presence?.identity.epoch ?? null, transport: 'ws' },
+      conn.agentSessionId,
     );
     return true;
   } catch {

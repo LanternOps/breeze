@@ -14,7 +14,8 @@ export const useStateRegion = (): StateRegionApi | null => useContext(StateRegio
 
 const RETRY = '[data-state-retry]';
 const LOADING = '[data-state-loading]';
-const HEADING = 'h1, h2, h3, h4, h5, h6, [data-state-title]';
+// Not a heading that only stands in for a record's title.
+const HEADING = 'h1:not([data-stand-in-heading]), h2, h3, h4, h5, h6, [data-state-title]';
 
 /**
  * Sets what `el` lacks until it loses focus: a click beside a control never

@@ -3,12 +3,8 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle,
-  Loader2,
-  Power,
   PowerOff,
-  RefreshCw,
-  Settings,
-  XCircle
+  RefreshCw
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -16,13 +12,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { navigateTo } from '@/lib/navigation';
-import { ActionError } from '@/lib/runAction';
-import { useNetworkAssetMutations } from '../devices/networkDevice/settings/useNetworkAssetMutations';
+import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRowActions';
 import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { typeConfig, type DiscoveredAssetType } from '../discovery/DiscoveredAssetList';
 
 /** W01 (spec §4.2). Absent on a pre-W01 API — treat every field as optional. */
@@ -107,6 +102,8 @@ type MonitoringAsset = {
   };
 };
 
+const assetName = (asset: MonitoringAsset) => asset.label || asset.hostname || asset.ipAddress || '—';
+
 function formatRelativeTime(dateString: string | null, t: (key: string, options?: Record<string, unknown>) => string) {
   if (!dateString) return t('longTail.monitoring.MonitoringAssetsDashboard.relative.never');
   const date = new Date(dateString);
@@ -140,9 +137,10 @@ type Props = {
   onClearSite?: () => void;
 };
 
+const NO_ASSETS: MonitoringAsset[] = [];
+
 export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false, siteId, onClearSite }: Props) {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Monitoring assets are scoped to a single org; the API returns 400
   // ("orgId is required when partner has multiple organizations") for a
@@ -151,54 +149,51 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
   // failure (retry) and the transient pre-hydration frame (spinner) — never
   // collapsing a failure into a confident "no assets" empty state.
   const scope = useOrgScope();
-  const [assets, setAssets] = useState<MonitoringAsset[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The rows of the last read that answered, and the question it answered. Null until one did.
+  const [loaded, setLoaded] = useState<{ query: string; rows: MonitoringAsset[] } | null>(null);
+  const assets = loaded?.rows ?? NO_ASSETS;
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [showAll, setShowAll] = useState(showAllInitially);
 
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string>();
-
   // The site can be dropped while a read for it is in flight: only the newest
-  // read may answer, and rows read for one site never stand in for another's.
+  // read may answer, and rows read for one organization or site never stand in for another's.
   const readSeq = useRef(0);
-  const rowsSite = useRef(siteId);
+  const rowsScope = useRef(`${currentOrgId}|${siteId}`);
 
   const fetchAssets = useCallback(async () => {
     const seq = ++readSeq.current;
-    if (rowsSite.current !== siteId) {
-      rowsSite.current = siteId;
-      setAssets([]);
+    const rowsFor = `${currentOrgId}|${siteId}`;
+    if (rowsScope.current !== rowsFor) {
+      rowsScope.current = rowsFor;
+      setLoaded(null);
     }
+    setLoadError(null);
     // Don't fire a per-org request with no org — it 400s. The render gate above
     // shows the right non-org state (prompt / retry / spinner) in this case, so
     // bailing here must NOT leave a confident empty asset list behind.
     if (!currentOrgId) {
-      setAssets([]);
-      setError(undefined);
-      setLoading(false);
+      setLoaded(null);
       return;
     }
+    const params = new URLSearchParams();
     try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
       if (showAll) params.set('includeUnconfigured', 'true');
       params.set('orgId', currentOrgId);
       if (siteId) params.set('siteId', siteId);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetchWithAuth(`/monitoring/assets${qs}`);
-      if (!res.ok) throw new Error(stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.fetchAssets'));
-      const data = await res.json();
+      const query = params.toString();
+      const res = await fetchWithAuth(`/monitoring/assets?${query}`);
+      const data = await res.json().catch(() => null);
       if (seq !== readSeq.current) return;
-      setAssets(data.data ?? []);
+      if (!res.ok) throw loadErrorFromStatus(res.status, data);
+      if (!Array.isArray(data?.data)) throw new Error('No list in the answer of /monitoring/assets');
+      setLoaded({ query, rows: data.data });
     } catch (err) {
       if (seq !== readSeq.current) return;
-      setError(err instanceof Error ? err.message : stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
-    } finally {
-      if (seq === readSeq.current) setLoading(false);
+      setLoadError(loadErrorFromThrown(err));
+      // A failed refresh keeps its rows; the rows of another question do not answer this one.
+      setLoaded((prev) => (prev?.query === params.toString() ? prev : null));
     }
-  }, [showAll, currentOrgId, siteId, stableT]);
+  }, [showAll, currentOrgId, siteId]);
   // An action refreshes the list as it is when the action ends, not as it was when it started.
   const refetchAssets = useRef(fetchAssets);
   refetchAssets.current = fetchAssets;
@@ -215,8 +210,6 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     return a.snmp.lastStatus === 'warning' || a.snmp.lastStatus === 'offline';
   }).length, [assets]);
 
-  const { patchSnmp, disableMonitoring } = useNetworkAssetMutations();
-
   // The ?assetId= deep link used to open an in-page editor. That editor is
   // gone, so send the operator to the surface that replaced it rather than
   // silently dropping the parameter.
@@ -224,34 +217,6 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     if (!initialAssetId) return;
     void navigateTo(settingsHref(initialAssetId), { replace: true });
   }, [initialAssetId]);
-
-  const handleToggleSnmpActive = async (assetId: string, nextActive: boolean) => {
-    setActionLoading(assetId);
-    setActionError(undefined);
-    try {
-      await patchSnmp(assetId, { isActive: nextActive });
-      await refetchAssets.current();
-    } catch (err) {
-      if (err instanceof ActionError) return; // 401 redirects; everything else was toasted
-      setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleDisableSnmp = async (assetId: string) => {
-    setActionLoading(assetId);
-    setActionError(undefined);
-    try {
-      await disableMonitoring(assetId);
-      await refetchAssets.current();
-    } catch (err) {
-      if (err instanceof ActionError) return;
-      setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
-    } finally {
-      setActionLoading(null);
-    }
-  };
 
   // Spec §10 copy rule: state · source · age. A bare "Online" here is exactly
   // the claim this spec exists to stop making.
@@ -344,55 +309,17 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     );
   };
 
-  const renderActions = (asset: MonitoringAsset) => {
-    const isLoadingAction = actionLoading === asset.id;
-    return (
-      <div className="flex items-center justify-end gap-1">
-        <button
-          type="button"
-          data-testid={`monitoring-asset-settings-${asset.id}`}
-          onClick={() => void navigateTo(settingsHref(asset.id))}
-          className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-          title={t('longTail.monitoring.MonitoringAssetsDashboard.openSettings')}
-        >
-          <Settings className="h-4 w-4" />
-        </button>
-        {asset.snmp.configured && (
-          <button
-            type="button"
-            data-testid={`monitoring-asset-${asset.snmp.isActive ? 'pause' : 'resume'}-${asset.id}`}
-            onClick={() => void handleToggleSnmpActive(asset.id, !asset.snmp.isActive)}
-            disabled={isLoadingAction}
-            className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted disabled:opacity-50"
-            title={asset.snmp.isActive
-              ? t('longTail.monitoring.MonitoringAssetsDashboard.pauseSnmpPolling')
-              : t('longTail.monitoring.MonitoringAssetsDashboard.resumeSnmpPolling')}
-          >
-            {isLoadingAction ? <Loader2 className="h-4 w-4 animate-spin" />
-              : asset.snmp.isActive ? <PowerOff className="h-4 w-4 text-yellow-600" />
-              : <Power className="h-4 w-4 text-green-600" />}
-          </button>
-        )}
-        {asset.snmp.configured && asset.snmp.isActive && (
-          <button
-            type="button"
-            data-testid={`monitoring-asset-disable-${asset.id}`}
-            onClick={() => void handleDisableSnmp(asset.id)}
-            disabled={isLoadingAction}
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10 disabled:opacity-50"
-            title={t('longTail.monitoring.MonitoringAssetsDashboard.disableSnmpMonitoring')}
-          >
-            <XCircle className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-    );
-  };
+  const renderActions = (asset: MonitoringAsset) => (
+    <NetworkAssetRowActions
+      asset={{ id: asset.id, name: assetName(asset), ipAddress: asset.ipAddress }}
+      snmp={asset.snmp}
+      onChanged={() => refetchAssets.current()}
+    />
+  );
 
   // Under a site filter an empty list is about the site, and only once a read answered.
   const renderEmpty = () => {
     if (!siteId) return t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets');
-    if (error) return null;
     return (
       <EmptyState
         size="sm"
@@ -423,33 +350,15 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     );
   }
 
-  // scope.status === 'loading' (context still resolving) falls through to the
-  // spinner below alongside the normal per-org loading frame.
-  if (scope.status === 'loading' || (loading && assets.length === 0)) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.loadingAssets')}</p>
-        </div>
-      </div>
-    );
-  }
+  const loadingAssets = (
+    <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
+      <LoadingState layout="block" label={t('longTail.monitoring.MonitoringAssetsDashboard.loadingAssets')} testId="monitoring-assets-loading" />
+    </div>
+  );
+  if (scope.status === 'loading') return loadingAssets;
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {actionError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {actionError}
-        </div>
-      )}
-
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
@@ -479,8 +388,20 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
         </button>
       </div>
 
+      <StateRegion label={t('longTail.monitoring.MonitoringAssetsDashboard.assets')} className="space-y-6">
+      {loadError && (
+        <LoadErrorState
+          error={loadError}
+          onRetry={() => void fetchAssets()}
+          title={t('longTail.monitoring.MonitoringAssetsDashboard.errors.fetchAssets')}
+          testId="monitoring-assets-load-error"
+        />
+      )}
+      {!loaded && !loadError && loadingAssets}
+      {loaded && (
+      <>
       {/* Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="monitoring-assets-summary">
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
@@ -577,9 +498,9 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                     <tr key={asset.id} className="transition hover:bg-muted/40">
                       <td className="px-4 py-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {asset.label || asset.hostname || asset.ipAddress || '—'}
-                          </p>
+                          <a href={`/devices/network/${asset.id}`} className="block truncate text-sm font-medium hover:underline">
+                            {assetName(asset)}
+                          </a>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm font-mono">{asset.ipAddress || '—'}</td>
@@ -610,7 +531,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 <DataCard key={asset.id}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{asset.label || asset.hostname || asset.ipAddress || '—'}</p>
+                      <a href={`/devices/network/${asset.id}`} className="block truncate font-medium hover:underline">{assetName(asset)}</a>
                     </div>
                     {renderOverallBadge(asset)}
                   </div>
@@ -646,7 +567,9 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           }
         />
       </div>
-
+      </>
+      )}
+      </StateRegion>
     </div>
   );
 }

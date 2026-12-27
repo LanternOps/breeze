@@ -12,6 +12,8 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
 import { fetchWithAuth } from "../../../stores/auth";
+import ReadFailed from "../../shared/ReadFailed";
+import { MissingValue, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 
@@ -122,7 +124,7 @@ export default function MonitorsTab({
   const meta = FEATURE_META.monitors;
   const [catalog, setCatalog] = useState<MonitorCatalogEntry[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState<string>();
+  const [catalogError, setCatalogError] = useState<LoadError | null>(null);
 
   // Interval inheritance is field-level, independent of attachment inheritance.
   const ownCheckInterval = readCheckInterval(existingLink);
@@ -149,20 +151,19 @@ export default function MonitorsTab({
     }
     let cancelled = false;
     setCatalogLoading(true);
-    // The effect re-runs after a conversion; a prior load error must not outlive a good refetch.
-    setCatalogError(undefined);
-    fetchWithAuth(meta.fetchUrl)
+    // The effect re-runs after a conversion and on Retry. An error stays until the
+    // answer, so that Retry keeps its place, and does not outlive a good refetch.
+    // The monitors of the policy's own organization, whichever one the header shows;
+    // for a policy of all organizations, every monitor the caller may see.
+    fetchWithAuth(meta.fetchUrl, typeof orgId === "string" ? { orgIdOverride: orgId } : { skipOrgIdInjection: true })
       .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(
-            i18n.t(
-              "policies:configurationPolicies.featureTabs.monitorsTab.failedToLoadMonitors",
-            ),
-          );
-        }
-        const json = await res.json();
-        const rows = Array.isArray(json?.data) ? json.data : [];
+        const json = await readBody<{ data?: unknown } | null>(res);
+        // An answer without the list must not read as "no monitors".
+        if (!Array.isArray(json?.data)) throw new Error("monitors: malformed response");
+        const rows = json.data;
         if (cancelled) return;
+        setCatalogError(null);
+        setCatalogLoading(false);
         setCatalog(
           rows.map((r: Record<string, unknown>) => ({
             id: String(r.id),
@@ -181,28 +182,27 @@ export default function MonitorsTab({
       })
       .catch((err) => {
         if (cancelled) return;
-        setCatalogError(
-          err instanceof Error
-            ? err.message
-            : i18n.t(
-                "policies:configurationPolicies.featureTabs.monitorsTab.failedToLoadMonitors",
-              ),
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setCatalogLoading(false);
+        const failure = loadErrorFromThrown(err);
+        // Null: the session ended and the auth redirect takes over.
+        if (!failure) return;
+        if (failure.kind === "forbidden") setCatalog([]);
+        setCatalogError(failure);
+        setCatalogLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [meta.fetchUrl, catalogRevision]);
+  }, [meta.fetchUrl, catalogRevision, orgId]);
 
   const catalogById = new Map(catalog.map((c) => [c.id, c]));
   const attachedIds = new Set(items.map((it) => it.monitorId));
   // A partner-owned policy can only attach partner-wide monitors (the API
-  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372). The full
+  // refuses org-owned ones with MONITOR_NOT_ATTACHABLE, #8372), and an
+  // organization's policy only its own and the partner-wide ones. The full
   // catalog stays available for resolving names of already-attached items.
-  const attachable = isPartnerPolicy ? catalog.filter((c) => c.orgId === null) : catalog;
+  const attachable = isPartnerPolicy
+    ? catalog.filter((c) => c.orgId === null)
+    : catalog.filter((c) => !orgId || typeof c.orgId !== "string" || c.orgId === orgId);
   const availableToAttach = attachable.filter((c) => !attachedIds.has(c.id));
 
   const builtIns = attachable.filter((c) => Boolean(c.builtinKey));
@@ -300,7 +300,7 @@ export default function MonitorsTab({
       // Remove = stop overriding: an empty `replace` link would block every
       // monitor the parent attaches, so the kept link goes back to cumulative.
       inlineSettings: { items: [], inheritance: "cumulative", ...intervalPayload() },
-    });
+    }, { successMessage: i18n.t("policies:configurationPolicies.featureTabs.removedDone") });
     if (result) {
       onLinkChanged(result, "monitors");
       setCheckIntervalEdited(false);
@@ -312,7 +312,7 @@ export default function MonitorsTab({
 
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id, { successMessage: i18n.t("common:states.saved") });
+    const ok = await remove(existingLink.id, { toParent: true });
     // D11 retains an empty link when it owns collection settings.
     // Read back the server state so that interval remains visible after revert.
     if (ok) await refreshLinks();
@@ -325,7 +325,7 @@ export default function MonitorsTab({
       icon={<Radar className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={error ?? catalogError}
+      error={error}
       onSave={handleSave}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
@@ -365,7 +365,11 @@ export default function MonitorsTab({
                 ? i18n.t(
                     "policies:configurationPolicies.featureTabs.monitorsTab.loadingMonitors",
                   )
-                : availableToAttach.length === 0
+                : availableToAttach.length === 0 && catalogError
+                  ? i18n.t(
+                      "policies:configurationPolicies.featureTabs.monitorsTab.failedToLoadMonitors",
+                    )
+                  : availableToAttach.length === 0
                   ? i18n.t(
                       "policies:configurationPolicies.featureTabs.monitorsTab.noMoreMonitorsToAttach",
                     )
@@ -379,6 +383,24 @@ export default function MonitorsTab({
               </option>
             ))}
           </select>
+          <StateRegion
+            label={i18n.t("policies:configurationPolicies.featureTabs.monitorsTab.attachMonitor")}
+            className="mt-1"
+          >
+            {catalogError?.kind === "forbidden" ? (
+              <p role="alert" className="text-xs text-muted-foreground" data-testid="monitors-tab-catalog-denied">
+                {i18n.t("policies:configurationPolicies.featureTabs.monitorsTab.monitorsUnread")}{" "}
+                {i18n.t("common:shared.accessDenied.message")}
+              </p>
+            ) : catalogError ? (
+              <ReadFailed
+                message={i18n.t("policies:configurationPolicies.featureTabs.monitorsTab.monitorsUnread")}
+                onRetry={() => setCatalogRevision((n) => n + 1)}
+                retrying={catalogLoading}
+                testId="monitors-tab-catalog-failed"
+              />
+            ) : null}
+          </StateRegion>
         </div>
 
         {!catalogLoading && !catalogError && builtIns.length > 0 && !anyBuiltInAttached && (
@@ -513,6 +535,7 @@ export default function MonitorsTab({
                               {monitor.name}
                             </a>
                           )}
+                          {!monitor && catalogError && <MissingValue reason="unknown" />}
                         </p>
                       )}
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

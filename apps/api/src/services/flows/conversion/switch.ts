@@ -18,7 +18,7 @@
  *     document digest; the shadow is ≥ CONVERSION_MIN_SHADOW_MS old even when
  *     acknowledged; a short or divergent shadow needs `acknowledgeDivergence`;
  *     a `site_ceiling_removed` finding needs `acceptScopeWidening`.
- *  3. The generated scripts (Decision 14) through the normal script-create
+ *  3. The partner's slug lock, then the generated scripts (Decision 14) through the normal script-create
  *     path, as the user, and one draft save that rewrites their ids.
  *  4. A webhook Job's legacy secret is decrypted and carried onto the flow
  *     (`setFlowWebhookSecretFromLegacy`), so the sender's signatures keep
@@ -57,7 +57,7 @@ import { decryptForColumn } from '../../secretCrypto';
 import { captureException } from '../../sentry';
 import { hasSiteCeiling } from '../../siteCeilingAccess';
 import { ownerForFlowRow } from '../repository';
-import { saveDraftFlow } from '../service';
+import { lockFlowSlugsForPartner, saveDraftFlow } from '../service';
 import { ceilingAllowsDelegation, enableFlow, permissionContextFor, type EnableFlowResult } from '../versions';
 import { setFlowWebhookSecretFromLegacy } from '../webhook/secret';
 import { loadConversionContext } from './context';
@@ -227,6 +227,9 @@ export async function switchConversion(
       let expectedVersion = flow.definitionVersion;
       const plans = placeholdersNamedBy(draft.data, plannedGeneratedScripts(job.id, converted.generatedScripts));
       if (plans.length > 0) {
+        // Script and flow writes both take the partner-export locks (#12444). A draft
+        // create takes the slug lock before them, so take it here first; enable takes it again.
+        await lockFlowSlugsForPartner(owner.partnerId);
         const made = await createGeneratedScripts(auth, owner, delegator, plans);
         if (!made.ok) return refuse(made);
         created = made.created;

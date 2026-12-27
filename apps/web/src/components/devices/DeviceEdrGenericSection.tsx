@@ -50,7 +50,7 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
     let cancelled = false;
     setLoading(true);
     void Promise.allSettled([
-      fetchEdrEndpoints({ deviceId, state: "linked" }),
+      fetchEdrEndpoints({ deviceId, orgId, state: "linked" }),
       fetchEdrDetections({ deviceId, orgId, status: "open", limit: 50 }),
     ]).then(([epRes, detRes]) => {
       if (cancelled) return;
@@ -72,7 +72,7 @@ export default function DeviceEdrGenericSection({ deviceId, orgId, timezone }: P
   useEffect(() => {
     if (actionTick === 0) return;
     let cancelled = false;
-    fetchEdrEndpoints({ deviceId, state: "linked" })
+    fetchEdrEndpoints({ deviceId, orgId, state: "linked" })
       .then((rows) => {
         if (!cancelled) setEndpoints(rows);
       })

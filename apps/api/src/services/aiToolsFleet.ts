@@ -6,6 +6,8 @@
  * Each tool wraps existing DB schema and service logic with org-scoped isolation.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+import { describeFirstZodIssue } from '../lib/zodIssues';
 import { createOrgDeviceGroup, isRuleLessDynamicGroup, updateOrgDeviceGroup } from './deviceGroupSave';
 import { summarizeGroupExecution, UNAVAILABLE_EXECUTION } from './groupExecutionSummary';
 import type { GroupAdmissionState } from '@breeze/shared';
@@ -33,6 +35,7 @@ import {
   patchApprovals,
   patchPolicies,
   devicePatches,
+  OUTSTANDING_DEVICE_PATCH_STATUSES,
   patchJobs,
   patchJobResults,
 } from '../db/schema/patches';
@@ -117,8 +120,12 @@ import {
   reportTypeRequiresPermissions,
 } from './reportTypePermissions';
 import { reportTypeDef } from './reportRegistry';
+import { reportScheduleDetailSchema } from './reportConfigSchemas';
+import { ScheduleTimeZoneError, triggerTimeZoneIsUnknown } from './scheduleTimeZone';
 import { GENERATE_REPORT_TYPES, isBusinessReportType, type GenerateReportType } from './aiReportTypes';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
+import { deleteAutomation } from './automationDelete';
+import { checkJobTargetFilter } from './targetFilterRefusal';
 import { filterWindowsToSiteScope, scopeWindowForRead } from './maintenanceSiteScope';
 import { listPolicyMaintenanceWindows } from './policyMaintenanceWindows';
 import {
@@ -141,7 +148,7 @@ import {
   automationTargetsOfActiveTenants,
 } from './tenantWorkEligibility';
 import { assertReportExecutionPreflight } from './reportGenerationService';
-import { deleteDeviceGroup, DeviceGroupDeleteError } from './deviceGroupDelete';
+import { deleteDeviceGroup, DeviceGroupDeleteError, groupDeleteAuthorityRefusal } from './deviceGroupDelete';
 import { validateManualMembershipDevices } from './groupMembership';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { queuePatchRollbacks } from './patchRollback';
@@ -173,6 +180,7 @@ import { sanitizeThrownToolError } from './aiToolErrors';
 import { resolveReadableToolOrgScope, resolveWritableToolOrgId, type ToolReadOrgScope } from './aiToolWriteOrg';
 import { listFleetFindings } from './fleetFindings/query';
 import { techFacingDeviceConditions } from './deviceStats';
+import { countPatchScannedDevices } from './patchScanEvidence';
 import {
   AI_TRIAGE_SYSTEM_MANAGED_ERROR_CODE,
   MANAGED_AUTOMATION_ERROR_CODE,
@@ -319,6 +327,23 @@ function sameRecipientSet(a: unknown, b: unknown): boolean {
 function configKeepingStoredRecipients(config: Record<string, unknown>): SQL {
   const { emailRecipients: _ignored, ...rest } = config;
   return sql`(${JSON.stringify(rest)}::jsonb) || jsonb_strip_nulls(jsonb_build_object('emailRecipients', ${reports.config} -> 'emailRecipients'))`;
+}
+
+/**
+ * A config with its `schedule` checked by the report routes' schema and in the
+ * form they save (a numeric day of month as text), or the refusal, which names
+ * the field. A schedule sent back as the report has it (`stored`) is kept as is.
+ */
+function withCheckedReportSchedule(
+  config: Record<string, unknown>,
+  stored?: unknown,
+): { config: Record<string, unknown> } | { error: string } {
+  const { schedule } = config;
+  if (schedule === undefined || isDeepStrictEqual(schedule, (stored as Record<string, unknown> | null | undefined)?.schedule)) return { config };
+  const parsed = reportScheduleDetailSchema.safeParse(schedule);
+  if (parsed.success) return { config: { ...config, schedule: parsed.data } };
+  const issues = parsed.error.issues.map((issue) => ({ ...issue, path: ['config', 'schedule', ...issue.path] }));
+  return { error: `Invalid report schedule — ${describeFirstZodIssue({ issues }) ?? 'config.schedule'}` };
 }
 
 /**
@@ -1319,7 +1344,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           resultStatus: { type: 'string', enum: ['pending', 'running', 'queued', 'completed', 'failed', 'skipped'], description: 'device_history only: filter by patch job result status.' },
           since: { type: 'string', description: 'device_history only: ISO timestamp, start of the window. Default: 14 days ago.' },
           until: { type: 'string', description: 'device_history only: ISO timestamp, end of the window. Default: now.' },
-          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer)' },
+          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer). Scheduled runs skip the patch until then; the ring rules apply after it. No date: waits until somebody decides.' },
           notes: { type: 'string', description: 'Approval/decline notes' },
           configPolicyId: { type: 'string', description: 'Configuration policy UUID to attach patch settings to (for setup_auto_approval). If omitted, creates a new policy.' },
           scheduleFrequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Patch scan frequency (for setup_auto_approval, default: weekly)' },
@@ -1505,12 +1530,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // under the partner. Narrow to patches actually present on the in-scope
         // orgs' fleets (an EXISTS over device_patches, so the count stays one
         // query and the site/device narrowing below keeps its own call order).
+        // A deferral whose date has come no longer decides anything: it counts as pending.
         const approvalStats = await db.select({
           total: sql<number>`count(*)`,
-          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending')`,
+          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending' or (${patchApprovals.status} = 'deferred' and not (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC'))))`,
           approved: sql<number>`count(*) filter (where ${patchApprovals.status} = 'approved')`,
           rejected: sql<number>`count(*) filter (where ${patchApprovals.status} = 'rejected')`,
-          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred')`,
+          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred' and (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC')))`,
         }).from(patchApprovals)
           .where(and(
             eq(patchApprovals.partnerId, compliancePartnerId),
@@ -1532,7 +1558,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const siteScoped = allowed !== null;
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
-            snapshot: { totalDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1551,20 +1577,21 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           installed: sql<number>`count(*) filter (where ${devicePatches.status} = 'installed')`,
           failed: sql<number>`count(*) filter (where ${devicePatches.status} = 'failed')`,
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
-          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${devicePatches.status} in ('pending','missing','failed'))`,
+          // As on the Patches page: 'missing' is a tombstone, not an outstanding patch.
+          devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES])})`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
           .where(and(orgIdIn(devicePatches.orgId, complianceOrgIds), ...populationConds));
 
-        const [deviceTotals] = await db.select({ deviceCount: sql<number>`count(*)` })
-          .from(devices)
-          .where(and(...populationConds));
-        const totalDevices = Number(deviceTotals?.deviceCount ?? 0);
+        // A device that was never scanned is neither compliant nor not.
+        const { scanned: scannedDevices, notScanned } = await countPatchScannedDevices(populationConds);
         const nonCompliant = Number(patchStats?.devicesNeedingPatches ?? 0);
         return JSON.stringify({
           snapshot: {
-            totalDevices,
-            compliantDevices: Math.max(0, totalDevices - nonCompliant),
+            totalDevices: scannedDevices + notScanned,
+            scannedDevices,
+            notScannedDevices: notScanned,
+            compliantDevices: Math.max(0, scannedDevices - nonCompliant),
             nonCompliantDevices: nonCompliant,
             pendingPatches: Number(patchStats?.pending ?? 0),
             installedPatches: Number(patchStats?.installed ?? 0),
@@ -1725,7 +1752,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           notes: (input.notes as string) ?? null,
         }, auth);
 
-        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ''}`, patchId });
+        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ' until somebody decides'}`, patchId });
       }
 
       if (action === 'bulk_approve') {
@@ -2342,8 +2369,10 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         let result: Awaited<ReturnType<typeof deleteDeviceGroup>>;
         try {
-          result = await deleteDeviceGroup(existing.id, { orgId: existing.orgId });
+          result = await deleteDeviceGroup(existing.id, { orgId: existing.orgId }, { codeAuthority: await codeAuthorityForToolCaller(auth) });
         } catch (err) {
+          const refusal = groupDeleteAuthorityRefusal(err);
+          if (refusal) return JSON.stringify(refusal.body);
           if (err instanceof DeviceGroupDeleteError) return JSON.stringify({ error: err.message, code: err.code });
           throw err;
         }
@@ -3001,11 +3030,18 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: 'Deleting a partner-wide automation requires full partner org access' });
         }
 
-        await db.transaction(async (tx) => {
-          await tx.delete(automationRuns).where(eq(automationRuns.automationId, existing.id));
-          await tx.delete(automations).where(eq(automations.id, existing.id));
+        // The REST delete route's transaction. A Job that still runs as a flow is frozen here too.
+        const deletion = await deleteAutomation(auth, existing.id);
+        if (!deletion.deleted) {
+          const [now] = await db.select({ flowId: automations.convertedToFlowId }).from(automations).where(eq(automations.id, existing.id)).limit(1);
+          return JSON.stringify(now?.flowId ? { error: 'automation_converted', flowId: now.flowId } : { error: 'Automation not found or access denied' });
+        }
+        const flowsOff = deletion.disabledFlows.map((flow) => `"${flow.name}"`).join(', ');
+        return JSON.stringify({
+          success: true,
+          message: `Automation "${existing.name}" deleted${flowsOff ? `. The flow it was moved back from is disabled too: ${flowsOff}` : ''}`,
+          disabledFlows: deletion.disabledFlows,
         });
-        return JSON.stringify({ success: true, message: `Automation "${existing.name}" deleted` });
       }
 
       if (action === 'enable' || action === 'disable') {
@@ -3050,7 +3086,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // needs nothing more.
         let callerAuthority: ReturnType<typeof codeAuthorityForToolCaller> | undefined;
         const resolveAuthority = () => (callerAuthority ??= codeAuthorityForToolCaller(auth));
-        const change = { actions: existing.actions, turnsOffOnly: !enabled };
+        const change = { actions: existing.actions, turnsOffOnly: !enabled, storedActions: existing.actions };
         try {
           await assertAutomationSoftwareDeployAuthority(resolveAuthority, change);
           await assertAutomationScriptAuthority(db, resolveAuthority, change);
@@ -3058,6 +3094,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           if (error instanceof ConfigPolicyCodeAuthoringError) return JSON.stringify(error.body);
           throw error;
         }
+        // The REST routes' other rules for turning one on.
+        const turnsOn = enabled && !existing.enabled;
+        if (turnsOn && triggerTimeZoneIsUnknown(existing.trigger)) {
+          return JSON.stringify({ error: new ScheduleTimeZoneError(['trigger', 'timezone']).message });
+        }
+        const filterCheck = checkJobTargetFilter({ sent: undefined, stored: existing.conditions, turnsOn });
+        if (!filterCheck.ok) return JSON.stringify({ error: filterCheck.error, code: filterCheck.code, fields: filterCheck.fields });
         // Re-checked after any lock wait: a switch that committed since the read above wins (#10685).
         const toggled = await db.update(automations)
           .set({ enabled, updatedAt: new Date() })
@@ -3708,11 +3751,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (isBusinessReportType(input.reportType) && authority.scope.kind === 'restricted') {
           return JSON.stringify({ error: BUSINESS_REPORT_SITE_RESTRICTED_MESSAGE });
         }
+        const checked = withCheckedReportSchedule((input.config as Record<string, unknown>) ?? {});
+        if ('error' in checked) return JSON.stringify(checked);
         const [report] = await db.insert(reports).values({
           orgId: reportOrgId,
           name: input.name as string,
           type: input.reportType as GenerateReportType,
-          config: (input.config as Record<string, unknown>) ?? {},
+          config: checked.config,
           schedule: (input.schedule as 'one_time' | 'daily' | 'weekly' | 'monthly') ?? 'one_time',
           format: (input.format as 'csv' | 'pdf' | 'excel') ?? 'csv',
           createdBy: auth.user.id,
@@ -3750,7 +3795,11 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
 
         const updates: Record<string, unknown> = { updatedAt: new Date() };
         if (typeof input.name === 'string') updates.name = input.name;
-        if (nextConfig) updates.config = configKeepingStoredRecipients(nextConfig);
+        if (nextConfig) {
+          const checked = withCheckedReportSchedule(nextConfig, existing.config);
+          if ('error' in checked) return JSON.stringify(checked);
+          updates.config = configKeepingStoredRecipients(checked.config);
+        }
         if (typeof input.schedule === 'string') updates.schedule = input.schedule;
         if (typeof input.format === 'string') updates.format = input.format;
 

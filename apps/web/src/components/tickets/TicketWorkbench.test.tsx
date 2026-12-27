@@ -484,6 +484,18 @@ describe('TicketWorkbench assignee picker', () => {
     vi.clearAllMocks();
   });
 
+  it('offers only people who can sign in, and keeps the name of an assignee who no longer can', async () => {
+    const person = (id: string, name: string, status: string) => ({ id, name, email: `${id}@test.com`, status });
+    mockTicketApiWithUsers(
+      { 'tk-1': makeTicket({ assignedTo: 'u-off', assigneeName: null }) },
+      [person('u-on', 'Active Ann', 'active'), person('u-off', 'Disabled Dan', 'disabled'), person('u-gone', 'Disabled Eve', 'disabled'), person('u-inv', 'Invited Ivy', 'invited')],
+    );
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-assignee') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Unassigned', 'Disabled Dan', 'Active Ann']);
+    expect(select.value).toBe('u-off');
+  });
+
   it('shows an assignee select when /users succeeds; changing value POSTs /assign', async () => {
     const users = [{ id: 'u-9', name: 'Alice', email: 'alice@test.com' }];
     mockTicketApiWithUsers({ 'tk-1': makeTicket() }, users);
@@ -546,15 +558,21 @@ describe('TicketWorkbench assignee picker', () => {
     expect(screen.getByRole('option', { name: 'MSP staff' })).toBeInTheDocument();
   });
 
-  it('/users failure on assigned ticket: degraded unassign button works', async () => {
+  it('/users failure on assigned ticket: the name is only a name, and More offers Unassign (F8)', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) }, 'fail');
     render(<TicketWorkbench ticketId="tk-1" />);
 
-    const unassignBtn = await screen.findByTestId('ticket-workbench-unassign');
-    expect(unassignBtn).toBeInTheDocument();
+    const name = await screen.findByTestId('ticket-workbench-assignee-name');
+    expect(name).toHaveTextContent('Alice');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(name);
+    expect(name.closest('button')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assign'))).toBe(false);
 
-    fireEvent.click(unassignBtn);
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    const unassign = await screen.findByTestId('ticket-workbench-unassign');
+    expect(unassign).toHaveTextContent('Unassign Alice');
+    fireEvent.click(unassign);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -571,6 +589,8 @@ describe('TicketWorkbench assignee picker', () => {
     const span = await screen.findByTestId('ticket-workbench-unassigned');
     expect(span).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    expect(await screen.findByTestId('ticket-workbench-move-org')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-unassign')).toBeNull();
   });
 });
@@ -1539,6 +1559,26 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
   });
 
+  it('says the status change was not saved when the ticket is closed with the form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    showToast.mockClear();
+    unmount();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('says nothing when the ticket is closed without a form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    unmount();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('says the status change was not saved when the resolve form is left by switching tickets', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
@@ -1809,7 +1849,7 @@ describe('TicketWorkbench host-supplied assignees prop', () => {
     mockTicketApi({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={null} />);
 
-    await screen.findByTestId('ticket-workbench-unassign');
+    await screen.findByTestId('ticket-workbench-assignee-name');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/users')).toHaveLength(0);
   });
@@ -3357,6 +3397,29 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+  });
+
+  it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    const ticket = makeTicket({ id: 'tk-1' });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
+      if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
+        return makeJsonResponse({
+          error: '1 billable time entry has no hourly rate in USD',
+          code: 'ALL_MISSING_RATE',
+          details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25', day: '2026-06-10', technicianId: 'u-4' }] },
+        }, false, 409);
+      }
+      return otherwise(url);
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await clickCreateInvoice();
+    await screen.findByTestId('ticket-invoice-missing-rate-te-9');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
+    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {

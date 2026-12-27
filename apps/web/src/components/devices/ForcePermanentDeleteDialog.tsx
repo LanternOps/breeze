@@ -27,19 +27,25 @@ const KNOWN_STATES: ReadonlySet<string> = new Set<UninstallState>([
  */
 export function permanentDeleteRequest(
   deviceId: string,
-  opts: { force?: boolean; errorFallback: string; onUnauthorized?: () => void },
+  opts: {
+    force?: boolean;
+    errorFallback: string;
+    onUnauthorized?: () => void;
+    /** The page is going away: the request must outlive it. */
+    keepalive?: boolean;
+  },
 ): Promise<unknown> {
   return runAction({
     request: () =>
       fetchWithAuth(
         `/devices/${deviceId}/permanent`,
-        opts.force
-          ? {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ force: true }),
-            }
-          : { method: 'DELETE' },
+        {
+          method: 'DELETE',
+          ...(opts.force
+            ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }
+            : {}),
+          ...(opts.keepalive ? { keepalive: true } : {}),
+        },
       ),
     errorFallback: opts.errorFallback,
     onUnauthorized: opts.onUnauthorized,

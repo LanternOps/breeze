@@ -28,7 +28,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Scans | Reads the history device by device for the first 25 devices (F3). Its device picker is its own (F5). The device of an active scan is plain text. |
+| Scans | Shows the scans of all devices by pages (F3, fixed). Its device picker is its own (F5). |
 | Threats | The same data as the Threats page (F15). Its filters are not in the address. A device links to its record. |
 | Sweeps | Refreshes itself, has Retry and the shared dialog. It reads the newest 50 and does not say so (F6). |
 
@@ -52,7 +52,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/security/SecurityScanManager.tsx:146-151`, ten per device (`:107`); the footer says it shows the latest scans (`:703-708`), verified in code.
 - Cost: A. Size: M.
-- Fix: one request for the newest scans of all devices. Filed: . Fixed: .
+- Fix: one request for the newest scans of all devices. Filed: . Fixed: `GET /security/scans`, by pages, with the running scans complete.
 - Belongs to: this area.
 
 ### F4. The filter on device in the Threats tab looks only through the loaded rows.
@@ -66,7 +66,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 8. Mark: Partial.
 - Evidence: `components/security/SecurityScanManager.tsx:129` and `:453-471`, verified in code.
 - Cost: A. Size: M.
-- Fix: the shared device picker. Filed: . Fixed: .
+- Fix: the shared device picker. Filed: . Fixed: #15224.
 - Belongs to: this area.
 
 ### F6. The Sweeps tab shows the newest 50 and does not say that there are more.

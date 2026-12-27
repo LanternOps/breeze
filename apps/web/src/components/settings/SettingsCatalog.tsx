@@ -5,7 +5,7 @@ import '@/lib/i18n';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFlowsGate, useToolSourcesGate } from '../../stores/featuresStore';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { useWispEnabled } from '../../lib/wispVisibility';
 import { isNavGateVisible } from '../../lib/navGates';
@@ -25,6 +25,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
   const { t } = useTranslation(['common', 'pages', 'settings']);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const autopayEnabled = useAutopayEnabled();
   const wispEnabled = useWispEnabled();
@@ -39,19 +40,22 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
     () => [...new Set(extensionNav.map((link) => link.href.split('/')[2]).filter(Boolean))],
     [extensionNav],
   );
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const [query, setQuery] = useState('');
 
   const entries = useMemo(() => {
     const ctx = {
       isPlatformAdmin,
       permissions,
-      getScope: () => getJwtClaims().scope,
+      getScope: () => scope,
       autopayEnabled,
       toolSourcesEnabled,
       flowsEnabled,
       aiForOfficeEnabled: false,
       wispEnabled,
       serviceManagementMode,
+      canManagePartnerWide,
       loadedExtensions,
       previewFeatures,
     };
@@ -63,7 +67,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
         description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
       }))
       .filter((e) => !q || `${e.title} ${e.description}`.toLowerCase().includes(q));
-  }, [isPlatformAdmin, permissions, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
+  }, [isPlatformAdmin, permissions, canManagePartnerWide, scope, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
 
   return (
     <div className="space-y-6" data-testid="settings-catalog">

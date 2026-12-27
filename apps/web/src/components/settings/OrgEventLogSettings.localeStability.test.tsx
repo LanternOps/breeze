@@ -11,6 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // the server values back over whatever the user had already typed.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -71,7 +72,7 @@ describe('OrgEventLogSettings: a locale change must not reload the form', () => 
     render(<OrgEventLogSettings orgId="org-1" />);
     await waitFor(() =>
       expect(
-        screen.getByText(i18n.t('settings:orgEventLogSettings.errors.load')),
+        screen.getByText(i18n.t('settings:orgEventLogSettings.errors.loadForwarding')),
       ).toBeInTheDocument(),
     );
   });

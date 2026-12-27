@@ -11,13 +11,13 @@
 | 3 | An object carries its actions | Partial | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Partial | code |
-| 6 | One filter language | Partial | code |
+| 6 | One filter language | Partial (F5) | code |
 | 7 | A view before a page | n/a, this is the home list of tickets | code |
 | 8 | One action, one dialog | Pass | code |
 | 9 | Every action answers | Partial | code |
 | 10 | The customer is the spine | Pass | code |
 | 11 | One home, reachable by search | Pass | code |
-| 12 | State lives in the URL | Partial | code |
+| 12 | State lives in the URL | Pass | code |
 | 13 | One skeleton per page type | Fail | code |
 | 14 | One overlay grammar | Pass | code |
 | 15 | Every state is designed | Partial | code |
@@ -48,19 +48,19 @@ What the marks without a finding rest on:
 - Rule: 12. Mark: Partial.
 - Evidence: plain state at `components/tickets/TicketsPage.tsx:134`, `:181`, `:187-189`. Type, sort, site and the five toggles are kept in the hash (`components/tickets/ticketsPageHash.ts:47`). Archived and Review queue are tabs too, so no link can open them. Verified in code.
 - Cost: B. Size: M.
-- Fix: plan wave F3 moves the filters and the search into the hash; whether the tab goes with them is an open owner decision in that plan (OD-P4). Filed: . Fixed: .
+- Fix: plan wave F3 moves the filters and the search into the hash; whether the tab goes with them is an open owner decision in that plan (OD-P4). Filed: #14889. Fixed: by wave F3 (#14889); the tab is `queue=<tab>`.
 
 ### F4. The filter controls are the page's own, not the shared filter bar
 - Rule: 6. Mark: Partial.
 - Evidence: `components/tickets/TicketQueueFilters.tsx:67-181`. Verified in code.
 - Cost: B. Size: M.
-- Fix: plan wave F3 replaces them with the shared bar and deletes the file. Filed: . Fixed: .
+- Fix: plan wave F3 replaces them with the shared bar and deletes the file. Filed: #14889. Fixed: by wave F3 (#14889).
 
 ### F5. A technician cannot filter by status, requester or device, although rows show them
 - Rule: 6. Mark: Partial.
-- Evidence: the controls are search, priority, category, type, assignee and five toggles (`components/tickets/TicketQueueFilters.tsx:72-179`); requester and device are on the row (`components/tickets/TicketQueueList.tsx:128-129`). "Pending" and "On hold" can only be found by reading the list. The API already takes `status` and `deviceId` (`packages/shared/src/validators/tickets.ts:300`, `:303`), not a requester. Verified in code.
+- Evidence: the controls are search, priority, category, type, assignee and five toggles (`components/tickets/TicketQueueFilters.tsx:72-179`); requester and device are on the row (`components/tickets/TicketQueueList.tsx:128-129`). "Pending" and "On hold" can only be found by reading the list. The API already takes `status` and `deviceId` (`packages/shared/src/validators/tickets.ts:300`, `:303`), not a requester. Verified in code. Wave F3 (#14889) moved these controls to `ticketFilterCatalog.ts` without new fields.
 - Cost: B. Size: M.
-- Fix: add status and device to the filter catalog of plan wave F3, or right after it; a requester filter needs the API. Filed: . Fixed: .
+- Fix: add status and device to that catalog; a requester filter needs the API. Filed: . Fixed: .
 
 ### F6. "Select all" takes only the loaded rows, at most 100, and does not say so
 - Rule: 5. Mark: Partial.
@@ -120,22 +120,22 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `filtersActive` leaves the search out (`components/tickets/TicketsPage.tsx:231`), so the empty list has no Clear button (`:1104`), and Clear filters keeps the search (`:252-259`). The search field itself can be emptied (`components/tickets/TicketQueueFilters.tsx:72-79`). Verified in code.
 - Cost: C. Size: S.
-- Fix: `NoMatchState`, and include the search in both places. Filed: . Fixed: .
+- Fix: `NoMatchState`, and include the search in both places. Filed: #14889. Fixed: by wave F3 (#14889): Clear is offered for a filter or a search and clears both.
 
 ### F16. With every ticket closed the queue says "No tickets yet"; Archived says it is empty when a filter hides its rows
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketsPage.tsx:915` tests only the open tab, copy at `:1050`; `components/tickets/TicketArchivedList.tsx:56-62` has one text for both cases while the filters stay on screen (`components/tickets/TicketsPage.tsx:993-994`). Verified in code.
 - Cost: C. Size: S.
-- Fix: `EmptyState` and `NoMatchState`, chosen by whether a filter is set; "No open tickets" for the open tab. Filed: . Fixed: .
+- Fix: `EmptyState` and `NoMatchState`, chosen by whether a filter is set; "No open tickets" for the open tab. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the open tab says "No open tickets" with a link to the closed ones; Archived says that nothing matches, with Clear filters, while a filter or a search is on.
 
 ### F17. Loading, error and no-permission states are hand-written, and a refusal offers Retry
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketsPage.tsx:355-364`, `:1031-1037`, `:1059-1065`; `components/tickets/InboundReviewQueue.tsx:180-217`. Verified in code.
 - Cost: C. Size: S.
-- Fix: the state parts of plan wave S1 with the error mapper. Filed: . Fixed: .
+- Fix: the state parts of plan wave S1 with the error mapper. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the queue, Archived, the open-ticket pane and the review queue draw the shared states; a refusal says that access is missing and offers no Retry.
 
 ### F18. When organizations fail to load, an inbound email cannot become a ticket and nothing says why
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/InboundReviewQueue.tsx:94-102` swallows the failure; the form then has an empty organization select and a disabled button (`:238-259`). Verified in code.
 - Cost: A. Size: S.
-- Fix: show the failure with Retry beside the select. Filed: . Fixed: .
+- Fix: show the failure with Retry beside the select. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: Convert says "The organizations could not be loaded." in place of the choice, with Retry.

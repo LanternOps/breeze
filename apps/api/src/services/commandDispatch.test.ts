@@ -101,6 +101,7 @@ vi.mock('./softwareRemoval/outcomes', () => ({ syncOpenRemovalTargets: syncOpenR
 import { gt, inArray, isNull, notInArray, or } from 'drizzle-orm';
 
 import { db } from '../db';
+import { TYPES_DELIVERED_IN_ORDER } from './commandReconcilePolicy';
 import {
   claimPendingCommandForDelivery,
   claimPendingCommandsForDevice,
@@ -210,6 +211,19 @@ describe('command dispatch helpers', () => {
     });
   });
 
+  it('hands the pusher the payload a revalidation narrowed', async () => {
+    const payload = { patchIds: ['p1', 'p2'] };
+    stubSingleClaimCandidate({ type: 'install_patches', payload });
+    partitionClaimableMock.mockImplementationOnce(async (_tx: unknown, _dev: unknown, rows: any[]) => ({
+      claimable: rows.map((row) => ({ ...row, payload: { patchIds: ['p2'] } })), cancelled: [], held: [],
+    }));
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }]) }) }),
+    } as any);
+
+    expect(await claimPendingCommandForDelivery('cmd-1')).toMatchObject({ status: 'claimed', payload: { patchIds: ['p2'] } });
+  });
+
   // #8959 W3b: a claimed removal-run uninstall marks its run target running,
   // on the claim transaction (the helper contains its own failure).
   it('the push claim hands a claimed command to the removal target sync', async () => {
@@ -296,7 +310,8 @@ describe('command dispatch helpers', () => {
     expect(claimed).toHaveLength(1);
     expect(claimed[0]?.id).toBe('cmd-1');
     // No drain allowlist → no type filter applied.
-    expect(vi.mocked(inArray)).not.toHaveBeenCalledWith('deviceCommands.type', expect.anything());
+    const typeLists = vi.mocked(inArray).mock.calls.filter(([column]) => (column as unknown) === 'deviceCommands.type').map(([, types]) => types);
+    expect(typeLists).toEqual([TYPES_DELIVERED_IN_ORDER]); // in the ORDER BY only
   });
 
   // #8318 §6.4 (review of wave 1b-1): the batch flip re-checks the agent_id

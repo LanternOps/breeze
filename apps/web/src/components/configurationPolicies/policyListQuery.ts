@@ -1,4 +1,5 @@
 import type { ConfigPolicy, ConfigPolicyStatus } from "./ConfigPolicyList";
+import { isCount } from "../shared/list/usePagedRead";
 
 // Wire and URL-hash helpers for the configuration-policy list (plan W03d C4).
 
@@ -39,9 +40,6 @@ export type ParsedPolicyList = {
   limit: number;
   total: number;
 };
-
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 /**
  * Validates the literal `{ data: [...], pagination: { page, limit, total } }`

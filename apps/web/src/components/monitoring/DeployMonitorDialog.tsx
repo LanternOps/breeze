@@ -9,6 +9,7 @@ import { navigateTo } from '@/lib/navigation';
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { useListLoad, type ListLoadResult } from './useListLoad';
 import ListLoadNotice from './ListLoadNotice';
+import { StateRegion } from '../shared/states/StateRegion';
 
 type ConfigPolicy = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -28,6 +29,8 @@ async function loadActivePolicies(): Promise<ListLoadResult<ConfigPolicy>> {
   if (data === null) throw new Error('Policies response was empty');
   return { data, truncated };
 }
+
+const loadSites = async (): Promise<ListLoadResult<Site>> => ({ data: await fetchAllSites<Site>('/orgs/sites'), truncated: false });
 
 type TargetLevel = 'organization' | 'site' | 'device_group';
 
@@ -83,7 +86,8 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   const organizationTargetId = monitorOrgId ?? currentOrgId ?? null;
   const [mode, setMode] = useState<'existing' | 'new'>(preselectedGroupId ? 'new' : 'existing');
   const policies = useListLoad(loadActivePolicies, open);
-  const [sites, setSites] = useState<Site[]>([]);
+  const siteList = useListLoad(loadSites, open);
+  const sites = siteList.data;
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsError, setGroupsError] = useState<string>();
   const [selectedPolicyId, setSelectedPolicyId] = useState('');
@@ -95,9 +99,6 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
 
   useEffect(() => {
     if (!open) return;
-    void fetchAllSites<Site>('/orgs/sites')
-      .then((list) => setSites(list))
-      .catch(() => setSites([]));
     setGroupsError(undefined);
     // A preselected group may be partner-wide, so list every owner for it.
     void fetchWithAuth(monitorOrgId && !preselectedGroupId ? '/groups' : '/groups?ownerScope=all')
@@ -300,6 +301,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                 </p>
               )}
               {level === 'site' && (
+                <StateRegion label={t('deploy.levels.site')} className="space-y-2">
                 <select
                   data-testid="deploy-monitor-target-select"
                   className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -313,6 +315,8 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                     </option>
                   ))}
                 </select>
+                <ListLoadNotice list={siteList} failedText={t('deploy.errors.loadSites')} testId="deploy-monitor-sites" />
+                </StateRegion>
               )}
               {level === 'device_group' && (
                 <select

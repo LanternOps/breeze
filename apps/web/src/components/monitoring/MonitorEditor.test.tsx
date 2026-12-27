@@ -7,7 +7,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 
-const authUser: { canManagePartnerWide?: boolean } = {};
+const authUser: { canManagePartnerWide?: boolean; permissions: Array<{ resource: string; action: string }> } = {
+  permissions: [{ resource: 'alerts', action: 'write' }],
+};
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),

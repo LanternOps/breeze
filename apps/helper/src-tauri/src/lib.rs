@@ -3,6 +3,7 @@ mod attachment_fetch;
 mod navigation;
 mod chrome;
 mod ipc;
+mod main_window;
 mod notify;
 mod requests_unread;
 mod screen_capture;
@@ -826,22 +827,12 @@ fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
     tauri_plugin_window_state::StateFlags::all() & !tauri_plugin_window_state::StateFlags::VISIBLE
 }
 
-/// Show the main window and bring it to focus.
+/// Show the main window and bring it to focus, restored if it was minimized.
+/// On macOS (#8399) there is no Dock icon (Accessory policy), so this is the
+/// only way back for a minimized window.
 fn show_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        // macOS (#8399): with no Dock icon (Accessory policy) there is no
-        // other way back for a minimized window; show() and set_focus() do
-        // not deminiaturize it.
-        #[cfg(target_os = "macos")]
-        if let Err(e) = window.unminimize() {
-            eprintln!("[helper] Failed to unminimize window: {}", e);
-        }
-        if let Err(e) = window.show() {
-            eprintln!("[helper] Failed to show window: {}", e);
-        }
-        if let Err(e) = window.set_focus() {
-            eprintln!("[helper] Failed to focus window: {}", e);
-        }
+        main_window::bring_to_front(&window);
     }
 }
 
@@ -857,9 +848,7 @@ fn hide_window(app: tauri::AppHandle, window: tauri::WebviewWindow) {
 /// The tray/menu path to hide the main window (not a Tauri command).
 fn hide_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.hide() {
-            eprintln!("[helper] Failed to hide window: {}", e);
-        }
+        main_window::hide_to_tray(&window);
     }
 }
 
@@ -2329,9 +2318,7 @@ pub fn run() {
             window.on_window_event(move |event| match event {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    if let Err(e) = close_window.hide() {
-                        eprintln!("[helper] Failed to hide window on close: {}", e);
-                    }
+                    main_window::hide_to_tray(&close_window);
                 }
                 // Shown or brought forward: refresh the unread badge (W08,
                 // debounced in `requests_unread`).
@@ -3509,6 +3496,7 @@ mod tests {
             ("tray_menu.rs", prod_of(include_str!("tray_menu.rs"))),
             ("workspace_open.rs", prod_of(include_str!("workspace_open.rs"))),
             ("ui_context.rs", prod_of(include_str!("ui_context.rs"))),
+            ("main_window.rs", prod_of(include_str!("main_window.rs"))),
             ("notify.rs", prod_of(include_str!("notify.rs"))),
             ("requests_unread.rs", prod_of(include_str!("requests_unread.rs"))),
             ("requests_unread_tests.rs", prod_of(include_str!("requests_unread_tests.rs"))),

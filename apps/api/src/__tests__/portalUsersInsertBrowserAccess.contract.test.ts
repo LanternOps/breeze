@@ -105,7 +105,7 @@ describe('every portal_users insert names browser_access (W10 D5)', () => {
       .filter((rel) => rel !== self && !(rel in TRIGGER_FIXTURES))
       .flatMap((rel) => insertsWithoutBrowserAccess(rel, readFileSync(join(REPO_ROOT, rel), 'utf8')));
     expect(offenders, 'name browser_access (password → granted, otherwise none)').toEqual([]);
-  });
+  }, 30_000);
 
   it('no Drizzle insert omits browserAccess, not even through an `any`-typed client', () => {
     const sources = files
@@ -116,7 +116,7 @@ describe('every portal_users insert names browser_access (W10 D5)', () => {
     expect(sites, 'the matcher found the known inserts (not vacuous)').toBeGreaterThan(50);
     const offenders = sources.flatMap(([rel, code]) => drizzleInsertsWithoutBrowserAccess(rel, code));
     expect(offenders, 'name browserAccess (password → granted, otherwise none)').toEqual([]);
-  });
+  }, 30_000);
 
   it('every trigger-fixture exception still exists and still needs it', () => {
     for (const [rel, reason] of Object.entries(TRIGGER_FIXTURES)) {

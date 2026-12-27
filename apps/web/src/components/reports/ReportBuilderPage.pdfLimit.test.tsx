@@ -25,6 +25,21 @@ beforeEach(() => {
   vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, json: async () => generated } as unknown as Response);
 });
 
+it('hands the device groups of the report on to the file', async () => {
+  const deviceGroups = [{ name: 'Servers', evaluationState: 'current', evaluatedAt: null, static: true }];
+  vi.mocked(fetchWithAuth).mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({ type: 'device_inventory', format: 'csv', generatedAt: '2026-12-05T00:00:00Z', data: { rows: [{ hostname: 'adhoc-host-1' }], deviceGroups } }),
+  } as unknown as Response);
+  vi.mocked(exportReport).mockResolvedValue('csv');
+  render(<ReportBuilderPage />);
+  fireEvent.click(await screen.findByTestId('report-builder-submit'));
+  await screen.findByText('adhoc-host-1');
+  fireEvent.click(screen.getByRole('button', { name: /pdf/i }));
+  await waitFor(() => expect(exportReport).toHaveBeenCalledWith([{ hostname: 'adhoc-host-1' }], expect.objectContaining({ deviceGroups })));
+});
+
 it.each([['csv', 1], ['pdf', 0]] as const)('a PDF export that saved %s shows %i note', async (saved, notes) => {
   vi.mocked(exportReport).mockResolvedValue(saved);
   render(<ReportBuilderPage />);

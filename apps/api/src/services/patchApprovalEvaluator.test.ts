@@ -2479,6 +2479,20 @@ describe('deferral first-seen fallback for Linux OS patches (#7800)', () => {
     expect(d).toEqual({ denied: 'held_by_deferral', holdUntil: new Date(firstSeen.getTime() + 5 * DAY) });
   });
 
+  it('logs an undatable hold once, and answers the same without the log when quiet', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const undated = candidate({ source: 'microsoft' }) as never;
+      const loud = deferralHold(undated, 7, NOW, 'ring');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(deferralHold(undated, 7, NOW, 'ring', { quiet: true })).toEqual(loud);
+      expect(loud).toEqual({ held: true, until: null });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('still fails closed for a linux patch with neither releaseDate nor firstSeenAt', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

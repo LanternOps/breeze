@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingListSearchFields } from './listQuery';
 import { BULK_ID_LIMIT } from '../constants';
 import { currencyCodeSchema } from './currency';
 import {
@@ -484,6 +485,8 @@ export const declineQuoteOnBehalfSchema = z.object({
 export const listQuotesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   status: quoteStatusSchema.optional(),
+  ...billingListSearchFields,
+  sort: z.enum(['total', 'created']).optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),

@@ -5,11 +5,13 @@ import type { VncTunnelInfo } from '../tunnel';
 import { attachVncClipboard, type VncClipboardDeps, type VncClipboardHandle } from '../vncClipboard';
 import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
 import type { ViewScaling } from '../displayScaling';
+import { formatViewerString, type ViewerStrings } from '../strings/types';
 
 export type { VncTunnelInfo };
 
 export interface VncDeps {
   container: HTMLDivElement | HTMLElement;
+  strings: ViewerStrings;
   onStatus: (status: 'connecting' | 'connected' | 'disconnected' | 'error') => void;
   onError: (message: string) => void;
   /**
@@ -20,6 +22,12 @@ export interface VncDeps {
     requiresUsername: boolean,
     submit: (creds: { username?: string; password: string }) => void,
   ) => void;
+  /**
+   * #15022: the device refused the name or password that was submitted. The
+   * connection is over, but nothing was lost: ask again on a new tunnel.
+   * Reported instead of an error or a disconnect; fires at most once.
+   */
+  onCredentialsRejected: () => void;
   /** #14258: the agent moved to another API process (tunnel closed 4043). Terminal; fires at most once. */
   onAgentMoved: () => void;
   /** Local clipboard access; the policy comes from the tunnel info. Omitted → no clipboard. */
@@ -51,10 +59,10 @@ const KNOWN_VNC_REASONS = new Set([
   'unsupported protocol version',
 ]);
 
-function friendlyReason(raw: string): string {
+function friendlyReason(raw: string, strings: ViewerStrings): string {
   const lower = raw.toLowerCase().trim();
   if (KNOWN_VNC_REASONS.has(lower)) return lower;
-  return 'connection refused by remote';
+  return strings.vncRefusedByRemote;
 }
 
 export async function connectVnc(
@@ -96,7 +104,12 @@ export async function connectVnc(
     ? attachVncClipboard(rfb, deps.container, { ...deps.clipboard, policy: info.clipboard })
     : null;
 
+  let credentialsSubmitted = false;
+  let credentialsRejected = false;
+
   rfb.addEventListener('disconnect', (e: CustomEvent) => {
+    // The end of a refused login, already reported as one.
+    if (credentialsRejected) return;
     if (agentMoved) {
       // Not a drop to recover from: no 'disconnected' (that starts the
       // reconnect loop) and no 'error'.
@@ -109,7 +122,7 @@ export async function connectVnc(
       deps.onStatus('disconnected');
     } else {
       deps.onStatus('error');
-      deps.onError('Connection lost unexpectedly');
+      deps.onError(deps.strings.vncConnectionLost);
     }
   });
 
@@ -117,20 +130,27 @@ export async function connectVnc(
     const types = (e.detail?.types ?? ['password']) as string[];
     const requiresUsername = types.includes('username');
     deps.onCredentialsRequired(requiresUsername, (creds) => {
+      credentialsSubmitted = true;
       rfb.sendCredentials(creds);
     });
   });
 
   rfb.addEventListener('securityfailure', (e: CustomEvent) => {
     const status = e.detail?.status;
-    const reason = e.detail?.reason ?? 'connection refused by remote';
-    const friendlyMsg = friendlyReason(reason);
+    if (status === 1 && credentialsSubmitted) {
+      if (credentialsRejected) return;
+      credentialsRejected = true;
+      deps.onCredentialsRejected();
+      return;
+    }
+    const { strings } = deps;
+    const reason = friendlyReason(e.detail?.reason ?? '', strings);
     const msg =
       status === 1
-        ? `Authentication failed: ${friendlyMsg}. Check your macOS username and password.`
+        ? formatViewerString(strings.vncAuthenticationFailed, { reason })
         : status === 2
-        ? `Security type not supported: ${friendlyMsg}`
-        : `Security failure: ${friendlyMsg}`;
+        ? formatViewerString(strings.vncSecurityUnsupported, { reason })
+        : formatViewerString(strings.vncSecurityFailure, { reason });
     deps.onError(msg);
     deps.onStatus('error');
   });

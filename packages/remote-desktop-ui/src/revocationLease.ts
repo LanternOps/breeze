@@ -32,7 +32,6 @@ export type LeaseRenewOutcome =
   | { kind: 'unavailable' };
 
 export const LEASE_REVOKED_MESSAGE = 'Session ended: access revoked.';
-export const LEASE_LOST_MESSAGE = 'Session ended: connection lost.';
 
 /**
  * Map an HTTP status to a lease outcome.

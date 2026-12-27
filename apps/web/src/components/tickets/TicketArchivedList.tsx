@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils';
 import { statusConfig, priorityConfig, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
 import { type TicketConfig } from '../../lib/ticketConfigApi';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { EmptyState } from '../shared/EmptyState';
+import { NoMatchState } from '../shared/states/NoMatchState';
 
 interface Props {
   tickets: TicketSummary[];
@@ -15,6 +17,8 @@ interface Props {
   onRestore: (t: TicketSummary) => void;
   /** Ids with an in-flight restore — disables their button so a double-click can't double-POST. */
   restoringIds?: Set<string>;
+  /** Set while a filter or a search is on: no row then means that nothing matches, not that nothing is archived. */
+  onClearFilters?: () => void;
 }
 
 // Local twin of TicketQueueList.timeAgo — "deleted 3d ago" reads relative to the
@@ -38,11 +42,11 @@ function translatedStatusLabel(config: TicketConfig | null, status: TicketStatus
   return systemRow?.name ?? t(/* i18n-dynamic */ `ticketArchivedList.status.${status}`);
 }
 
-function TicketArchivedList({ tickets, loading, config = null, onRestore, restoringIds }: Props) {
+function TicketArchivedList({ tickets, loading, config = null, onRestore, restoringIds, onClearFilters }: Props) {
   const { t } = useTranslation('tickets');
   if (loading && tickets.length === 0) {
     return (
-      <div className="divide-y" data-testid="tickets-archived-loading">
+      <div className="divide-y" data-state-loading="" data-testid="tickets-archived-loading">
         {Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="px-3 py-3 animate-pulse">
             <div className="h-3.5 w-3/4 rounded bg-muted" />
@@ -54,11 +58,15 @@ function TicketArchivedList({ tickets, loading, config = null, onRestore, restor
   }
 
   if (tickets.length === 0) {
-    return (
-      <div className="px-4 py-12 text-center text-sm text-muted-foreground" data-testid="tickets-archived-empty">
-        <p>{t('ticketArchivedList.emptyTitle')}</p>
-        <p className="mt-1">{t('ticketArchivedList.emptyDescription')}</p>
-      </div>
+    return onClearFilters ? (
+      <NoMatchState variant="plain" onClearFilters={onClearFilters} testId="tickets-archived-no-match" />
+    ) : (
+      <EmptyState
+        variant="plain"
+        title={t('ticketArchivedList.emptyTitle')}
+        description={t('ticketArchivedList.emptyDescription')}
+        testId="tickets-archived-empty"
+      />
     );
   }
 

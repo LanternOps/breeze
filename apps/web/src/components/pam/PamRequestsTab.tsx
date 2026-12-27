@@ -1,11 +1,9 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Inbox } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
-import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import PamRespondModal from './PamRespondModal';
 import PamRevokeModal from './PamRevokeModal';
@@ -16,7 +14,6 @@ import {
   type ElevationRequest,
   type ElevationStatus,
   FLOW_LABELS,
-  type Pagination,
   STATUS_LABELS,
   decisionAttribution,
   requestTarget,
@@ -25,12 +22,10 @@ import {
 import RemediationApprovalSummary from './RemediationApprovalSummary';
 import {
   EmptyState,
-  ErrorAlert,
   FlowCell,
   Pager,
   RiskTierBadge,
   StatusBadge,
-  TableSkeleton,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   selectClass,
@@ -43,7 +38,9 @@ import {
   theadRowClass,
   rowClass,
 } from './ui';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { NoMatchState, ReadRegion } from '../shared/states';
+import { useElevationRequests } from './useLiveRead';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
@@ -127,71 +124,26 @@ function userDecisionEnforcementLabel(
 
 export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
   const { t } = useTranslation('security');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canApprove = can('pam', 'approve');
   const canManage = can('pam', 'manage_policy');
-  const [requests, setRequests] = useState<ElevationRequest[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 50, total: 0 });
   const [status, setStatus] = useState<ElevationStatus | ''>('pending');
   const [flowType, setFlowType] = useState<ElevationFlowType | ''>('');
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [responding, setResponding] = useState<ElevationRequest | null>(null);
   const [revoking, setRevoking] = useState<ElevationRequest | null>(null);
   const [ruleDraft, setRuleDraft] = useState<ElevationRequest | null>(null);
 
-  const fetchRequests = useCallback(
-    async (signal?: AbortSignal, { silent = false }: { silent?: boolean } = {}) => {
-      if (!silent) setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams();
-        if (status) params.set('status', status);
-        if (flowType) params.set('flowType', flowType);
-        params.set('page', String(page));
-        params.set('limit', '50');
-        const res = await fetchWithAuth(`/pam/elevation-requests?${params.toString()}`, { signal });
-        if (!res.ok) {
-          if (res.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(
-            stableT('pamPamRequestsTab.errors.loadWithStatus', {
-              defaultValue: 'Failed to load requests (HTTP {{status}})',
-              status: res.status,
-            }),
-          );
-        }
-        const body = await res.json();
-        setRequests((body.requests ?? []) as ElevationRequest[]);
-        setPagination((body.pagination ?? { page: 1, limit: 50, total: 0 }) as Pagination);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : stableT('pamPamRequestsTab.errors.load', { defaultValue: 'Failed to load requests' }),
-        );
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [status, flowType, page, stableT],
-  );
-
-  const lastTickRef = useRef(liveTick);
-  useEffect(() => {
-    const silent = liveTick !== lastTickRef.current;
-    lastTickRef.current = liveTick;
-    const controller = new AbortController();
-    void fetchRequests(controller.signal, { silent });
-    return () => controller.abort();
-  }, [fetchRequests, liveTick]);
-
-  const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.limit));
+  const filters = new URLSearchParams();
+  if (status) filters.set('status', status);
+  if (flowType) filters.set('flowType', flowType);
+  const { read, totalPages } = useElevationRequests(filters.toString(), page, setPage, liveTick);
+  const total = read.data?.pagination.total ?? null;
+  const clearFilters = () => {
+    setPage(1);
+    setStatus('');
+    setFlowType('');
+  };
 
   return (
     <div className="space-y-4">
@@ -236,19 +188,39 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
             ))}
           </select>
         </label>
+        {total !== null && (
         <span className="ml-auto text-xs tabular-nums text-muted-foreground">
           {t('pamPamRequestsTab.summary.requestCount', {
             defaultValue: '{{count}} request',
             defaultValue_plural: '{{count}} requests',
-            count: pagination.total,
+            count: total,
           })}
         </span>
+        )}
       </div>
 
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      <ReadRegion
+        read={read}
+        label={t('pamPamPage.tabs.requests')}
+        errorTitle={t('pamPamRequestsTab.errors.load')}
+        layout="rows"
+        testId="pam-requests"
+      >
+        {({ requests }) => (
+      <div className="space-y-4">
+      {read.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamRequestsTab.errors.load')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="pam-requests-stale"
+          retryTestId="pam-requests-stale-retry"
+        />
+      )}
 
-      {loading ? (
-        <TableSkeleton label={t('pamPamRequestsTab.loading', { defaultValue: 'Loading requests…' })} />
+      {requests.length === 0 && (flowType || (status && status !== 'pending')) ? (
+        <NoMatchState onClearFilters={clearFilters} testId="pam-requests-no-match" />
       ) : requests.length === 0 ? (
         <EmptyState
           icon={Inbox}
@@ -259,9 +231,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                   defaultValue:
                     'Nothing waiting on you. New UAC prompts, JIT admin requests, and AI tool actions queue here.',
                 })
-              : t('pamPamRequestsTab.empty.filteredDescription', {
-                  defaultValue: 'Requests matching the current filters will appear here.',
-                })
+              : undefined
           }
         >
           <p className="mx-auto mt-3 max-w-md text-xs text-muted-foreground">
@@ -439,6 +409,9 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
           </table>
         </div>
       )}
+      </div>
+        )}
+      </ReadRegion>
 
       <Pager
         page={page}
@@ -449,7 +422,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
         nextLabel={t('common:actions.next', { defaultValue: 'Next' })}
         pageLabel={t('pamPamRequestsTab.pagination.pageOf', {
           defaultValue: 'Page {{page}} of {{totalPages}}',
-          page: pagination.page,
+          page,
           totalPages,
         })}
       />
@@ -460,7 +433,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
           onClose={() => setResponding(null)}
           onActioned={() => {
             setResponding(null);
-            void fetchRequests();
+            read.reload();
           }}
           onCreateRule={() => {
             setRuleDraft(responding);
@@ -475,7 +448,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
           onClose={() => setRuleDraft(null)}
           onSaved={() => {
             setRuleDraft(null);
-            void fetchRequests();
+            read.reload();
           }}
         />
       )}
@@ -485,7 +458,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
           onClose={() => setRevoking(null)}
           onActioned={() => {
             setRevoking(null);
-            void fetchRequests();
+            read.reload();
           }}
         />
       )}

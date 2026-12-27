@@ -72,6 +72,32 @@ describe('TicketRequesterBlock requester contact trust', () => {
       expect(onSave).toHaveBeenCalledWith({ submittedBy: null, requesterContactId: 'contact-2' });
     });
 
+    it.each([
+      ['a 500', () => res({ error: 'boom' }, 500)],
+      ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ])('says which list is missing from the choice, and Retry brings it (%s)', async (_name, fail) => {
+      const base = fetchMock.getMockImplementation()!;
+      let down = true;
+      fetchMock.mockImplementation(async (url: string) => (down && String(url).includes('/contacts?') ? fail() : base(url)));
+      renderBlock(null);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      expect(await screen.findByText(/Organization contacts could not be loaded/)).toBeInTheDocument();
+      expect(await screen.findByRole('option', { name: 'Portal User (portal@example.com)' })).toBeInTheDocument();
+      down = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByRole('option', { name: 'Contact Two (two@example.com)' })).toBeInTheDocument();
+      expect(screen.queryByText(/Organization contacts could not be loaded/)).toBeNull();
+    });
+
+    it('a refused list has no Retry', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string) => (String(url).includes('/contacts?') ? res({ error: 'no' }, 403) : base(url)));
+      renderBlock(null);
+      fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+      expect(await screen.findByText(/Organization contacts could not be loaded\. You don't have permission/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+
     it('keeps the existing contact when opening and saving without edits, even if it is not in the options', async () => {
       const onSave = vi.fn();
       renderBlock(null, vi.fn(), onSave);

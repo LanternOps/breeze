@@ -1,5 +1,6 @@
 import { showToast } from '../components/shared/Toast';
-import { extractApiError, isApiFailure } from './apiError';
+import { isApiFailure } from './apiError';
+import { apiErrorMessage } from './apiErrorMessage';
 import { dispatchTrustDenied, isTrustDenial } from './trustProbation';
 import { i18n } from './i18n';
 
@@ -111,7 +112,25 @@ function isZodValidationFailure(data: unknown): boolean {
   return Array.isArray(body.issues);
 }
 
+const failureListeners = new Set<() => void>();
+
+/** Calls `listener` after every action that failed or was refused, whichever
+ *  control started it. Returns the unsubscribe function. */
+export function onActionFailed(listener: () => void): () => void {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
+
 export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise<T> {
+  try {
+    return await performAction(opts);
+  } catch (err) {
+    failureListeners.forEach((listener) => listener());
+    throw err;
+  }
+}
+
+async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
   let response: Response;
   try {
     response = await opts.request();
@@ -149,7 +168,9 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
   }
 
   if (isApiFailure(data, response.status)) {
-    let message = extractApiError(data, opts.errorFallback);
+    // The translation of the answer's `code` when there is one, else the server's text.
+    // Before the `friendly` hook, so a per-call friendly() still overrides it.
+    let message = apiErrorMessage(data, opts.errorFallback);
     const code = (data && typeof data === 'object'
       ? (data as Record<string, unknown>).code
       : undefined) as string | undefined;
@@ -161,14 +182,6 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
       ? (data as Record<string, unknown>).error
       : undefined);
     const friendlyKey = code ?? (typeof errorToken === 'string' ? errorToken : undefined);
-    // Additive i18n by error code (Phase-3 Task 3): when the API rides a `code`
-    // and we have an `errors:<CODE>` translation loaded, use it as the default
-    // message. Falls through to server prose when the key is absent. Placed
-    // BEFORE the `friendly` hook so a per-call friendly() still overrides it.
-    // i18n-dynamic: code is a runtime value, keyUsage can't scan it statically.
-    if (code && i18n.exists(`errors:${code}`)) {
-      message = i18n.t(/* i18n-dynamic */ `errors:${code}`);
-    }
     let friendlyApplied = false;
     if (friendlyKey && opts.friendly) {
       const friendly = opts.friendly(friendlyKey, message, data);
@@ -241,6 +254,12 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
     if (msg) showToast({ message: msg, type: 'success' });
   }
   return result;
+}
+
+/** The action may have happened although it failed here: no answer came, or the
+ *  server broke off. The caller reads the truth before it offers it again. */
+export function mayHaveHappened(err: unknown): boolean {
+  return !(err instanceof ActionError) || err.status === 0 || err.status >= 500;
 }
 
 /** Standard catch handler for runAction callers: 401s are handled by the auth

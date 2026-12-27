@@ -306,6 +306,8 @@
         "detail_one": "{{count}} açık bulgu kritik olarak değerlendirildi",
         "detail_other": "{{count}} açık bulgular kritik olarak derecelendirildi"
       },
+      "label": "Güvenlik açığı toplamları",
+      "loadFailed": "Güvenlik açığı toplamları yüklenemedi.",
       "kev": {
         "label": "KEV pozlaması",
         "detail": "{{count}} bilinen-istismar edilen CVE'ler · {{deviceText}}",

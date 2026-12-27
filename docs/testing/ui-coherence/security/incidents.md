@@ -58,7 +58,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Partial.
 - Evidence: `components/incidents/IncidentsPage.tsx:142-151`, verified in code.
 - Cost: B. Size: S.
-- Fix: keep the rows while loading. Filed: . Fixed: .
+- Fix: keep the rows while loading. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F6. An incident can be neither created nor closed from this page.

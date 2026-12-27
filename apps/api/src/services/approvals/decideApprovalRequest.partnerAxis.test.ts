@@ -56,8 +56,8 @@ vi.mock('../actionIntents/intentApprovers', () => ({
   isOrgWideGovernanceIntent: vi.fn(() => false),
 }));
 vi.mock('../actionIntents/partnerAxisApprover', () => ({
-  intentRequiresPartnerAxisApprover: vi.fn(async () => true),
-  isPartnerAxisApprover: vi.fn(async () => true),
+  resolveApproverAudience: vi.fn(async (): Promise<'full_partner' | 'partner_staff' | null> => 'full_partner'),
+  isApproverInAudience: vi.fn(async () => true),
 }));
 vi.mock('../actionIntents/actorContext', () => ({ buildAuthContextForIntent: vi.fn(async () => null) }));
 vi.mock('../aiGuardrails', () => ({ checkToolPermission: vi.fn(async () => null) }));
@@ -98,7 +98,7 @@ import { db } from '../../db';
 import { assertApprovalAssurance } from '../authenticatorAssurance';
 import { resolveIntentApprovers } from '../actionIntents/intentApprovers';
 import { recordActionIntentEvent } from '../actionIntents/metrics';
-import { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } from '../actionIntents/partnerAxisApprover';
+import { isApproverInAudience, resolveApproverAudience } from '../actionIntents/partnerAxisApprover';
 import { decideApprovalRequest } from './decideApprovalRequest';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -161,15 +161,15 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(db.select).mockReset();
   vi.mocked(db.transaction).mockReset();
-  vi.mocked(intentRequiresPartnerAxisApprover).mockResolvedValue(true);
-  vi.mocked(isPartnerAxisApprover).mockResolvedValue(true);
+  vi.mocked(resolveApproverAudience).mockResolvedValue('full_partner');
+  vi.mocked(isApproverInAudience).mockResolvedValue(true);
   vi.mocked(resolveIntentApprovers).mockResolvedValue([]);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 describe('decideApprovalRequest: partner-axis approver', () => {
   it('refuses an org-axis approver, before any assurance proof is spent', async () => {
-    vi.mocked(isPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(isApproverInAudience).mockResolvedValue(false);
     queueSelect([approvalRow(DECIDER)]);
     queueSelect([intent()]);
     txReached();
@@ -180,7 +180,7 @@ describe('decideApprovalRequest: partner-axis approver', () => {
     expect(res.httpStatus).toBe(403);
     expect(res.body.error).toBe('approver_scope_required');
     expect(res.body.message).toContain('partner-level approver');
-    expect(isPartnerAxisApprover).toHaveBeenCalledWith(DECIDER, ORG_ID, auth);
+    expect(isApproverInAudience).toHaveBeenCalledWith('full_partner', DECIDER, expect.objectContaining({ orgId: ORG_ID }), auth);
     expect(recordActionIntentEvent).toHaveBeenCalledWith(expect.objectContaining({
       outcome: 'approver_unauthorized',
       details: expect.objectContaining({ errorCode: 'approver_scope_required' }),
@@ -201,7 +201,7 @@ describe('decideApprovalRequest: partner-axis approver', () => {
   });
 
   it('an org-axis approver may still DENY: a deny only cancels', async () => {
-    vi.mocked(isPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(isApproverInAudience).mockResolvedValue(false);
     queueSelect([approvalRow(DECIDER)]);
     queueSelect([intent()]);
     txReached();
@@ -213,13 +213,13 @@ describe('decideApprovalRequest: partner-axis approver', () => {
     });
 
     expect(res.httpStatus).not.toBe(403);
-    expect(isPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(isApproverInAudience).not.toHaveBeenCalled();
     expect(db.transaction).toHaveBeenCalled();
   });
 
   it("an org-level override delete keeps today's rule", async () => {
-    vi.mocked(intentRequiresPartnerAxisApprover).mockResolvedValue(false);
-    vi.mocked(isPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(resolveApproverAudience).mockResolvedValue(null);
+    vi.mocked(isApproverInAudience).mockResolvedValue(false);
     queueSelect([approvalRow(DECIDER)]);
     queueSelect([intent()]);
     txReached();
@@ -231,19 +231,19 @@ describe('decideApprovalRequest: partner-axis approver', () => {
     });
 
     expect(res.httpStatus).not.toBe(403);
-    expect(isPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(isApproverInAudience).not.toHaveBeenCalled();
     expect(db.transaction).toHaveBeenCalled();
   });
 
   it('never consults the predicate for an action outside the registry', async () => {
     queueSelect([approvalRow(DECIDER)]);
-    queueSelect([intent({ actionName: 'manage_org_portal_settings', arguments: { action: 'set_sensitive_access' } })]);
+    queueSelect([intent({ actionName: 'release_containment', arguments: { deviceId: SCHEDULE_ID } })]);
     txReached();
 
     const res = await decideApprovalRequest({ auth: authFor(DECIDER), id: APPROVAL_ID, status: 'approved' });
 
     expect(res.httpStatus).not.toBe(403);
-    expect(intentRequiresPartnerAxisApprover).not.toHaveBeenCalled();
+    expect(resolveApproverAudience).not.toHaveBeenCalled();
   });
 
   it('the sole-operator re-derivation asks for the same partner axis as the fan-out', async () => {
@@ -258,7 +258,7 @@ describe('decideApprovalRequest: partner-axis approver', () => {
   });
 
   it('a sole-operator re-derivation on an override does not ask for it', async () => {
-    vi.mocked(intentRequiresPartnerAxisApprover).mockResolvedValue(false);
+    vi.mocked(resolveApproverAudience).mockResolvedValue(null);
     vi.mocked(resolveIntentApprovers).mockResolvedValue([REQUESTER]);
     queueSelect([approvalRow(REQUESTER)]);
     queueSelect([intent()]);
@@ -267,5 +267,44 @@ describe('decideApprovalRequest: partner-axis approver', () => {
     await decideApprovalRequest({ auth: authFor(REQUESTER), id: APPROVAL_ID, status: 'approved' });
 
     expect(vi.mocked(resolveIntentApprovers).mock.lastCall?.[1]).not.toHaveProperty('requirePartnerAxis');
+  });
+
+  describe('the partner\'s side of one organization\'s business', () => {
+    const invoiceVoid = () => intent({ actionName: 'manage_invoices', arguments: { action: 'void', invoiceId: SCHEDULE_ID } });
+    beforeEach(() => { vi.mocked(resolveApproverAudience).mockResolvedValue('partner_staff'); });
+
+    it('refuses the organization\'s own approver, before any assurance proof is spent', async () => {
+      vi.mocked(isApproverInAudience).mockResolvedValue(false);
+      queueSelect([approvalRow(DECIDER)]);
+      queueSelect([invoiceVoid()]);
+      txReached();
+      const auth = authFor(DECIDER, { scope: 'organization', partnerOrgAccess: null });
+      const res = await decideApprovalRequest({ auth, id: APPROVAL_ID, status: 'approved' });
+      expect(res).toMatchObject({ httpStatus: 403, body: { error: 'partner_approver_required' } });
+      expect(isApproverInAudience).toHaveBeenCalledWith('partner_staff', DECIDER, expect.objectContaining({ orgId: ORG_ID }), auth);
+      expect(assertApprovalAssurance).not.toHaveBeenCalled();
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
+    it('a requester who is the partner\'s only approver is judged against partner staff only', async () => {
+      vi.mocked(resolveIntentApprovers).mockResolvedValue([REQUESTER]);
+      queueSelect([approvalRow(REQUESTER)]);
+      queueSelect([invoiceVoid()]);
+      txReached();
+      const res = await decideApprovalRequest({ auth: authFor(REQUESTER), id: APPROVAL_ID, status: 'approved' });
+      expect(res.body?.error).not.toBe('not_sole_approver');
+      const opts = vi.mocked(resolveIntentApprovers).mock.lastCall?.[1];
+      expect(opts).toMatchObject({ requirePartnerStaff: [ORG_ID] });
+      expect(opts).not.toHaveProperty('requirePartnerAxis');
+    });
+
+    it('a requester does not decide alone while a colleague at the partner could', async () => {
+      vi.mocked(resolveIntentApprovers).mockResolvedValue([REQUESTER, DECIDER]);
+      queueSelect([approvalRow(REQUESTER)]);
+      queueSelect([invoiceVoid()]);
+      txReached();
+      expect(await decideApprovalRequest({ auth: authFor(REQUESTER), id: APPROVAL_ID, status: 'approved' }))
+        .toMatchObject({ httpStatus: 403, body: { error: 'not_sole_approver' } });
+    });
   });
 });

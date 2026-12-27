@@ -64,6 +64,7 @@ import { db } from '../../../db';
 import { customFieldDefinitions, organizations } from '../../../db/schema';
 import { isPgForeignKeyViolationCode, pgErrorCode, pgErrorNode } from '../../../utils/pgErrors';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../../partnerWideAccess';
+import { refusedOptions, type PatternBudget } from '../validateValue';
 import { customFieldWriteConflict } from '../writeErrors';
 import type {
   AnnotatedDefinitionRow,
@@ -195,6 +196,9 @@ async function loadSnapshot(ctx: DefinitionImportContext): Promise<Snapshot> {
 const DUPLICATE_IN_BATCH_REASON =
   'This field key appears more than once in the submitted file — remove the duplicate row';
 
+/** One file does not hold up the process with pattern after pattern. */
+const MAX_COSTLY_PATTERNS = 3;
+
 function shadowReason(key: string, shadowedBy: 'partner' | 'organization'): string {
   return shadowedBy === 'partner'
     ? `Field key "${key}" already exists as an all-organizations field for this partner`
@@ -223,6 +227,7 @@ function annotateRows(
   /** `field_key`s this batch claims on each axis, for cross-axis detection. */
   const batchPartnerFieldKeys = new Set<string>();
   const batchOrgFieldKeys = new Set<string>();
+  const patterns: PatternBudget = { costly: MAX_COSTLY_PATTERNS };
 
   return rows.map((row, index) => {
     const base = { ...row, index, existingId: null as string | null, existingType: null as CustomFieldType | null };
@@ -261,6 +266,10 @@ function annotateRows(
           conflictReason: shadowReason(row.fieldKey, 'organization'),
         });
       }
+
+      // A refused row leaves nothing behind, so its key stays free.
+      const refused = refusedOptions(row.options, undefined, patterns);
+      if (refused) return decide('invalid-options', { conflictReason: refused });
 
       batchPartnerKeys.add(row.fieldKey);
       batchPartnerFieldKeys.add(row.fieldKey);
@@ -301,6 +310,9 @@ function annotateRows(
         conflictReason: shadowReason(row.fieldKey, 'partner'),
       });
     }
+
+    const refused = refusedOptions(row.options, undefined, patterns);
+    if (refused) return decide('invalid-options', { conflictReason: refused });
 
     batchOrgKeys.add(axisKey);
     batchOrgFieldKeys.add(row.fieldKey);
@@ -410,9 +422,9 @@ function writeFailure(err: unknown, fieldKey: string): ExpectationProblem {
  * Annotations that can never be acknowledged into a write.
  *
  * Keyed by `DefinitionAnnotation` rather than `string` so the deliberate
- * 4-of-6 overlap between the annotation vocabulary and the error-code
+ * 5-of-7 overlap between the annotation vocabulary and the error-code
  * vocabulary is checked by the compiler. Typed as `Record<string, …>` these
- * four entries would be held together by coincidentally matching string
+ * five entries would be held together by coincidentally matching string
  * literals, and renaming an annotation would silently fall through to the
  * generic copy instead of failing the build.
  */
@@ -421,6 +433,7 @@ const REFUSED_ANNOTATIONS: Partial<Record<DefinitionAnnotation, DefinitionImport
   'org-not-found': 'org-not-found',
   'type-conflict': 'type-conflict',
   'key-shadowed': 'key-shadowed',
+  'invalid-options': 'invalid-options',
 };
 
 const REFUSAL_COPY: Partial<Record<DefinitionAnnotation, string>> = {
@@ -428,6 +441,7 @@ const REFUSAL_COPY: Partial<Record<DefinitionAnnotation, string>> = {
   'org-not-found': 'That organization was not found',
   'type-conflict': 'This custom field conflicts with one that already exists',
   'key-shadowed': 'This custom field key is already in use on the other ownership axis',
+  'invalid-options': 'The options of this custom field cannot be saved',
 };
 
 export async function commitCustomFieldDefinitionImport(

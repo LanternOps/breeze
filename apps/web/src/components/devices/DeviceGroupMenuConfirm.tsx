@@ -33,6 +33,8 @@ export type GroupMenuConfirmation =
 
 export interface DeviceGroupMenuConfirmProps {
   confirmation: GroupMenuConfirmation | null;
+  /** What narrows the list and is not part of the rule an update stores. */
+  notSaved?: readonly string[];
   onClose(): void;
   /** The group no longer exists (the update's re-read answered 404). */
   onGone(): void;
@@ -135,7 +137,7 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
-export function DeviceGroupMenuConfirm({ confirmation, onClose, onGone, onDone }: DeviceGroupMenuConfirmProps) {
+export function DeviceGroupMenuConfirm({ confirmation, notSaved = [], onClose, onGone, onDone }: DeviceGroupMenuConfirmProps) {
   const { t } = useTranslation('devices');
   const [busy, setBusy] = useState(false);
   // The update was refused because the group changed (409 GROUP_CHANGED).
@@ -224,6 +226,14 @@ export function DeviceGroupMenuConfirm({ confirmation, onClose, onGone, onDone }
       dialogTestId={isUpdate ? 'update-group-confirm' : 'make-partner-wide-confirm'}
       confirmTestId={isUpdate ? 'update-group-confirm-button' : 'make-partner-wide-confirm-button'}
     >
+      {isUpdate && notSaved.length > 0 && (
+        <div data-testid="update-group-confirm-not-saved" className="mt-3 rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">{t('deviceGroupForm.notSavedTitle')}</p>
+          <ul className="mt-1 list-disc pl-4">
+            {notSaved.map((label) => <li key={label}>{label}</li>)}
+          </ul>
+        </div>
+      )}
       {conflict ? (
         <p data-testid="update-group-confirm-conflict" role="alert" className="mt-3 text-sm font-medium text-warning">
           {t('deviceGroupMenu.updateConflict')}

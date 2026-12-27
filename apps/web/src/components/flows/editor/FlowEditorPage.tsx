@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -20,21 +21,32 @@ import { useHashTab } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../../stores/auth';
 import { useFlowsGate } from '../../../stores/featuresStore';
+import { useNewRecordOrg } from '../../../hooks/useNewRecordOrg';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { RecordState } from '../../shared/record';
+import { loadErrorFromThrown, StateRegion, type LoadError } from '../../shared/states';
 import { showToast } from '../../shared/Toast';
+import { useUnsavedGuard } from '../../settings/partnerSettings/useUnsavedGuard';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
+import { targetIsOrgBound } from '../../filters/orgBoundFilter';
+import { targetHasOrgPicks, useOwnerChangeQuestion } from '../../filters/useOwnerChangeQuestion';
+import { NewRecordListsFailed } from '../../shared/NewRecordOrgField';
 import { targetFilterError } from '../../filters/targetFilterCompleteness';
 import { hasBlockingTriggerIssue } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
+import { flowLookupOwner, resetFlowLookups } from '../flowLookups';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
+import { FlowsUnavailable } from '../FlowsUnavailable';
 import { FlowDocumentTab } from './FlowDocumentTab';
 import { FlowFormView } from './FlowFormView';
+import { FlowOwnerSection, type FlowOwner } from './FlowOwnerSection';
 import {
   EDITOR_TABS,
   editorFromDocument,
   editorFromValues,
+  firstSaveAddition,
   isEditableStatus,
   newFlowValues,
   parseDocumentText,
@@ -89,9 +101,33 @@ function documentTargetFilterError(doc: unknown, baseline: unknown): string | nu
   return null;
 }
 
+/** The target is chosen again when the flow gets another owner; never "all devices" by itself. */
+const withoutOrgBoundTarget = (v: FlowFormValues): FlowFormValues =>
+  v.target.kind === 'target' && targetIsOrgBound(v.target.target) ? { ...v, target: { kind: 'unset' } } : v;
+
+/** The form for another organization: what belongs to a different one is taken out, and the person chooses again. */
+function forOrganization(v: FlowFormValues, orgId: string): FlowFormValues {
+  const foreign = (id: string) => (flowLookupOwner(id) ?? orgId) !== orgId;
+  const actions = v.actions.map((action) => {
+    if (action.type === 'run_script' && foreign(action.scriptId)) {
+      const { parameters: _drop, ...rest } = action; // the answers to that script's questions
+      return { ...rest, scriptId: '' };
+    }
+    return action.type === 'notify' && foreign(action.channelId) ? { ...action, channelId: '' } : action;
+  });
+  let { onFailure } = v;
+  if (onFailure.mode === 'notify' && onFailure.channelIds.some(foreign)) {
+    onFailure = { ...onFailure, channelIds: onFailure.channelIds.filter((id) => !foreign(id)) };
+  }
+  const next = withoutOrgBoundTarget(v);
+  return next === v && onFailure === v.onFailure && actions.every((action, i) => action === v.actions[i]) ? v : { ...next, actions, onFailure };
+}
+
 /** The per-run ceilings the editor states at save (FLEET_MAX_TARGETS, FLOW_RUN_LIMITS.notifyPerRunMax). */
 const MAX_TARGET_DEVICES = 500;
 const MAX_NOTICES_PER_RUN = 20;
+/** The server's EVENT_RUNS_PER_MINUTE (apps/api/src/services/flows/quietPeriod.ts), which no shared package exports. */
+const EVENT_RUNS_PER_MINUTE = 60;
 
 type SaveError =
   | { kind: 'conflict' }
@@ -135,24 +171,47 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
  * - Webhook flows are saved here and enabled from the flow's Webhook tab,
  *   after the secret is created.
  */
-export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: string }) {
+export default function FlowEditorPage({ flowId }: { flowId?: string }) {
+  usePageHistory();
   const { t } = useTranslation('flows');
-  const { enabled, loaded: gateLoaded } = useFlowsGate();
+  return (
+    <StateRegion label={t('flowRecord.object')}>
+      <FlowEditor flowId={flowId} />
+    </StateRegion>
+  );
+}
+
+function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
+  const { t } = useTranslation(['flows', 'scripts']);
+  const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const canManagePartnerWideRaw = useAuthStore((s) => s.user?.canManagePartnerWide);
   const canManagePartnerWide = canManagePartnerWideRaw === true;
   const jwt = useJwtClaims();
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
 
   // Set once a new flow is created in place (Save and enable), so a later save updates it.
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
   const isNew = flowId === undefined;
-  const [status, setStatus] = useState<'loading' | 'ready' | 'not_found' | 'error'>(isNew ? 'ready' : 'loading');
+  const [status, setStatus] = useState<'loading' | 'ready' | LoadError>(isNew ? 'ready' : 'loading');
   const [loadedState, setLoadedState] = useState<Loaded>({ flow: null, baseline: null, version: null, validation: null });
   const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(browserTimezone())) : null));
   const [reloadSeq, setReloadSeq] = useState(0);
   const [tab, setTab] = useHashTab<EditorTab>(EDITOR_TABS, 'form');
-  const [owner, setOwner] = useState<'organization' | 'partner'>(() => (canManagePartnerWide && !currentOrgId ? 'partner' : 'organization'));
+
+  const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
+  // A new flow belongs to the organization in view when the page opened, or to the one chosen in the form.
+  const newOrg = useNewRecordOrg(viewerScope === 'organization');
+  const newOrgId = newOrg.orgId;
+  // "All organizations" only when the person chooses it. Null: who the flow is for is not known yet.
+  const [chosenOwner, setChosenOwner] = useState<FlowOwner | null>(null);
+  const owner = chosenOwner ?? (canManagePartnerWide && !newOrg.openedForOrg ? null : 'organization');
+  // Nobody is chosen yet for whom the flow is.
+  const ownerUnset = isNew && (owner === null || (owner === 'organization' && newOrg.asks && newOrgId === null));
+  // A list the form offers could not be read. While the header shows another organization, Save waits for it.
+  const [listsFailed, setListsFailed] = useState(false);
+  const [listsKey, setListsKey] = useState(0);
+  const listsBlocked = isNew && owner === 'organization' && newOrg.elsewhere && listsFailed;
 
   // A new flow shows no validation issues until the person edits or presses Save.
   const [touched, setTouched] = useState(false);
@@ -163,6 +222,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [busy, setBusy] = useState(false);
   // Set the moment a create succeeds: this page never POSTs a second flow.
   const createdIdRef = useRef<string | null>(null);
+  // The page to go to after a create. Followed in an effect, so that the unsaved-edits guard has let go by then.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
@@ -171,6 +232,10 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [triggersInvalid, setTriggersInvalid] = useState(false);
   // Save was held because no devices are chosen for the script or alert actions (#14538 review); cleared on the next edit.
   const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
+  // Save was held because it is not chosen who a new flow is for; cleared on a choice.
+  const [ownerUnsetHeld, setOwnerUnsetHeld] = useState(false);
+  const ownerRef = useRef<HTMLInputElement>(null);
+  const orgRef = useRef<HTMLSelectElement>(null);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -178,6 +243,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [shadowAcknowledged, setShadowAcknowledged] = useState(false);
   const [disableOpen, setDisableOpen] = useState(false);
   const [disabling, setDisabling] = useState(false);
+  const ownerChange = useOwnerChangeQuestion();
 
   const openTab = (id: EditorTab) => {
     window.location.hash = id;
@@ -202,7 +268,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setStatus((err as { status?: number } | null)?.status === 404 ? 'not_found' : 'error');
+        const failure = loadErrorFromThrown(err);
+        if (failure) setStatus(failure); // none: the session ended, and the auth redirect handles it
       });
     return () => {
       cancelled = true;
@@ -217,41 +284,86 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const { flow, baseline, version } = loadedState;
   const parsed = useMemo(() => (editor ? parseDocumentText(editor.text) : null), [editor]);
   const parsedDoc = parsed?.ok ? parsed.value : null;
+  // The last text that was JSON, so that the first-save line does not come and go while someone types.
+  const [lastParsedDoc, setLastParsedDoc] = useState<unknown>(parsedDoc);
+  if (parsed?.ok && parsed.value !== lastParsedDoc) setLastParsedDoc(parsed.value);
   const partnerWide = isNew ? owner === 'partner' : flow?.ownerScope === 'partner';
   const ownerBody = isNew
     ? owner === 'partner'
       ? { ownerScope: 'partner' as const }
-      : currentOrgId ? { orgId: currentOrgId } : {}
+      : newOrgId ? { orgId: newOrgId } : {}
     : {};
-  const live = useFlowValidation(parsedDoc, ownerBody, flowId);
+  // Nothing to check against until the flow's organization is known.
+  const live = useFlowValidation(ownerUnset ? null : parsedDoc, ownerBody, flowId);
 
-  if (!enabled) {
-    return gateLoaded ? <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p> : null;
+  // A new flow is unsaved work once it differs from the empty form it opened with.
+  const [openedText] = useState(editor?.text);
+  const unsaved = isNew
+    ? (edited && editor?.text !== openedText) || (chosenOwner !== null && !(chosenOwner === 'organization' && newOrg.openedForOrg)) || newOrg.chosen
+    : edited && !sameFlowDocument(parsedDoc, baseline);
+  useUnsavedGuard(unsaved && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  // Chosen in the form, or found by the header after the page opened: devices, groups, scripts
+  // and channels of a different organization are chosen again.
+  const formOrg = useRef(newOrgId);
+  useEffect(() => {
+    if (formOrg.current === newOrgId) return;
+    formOrg.current = newOrgId;
+    if (!isNew || newOrgId === null) return;
+    setOwnerUnsetHeld(false);
+    setEditor((e) => {
+      // From the text as it stands now: the document may have been edited since the form was last read.
+      const now = e && withTabSwitch(e);
+      if (!now?.formValues) return e;
+      const values = forOrganization(now.formValues, newOrgId);
+      return values === now.formValues ? e : withFormValues(now, values);
+    });
+  }, [isNew, newOrgId]);
+  useEffect(() => {
+    if (leaveTo !== null) void navigateTo(leaveTo);
+  }, [leaveTo]);
+
+  if (!enabled) return <FlowsUnavailable />;
+  if (status !== 'ready' || !editor || !parsed) {
+    const refused = typeof status === 'object' && status.kind === 'forbidden';
+    return (
+      <RecordState
+        id={flowId ?? 'new'}
+        object={t('flowRecord.object')}
+        home={{ href: '/flows', label: t('detail.back') }}
+        copy={{ errorTitle: t('errors.loadFailed') }}
+        status={status}
+        onRetry={refused ? undefined : () => { setStatus('loading'); setReloadSeq((n) => n + 1); }}
+        testId="flow"
+      />
+    );
   }
-  if (status === 'not_found') return <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>;
-  if (status === 'error') return <p className="p-4 text-sm text-destructive" data-testid="flow-error">{t('errors.loadFailed')}</p>;
-  if (status === 'loading' || !editor || !parsed) return null;
 
   const canWrite = can('automations', 'write');
   const isEnabledFlow = flow?.status === 'enabled';
   // A partner-wide flow is edited only by a partner/system viewer who may manage
   // partner-wide state; the API answers an org token with a 404 (FlowDetailPage hides Edit the same way).
-  const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const ownerAllowsChange = flow?.ownerScope !== 'partner'
     || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWideRaw !== false);
   const editable = canWrite && (isNew || (flow !== null && isEditableStatus(flow.status) && ownerAllowsChange));
-  const readOnly = !editable;
+  // Held while a new flow is created: the page then opens the stored flow, without what was typed meanwhile.
+  const readOnly = !editable || (isNew && busy);
   const triggerFields = parsedDoc && typeof parsedDoc === 'object' ? (parsedDoc as { trigger?: { type?: unknown }; triggers?: unknown }) : {};
   const isWebhook = Array.isArray(triggerFields.triggers)
     ? triggerFields.triggers.some((trigger: { kind?: unknown } | null) => trigger?.kind === 'webhook')
     : triggerFields.trigger?.type === 'webhook';
   const dirty = isNew || !sameFlowDocument(parsedDoc, baseline);
   const isShadow = flow?.convertedFrom?.state === 'shadow';
+  // The first save of a version 1 flow stores it as version 2: say what that adds (#13824).
+  // A flow moved back to its job gains neither: the server starts no run of it, whatever its version.
+  const addition = flow?.convertedFrom?.state === 'reverted' ? null : firstSaveAddition(baseline, lastParsedDoc);
+  const firstSaveNotice = addition && t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE });
+  // The shadow question shows it, until that question is answered and its save has failed.
+  const noticeInQuestion = isShadow && (!shadowAcknowledged || busy);
 
   const saveValidation = saveError?.kind === 'invalid' && saveError.text === editor.text ? saveError.validation : null;
   // After a failed validate, the loaded document's issues no longer describe the text: show none.
   const validation = saveValidation ?? (live.error ? null : (live.validation ?? loadedState.validation));
-  const issues = isNew && !touched ? [] : (validation?.issues ?? []);
+  const issues = (isNew && !touched) || ownerUnset ? [] : (validation?.issues ?? []);
 
   const stepsForList = parsedDoc && Array.isArray((parsedDoc as { steps?: unknown }).steps)
     ? ((parsedDoc as FlowDocumentV1).steps)
@@ -306,7 +418,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     const result = await persist();
     if (result?.created) {
       // Leaving for the edit page: stay busy so a second click cannot act meanwhile.
-      void navigateTo(`/flows/${result.flow.id}/edit`);
+      setLeaveTo(`/flows/${result.flow.id}/edit`);
       return;
     }
     setBusy(false);
@@ -328,6 +440,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       if (result.created) {
         replaceUrl(`/flows/${result.flow.id}/edit`);
         setFlowId(result.flow.id);
+        setEdited(false); // the document as it was sent is stored
       }
       setEnableTarget(fresh);
     } catch (err) {
@@ -336,7 +449,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       console.error('[FlowEditorPage] could not reload the flow to open the enable dialog', err);
       showToast({ type: 'error', message: t('flowEditor.enableOpenFailed') });
       if (result.created) {
-        void navigateTo(`/flows/${result.flow.id}/edit`);
+        setLeaveTo(`/flows/${result.flow.id}/edit`);
         return; // leaving: stay busy
       }
       setSavedNotice(true);
@@ -346,6 +459,13 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   };
 
   const start = (action: Pending) => {
+    if (ownerUnset) {
+      setTouched(true);
+      setOwnerUnsetHeld(true);
+      (owner === null ? ownerRef : orgRef).current?.focus();
+      return;
+    }
+    if (listsBlocked) return; // the page says why, with Retry
     // The form produced the text being saved and its triggers list shows a blocking issue: the inline
     // message says what to fix, so do not send a document the server will refuse.
     const fromForm = editor.formValues !== null && editor.formText === editor.text;
@@ -405,21 +525,27 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     }
   };
 
+  /** Whether the target names devices, groups or sites that another owner cannot keep. */
+  const hasOrgPicks = () => {
+    const target = withTabSwitch(editor).formValues?.target;
+    return target?.kind === 'target' && targetHasOrgPicks(target.target);
+  };
+  const askThenChange = (change: () => void) => ownerChange.guard(hasOrgPicks(), change);
+
   /**
    * The owner decides what the form may hold: a partner-wide flow cannot target
    * an organization's devices or groups, and only a partner-wide webhook names
    * an organization resolver. Drop what the new owner cannot keep.
    */
-  const changeOwner = (next: 'organization' | 'partner') => {
-    setOwner(next);
+  const changeOwner = (next: FlowOwner) => {
+    setChosenOwner(next);
+    setOwnerUnsetHeld(false);
     setEditor((e) => {
-      const v = e?.formValues;
-      if (!e || !v) return e;
-      let values = v;
+      const now = e && withTabSwitch(e);
+      const v = now?.formValues;
+      if (!now || !v) return e;
       // Unset, never "all devices": the person chooses again (Save is held until they do).
-      if (next === 'partner' && v.target.kind === 'target' && (v.target.target.type === 'devices' || v.target.target.type === 'groups')) {
-        values = { ...values, target: { kind: 'unset' } };
-      }
+      let values = withoutOrgBoundTarget(v);
       if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
         values = {
           ...values,
@@ -430,7 +556,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
           }),
         };
       }
-      return values === v ? e : withFormValues(e, values);
+      return values === v ? e : withFormValues(now, values);
     });
   };
 
@@ -476,19 +602,20 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         </p>
       )}
 
-      {isNew && canManagePartnerWide && (
-        <fieldset className="space-y-2 rounded-md border p-4" data-testid="flow-editor-owner">
-          <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('flowEditor.owner.title')}</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="flow-owner" checked={owner === 'organization'} onChange={() => changeOwner('organization')} data-testid="flow-editor-owner-org" />
-            {t('flowEditor.owner.organization')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="flow-owner" checked={owner === 'partner'} onChange={() => changeOwner('partner')} data-testid="flow-editor-owner-partner" />
-            {t('flowEditor.owner.partner')}
-          </label>
-        </fieldset>
+      {isNew && (canManagePartnerWide || newOrg.asks) && (
+        <FlowOwnerSection
+          owner={owner}
+          onOwnerChange={(next) => askThenChange(() => changeOwner(next))}
+          canOwnPartnerWide={canManagePartnerWide}
+          org={{ ...newOrg, choose: (id) => askThenChange(() => newOrg.choose(id)) }}
+          unsetHeld={ownerUnsetHeld}
+          ownerRef={ownerRef}
+          orgRef={orgRef}
+          disabled={readOnly}
+        />
       )}
+
+      {ownerChange.question}
 
       {isEnabledFlow && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="flow-editor-enabled-readonly">
@@ -536,12 +663,15 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       ) : editor.formValues ? (
         <div className="space-y-6">
           <FlowFormView
+            key={listsKey}
             values={editor.formValues}
             onChange={onFormChange}
             partnerWide={partnerWide}
             issues={issues}
             readOnly={readOnly}
-            orgId={partnerWide ? undefined : (flow?.orgId ?? currentOrgId ?? undefined)}
+            orgId={partnerWide ? undefined : (flow?.orgId ?? newOrgId ?? undefined)}
+            orgName={organizations.length > 1 ? (id) => organizations.find((org) => org.id === id)?.name : undefined}
+            onListsFailedChange={setListsFailed}
           />
           <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />
         </div>
@@ -568,6 +698,18 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-triggers-invalid">
           {t('flowEditor.triggersInvalid')}
         </p>
+      )}
+
+      {listsBlocked && (
+        <NewRecordListsFailed
+          org={newOrg}
+          onRetry={() => {
+            resetFlowLookups();
+            setListsFailed(false);
+            setListsKey((n) => n + 1);
+            openTab('form'); // the form is what reads them
+          }}
+        />
       )}
 
       {targetUnsetHeld && (
@@ -606,7 +748,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       )}
 
       {savedNotice && !showWebhookNext && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{t('toast.draftSaved')}</p>
+        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}
       {showWebhookNext && (
         <p role="status" className="rounded border p-3 text-sm" data-testid="flow-editor-webhook-next">
@@ -617,9 +759,15 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
 
       {editable && (
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
-            {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
-          </p>
+          <div className="min-w-64 flex-1 space-y-1">
+            {/* Always here, so that a screen reader reads the notice when it appears; only read, not seen, where the question shows it. */}
+            <div role="status" className={noticeInQuestion ? 'sr-only' : 'text-sm'} data-testid="flow-editor-first-save">
+              {firstSaveNotice}
+            </div>
+            <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
+              {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
+            </p>
+          </div>
           <div className="flex gap-2">
             <button
               type="button"
@@ -669,7 +817,12 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
           if (action) void (action === 'save' ? runSave() : runSaveAndEnable());
         }}
         title={t('flowEditor.shadow.title')}
-        message={t('flowEditor.shadow.message')}
+        message={(
+          <>
+            {t('flowEditor.shadow.message')}
+            {firstSaveNotice && <span className="mt-2 block" data-testid="flow-editor-first-save-in-question">{firstSaveNotice}</span>}
+          </>
+        )}
         confirmLabel={t('flowEditor.save')}
         variant="warning"
         confirmTestId="flow-editor-shadow-confirm"
@@ -678,7 +831,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         open={disableOpen}
         onClose={() => setDisableOpen(false)}
         onConfirm={confirmDisable}
-        title={t('disable.title')}
+        title={t('disable.title', { count: 1 })}
         message={(
           <>
             {t('flowEditor.disableMessage')}

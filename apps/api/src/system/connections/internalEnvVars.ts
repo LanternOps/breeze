@@ -49,6 +49,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AGENT_WS_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
   AGENT_WS_MESSAGE_BUDGET_CLOSE_THRESHOLD: 'agent WS message budget knob',
   AGENT_WS_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
   AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
   AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
   // AI_*

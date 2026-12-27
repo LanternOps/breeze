@@ -4,7 +4,7 @@ import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { supportsBackupSeed } from './backupHelperProtocols';
-import { isWithinBackupWindow, laterSeriesSql, type BackupWindow } from './backupSeedBlock';
+import { isWithinBackupWindow, laterSeriesSql, supersedeSeed, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
 
 export { deferredSlice };
@@ -36,6 +36,28 @@ type Series = typeof seeds.$inferSelect;
 type Selection = Pick<Series, 'deviceId' | 'orgId' | 'configId' | 'featureLinkId'> & {backupMode?: Series['backupMode']};
 export type CheckAlerts = (series: Series & {siteId?: string | null; laterSeries?: boolean}, now: Date, countWindow: boolean) => Promise<void>;
 
+// The normal resolver excludes inactive policies. Look at the same targets
+// and filters before treating a missing winner as a removed assignment.
+async function inactiveAssignment(tx: Tx, deviceId: string, linkId: string) {
+  const {loadDeviceBackupPolicies} = await import('./backupSelectionPolicies');
+  return !!(await loadDeviceBackupPolicies([deviceId], tx)).get(deviceId)?.paused.some(policy => policy.featureLinkId === linkId);
+}
+
+// Before the first checkpoint verifies, a retry needs the same automatic
+// decision. Later reconciliations use the ordinary seed protocol.
+function isAutoRetry(series: Pick<Series, 'phase' | 'epoch' | 'nextOrdinal' | 'baseSnapshotDbId'>) {
+  return series.phase === 'reconciling' && series.epoch === 0 && series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+}
+
+function helperCanContinue(series: Parameters<typeof isAutoRetry>[0], capability: number | null) {
+  return isAutoRetry(series) ? capability === 2 : supportsBackupSeed(capability);
+}
+
+/** The open series does not answer a start: an ordinary backup runs beside it. */
+function startsOrdinary(series: Pick<Series, 'hold' | 'reconcileAttempts'>, laterSeries: boolean, capable: boolean) {
+  return !capable || series.hold === 'unsupported_destination' || (laterSeries && (!!series.hold || series.reconcileAttempts >= 3));
+}
+
 // All callers hold the selection advisory lock. Lock the open row too: promotion,
 // pause and resume can independently change eligibility while a tick is waiting.
 export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: {id: string; alerts: CheckAlerts}) {
@@ -58,12 +80,17 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const spec = policy?.selectionSpecs?.find(item => item.backupMode === key.backupMode);
   const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
     !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
+  // The monitor owns the selection lock. Let pending verification settle
+  // first, and don't mistake a broken profile or destination for reassignment.
+  const unresolved = policy?.featureLinkId === key.featureLinkId && (policy?.selectionError || !policy?.configId);
+  if (monitor && row.laterSeries && !applies && !unresolved && !series.pendingSnapshotDbId &&
+      !(key.featureLinkId && !policy && await inactiveAssignment(tx, key.deviceId, key.featureLinkId))) {
+    await supersedeSeed(tx, series.id, series.orgId, series.deviceId, now, 'policy_changed');
+    return null;
+  }
   const within = isWithinBackupWindow((policy?.settings?.schedule ?? {}) as BackupWindow, now, policy?.resolvedTimezone);
-  // Before the first checkpoint verifies, a retry needs the same automatic
-  // decision. Later reconciliations use the ordinary seed protocol.
-  const autoRetry = series.phase === 'reconciling' && series.epoch === 0 &&
-    series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
-  const capable = autoRetry ? capability === 2 : supportsBackupSeed(capability);
+  const autoRetry = isAutoRetry(series);
+  const capable = helperCanContinue(series, capability);
   // A monitor tick must not start an ordinary backup every five minutes
   // during rollback. Manual and scheduled jobs still reach ordinary dispatch.
   const monitorPaused = monitor && autoRetry && !AUTO_SLICE_ENABLED;
@@ -81,10 +108,23 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   }
   // A downgraded helper must still run ordinary jobs. An unsupported
   // destination can be probed again at dispatch after a layout change.
-  const blocked = series.hold || series.reconcileAttempts >= 3;
-  if (!monitor && (!capable || series.hold === 'unsupported_destination' || (row.laterSeries && blocked))) return null;
-  return {series, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
+  if (!monitor && startsOrdinary(series, row.laterSeries, capable)) return null;
+  return {series, laterSeries: row.laterSeries, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
     !(series.reconcileAttempts >= 3) && !series.pendingSnapshotDbId && (!monitor || status === 'online')};
+}
+
+/**
+ * The selections `readSeedGate` gives a gate for, without its locks and
+ * updates: a hold is read as last saved, so a backup window that opened or
+ * closed since then is not seen.
+ */
+export async function readOpenSeedSelections(reader: Pick<typeof db, 'select'>, orgId: string) {
+  const rows = await reader.select({deviceId: seeds.deviceId, configId: seeds.configId, featureLinkId: seeds.featureLinkId, backupMode: seeds.backupMode,
+    phase: seeds.phase, epoch: seeds.epoch, nextOrdinal: seeds.nextOrdinal, baseSnapshotDbId: seeds.baseSnapshotDbId,
+    hold: seeds.hold, reconcileAttempts: seeds.reconcileAttempts, laterSeries: laterSeriesSql(), capability: devices.backupSeedProtocolVersion})
+    .from(seeds).innerJoin(devices, and(eq(devices.id, seeds.deviceId), eq(devices.orgId, seeds.orgId)))
+    .where(and(eq(seeds.orgId, orgId), isNull(seeds.closedAt), notParkedDeviceCondition()));
+  return rows.filter(row => !startsOrdinary(row, row.laterSeries, helperCanContinue(row, row.capability)));
 }
 
 // The normal failure paths (including the stale-job reaper) all finish the job.

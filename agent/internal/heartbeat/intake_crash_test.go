@@ -78,10 +78,18 @@ func TestIntakeCrashHelper(t *testing.T) {
 	case "finished-not-handed-off":
 		_, after := when("Finish")
 		p.store.hook(nil, after)
+	case "disowned-not-answered":
+		_, after := when("Disown")
+		p.store.hook(nil, after)
+		connectWS(t, p.Heartbeat, url) // the server asks
+		time.Sleep(5 * time.Minute)
 	case "acked-not-recorded":
 		// The ack removes the stored result and records itself, each in the
-		// background. The kill comes before either.
+		// background. The kill comes before either. Whoever uses the outbox's disk
+		// next removes the result as well, and the replay that the connect starts
+		// can come to that after the ack, so there is none in this process.
 		p.resultOutbox.cleaner.Add(func() { select {} })
+		p.replays.Add(func() { select {} })
 		before, _ := when("Acked")
 		p.store.hook(before, nil)
 		if os.Getenv(crashPathEnv) != "heartbeat" { // there REST acknowledges it
@@ -293,7 +301,7 @@ func TestReenrolWithNewAgentIdStartsNewStore(t *testing.T) {
 	before := openCommandJournal(outboxOf(outboxDir, "agent-a"))
 	running, finished := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{running, finished} {
-		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
+		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, nil, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -487,7 +495,7 @@ func TestSecondAgentProcessRunsWithoutAStore(t *testing.T) {
 		return completed()
 	})
 	first := make(chan websocket.CommandResult, 1)
-	go func() { first <- p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}) }()
+	p.background(func() { first <- p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}) })
 	<-started
 
 	second := newDeliveryHeartbeat(t, api.URL, p.resultOutbox.dir, nil)

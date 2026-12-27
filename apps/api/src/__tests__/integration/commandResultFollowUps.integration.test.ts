@@ -524,6 +524,16 @@ describe('a command that follows a command result (#14401)', () => {
     const reasons = () => transport.written.map((id) => sent().find((each) => each.frame.id === id)!.frame.payload.reason);
     const jobs = () => transport.written.map((id) => sent().find((each) => each.frame.id === id)!.frame.payload.patchJobId);
 
+    /** The agent answers the restart it has, and its next heartbeat brings what waited for that (#15086). */
+    async function answerThenHeartbeat(fx: Fixture): Promise<Array<Record<string, unknown>>> {
+      const claim = () => withDbAccessContext(orgContext(fx), () =>
+        claimPendingCommandsForDevice({ deviceId: fx.deviceId, agentId: fx.agentId, installIncarnation: 1 }, 10, 'agent'));
+      expect(await claim()).toEqual([]);
+      await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date() })
+        .where(eq(deviceCommands.id, transport.written[0]!));
+      return (await claim()).map(({ payload }) => payload as Record<string, unknown>);
+    }
+
     // The agent keeps the last schedule it receives.
     runDb('a restart scheduled after the one an install owes arrives after it', async () => {
       const fx = await makeFixture();
@@ -535,7 +545,8 @@ describe('a command that follows a command result (#14401)', () => {
       expect(await executeReboot(fx.deviceId, 'newer', { expectedOrgId: fx.orgId, commitBeforeDelivery: true })).toMatchObject({ success: true });
       await answered;
 
-      expect(reasons()).toEqual(['Reboot policy is always', 'newer']);
+      expect(reasons()).toEqual(['Reboot policy is always']);
+      expect(await answerThenHeartbeat(fx)).toMatchObject([{ reason: 'newer' }]);
     });
 
     runDb('the restarts of two installs arrive in the order their results were recorded', async () => {
@@ -552,7 +563,8 @@ describe('a command that follows a command result (#14401)', () => {
       answers.push(post(patchInstall, fx, second.commandId));
       await Promise.all(answers);
 
-      expect(jobs()).toEqual(expected);
+      expect(jobs()).toEqual([expected[0]]);
+      expect(await answerThenHeartbeat(fx)).toMatchObject([{ patchJobId: expected[1] }]);
     });
 
     runDb('a command that waits for its answer (executeCommand) also goes after the follow-up', async () => {

@@ -16,6 +16,8 @@ export interface FixturePatchDevice {
   criticalMissing: number;
   thirdPartyMissing: number;
   pendingReboot: boolean;
+  /** False: the device never sent a patch scan. */
+  scanned: boolean;
 }
 
 const dev = (
@@ -32,6 +34,7 @@ const dev = (
   criticalMissing: 0,
   thirdPartyMissing: 0,
   pendingReboot: false,
+  scanned: true,
   ...over,
 });
 
@@ -46,6 +49,9 @@ export const FIXTURE_PATCH_DEVICES: FixturePatchDevice[] = [
   dev('p6', ORG_A, SITE_B, { pendingPatches: 1, criticalMissing: 1 }),
   dev('p7', ORG_B, SITE_C, { pendingPatches: 4, criticalMissing: 2, failedMissing: 1 }),
   dev('p8', ORG_B, SITE_C),
+  // Never scanned: outside the percentage, on neither side of it.
+  dev('p9', ORG_A, SITE_A, { scanned: false }),
+  dev('p10', ORG_B, SITE_C, { scanned: false }),
 ];
 
 const inScope = (d: FixturePatchDevice, s: Session): boolean =>
@@ -54,10 +60,14 @@ const inScope = (d: FixturePatchDevice, s: Session): boolean =>
 /** The fixture devices a session can see (org scope + site allowlist). */
 export const patchDevicesFor = (s: Session): FixturePatchDevice[] => FIXTURE_PATCH_DEVICES.filter((d) => inScope(d, s));
 
+/** `patch.compliant` of a device: null when it was never scanned. */
+export const compliantOf = (d: FixturePatchDevice): boolean | null => (d.scanned ? d.pendingPatches === 0 : null);
+
 const STATUS: Record<string, (d: FixturePatchDevice) => boolean> = {
   all: () => true,
-  compliant: (d) => d.pendingPatches === 0,
-  'needs-patches': (d) => d.pendingPatches > 0,
+  compliant: (d) => compliantOf(d) === true,
+  'needs-patches': (d) => compliantOf(d) === false,
+  'not-scanned': (d) => compliantOf(d) === null,
   failed: (d) => d.failedMissing > 0,
   critical: (d) => d.criticalMissing > 0,
   reboot: (d) => d.pendingReboot,
@@ -69,6 +79,7 @@ export function patchComplianceFor(s: Session, status: string | null) {
   const rows = FIXTURE_PATCH_DEVICES.filter((d) => inScope(d, s));
   const count = (k: string) => rows.filter(STATUS[k]!).length;
   const compliant = count('compliant');
+  const notScanned = count('not-scanned');
   const matching = rows.filter(STATUS[status ?? 'all'] ?? (() => false));
   return {
     data: {
@@ -81,12 +92,14 @@ export function patchComplianceFor(s: Session, status: string | null) {
       importantSummary: { total: 0, patched: 0, pending: 0 },
       unratedSummary: { total: 0, patched: 0, pending: 0 },
       devicesNeedingPatches: [],
-      devicePercent: rows.length ? Math.round((compliant / rows.length) * 100) : 0,
+      devicePercent: rows.length > notScanned ? Math.round((compliant / (rows.length - notScanned)) * 100) : null,
+      notScannedDevices: notScanned,
       failedDevices: count('failed'),
       deviceCounts: {
         all: rows.length,
         compliant,
         needsPatches: count('needs-patches'),
+        notScanned,
         failed: count('failed'),
         critical: count('critical'),
         reboot: count('reboot'),
@@ -113,7 +126,7 @@ export function patchComplianceFor(s: Session, status: string | null) {
         pendingReboot: d.pendingReboot,
         lastInstalledAt: null,
         lastScannedAt: null,
-        compliant: d.pendingPatches === 0,
+        compliant: compliantOf(d),
       })),
       devicesPage: { status: status ?? 'all', search: null, limit: 50, offset: 0, total: matching.length },
     },
@@ -128,7 +141,7 @@ export interface PatchesParityExpectation {
   /** 'rows': the number equals the destination's row total; 'headline': its device %. */
   grain: 'rows' | 'headline';
   /** The tile's number, from the dashboard's own (status-less) fetch. */
-  tileCount: (tile: Payload) => number;
+  tileCount: (tile: Payload) => number | null;
 }
 
 /** Every patch `count` entry in DASHBOARD_METRICS (registry coverage reads this). */
@@ -138,8 +151,9 @@ export const PATCHES_PARITY: Record<string, PatchesParityExpectation> = {
   'patch.devicesNonCompliant': {
     status: 'needs-patches',
     grain: 'rows',
-    tileCount: (t) => t.data.totalDevices - t.data.compliantDevices,
+    tileCount: (t) => t.data.totalDevices - t.data.notScannedDevices - t.data.compliantDevices,
   },
+  'patch.devicesNotScanned': { status: 'not-scanned', grain: 'rows', tileCount: (t) => t.data.notScannedDevices },
 };
 
 /** Affected links: the destination filter they must land on (no count claim). */

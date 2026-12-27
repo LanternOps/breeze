@@ -10,12 +10,12 @@ import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigA
 import SlaChip from './SlaChip';
 import WantsPersonChip from './WantsPersonChip';
 import { nameInitials, NEUTRAL_CHIP_TEXT, statusConfig, priorityConfig, ticketDisplayNumber, type TicketDetail, type TicketPriority, type TicketStatus } from './ticketConfig';
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
 
 interface Props {
   ticket: TicketDetail;
   config: TicketConfig | null;
-  /** null = picker hidden (no USERS_READ); degrade to a label + unassign-only button. */
+  /** null = picker hidden (no USERS_READ); the assignee is a label, and More offers Unassign. */
   assignees: UserOption[] | null;
   merged: boolean;
   canEdit: boolean;
@@ -80,6 +80,10 @@ export default function TicketFocusHeader({
   };
 
   const moreItems: ActionMenuItem[] = [
+    // Without the picker (which has "Unassigned"), this is the way to unassign.
+    ...(assignees === null && ticket.assignedTo && !merged
+      ? [{ id: 'unassign', label: t('ticketWorkbench.unassignPerson', { assignee: assigneeLabel }), onSelect: () => onAssign(null), testId: 'ticket-workbench-unassign' }]
+      : []),
     ...(!merged ? [{ id: 'move', label: t('ticketWorkbench.move.open'), onSelect: onOpenMove, testId: 'ticket-workbench-move-org' }] : []),
     ...(canEdit ? [{ id: 'merge', label: t('ticketWorkbench.merge.open'), onSelect: onOpenMerge, testId: 'ticket-merge-open' }] : []),
     ...(canManage && !merged
@@ -242,24 +246,19 @@ export default function TicketFocusHeader({
               aria-label={t('ticketWorkbench.assignee')}
             >
               <option value="">{t('ticketWorkbench.unassigned')}</option>
-              {ticket.assignedTo && !assignees.some((u) => u.id === ticket.assignedTo) && (
-                // Assignee exists but is RLS-invisible to this caller (partner staff seen
-                // from org scope) — show a redacted label instead of pretending unassigned.
-                <option value={ticket.assignedTo}>{ticket.assigneeName ?? t('ticketWorkbench.mspStaff')}</option>
+              {ticket.assignedTo && !assignableUsers(assignees).some((u) => u.id === ticket.assignedTo) && (
+                // The assignee is not offered: they can no longer sign in, or they are
+                // RLS-invisible to this caller (partner staff seen from org scope). Show
+                // the name or a redacted label instead of pretending unassigned.
+                <option value={ticket.assignedTo}>{assigneeLabel}</option>
               )}
-              {assignees.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+              {assignableUsers(assignees).map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
             </select>
             </span>
           ) : ticket.assignedTo ? (
-            <button
-              type="button"
-              onClick={() => onAssign(null)}
-              className="h-8 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
-              disabled={merged}
-              data-testid="ticket-workbench-unassign"
-            >
-              {t('ticketWorkbench.assigneeValue', { assignee: ticket.assigneeName ?? t('ticketWorkbench.mspStaff') })}
-            </button>
+            <span className="inline-flex h-8 items-center rounded-md border px-2 text-xs" data-testid="ticket-workbench-assignee-name">
+              {t('ticketWorkbench.assigneeValue', { assignee: assigneeLabel })}
+            </span>
           ) : (
             <span className="inline-flex h-8 items-center rounded-md border px-2 text-xs text-muted-foreground" data-testid="ticket-workbench-unassigned">{t('ticketWorkbench.unassigned')}</span>
           )}

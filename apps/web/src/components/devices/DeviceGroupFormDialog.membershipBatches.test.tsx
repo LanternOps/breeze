@@ -24,10 +24,12 @@ vi.mock('@/hooks/useFilterPreview', () => ({
 const mockFetch = vi.mocked(fetchWithAuth);
 const response = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const devices = ['d1', 'd2', 'd3', 'd4', 'd5'].map((id) => ({ id, hostname: `host-${id}`, osType: 'windows' }));
+const deviceOptions = () => response({ data: devices, page: { nextCursor: null, returned: devices.length, total: devices.length, hasMore: false, observedAt: '' } });
 const settle = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
 function serve() {
   mockFetch.mockImplementation(async (url, options) => {
+    if (String(url).startsWith('/devices/options')) return deviceOptions();
     if (options?.method === 'POST' && url === '/device-groups') return response({ data: { id: 'group-new', name: 'Many' } }, 201);
     if (options?.method === 'POST') return response({ data: { added: 1, skipped: 0, total: 1 } }, 201);
     if (options?.method === 'PATCH') return response({ data: { id: 'group-1', name: 'Many' } });
@@ -42,7 +44,7 @@ const posts = () => mockFetch.mock.calls
 
 async function selectAll() {
   for (const device of devices) {
-    await userEvent.click(screen.getByText(`host-${device.id}`));
+    await userEvent.click(await screen.findByText(`host-${device.id}`));
   }
 }
 
@@ -63,7 +65,7 @@ describe('DeviceGroupFormDialog sends static membership in batches of the per-re
   it('creates the group with the first batch and adds the rest after it', async () => {
     serve();
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="create" devices={devices} onClose={vi.fn()} onSaved={onSaved} />);
+    render(<DeviceGroupFormDialog open mode="create" onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Many');
     await selectAll();
@@ -85,12 +87,13 @@ describe('DeviceGroupFormDialog sends static membership in batches of the per-re
   it('closes as saved when a later batch fails, so a retry edits the created group instead of creating another', async () => {
     serve();
     mockFetch.mockImplementation(async (url, options) => {
+      if (String(url).startsWith('/devices/options')) return deviceOptions();
       if (options?.method === 'POST' && url === '/device-groups') return response({ data: { id: 'group-new', name: 'Many' } }, 201);
       if (options?.method === 'POST') return response({ error: 'Something went wrong' }, 500);
       return response({ data: [], total: 0 });
     });
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="create" devices={devices} onClose={vi.fn()} onSaved={onSaved} />);
+    render(<DeviceGroupFormDialog open mode="create" onClose={vi.fn()} onSaved={onSaved} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Many');
     await selectAll();
@@ -110,7 +113,7 @@ describe('DeviceGroupFormDialog sends static membership in batches of the per-re
   it('adds the devices chosen in edit mode in batches', async () => {
     serve();
     const onSaved = vi.fn();
-    render(<DeviceGroupFormDialog open mode="edit" devices={devices}
+    render(<DeviceGroupFormDialog open mode="edit"
       group={{ id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Many', type: 'static', deviceIds: [] }}
       onClose={vi.fn()} onSaved={onSaved} />);
     await settle();

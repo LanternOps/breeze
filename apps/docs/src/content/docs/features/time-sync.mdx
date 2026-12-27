@@ -73,10 +73,14 @@ alertable through its monitor.
 ## Evidence exports
 
 Open **Time Sync**, next to **Fleet Posture**, for the Windows fleet report. Filter by
-health, finding, role, organization or site. The AD-domain view pins an accessible PDC
-first. A missing-PDC warning means no PDC is present in your accessible inventory; it
-may be unenrolled or outside your access. A pinned PDC is context and can be outside
-the selected filters or page.
+health, finding, role, organization or site. **By AD domain** lists the domains of all
+matching devices, not only of one page: worst health first, with the number of devices and
+the number for each health. Each number opens the list of exactly those devices. The devices
+of an organization that report no domain are one row, and the same domain name in two
+organizations is two rows. The time source is read from the domain's PDC emulator. A
+missing-PDC warning means no PDC is present in your accessible inventory; it may be
+unenrolled or outside your access. The PDC is looked up without the health, finding, role and
+site filters.
 
 **Export current CSV** includes all matching devices, not just the visible page.
 Current expected timezone is recalculated from the site's current setting.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import {
   AlertTriangle,
   ChevronDown,
@@ -101,6 +102,7 @@ function statusBadgeClass(status: string): string {
 // ── Main component ───────────────────────────────────────────────────
 
 export default function FleetPostureReport() {
+  usePageHistory();
   const { t } = useTranslation("devices");
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);

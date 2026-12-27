@@ -2,7 +2,7 @@ import { renoticeSchedule, getInvoiceAutopayView } from './autopay/invoiceContro
 import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
-import { and, or, eq, desc, lt, inArray, sql, count, getTableColumns, isNull } from 'drizzle-orm';
+import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
@@ -14,6 +14,7 @@ import { sqlOpenForOverdue } from '../db/schema/invoices';
 import { getConnection } from './stripeConnectService';
 import { computeLineTotal, computeInvoiceTotals, resolveEffectiveTaxRate, deriveInvoiceStatus, toCents, fromCents } from './invoiceMath';
 import { computeDueDate, resolveInvoiceTermsDays } from './invoiceTerms';
+import { billingJobDay, partnerCalendarDay, partnersBehindUtcDay } from './partnerCalendarDay';
 import { resolvePrice, computeBundleEconomics, CatalogServiceError, type CatalogActor } from './catalogService';
 import { snapshotCost } from './catalogPricing';
 // formatInvoiceNumber is shared with the standalone allocator; issueInvoice
@@ -42,7 +43,9 @@ import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTi
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
 import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
-import { InvoiceServiceError } from './invoiceTypes';
+import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
+import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
+import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import { findPaymentByIdempotencyKey, assertSameRecordedPayment, type InvoicePaymentRow } from './invoicePaymentIdempotency';
 import {
   assertInvoiceSessionsRevoked,
@@ -88,11 +91,7 @@ function requirePartner(actor: InvoiceActor): string {
   return actor.partnerId;
 }
 
-export function requireOrgAccess(actor: InvoiceActor, orgId: string): void {
-  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
-    throw new InvoiceServiceError('Organization access denied', 403, 'ORG_DENIED');
-  }
-}
+export { requireOrgAccess };
 
 /**
  * Site-axis guard mirroring `siteAccessCheck` (middleware/auth.ts). An actor
@@ -1232,27 +1231,21 @@ export async function getPortalInvoiceRowOr404(invoiceId: string, orgId: string)
   return inv;
 }
 
-export async function listInvoices(query: { orgId?: string; status?: string; limit: number; cursor?: string }, actor: InvoiceActor) {
-  const conds = [] as Array<ReturnType<typeof eq>>;
-  if (query.orgId) { requireOrgAccess(actor, query.orgId); conds.push(eq(invoices.orgId, query.orgId)); }
-  if (query.status) conds.push(eq(invoices.status, query.status as never));
-  // Site-restricted callers only see invoices assigned to a site in their allowlist.
-  // `siteId IN (...)` is false for NULL, so null-site (org-level) invoices are
-  // excluded — consistent with requireSiteAccess denying a restricted caller a null site.
-  if (actor.allowedSiteIds) conds.push(inArray(invoices.siteId, actor.allowedSiteIds) as ReturnType<typeof eq>);
-  // Deterministic keyset: order by (createdAt, id) desc. The cursor is the last
-  // row's id; resolve its createdAt and filter (createdAt, id) < (cursorCreatedAt, cursorId).
+export async function listInvoices(
+  query: InvoiceListFilter & { limit: number; cursor?: string; sort?: InvoiceListSort; dir?: ListSortDirection },
+  actor: InvoiceActor,
+) {
+  const conds = invoiceListConditions(query, actor);
+  const sort = invoiceListSort(query);
+  // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
+  // row's id; its position is read back, and only when this caller may see it.
   if (query.cursor) {
-    const [c] = await db.select({ createdAt: invoices.createdAt }).from(invoices).where(eq(invoices.id, query.cursor)).limit(1);
-    if (c) {
-      conds.push(or(
-        lt(invoices.createdAt, c.createdAt),
-        and(eq(invoices.createdAt, c.createdAt), lt(invoices.id, query.cursor))
-      ) as ReturnType<typeof eq>);
-    }
+    const [at] = await db.select(cursorSelection(invoices, sort)).from(invoices)
+      .where(and(...invoiceAccessConditions(query, actor), eq(invoices.id, query.cursor))).limit(1);
+    if (at) conds.push(afterCursor(invoices, sort, query.cursor, at));
   }
   const rows = await db.select().from(invoices).where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(invoices.createdAt), desc(invoices.id)).limit(query.limit);
+    .orderBy(...listOrderBy(invoices, sort)).limit(query.limit);
   return rows;
 }
 
@@ -1535,10 +1528,13 @@ export function summarizeBlocked(blocked: Record<string, DraftLineSpec[]>): Bloc
 /** One time entry on an assembly response that is billable but has no hourly
  *  rate (review #1, #3776). Never materialized — it would bill at zero and be
  *  marked billed. Set a rate on the entry and assemble again. */
-export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string }
+export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
+  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. */
+  day?: string; technicianId?: string }
 
 export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEntry[] {
-  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity }));
+  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity,
+    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}) }));
 }
 
 /** Shared tail of both assembly paths: materialize only the header-currency
@@ -1652,12 +1648,21 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
 // Issue: numbering, double-bill guard, freeze, snapshot, source flip (Task 3.6)
 // ---------------------------------------------------------------------------
 
-export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
+export interface IssueInvoiceOptions {
+  /** The billed-devices appendix choice made for this issue; wins over the one
+   *  stored on the draft and over the partner default. Pass it here, never as a
+   *  write of your own beforehand: issue locks the row on its own connection,
+   *  so a caller whose open transaction already wrote it would wait for itself. */
+  deviceAppendix?: boolean;
+}
+
+export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {}) {
   // Fast-fail pre-checks only. NOT authoritative: everything is re-checked on
   // the LOCKED row inside the system transaction below (B10) — this read runs
   // under the caller's RLS scope purely to 404/409 cheaply before opening a
   // system tx.
   const pre = await getOwnedInvoiceOr404(invoiceId);
+  assertAppendixChoosable(pre, opts.deviceAppendix);
   assertDraft(pre);
   requireInvoiceAccess(actor, pre);
   await assertInvoiceBillingEnabled(pre.orgId);
@@ -1682,6 +1687,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
     //    check above is a fast-fail only, not authoritative.
     const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+    assertAppendixChoosable(inv, opts.deviceAppendix);
     assertDraft(inv); // a concurrent issue that won the lock leaves 'sent' → NOT_A_DRAFT
     requireInvoiceAccess(actor, inv);
 
@@ -1814,11 +1820,14 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
     const [issueBranding] = await db.select({ footerText: portalBranding.footerText })
       .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
     const taxRate = resolveEffectiveTaxRate({ taxExempt: org?.taxExempt ?? false, orgRate: org?.taxRate ?? null, partnerRate: partner?.defaultTaxRate ?? null });
-    const issueDate = new Date();
+    // The moment is taken once. Issue day, due date and number year all come from
+    // the partner's calendar day at that moment (zone from the row read above).
+    const issuedAt = new Date();
+    const issueDate = partnerCalendarDay(partner, issuedAt);
     // Settings consolidation W06 (#6229): org override ?? partner default ?? 30,
     // frozen here as due_date. Issued invoices are never restamped.
     const dueDate = computeDueDate(issueDate, resolveInvoiceTermsDays(org?.invoiceTermsDays, partner?.invoiceTermsDays));
-    const year = issueDate.getUTCFullYear();
+    const year = Number(issueDate.slice(0, 4));
 
     const { subtotal, taxTotal, total } = computeInvoiceTotals(lines, taxRate, inv.currencyCode);
     const billToAddress = buildBillToAddress(org);
@@ -1844,7 +1853,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       // header currency is a snapshot and must survive issue verbatim — totals
       // above are already rounded with inv.currencyCode, so header and totals agree.
       status: 'sent', invoiceNumber: number,
-      issueDate: issueDate.toISOString().slice(0, 10), dueDate,
+      issueDate, dueDate,
       taxRate, subtotal, taxTotal, total, balance: total,
       billToName: org?.name ?? null, billToAddress, billToTaxId: org?.taxId ?? null,
       billToTaxExempt: org?.taxExempt ?? false,
@@ -1869,13 +1878,14 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       // carries. Pure key addition using the `partner` row read above (after
       // all locks): no new read, no new lock class.
       documentLocale: inv.documentLocale ?? resolvePartnerDocumentLocale(partner),
-      // #3205 W07 decision 14a: resolve the appendix choice ONCE, here, and write
+      // #3205 W07 decision 14a: resolve the appendix choice ONCE, here on the
+      // locked row (the caller's choice for this issue first), and write
       // a concrete boolean. After this the column is a settled fact, not an
       // override-or-inherit tri-state, and loadInvoiceForRender reads ONLY this
       // column — so a later change to the partner default cannot alter what a
       // sanctioned re-render produces. Same two-writer rule document_locale
       // follows, for the same reason.
-      deviceAppendix: inv.deviceAppendix ?? partner?.invoiceDeviceAppendix ?? false,
+      deviceAppendix: opts.deviceAppendix ?? inv.deviceAppendix ?? partner?.invoiceDeviceAppendix ?? false,
       // #8604: freeze the line itemization (date / note / worked time /
       // grouping) the same way — resolved override ?? partner default, written
       // as concrete values the renderer reads exclusively from now on.
@@ -1886,7 +1896,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       // current values; `inv` first keeps the same `??` two-writer rule as
       // documentLocale. Same `partner` row read above — no new read or lock.
       ...stampedPresentation(inv, partner),
-      updatedAt: issueDate
+      updatedAt: issuedAt
     }).where(and(eq(invoices.id, invoiceId), eq(invoices.status, 'draft'))).returning({ id: invoices.id });
     // Guarded write: impossible to miss while we hold the row lock and asserted
     // draft above — a mismatch means the locking contract broke, so fail loudly.
@@ -1919,7 +1929,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
     // Guarded source flips (belt-and-braces under the held locks — also stops
     // an unconditional flip of a deleted/foreign/already-billed row).
     if (timeIds.length) {
-      const flipped = await db.update(timeEntries).set({ billingStatus: 'billed', updatedAt: issueDate })
+      const flipped = await db.update(timeEntries).set({ billingStatus: 'billed', updatedAt: issuedAt })
         .where(and(inArray(timeEntries.id, timeIds), eq(timeEntries.orgId, inv.orgId), eq(timeEntries.billingStatus, 'not_billed')))
         .returning({ id: timeEntries.id });
       if (flipped.length !== timeIds.length) {
@@ -1927,7 +1937,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       }
     }
     if (partIds.length) {
-      const flipped = await db.update(ticketParts).set({ billingStatus: 'billed', updatedAt: issueDate })
+      const flipped = await db.update(ticketParts).set({ billingStatus: 'billed', updatedAt: issuedAt })
         .where(and(inArray(ticketParts.id, partIds), eq(ticketParts.orgId, inv.orgId), eq(ticketParts.billingStatus, 'not_billed')))
         .returning({ id: ticketParts.id });
       if (flipped.length !== partIds.length) {
@@ -1935,7 +1945,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       }
     }
     if (aiChargeIds.length) {
-      const flipped = await db.update(aiUsageCharges).set({ billingStatus: 'billed', updatedAt: issueDate })
+      const flipped = await db.update(aiUsageCharges).set({ billingStatus: 'billed', updatedAt: issuedAt })
         .where(and(inArray(aiUsageCharges.id, aiChargeIds), eq(aiUsageCharges.orgId, inv.orgId), eq(aiUsageCharges.billingStatus, 'not_billed')))
         .returning({ id: aiUsageCharges.id });
       if (flipped.length !== aiChargeIds.length) {
@@ -1986,6 +1996,17 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
 // Payments + status recompute (Task 3.7)
 // ---------------------------------------------------------------------------
 
+/** The moment `deriveInvoiceStatus` judges past-due by: now, or the start of the
+ *  partner's day while that is still the due day (`billingJobDay`). Only an
+ *  invoice due yesterday in UTC can differ, so only that one reads the partner. */
+async function pastDueAsOf(inv: { partnerId: string; dueDate: string | null }, dbc: DbExecutor): Promise<Date> {
+  const now = new Date();
+  if (inv.dueDate !== new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10)) return now;
+  const [partner] = await dbc.select({ timezone: partners.timezone, settings: partners.settings })
+    .from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+  return billingJobDay(partner, now) === inv.dueDate ? new Date(`${inv.dueDate}T00:00:00Z`) : now;
+}
+
 /** Derive amount_paid/balance/status from the payment rows and persist them.
  *  The locking payment writers (recordPayment, voidPayment, recordStripePayment)
  *  hold the invoice row lock and pass their `tx`, so the sum read here is
@@ -2005,7 +2026,7 @@ export async function recomputeInvoiceStatus(invoiceId: string, dbc: DbExecutor 
   const amountPaid = fromCents(paidRows.reduce((s, r) => s + toCents(r.amount), 0));
   const balance = fromCents(toCents(inv.total) - toCents(amountPaid));
   const issued = inv.invoiceNumber !== null;
-  const status = deriveInvoiceStatus({ voided: inv.voidedAt !== null, issued, total: inv.total, amountPaid, dueDate: inv.dueDate, asOf: new Date() });
+  const status = deriveInvoiceStatus({ voided: inv.voidedAt !== null, issued, total: inv.total, amountPaid, dueDate: inv.dueDate, asOf: await pastDueAsOf(inv, dbc) });
   const patch: Record<string, unknown> = { amountPaid, balance, status, updatedAt: new Date() };
   if (status === 'paid' && inv.paidAt === null) patch.paidAt = new Date();
   // #4542: paid_at was STAMPED but never CLEARED, so an invoice that fell back
@@ -2915,11 +2936,16 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
 export async function runOverdueSweep(asOf: Date = new Date()): Promise<number> {
   const flipped = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const today = asOf.toISOString().slice(0, 10);
+    // Due dates are partner days. For a partner whose day has not turned yet,
+    // an invoice due yesterday (UTC) is still in its due day: leave it.
+    const yesterday = new Date(asOf.getTime() - 86_400_000).toISOString().slice(0, 10);
+    const behind = await partnersBehindUtcDay(asOf);
     return db.update(invoices)
       .set({ status: 'overdue', markedOverdueAt: asOf, updatedAt: asOf })
       .where(and(
         sqlOpenForOverdue(invoices),
         lt(invoices.dueDate, today),
+        behind.length ? or(lt(invoices.dueDate, yesterday), notInArray(invoices.partnerId, behind)) : undefined,
         sql`${invoices.balance} > 0`,
         // Org-lifecycle Wave 4: never flip an ARCHIVED/purging/merging tenant's
         // invoice to overdue. The org is hidden and read-only for its whole

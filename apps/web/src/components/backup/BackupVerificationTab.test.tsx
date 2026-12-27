@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
@@ -81,6 +81,47 @@ describe('BackupVerificationTab', () => {
     await screen.findByText('12,345 checked');
     expect(screen.getByText('Files OK')).toBeTruthy();
     expect(screen.getByText('42')).toBeTruthy();
+  });
+
+  it.each([
+    ['answered that the read failed', () => makeJsonResponse({ data: [], readFailed: true }), () => makeJsonResponse({ data: { devices: [], readFailed: true } })],
+    ['answered with an error', () => makeJsonResponse({}, false), () => makeJsonResponse({}, false)],
+  ])('says that the history could not be read when the API %s', async (_name, list, readiness) => {
+    fetchMock.mockImplementation(async (input) => (String(input).includes('/verifications') ? list() : readiness()));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect(await screen.findByTestId('verification-history-error')).toHaveTextContent('verification history could not be read');
+    expect(screen.getByTestId('verification-readiness-error')).toHaveTextContent('recovery readiness could not be read');
+    expect(screen.queryByText(/No verification history/)).toBeNull();
+    const before = fetchMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('verification-history-error-retry'));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('shows nothing of one device under another, also when its answer comes late', async () => {
+    const other = '22222222-2222-2222-2222-222222222222';
+    let late!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes(other)) return makeJsonResponse({ data: [], readFailed: true });
+      if (url.includes('/verifications')) return new Promise<Response>((resolve) => { late = resolve; });
+      return makeJsonResponse(mockReadiness);
+    });
+    const { rerender } = render(<BackupVerificationTab deviceId={deviceId} />);
+    rerender(<BackupVerificationTab deviceId={other} />);
+    await screen.findByTestId('verification-history-error');
+    await act(async () => late(makeJsonResponse({ data: mockVerifications })));
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.queryByText('88')).toBeNull();
+  });
+
+  it('keeps the history on screen when a refresh could not read it', async () => {
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await screen.findByText('Passed');
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/verifications')
+      ? { data: [], readFailed: true } : mockReadiness));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('verification-history-error')).toBeTruthy();
+    expect(screen.getByText('Passed')).toBeTruthy();
   });
 
   it('renders readiness score and verification history', async () => {

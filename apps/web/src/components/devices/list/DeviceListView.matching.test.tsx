@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_BULK_ACTIONS, type DeviceSummary, type FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { encodeListFilter } from '../../shared/list/useListHashState';
 import { showToast } from '../../shared/Toast';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
@@ -137,6 +138,56 @@ describe('DeviceListView: select all matching', () => {
     expect(preflight.query.filter).toEqual(WINDOWS);
     expect(preflight.excluded).toEqual([]);
     expect(new Set(preflight.actions)).toEqual(new Set(['reboot', 'run-script', 'move-site']));
+  });
+
+  const PLAIN = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } as const;
+  const follow = (hash: string) =>
+    act(() => {
+      window.history.replaceState(null, '', `/devices${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  it('after Back to a link that cannot be read, a new filter offers nothing with the old query', async () => {
+    let hold = false;
+    const server = serve({});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (hold && url === '/devices/query' ? new Promise(() => {}) : answer(url, init)));
+    renderView();
+    await selectAllMatching();
+    await screen.findByTestId(`${LIST}-bulk`);
+    follow('#filters=broken');
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    hold = true;
+    const asked = server.queries.length;
+    follow(`#filters=${encodeListFilter(PLAIN as never)}`);
+    // The new filter's answer is still out; the rows on screen are the old filter's.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/devices/query').length).toBeGreaterThan(asked));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(screen.queryByTestId(`${LIST}-select-all-matching`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+  });
+
+  it.each([['the answer is out', false], ['the confirmation is open', true]])('a filter changed while %s drops the action', async (_name, open) => {
+    let release = () => {};
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!open && url === '/devices/query/targets' && JSON.parse(String(init?.body)).action === 'reboot') await new Promise<void>((r) => (release = r));
+      return answer(url, init);
+    });
+    renderView();
+    await selectAllMatching();
+    const reboot = await screen.findByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    if (open) await screen.findByTestId(`${LIST}-matching-confirm`);
+    follow(`#filters=${encodeListFilter(PLAIN as never)}`);
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
   });
 
   it('compare and link actions are absent in matching mode', async () => {

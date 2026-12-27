@@ -59,6 +59,12 @@ export type RecordActionConfirm =
 export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & {
   /** Defaults to `<testId>-action-<id>`. */
   testId?: string;
+  /** What it does, one line under its label in the menu. While it is blocked the reason stands there instead. */
+  hint?: string;
+  /** It, or an action it has to wait for, is under way, as the page knows: the button in front says so, and neither it nor the menu starts it again. */
+  busy?: boolean;
+  /** The button in front is described by the scope line too, while that shows ("Work in this organization"). */
+  describedByScopeLine?: boolean;
 } & RecordActionConfirm &
   (
     | { run: ObjectAction<T, never>['run']; href?: string }
@@ -68,7 +74,7 @@ export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & 
 
 /** The parts of the header whose test id a page can set. */
 export type RecordHeaderSlot =
-  | 'header' | 'title' | 'identity' | 'scope' | 'scopeBadge' | 'orgLink' | 'scopeLine' | 'facts' | 'banners' | 'actions' | 'more';
+  | 'breadcrumbLink' | 'header' | 'title' | 'identity' | 'scope' | 'scopeBadge' | 'orgLink' | 'scopeLine' | 'facts' | 'banners' | 'actions' | 'more';
 
 /** The line that says the header shows another organization than the record's. */
 export interface RecordScopeLine {
@@ -86,6 +92,11 @@ export interface RecordHeaderSpec<T> {
     /** The `h1`'s id; focus can be sent to it. */
     id?: string;
     muted?: boolean;
+    /**
+     * For titles as long as a hostname: at most two lines, one from `md` up, with
+     * the whole title on hover. Below `md` the status goes under it.
+     */
+    clamp?: boolean;
     /** Beside the title: the button that starts an edit. */
     edit?: ReactNode;
     /** In place of the title and `edit` while it is edited. */
@@ -104,7 +115,10 @@ export interface RecordHeaderSpec<T> {
   actions: RecordAction<T>[];
   /** Beside the actions, for what is not an action (a save status, the triage selects of a ticket). */
   aside?: ReactNode;
-  /** Test ids the page had before; the others are `<testId>-<slot>`. */
+  /**
+   * Test ids the page had before; the others are `<testId>-<slot>`. `breadcrumbLink`,
+   * the last link before the record's own name, has one only when it is set here.
+   */
   testIds?: Partial<Record<RecordHeaderSlot, string>>;
 }
 
@@ -133,8 +147,12 @@ export interface RecordSource<T> {
   setRecord?(next: T): void;
 }
 
-/** What the page knows about a record that was not found: a detail inside the state, or a card in its place. */
-export type NotFoundAnswer = ReactNode | { card: ReactNode };
+/**
+ * What the page knows about a record that was not found: a detail inside the
+ * state, or a card in its place. `hasHeading` when the card draws the page's
+ * first-level heading; otherwise the layout keeps its own.
+ */
+export type NotFoundAnswer = ReactNode | { card: ReactNode; hasHeading?: boolean };
 
 export interface RecordTabsContent<T> {
   /** Overview first: it is what an unknown tab falls back to. */
@@ -144,6 +162,11 @@ export interface RecordTabsContent<T> {
    * that shows it. What nothing claims becomes Overview. Gets the hash without `#`.
    */
   resolveTab?(hash: string): string | undefined;
+  /** Prefix of the tabs' ids and test ids, for a page that had others; `''` gives `tab-<id>`. Defaults to `<testId>-tab-`. */
+  tabIdPrefix?: string;
+  tabStripTestId?: string;
+  /** A click on the open tab clears its selection (`/row-1`) and its `hashKeys`, as the way back to the whole tab. */
+  clearSelectionOnReselect?: boolean;
   body?: never;
 }
 
@@ -152,6 +175,9 @@ export interface RecordBodyContent<T> {
   body(record: T, ctx: RecordContext<T>): ReactNode;
   tabs?: never;
   resolveTab?: never;
+  tabIdPrefix?: never;
+  tabStripTestId?: never;
+  clearSelectionOnReselect?: never;
 }
 
 /** The tab strip, or a body of the page's own (the ticket's panes, the policy's rail). */

@@ -192,6 +192,12 @@ type has one layout.
   `tabs` and is marked as a variant. A new `[param]` route goes into
   `recordRoots.ts`, as a record or with the reason it is not one; the guard
   `record-pages-use-record-layout` checks it.
+- **What a record page asks the layout for, in place of a workaround:** its old
+  tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
+  (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
+  scope line describes (`describedByScopeLine`), and a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a
   site or an organization is reachable only from the sidebar.
@@ -389,7 +395,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
 | 5 | none app-wide | billing shares one bar | ten lists have selection, most with a bar of their own |
-| 6 | `DeviceFilterBar`; device groups | filter bar on Devices and Alerts only; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
+| 6 | `FilterBar` (`components/shared/filter/`); device groups | the device lists and Alerts; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
 | 8 | `ScriptPickerModal` | device record and Devices list | no shared dialog for the other actions; no timing choice |
 | 9 | `runAction` | 499 files, enforced by test | the device record disables queued commands that the list allows |
 | 10 | `useOrgScope` | 19 files | 102 files read the selected organization directly; the Organization column is per-page logic |
@@ -453,7 +459,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
-   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard
    (waits for the list component), the retired-noun guard, and the local date

@@ -69,6 +69,11 @@ export async function seed() {
     orgId, name: `Blocklist ${sfx}`, mode: 'blocklist', isActive: true, enforceMode: true,
     rules: { software: [{ name: title, autoRemove: true }] },
   }).returning({ id: softwarePolicies.id });
+  // It reaches the organization's devices: the claim asks whether it still does.
+  const [config] = await getTestDb().insert(configurationPolicies).values({ orgId, name: `Software ${sfx}`, status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: policy!.id });
+  await getTestDb().insert(configPolicyAssignments).values({ configPolicyId: config!.id, level: 'organization', targetId: orgId, priority: 0 });
   const device = async (siteId: string, label: string): Promise<{ id: string; agentId: string }> => {
     const agentId = `held-${randomUUID()}`;
     const [row] = await getTestDb().insert(devices).values({
@@ -93,7 +98,7 @@ export async function seed() {
     }).returning({ id: deviceCommands.id });
     return { commandId: command!.id, complianceId: row!.id };
   };
-  return { env, orgId, siteA: env.site.id, siteB, title, device, automatic, policyId: policy!.id };
+  return { env, orgId, siteA: env.site.id, siteB, title, device, automatic, policyId: policy!.id, configId: config!.id };
 }
 
 export type Seed = Awaited<ReturnType<typeof seed>>;

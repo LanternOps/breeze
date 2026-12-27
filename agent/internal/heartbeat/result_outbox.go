@@ -1106,11 +1106,20 @@ var errReplayStopped = errors.New("replay stopped")
 // awaited (see awaitsAck). No lock is held while waiting or sending, so new
 // results are stored, and acknowledgements handled, during a replay.
 func (o *resultOutbox) Replay(send func(websocket.CommandResult) error, p pacer) {
+	o.replay(func(string) bool { return true }, send, p)
+}
+
+// ReplayOnly is Replay for the results of these commands.
+func (o *resultOutbox) ReplayOnly(commandIDs []string, send func(websocket.CommandResult) error, p pacer) {
+	o.replay(func(id string) bool { return slices.Contains(commandIDs, id) }, send, p)
+}
+
+func (o *resultOutbox) replay(owed func(commandID string) bool, send func(websocket.CommandResult) error, p pacer) {
 	o.lockDisk()
 	if o.unreadable {
 		o.scan() // try the skipped entries again
 	}
-	entries := o.oldestFirst()
+	entries := slices.DeleteFunc(o.oldestFirst(), func(e storedEntry) bool { return !owed(e.id) })
 	o.disk.Unlock()
 	if len(entries) == 0 {
 		return

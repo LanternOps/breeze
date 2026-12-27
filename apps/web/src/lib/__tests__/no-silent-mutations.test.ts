@@ -81,6 +81,9 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursApplyDialog.tsx',
   // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
   'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupsPage.tsx',
+  'src/components/devices/GroupScriptRun.tsx',
+  'src/components/devices/moveGroupDevice.ts',
   'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
@@ -421,6 +424,8 @@ const TARGET_GLOBS = [
   'src/components/sensitiveData/PoliciesTab.tsx',
   'src/components/settings/EnrollmentKeyManager.tsx',
   'src/components/settings/UsersPage.tsx',
+  'src/components/settings/MoveUserToOrgDialog.tsx',
+  'src/components/organizations/record/OrgUsersTab.tsx',
   'src/components/webhooks/WebhooksPage.tsx',
   // Quick Support: the create/end mutations mint and revoke live remote-access
   // codes, so a silent failure would leave a tech reading out a dead code or
@@ -457,6 +462,8 @@ const TARGET_GLOBS = [
   // Contact CRUD (#3258 W04): create/update/delete write customer PII, and a
   // silent failure would leave a tech believing a contact was filed.
   'src/components/settings/ContactsCard.tsx',
+  'src/components/organizations/record/OrgDocumentsTab.tsx',
+  'src/components/organizations/record/OrganizationRecordPage.tsx',
   // Fleet findings: the lifecycle PATCH (acknowledge/dismiss/reopen) lives in
   // the service, and the two components must not grow their own bare mutations
   // alongside it.

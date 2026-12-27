@@ -51,7 +51,7 @@ export async function quietPeriodOffModule() {
     ...actual,
     claimAutomationDevices: vi.fn(async (input: { deviceIds: readonly string[] }) => ({
       allowed: [...new Set(input.deviceIds)],
-      held: [],
+      held: [...new Set(input.deviceIds)],
       covered: [],
       release: vi.fn(async () => {}),
     })),

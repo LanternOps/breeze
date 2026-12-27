@@ -188,6 +188,8 @@ type AutomationRunHistoryProps = {
    * group's review list; without one it stays plain text.
    */
   reviewGroupIdForRun?: (run: AutomationRun) => string | null;
+  /** The run that is open when the history opens. */
+  openRunId?: string | null;
 };
 
 export type AutomationRunHistoryStatusKey =
@@ -465,6 +467,7 @@ function RunItem({
   onRunCancelled,
   reviewGroupId,
   triggerLabel,
+  opened,
 }: {
   run: AutomationRun;
   timezone: string;
@@ -476,8 +479,10 @@ function RunItem({
   reviewGroupId?: string | null;
   /** Set on config-policy runs: what fired the run. */
   triggerLabel?: string;
+  /** The run the history was opened for: its device results show at once. */
+  opened: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(opened);
   const [showLogs, setShowLogs] = useState(false);
   const [detail, setDetail] = useState<{ deviceResults: DeviceRunResult[]; logs?: string[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -829,7 +834,8 @@ export default function AutomationRunHistory({
   permissions,
   canManagePartnerWide,
   onRunCancelled,
-  reviewGroupIdForRun
+  reviewGroupIdForRun,
+  openRunId
 }: AutomationRunHistoryProps) {
   const { t } = useTranslation('scripts');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -977,6 +983,7 @@ export default function AutomationRunHistory({
                 <RunItem
                   key={run.id}
                   run={run}
+                  opened={run.id === openRunId}
                   timezone={timezone}
                   onLoadRunDetail={onLoadRunDetail ?? (source ? fetchRunDetail : undefined)}
                   t={t}

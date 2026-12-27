@@ -232,6 +232,13 @@ describe('useSnapshotIndexState', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Too many requests — try again shortly' }));
   });
 
+  it('explains a stale request to rebuild the file list', async () => {
+    fetchMock.mockResolvedValueOnce(json({code: 'private_checkpoint', error: 'Server refusal'}, 409));
+    const {result} = renderHook(() => useSnapshotIndexState({snapshotId: 'snap-1', onReady: vi.fn()}));
+    await act(async () => { await result.current.retry(); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({message: expect.stringContaining('Choose a complete backup.')}));
+  });
+
   it('a retry the API refuses toasts through runAction and leaves the honest state in place', async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "This snapshot failed its integrity check, so its file list can't be rebuilt.", code: 'attestation_failed' }, 409));
     const view = { state: 'unavailable', failure: 'provider_error', retryable: true, deviceLocal: false } as const;

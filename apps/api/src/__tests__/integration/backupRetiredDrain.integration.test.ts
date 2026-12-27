@@ -413,9 +413,9 @@ describe('retired restore point cleanup', () => {
     expect(unused.map(key => stored.has(key))).toEqual([true, true, true, true, false, false]);
   });
 
-  runDb('keeps a file used by a young unrecorded manifest', async () => {
+  runDb('keeps a file used by an unrecorded manifest, whatever its age', async () => {
     const { unused } = await fixture(2);
-    putSnapshot('young', [unused[0]!]);
+    putSnapshot('unrecorded', [unused[0]!]);
     expect(await run()).toMatchObject({ objects: 2, partial: false });
     expect(stored.has(unused[0]!)).toBe(true);
   });
@@ -611,8 +611,11 @@ describe('retired restore point cleanup', () => {
           snapshotId: 'young', source: 'server_minted', state: 'reserved',
         }));
       }
-      expect(await run()).toMatchObject({ objects: 2 });
-      expect(rootedStorage.openRootedObjectStream).toHaveBeenCalledTimes(1);
+      // A reserved id with a manifest may be a finished backup whose result is still to come: what it uses stays too.
+      const reserved = claim === 'reservation';
+      expect(await run()).toMatchObject({ objects: reserved ? 1 : 2 });
+      expect(rootedStorage.openRootedObjectStream).toHaveBeenCalledTimes(reserved ? 2 : 1);
+      expect(stored.has(unused[0]!)).toBe(reserved);
       expect(stored.has('snapshots/young/manifest.json')).toBe(true);
     });
   }

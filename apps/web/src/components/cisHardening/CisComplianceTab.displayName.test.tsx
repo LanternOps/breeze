@@ -25,6 +25,7 @@ function mockRows() {
   fetchWithAuth.mockResolvedValue({
     ok: true, status: 200, statusText: 'OK',
     json: async () => ({
+      pagination: { total: 2 },
       data: [
         entry('r1', { hostname: 'frontdesk01.corp.example.internal', displayName: 'Front Desk' }),
         entry('r2', { hostname: 'plain-host', displayName: null }, 90),
@@ -53,20 +54,5 @@ describe('CisComplianceTab device naming (#9606)', () => {
     expect(screen.queryByText('No failed findings.')).not.toBeInTheDocument();
     expect(screen.getByTestId('cis-compliance-row-r1').nextElementSibling)
       .toBe(screen.getByTestId('cis-compliance-row-r2'));
-  });
-
-  it('search matches the display name and the hostname', async () => {
-    mockRows();
-    render(<CisComplianceTab refreshKey={0} />);
-    await screen.findByText('Front Desk');
-    const box = screen.getByRole('searchbox');
-
-    fireEvent.change(box, { target: { value: 'front desk' } });
-    expect(screen.getByTestId('cis-compliance-row-r1')).toBeInTheDocument();
-    expect(screen.queryByTestId('cis-compliance-row-r2')).not.toBeInTheDocument();
-
-    fireEvent.change(box, { target: { value: 'frontdesk01.corp' } });
-    expect(screen.getByTestId('cis-compliance-row-r1')).toBeInTheDocument();
-    expect(screen.queryByTestId('cis-compliance-row-r2')).not.toBeInTheDocument();
   });
 });

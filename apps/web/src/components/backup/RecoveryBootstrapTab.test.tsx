@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -21,6 +22,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
     blob: vi.fn().mockResolvedValue(new Blob()),
   }) as unknown as Response;
+
+/** No snapshot is chosen in advance: pick the complete one, then create. */
+async function createToken() {
+  await screen.findByRole('option', { name: /Nightly Snapshot/ });
+  fireEvent.change(document.getElementById('recovery-bootstrap-snapshot')!, { target: { value: 'snapshot-1' } });
+  fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+}
 
 describe('RecoveryBootstrapTab', () => {
   beforeEach(() => {
@@ -267,14 +275,15 @@ describe('RecoveryBootstrapTab', () => {
     render(<RecoveryBootstrapTab />);
 
     await screen.findByText('Manual recovery environment');
-    await screen.findByText('Nightly Snapshot');
+    await screen.findByText(/^Nightly Snapshot/);
     const partial = screen.getByRole('option', { name: /Earlier/ });
     expect(partial).toBeDisabled();
     expect(partial).toHaveTextContent('Incomplete backup');
-    expect(partial.closest('select')).toHaveValue('snapshot-1');
+    expect(partial.closest('select')).toHaveValue('');
+    expect(screen.getByRole('button', { name: /Create token/i })).toBeDisabled();
     expect(screen.queryByText(/media builder/i)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -341,8 +350,8 @@ describe('RecoveryBootstrapTab', () => {
     });
 
     render(<RecoveryBootstrapTab />);
-    await screen.findByText('Nightly Snapshot');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await screen.findByText(/^Nightly Snapshot/);
+    await createToken();
 
     await screen.findByTestId('unattested-restore-stepup');
     fireEvent.click(screen.getByTestId('unattested-restore-stepup-confirm'));
@@ -386,8 +395,8 @@ describe('RecoveryBootstrapTab', () => {
     });
 
     render(<RecoveryBootstrapTab />);
-    await screen.findByText('Nightly Snapshot');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await screen.findByText(/^Nightly Snapshot/);
+    await createToken();
 
     fireEvent.change(await screen.findByTestId('second-factor-stepup-code'), { target: { value: '123456' } });
     fireEvent.click(screen.getByTestId('second-factor-stepup-confirm'));
@@ -428,8 +437,8 @@ describe('RecoveryBootstrapTab', () => {
     });
 
     render(<RecoveryBootstrapTab />);
-    await screen.findByText('Nightly Snapshot');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await screen.findByText(/^Nightly Snapshot/);
+    await createToken();
 
     expect((await screen.findByTestId('unattested-restore-stepup-enroll')).getAttribute('href')).toBe('/settings/profile');
     expect(screen.queryByTestId('unattested-restore-stepup-confirm')).toBeNull();
@@ -468,8 +477,8 @@ describe('RecoveryBootstrapTab', () => {
     });
 
     render(<RecoveryBootstrapTab />);
-    await screen.findByText('Nightly Snapshot');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await screen.findByText(/^Nightly Snapshot/);
+    await createToken();
     await screen.findByTestId('unattested-restore-stepup-enroll');
     fireEvent.click(screen.getByTestId('unattested-restore-stepup-retry'));
 
@@ -485,7 +494,7 @@ describe('RecoveryBootstrapTab', () => {
     render(<RecoveryBootstrapTab />);
 
     await screen.findByText('Manual recovery environment');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
 
     const expectedCommand = `breeze-backup bmr-recover --token brz_rec_123 --server ${window.location.origin}`;
     await screen.findByText(expectedCommand);
@@ -543,7 +552,7 @@ describe('RecoveryBootstrapTab', () => {
 
     render(<RecoveryBootstrapTab />);
     await screen.findByText('Manual recovery environment');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
 
     await screen.findByText('384 MB');
     expect(screen.queryByText('402653184')).toBeNull();
@@ -595,7 +604,7 @@ describe('RecoveryBootstrapTab', () => {
     });
     render(<RecoveryBootstrapTab />);
     await screen.findByText('Manual recovery environment');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
     await screen.findByText('Linked restore job / result');
   };
 
@@ -675,9 +684,9 @@ describe('RecoveryBootstrapTab', () => {
     });
 
     render(<RecoveryBootstrapTab />);
-    await screen.findByText('Nightly Snapshot');
+    await screen.findByText(/^Nightly Snapshot/);
 
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/backup/bmr/tokens', expect.objectContaining({ method: 'POST' }));
@@ -689,30 +698,18 @@ describe('RecoveryBootstrapTab', () => {
     expect(screen.queryByText('snapshot_not_bare_metal_restorable')).toBeNull();
   });
 
-  it('filters the browser-local token catalog and revokes a token', async () => {
-    window.localStorage.setItem(
-      'breeze-backup-recovery-bootstrap-catalog',
-      JSON.stringify([
-        {
-          id: 'token-active',
-          deviceId: 'device-1',
-          snapshotId: 'snapshot-1',
-          restoreType: 'full',
-          status: 'active',
-          createdAt: '2026-03-31T08:00:00Z',
-          expiresAt: '2026-04-01T08:00:00Z',
-        },
-        {
-          id: 'token-expired',
-          deviceId: 'device-2',
-          snapshotId: 'snapshot-1',
-          restoreType: 'selective',
-          status: 'expired',
-          createdAt: '2026-03-30T08:00:00Z',
-          expiresAt: '2026-03-30T09:00:00Z',
-        },
-      ])
-    );
+  it('filters the token catalog of the server and revokes a token', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (
+      String(input) === '/backup/bmr/tokens?limit=100'
+        ? makeJsonResponse({
+            data: [
+              { id: 'token-active', deviceId: 'device-1', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T08:00:00Z', expiresAt: '2026-04-01T08:00:00Z' },
+              { id: 'token-expired', deviceId: 'device-2', snapshotId: 'snapshot-1', restoreType: 'selective', status: 'expired', createdAt: '2026-03-30T08:00:00Z', expiresAt: '2026-03-30T09:00:00Z' },
+            ],
+          })
+        : base(input, init)
+    ));
 
     render(<RecoveryBootstrapTab />);
 
@@ -741,7 +738,7 @@ describe('RecoveryBootstrapTab', () => {
     render(<RecoveryBootstrapTab />);
 
     await screen.findByText('Manual recovery environment');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
     await screen.findByText(/Recovery token created/i);
 
     fireEvent.click(screen.getByRole('button', { name: /Create bundle/i }));
@@ -761,7 +758,7 @@ describe('RecoveryBootstrapTab', () => {
     render(<RecoveryBootstrapTab />);
 
     await screen.findByText('Manual recovery environment');
-    fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+    await createToken();
     await screen.findByText(/Recovery token created/i);
 
     expect(await screen.findByText('breeze-recovery-linux-amd64.iso')).toBeInTheDocument();
@@ -808,8 +805,8 @@ describe('RecoveryBootstrapTab', () => {
       });
 
       render(<RecoveryBootstrapTab />);
-      await screen.findByText('Nightly Snapshot');
-      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/^Nightly Snapshot/);
+      await createToken();
       await screen.findByText(/Recovery token created/i);
 
       // Local state still says "pending": only the re-fetch knows the helper signed in.
@@ -836,8 +833,8 @@ describe('RecoveryBootstrapTab', () => {
       });
 
       render(<RecoveryBootstrapTab />);
-      await screen.findByText('Nightly Snapshot');
-      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/^Nightly Snapshot/);
+      await createToken();
       await screen.findByText(/Recovery token created/i);
 
       const previewButtons = screen.getAllByRole('button', { name: /Preview/i });
@@ -852,8 +849,8 @@ describe('RecoveryBootstrapTab', () => {
 
     it('still previews a pending token for a self-contained snapshot after re-checking it', async () => {
       render(<RecoveryBootstrapTab />);
-      await screen.findByText('Nightly Snapshot');
-      fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
+      await screen.findByText(/^Nightly Snapshot/);
+      await createToken();
       await screen.findByText(/Recovery token created/i);
 
       fireEvent.click(screen.getByRole('button', { name: /Preview bootstrap bundle/i }));
@@ -869,6 +866,132 @@ describe('RecoveryBootstrapTab', () => {
       expect(await screen.findByText('Bootstrap bundle')).toBeInTheDocument();
       expect(screen.queryByTestId('preview-unavailable-reason')).toBeNull();
     });
+  });
+});
+
+describe('RecoveryBootstrapTab token list', () => {
+  const STORAGE_KEY = 'breeze-backup-recovery-bootstrap-catalog';
+  const token = (n: number, device?: Record<string, string>) => ({
+    id: `token-${n}`, deviceId: `device-${n}`, device, snapshotId: 's1', restoreType: 'full', status: 'active',
+    createdAt: new Date(Date.UTC(2026, 2, 31) - n * 60_000).toISOString(), expiresAt: '2026-04-01T10:00:00Z',
+  });
+  let pages: Record<string, () => Response>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    useOrgStore.setState({ currentOrgId: 'org-a' });
+    pages = { '/backup/bmr/tokens?limit=100': () => makeJsonResponse({ data: [token(1)], pagination: { limit: 100, offset: 0, count: 1, total: 1 } }) };
+    fetchMock.mockImplementation(async (input) => pages[String(input)]?.() ?? makeJsonResponse({ data: [] }));
+  });
+  afterEach(() => useOrgStore.setState({ currentOrgId: null }));
+
+  const rowIds = () => screen.queryAllByText(/^token-\d+$/, { selector: 'td p' }).map((el) => el.textContent);
+
+  it('shows only what the server has and removes the entry an earlier version kept in the browser (F4)', async () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: 'token-99', status: 'active' }]));
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-1', { selector: 'td p' });
+    expect(rowIds()).toEqual(['token-1']);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('starts over when another organization comes into view', async () => {
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-1', { selector: 'td p' });
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(2)] });
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+    await screen.findByText('token-2', { selector: 'td p' });
+    expect(rowIds()).toEqual(['token-2']);
+  });
+
+  it('names device and time of each snapshot, chooses none, and tells two of one day apart (F4, F25)', async () => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [
+      { id: 's1', label: 'Nightly', deviceName: 'SRV01', createdAt: '2026-03-28T09:10:00Z' },
+      { id: 's2', label: 'Nightly', deviceName: 'SRV01', createdAt: '2026-03-28T10:45:00Z' },
+    ] });
+    render(<RecoveryBootstrapTab />);
+    const select = await screen.findByLabelText('Snapshot', { selector: '#recovery-bootstrap-snapshot' });
+    expect(select).toHaveValue('');
+    const texts = within(select).getAllByRole('option').slice(1).map((o) => o.textContent);
+    expect(texts[0]).toMatch(/SRV01 — Nightly — .*:10/);
+    expect(texts[1]).toMatch(/SRV01 — Nightly — .*:45/);
+  });
+
+  it('says that the list is cut and loads the next page (F34)', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => token(i + 1));
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: first, pagination: { limit: 100, offset: 0, count: 100, total: 101 } });
+    // A token made meanwhile moves the pages by one: token-100 comes again.
+    pages['/backup/bmr/tokens?limit=100&offset=100'] = () => makeJsonResponse({ data: [token(100), token(101)], pagination: { limit: 100, offset: 100, count: 2, total: 102 } });
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByTestId('recovery-tokens-cut')).toHaveTextContent('not complete');
+    expect(screen.getByTestId('recovery-tokens-count')).toHaveTextContent('100 of 101 tokens loaded');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+    await screen.findByText('token-101', { selector: 'td p' });
+    expect(rowIds()).toHaveLength(101);
+    expect(screen.queryByTestId('recovery-tokens-cut')).toBeNull();
+  });
+
+  it('keeps the loaded rows and offers the page again when it cannot be read', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1)], pagination: { limit: 100, offset: 0, count: 1, total: 2 } });
+    pages['/backup/bmr/tokens?limit=100&offset=1'] = () => makeJsonResponse({}, false);
+    render(<RecoveryBootstrapTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more tokens' }));
+    expect(await screen.findByTestId('recovery-tokens-error')).toHaveTextContent('Failed to load more recovery tokens');
+    expect(rowIds()).toEqual(['token-1']);
+    pages['/backup/bmr/tokens?limit=100&offset=1'] = () => makeJsonResponse({ data: [token(2)], pagination: { limit: 100, offset: 1, count: 1, total: 2 } });
+    fireEvent.click(within(screen.getByTestId('recovery-tokens-error')).getByRole('button', { name: 'Retry' }));
+    await screen.findByText('token-2', { selector: 'td p' });
+    expect(screen.queryByTestId('recovery-tokens-error')).toBeNull();
+  });
+
+  it('says that the tokens could not be read, not that there are none', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({}, false);
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByTestId('recovery-tokens-error')).toHaveTextContent('Failed to load recovery tokens');
+    expect(screen.queryByText('No recovery tokens found')).toBeNull();
+    expect(screen.queryByText('No recovery tokens match the current filters.')).toBeNull();
+  });
+
+  it('says that bundles or boot media could not be read, and still shows the other list', async () => {
+    pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({}, false);
+    pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({ data: [{ id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'ready_signed', checksumSha256: 'bundle-sum' }] });
+    render(<RecoveryBootstrapTab />);
+    const failed = await screen.findByTestId('recovery-boot-media-error');
+    expect(await screen.findByText('bundle-sum')).toBeTruthy();
+    expect(screen.queryByText(/No bootable recovery media/)).toBeNull();
+    pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({ data: [] });
+    pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({}, false);
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('recovery-bundles-error')).toBeTruthy();
+    expect(screen.queryByText(/No recovery bundles have been created/)).toBeNull();
+    expect(screen.queryByTestId('recovery-boot-media-error')).toBeNull();
+  });
+
+  it('names the device of a token made just now', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [] });
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', deviceName: 'SRV01', createdAt: '2026-03-28T09:10:00Z' }] });
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ id: 'token-7', token: 'brz_rec_x', deviceId: 'device-7', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active' }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    await createToken();
+    const id = await screen.findByText('token-7', { selector: 'td p' });
+    expect(id.closest('tr')).toHaveTextContent('SRV01');
+  });
+
+  it('says that the snapshots could not be read, and still lists the tokens', async () => {
+    pages['/backup/snapshots'] = () => makeJsonResponse({}, false);
+    render(<RecoveryBootstrapTab />);
+    expect(await screen.findByTestId('recovery-snapshots-error')).toHaveTextContent('Failed to load snapshots');
+    expect(screen.queryByText('No snapshots available')).toBeNull();
+    expect(await screen.findByText('token-1', { selector: 'td p' })).toBeTruthy();
+  });
+
+  it.each(['front desk', 'HOST-02'])('finds a token by the name of its device: %s (F35)', async (query) => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [token(1), token(2, { displayName: 'Front desk PC', hostname: 'host-02' })] });
+    render(<RecoveryBootstrapTab />);
+    await screen.findByText('token-2', { selector: 'td p' });
+    fireEvent.change(screen.getByLabelText('Search tokens'), { target: { value: query } });
+    expect(rowIds()).toEqual(['token-2']);
   });
 });
 

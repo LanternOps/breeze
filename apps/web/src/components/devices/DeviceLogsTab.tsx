@@ -1,3 +1,6 @@
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { readBody } from "../shared/states/useRead";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -49,45 +52,37 @@ type DeviceLogsTabProps = {
 
 const levelConfig: Record<
   LogLevel,
-  { label: string; icon: typeof Info; badge: string }
+  { icon: typeof Info; badge: string }
 > = {
   critical: {
-    label: "Critical",
     icon: ShieldAlert,
     badge: "bg-red-600/20 text-red-800 border-red-600/40",
   },
   error: {
-    label: "Error",
     icon: XCircle,
     badge: "bg-red-500/20 text-red-700 border-red-500/40",
   },
   warning: {
-    label: "Warning",
     icon: AlertTriangle,
     badge: "bg-yellow-500/20 text-yellow-700 border-yellow-500/40",
   },
   info: {
-    label: "Info",
     icon: Info,
     badge: "bg-blue-500/20 text-blue-700 border-blue-500/40",
   },
 };
 
-const categoryConfig: Record<LogCategory, { label: string; color: string }> = {
+const categoryConfig: Record<LogCategory, { color: string }> = {
   security: {
-    label: "Security",
     color: "bg-purple-500/20 text-purple-700 border-purple-500/40",
   },
   hardware: {
-    label: "Hardware",
     color: "bg-orange-500/20 text-orange-700 border-orange-500/40",
   },
   application: {
-    label: "Application",
     color: "bg-cyan-500/20 text-cyan-700 border-cyan-500/40",
   },
   system: {
-    label: "System",
     color: "bg-gray-500/20 text-gray-700 border-gray-500/40",
   },
 };
@@ -101,49 +96,28 @@ function formatDateTime(value: string, timezone?: string) {
   );
 }
 
-const osSourcePresets: Record<OSType, { label: string; value: string }[]> = {
+const osSourcePresets: Record<OSType, ({ value: string } & ({ word: string } | { name: string }))[]> = {
   windows: [
-    { label: "Security", value: "Microsoft-Windows-Security-Auditing" },
-    { label: "System", value: "Microsoft-Windows-Kernel-Power" },
-    { label: "Application", value: "Application Error" },
-    { label: "Disk", value: "disk" },
-    { label: "NTFS", value: "Ntfs" },
+    { word: "security", value: "Microsoft-Windows-Security-Auditing" },
+    { word: "system", value: "Microsoft-Windows-Kernel-Power" },
+    { word: "application", value: "Application Error" },
+    { word: "disk", value: "disk" },
+    { name: "NTFS", value: "Ntfs" },
   ],
   macos: [
-    { label: "Unified Log", value: "com.apple" },
-    { label: "Security", value: "com.apple.opendirectoryd" },
-    { label: "IOKit", value: "com.apple.iokit" },
-    { label: "Crash Reports", value: "crash:" },
-    { label: "Power (pmset)", value: "pmset" },
+    { word: "unifiedLog", value: "com.apple" },
+    { word: "security", value: "com.apple.opendirectoryd" },
+    { name: "IOKit", value: "com.apple.iokit" },
+    { word: "crashReports", value: "crash:" },
+    { word: "power", value: "pmset" },
   ],
   linux: [
-    { label: "sshd", value: "sshd" },
-    { label: "Kernel", value: "kernel" },
-    { label: "systemd", value: "systemd" },
-    { label: "PAM", value: "pam" },
-    { label: "journald", value: "systemd-journald" },
+    { name: "sshd", value: "sshd" },
+    { word: "kernel", value: "kernel" },
+    { name: "systemd", value: "systemd" },
+    { name: "PAM", value: "pam" },
+    { name: "journald", value: "systemd-journald" },
   ],
-};
-
-const osCategoryHints: Record<OSType, Record<string, string>> = {
-  windows: {
-    security: "Windows Security Event Log (logon failures, privilege changes)",
-    hardware: "System log (disk, driver, WHEA errors)",
-    application: "Application log (crashes, .NET exceptions, WER)",
-    system: "Power events (shutdown, restart, boot)",
-  },
-  macos: {
-    security: "Unified log (opendirectoryd, TCC, auth events)",
-    hardware: "IOKit errors, thermal events, kernel panics",
-    application: "Crash reports (.ips/.crash files)",
-    system: "Power events (sleep, wake, shutdown via pmset)",
-  },
-  linux: {
-    security: "Auth events (sshd, PAM, sudo)",
-    hardware: "Kernel messages (disk I/O, OOM, hardware errors)",
-    application: "Service failures and coredumps",
-    system: "Boot, shutdown, and systemd unit events",
-  },
 };
 
 const PAGE_SIZE = 50;
@@ -174,7 +148,7 @@ export default function DeviceLogsTab({
   const { t } = useTranslation("devices");
   const [logs, setLogs] = useState<DeviceLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -236,7 +210,7 @@ export default function DeviceLogsTab({
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -256,25 +230,11 @@ export default function DeviceLogsTab({
       const response = await fetchWithAuth(
         `/devices/${deviceId}/eventlogs?${params}`,
       );
-      if (!response.ok) {
-        let detail = `Failed to fetch device logs (HTTP ${response.status})`;
-        try {
-          const body = await response.json();
-          if (body.error) detail = body.error;
-        } catch (e) {
-          if (!(e instanceof SyntaxError)) throw e;
-        }
-        throw new Error(detail);
-      }
-      const json = await response.json();
+      const json = await readBody<{ data?: DeviceLog[]; pagination?: { total?: number } }>(response);
       setLogs(json.data ?? []);
       setTotal(json.pagination?.total ?? 0);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceLogsTab.failedToFetchDeviceLogs"),
-      );
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -310,16 +270,12 @@ export default function DeviceLogsTab({
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchLogs}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceLogsTab.retry")}{" "}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={() => void fetchLogs()}
+        title={t("deviceLogsTab.failedToFetchDeviceLogs")}
+        testId="device-logs-error"
+      />
     );
   }
 
@@ -388,7 +344,7 @@ export default function DeviceLogsTab({
               <option value="">{t("deviceLogsTab.allLevels")}</option>
               {(Object.keys(levelConfig) as LogLevel[]).map((l) => (
                 <option key={l} value={l}>
-                  {levelConfig[l].label}
+                  {t(/* i18n-dynamic */ `recordWords.severity.${l}`)}
                 </option>
               ))}
             </select>
@@ -409,10 +365,10 @@ export default function DeviceLogsTab({
             >
               <option value="">{t("deviceLogsTab.allCategories")}</option>
               {(Object.keys(categoryConfig) as LogCategory[]).map((c) => {
-                const hint = osType ? osCategoryHints[osType]?.[c] : undefined;
+                const hint = osType && osSourcePresets[osType] ? t(/* i18n-dynamic */ `recordWords.logHint.${osType}.${c}`) : undefined;
                 return (
                   <option key={c} value={c}>
-                    {categoryConfig[c].label}
+                    {t(/* i18n-dynamic */ `recordWords.logCategory.${c}`)}
                     {hint ? ` — ${hint}` : ""}
                   </option>
                 );
@@ -465,7 +421,7 @@ export default function DeviceLogsTab({
                         : "border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {preset.label}
+                    {"name" in preset ? preset.name : t(/* i18n-dynamic */ `recordWords.logSource.${preset.word}`)}
                   </button>
                 ))}
               </div>
@@ -606,12 +562,12 @@ export default function DeviceLogsTab({
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cc.color}`}
                     >
-                      {cc.label}
+                      {t(/* i18n-dynamic */ `recordWords.logCategory.${categoryConfig[log.category] ? log.category : "system"}`)}
                     </span>
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${lc.badge}`}
                     >
-                      {lc.label}
+                      {t(/* i18n-dynamic */ `recordWords.severity.${levelConfig[log.level] ? log.level : "info"}`)}
                     </span>
                     <ChevronDown
                       aria-hidden="true"

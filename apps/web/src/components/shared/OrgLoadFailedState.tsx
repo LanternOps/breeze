@@ -8,20 +8,19 @@ import { useTranslation } from 'react-i18next';
  * /orgs/partners fetch errored), so pages can tell a broken context apart from
  * an empty one. The store records the failure in `orgStore.error`; nothing else
  * surfaces it, which is exactly how a fetch failure used to render as a blank
- * page. Retry re-runs the resolution (partners first if we never got them, so
- * the auto-select can follow).
+ * page. Retry reads the organizations again, as the header does when it mounts:
+ * the list of partners is for the platform only, and any other user gets a 403.
  */
 export function OrgLoadFailedState({ error }: { error?: string | null }) {
   const { t } = useTranslation('common');
   const [retrying, setRetrying] = useState(false);
+  const denied = useOrgStore((s) => s.organizationsFailure === 'denied');
 
   const retry = async () => {
     if (retrying) return;
     setRetrying(true);
     try {
-      const store = useOrgStore.getState();
-      if (store.partners.length === 0) await store.fetchPartners();
-      else await store.fetchOrganizations();
+      await useOrgStore.getState().fetchOrganizations();
     } finally {
       setRetrying(false);
     }
@@ -35,9 +34,9 @@ export function OrgLoadFailedState({ error }: { error?: string | null }) {
       <AlertTriangle className="h-8 w-8 text-destructive" aria-hidden="true" />
       <h2 className="mt-3 text-base font-semibold">{t('layout.orgLoadFailed.title')}</h2>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {error || t('layout.orgLoadFailed.description')}
+        {denied ? t('shared.accessDenied.message') : error || t('layout.orgLoadFailed.description')}
       </p>
-      <button
+      {!denied && <button
         type="button"
         onClick={() => void retry()}
         disabled={retrying}
@@ -49,7 +48,7 @@ export function OrgLoadFailedState({ error }: { error?: string | null }) {
           <RefreshCw className="h-3.5 w-3.5" />
         )}
         {t('layout.orgLoadFailed.retry')}
-      </button>
+      </button>}
     </div>
   );
 }

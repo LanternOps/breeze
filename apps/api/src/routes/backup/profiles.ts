@@ -18,6 +18,7 @@ import {
   configPolicyBackupSettings,
   configPolicyFeatureLinks,
   configurationPolicies,
+  organizations,
 } from '../../db/schema';
 import { requireMfa, requirePermission } from '../../middleware/auth';
 import type { AuthContext } from '../../middleware/auth';
@@ -40,7 +41,7 @@ const profileIdParamSchema = z.object({ id: z.string().guid() });
 
 const listProfilesQuerySchema = z.object({
   includeInactive: z.enum(['true', 'false']).optional(),
-  orgId: z.string().optional(),
+  orgId: z.string().guid().optional(),
 });
 
 // Dual-axis access condition (same shape as softwarePolicyAccessCondition):
@@ -101,9 +102,16 @@ profilesRoutes.get(
       conditions.push(eq(backupProfiles.isActive, true));
     }
 
+    // The organization chosen in the header narrows the list as it does others.
+    // Profiles for all organizations apply to it too, so they stay.
+    if (query.orgId) {
+      conditions.push(sql`(${backupProfiles.orgId} = ${query.orgId} OR ${backupProfiles.orgId} IS NULL)`);
+    }
+
     const rows = await db
-      .select()
+      .select({ profile: backupProfiles, orgName: organizations.name })
       .from(backupProfiles)
+      .leftJoin(organizations, eq(organizations.id, backupProfiles.orgId))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(backupProfiles.updatedAt));
 
@@ -122,10 +130,12 @@ profilesRoutes.get(
     );
 
     return c.json({
-      data: rows.map((row) => ({
-        ...row,
-        inUseByPolicies: countByProfile.get(row.id) ?? 0,
+      data: rows.map(({ profile, orgName }) => ({
+        ...profile,
+        orgName,
+        inUseByPolicies: countByProfile.get(profile.id) ?? 0,
       })),
+      canWrite: canMutateOrgWideGovernance(auth),
     });
   }
 );

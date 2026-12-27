@@ -12,9 +12,11 @@ export interface ScriptProposalsMetrics {
 interface Props {
   data: ScriptProposalsMetrics | null;
   loading: boolean;
+  /** AI script authoring is switched off on this server. */
+  featureOff?: boolean;
 }
 
-export function ScriptProposalsPanel({ data, loading }: Props) {
+export function ScriptProposalsPanel({ data, loading, featureOff = false }: Props) {
   const { t } = useTranslation("security");
 
   if (loading || !data) {
@@ -23,7 +25,7 @@ export function ScriptProposalsPanel({ data, loading }: Props) {
         <h2 className="mb-4 text-lg font-semibold">{t("aiRiskScriptProposalsPanel.title")}</h2>
         {!loading && (
           <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground shadow-xs">
-            {t("aiRiskScriptProposalsPanel.noData")}
+            {featureOff ? t("aiRiskScriptProposalsPanel.featureOff") : t("aiRiskScriptProposalsPanel.noData")}
           </div>
         )}
         {loading && (

@@ -45,6 +45,7 @@ import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
+import { runFailureReason } from './runFailureReason';
 
 interface RunDetailPageProps {
   runId: string;
@@ -1909,6 +1910,20 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
           </a>
         )}
 
+        {(run.status === 'failed' || run.status === 'blocked') && (
+          <div
+            className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            data-testid="run-detail-failure-reason"
+          >
+            <p className="font-medium">
+              {run.status === 'failed'
+                ? t('aiAgentsRuns.detail.failure.failedTitle')
+                : t('aiAgentsRuns.detail.failure.blockedTitle')}
+            </p>
+            <p>{runFailureReason(t, run.errorCode)}</p>
+          </div>
+        )}
+
         {(run.budgetExceeded || run.wallClockExceeded || run.maxTurnsExceeded) && (
           <div className="mt-3 flex flex-wrap gap-2" data-testid="run-detail-flags">
             {run.budgetExceeded && (
@@ -2260,7 +2275,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
 
       <RunChainSection steps={run.chain} currentRunId={run.id} />
       <RunWorkspaceSection workspace={run.workspace} />
-      <RunArtifactsSection artifacts={run.artifacts} />
+      <RunArtifactsSection artifacts={run.artifacts} orgId={run.orgId ?? null} />
 
       <div className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.trace.title')}</h2>

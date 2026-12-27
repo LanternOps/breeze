@@ -172,3 +172,10 @@ describe('buildDeviceListOrder', () => {
     });
   });
 });
+
+describe('the status sort', () => {
+  it('ranks the status the badge shows, so a device whose maintenance lease runs sorts as Maintenance', () => {
+    const [first] = render(buildDeviceListOrder({ key: 'status', dir: 'asc' }).orderBy);
+    expect(first).toContain('"devices"."maintenance_until" > now()');
+  });
+});

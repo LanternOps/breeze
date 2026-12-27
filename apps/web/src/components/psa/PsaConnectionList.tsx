@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layers } from 'lucide-react';
-import { isOrgImportCapableProvider, type PsaProviderId } from '@breeze/shared';
+import { alertTicketingSchemaFor, isOrgImportCapableProvider, psaProviderIdSchema, type PsaProviderId } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
 
 // Derived from the single-source provider list in @breeze/shared.
@@ -21,6 +21,12 @@ export type PsaConnection = {
    */
   ownerScope?: 'organization' | 'partner';
 };
+
+/** Only these connections can create alert tickets, so only for them Pause stops something. */
+export function createsAlertTickets(connection: PsaConnection): boolean {
+  const provider = psaProviderIdSchema.safeParse(connection.provider);
+  return connection.ownerScope === 'partner' && provider.success && alertTicketingSchemaFor(provider.data) !== null;
+}
 
 type PsaConnectionListProps = {
   connections: PsaConnection[];
@@ -200,6 +206,14 @@ export default function PsaConnectionList({
           </FilterSelect>
         </div>
       </div>
+
+      {connections.length > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground" data-testid="psa-pause-help">
+          {connections.some(createsAlertTickets)
+            ? t('longTail.psa.PsaConnectionList.pauseHelp')
+            : t('longTail.psa.PsaConnectionList.pauseHelpNoTickets')}
+        </p>
+      )}
 
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">

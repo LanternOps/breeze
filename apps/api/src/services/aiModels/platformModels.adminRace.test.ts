@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { withSystemDbAccessContextMock } = vi.hoisted(() => ({ withSystemDbAccessContextMock: vi.fn() }));
 vi.mock('../../db', () => ({
   db: {},
-  withSystemDbAccessContext: withSystemDbAccessContextMock,
+  withSystemDbAccessContextIsolated: withSystemDbAccessContextMock,
   runOutsideDbContext: (fn: () => unknown) => fn(),
   runAfterDbContextExit: vi.fn(),
 }));

@@ -216,8 +216,9 @@ func (s *Store) cutTail() error {
 }
 
 // Renew gives the store a new id, session and lineage and keeps its lines, so
-// that nothing handed to an earlier session is ever answered from it. For an
-// agent that ran a command under a session without recording it. It waits for
+// that nothing handed to an earlier session is ever answered from it. It is for
+// an agent that could not record a command, and may have run it all the same. nil
+// also means that the disk takes writes: Renew always makes some. It waits for
 // the disk.
 func (s *Store) Renew() error {
 	s.mu.Lock()
@@ -225,7 +226,18 @@ func (s *Store) Renew() error {
 	if err := s.usable(); err != nil {
 		return err
 	}
-	return s.renew(s.survivors())
+	// The header as it is first, for the same reason as in Recover.
+	_, err := s.writeHeader(s.header())
+	if err == nil {
+		err = s.renew(s.survivors())
+	}
+	if err != nil {
+		s.degraded.Store(true)
+		return err
+	}
+	s.degraded.Store(false)
+	s.restoreReserve()
+	return nil
 }
 
 // renew replaces the store by one with a new id, session and lineage that

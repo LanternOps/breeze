@@ -49,6 +49,7 @@ vi.mock('drizzle-orm', () => ({
 vi.mock('../../db/schema', () => ({ aiAgents: schema.aiAgents }));
 
 vi.mock('../../db', () => ({
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   db: {
     // AI patch agent W01: the default-schedule hook runs in a SAVEPOINT
     // (`db.transaction(tx => …)`); the fake hands the callback a sentinel tx.

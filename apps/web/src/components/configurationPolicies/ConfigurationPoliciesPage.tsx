@@ -22,6 +22,7 @@ import { creatorKind } from "./page/policyOwner";
 import { useOrgStore } from "../../stores/orgStore";
 import { navigateTo } from "@/lib/navigation";
 import { runAction, handleActionError, ActionError } from "@/lib/runAction";
+import { LoadErrorState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type ModalMode = "closed" | "delete";
@@ -38,7 +39,6 @@ export default function ConfigurationPoliciesPage() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
   const [total, setTotal] = useState(0);
-  const [loaded, setLoaded] = useState(false);
   // undefined = still reading, null = the count read failed (shown as a dash).
   const [activeCount, setActiveCount] = useState<number | null | undefined>();
   const [inactiveCount, setInactiveCount] = useState<number | null | undefined>();
@@ -47,15 +47,15 @@ export default function ConfigurationPoliciesPage() {
   // previous query's number.
   const [totalUnknown, setTotalUnknown] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   // Copy (#12309): the row being copied, or null.
   const [copySource, setCopySource] = useState<ConfigPolicy | null>(null);
   const jwtClaims = useJwtClaims();
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
-  // UX only; the copy route re-checks. An unknown permission list is left to the server.
-  const canCopy = !permissions || hasPermission(permissions, "devices", "write");
+  // UX only; the create and copy routes re-check. An unknown permission list is left to the server.
+  const canWrite = !permissions || hasPermission(permissions, "devices", "write");
   const [selectedPolicy, setSelectedPolicy] = useState<ConfigPolicy | null>(
     null,
   );
@@ -142,7 +142,7 @@ export default function ConfigurationPoliciesPage() {
     const seq = ++seqRef.current;
     const isNewest = () => seq === seqRef.current;
     setLoading(true);
-    setError(undefined);
+    setError(null);
     setOrgFilterForbidden(false);
     setActiveCount(undefined);
     setInactiveCount(undefined);
@@ -169,29 +169,17 @@ export default function ConfigurationPoliciesPage() {
         setOrgFilterForbidden(true);
         setPolicies([]);
         setTotal(0);
-        setLoaded(true);
+        setLoading(false);
         return;
       }
-      if (!response.ok) {
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.configurationPoliciesPage.failedToFetchConfigurationPolicies",
-          ),
-        );
-      }
-      const parsed = parsePolicyListResponse(await response.json());
+      if (response.status === 403) throw Object.assign(new Error("configuration policies: 403"), { status: 403, body: forbiddenBody });
+      const parsed = parsePolicyListResponse(await readBody(response));
       if (!isNewest()) return;
-      if (!parsed) {
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.configurationPoliciesPage.failedToFetchConfigurationPolicies",
-          ),
-        );
-      }
+      if (!parsed) throw new Error("configuration policies: malformed response");
       setPolicies(parsed.data);
       setTotal(parsed.total);
       setTotalUnknown(false);
-      setLoaded(true);
+      setLoading(false);
       // A delete (or a stale link) can leave the page past the last one: move
       // to the last page that still exists.
       const lastPage = Math.max(1, Math.ceil(parsed.total / LIST_PAGE_SIZE));
@@ -201,9 +189,10 @@ export default function ConfigurationPoliciesPage() {
       setPolicies([]);
       setTotal(0);
       setTotalUnknown(true);
-      setError(err instanceof Error ? err.message : "An error occurred");
-    } finally {
-      if (isNewest()) setLoading(false);
+      const failure = loadErrorFromThrown(err);
+      setError(failure);
+      // Null: the session ended and the auth redirect takes over.
+      if (failure) setLoading(false);
     }
   }, [listQuery, activeCountQuery, inactiveCountQuery, readCount, updateState]);
   useEffect(() => {
@@ -289,36 +278,6 @@ export default function ConfigurationPoliciesPage() {
       setSubmitting(false);
     }
   };
-  if (loading && !loaded) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {i18n.t(
-              "policies:configurationPolicies.configurationPoliciesPage.loadingConfigurationPolicies",
-            )}
-          </p>
-        </div>
-      </div>
-    );
-  }
-  if (error && policies.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchPolicies}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {i18n.t(
-            "policies:configurationPolicies.configurationPoliciesPage.tryAgain",
-          )}
-        </button>
-      </div>
-    );
-  }
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -344,7 +303,7 @@ export default function ConfigurationPoliciesPage() {
               "policies:configurationPolicies.configurationPoliciesPage.breezeDefaults",
             )}
           </a>
-          <a
+          {canWrite && <a
             href="/configuration-policies/new"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
@@ -352,26 +311,9 @@ export default function ConfigurationPoliciesPage() {
             {i18n.t(
               "policies:configurationPolicies.configurationPoliciesPage.newPolicy",
             )}
-          </a>
+          </a>}
         </div>
       </div>
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {orgFilterForbidden && (
-        <div
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="config-policies-org-filter-error"
-        >
-          {i18n.t(
-            "policies:configurationPolicies.configurationPoliciesPage.orgFilterForbidden",
-          )}
-        </div>
-      )}
 
       {(total > 0 || hasActiveFilters) && (
         <div className="grid gap-4 sm:grid-cols-3">
@@ -419,15 +361,40 @@ export default function ConfigurationPoliciesPage() {
         orgOptions={orgOptions}
         onFiltersChange={handleFiltersChange}
         onPageChange={(next) => updateState({ page: next })}
+        onClearFilters={() => updateState({ search: "", status: "all", notApplied: false, org: undefined })}
+        loading={loading && policies.length === 0}
+        failure={
+          orgFilterForbidden ? (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              data-testid="config-policies-org-filter-error"
+            >
+              {i18n.t(
+                "policies:configurationPolicies.configurationPoliciesPage.orgFilterForbidden",
+              )}
+            </div>
+          ) : error ? (
+            <LoadErrorState
+              error={error}
+              onRetry={() => void fetchPolicies()}
+              title={i18n.t(
+                "policies:configurationPolicies.configurationPoliciesPage.failedToFetchConfigurationPolicies",
+              )}
+              testId="config-policies-failed"
+            />
+          ) : null
+        }
         filtersAtRest={
           state.search.trim().length === 0 &&
           state.status === "all" &&
           !state.notApplied &&
           state.org === undefined
         }
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onCopy={canCopy ? setCopySource : undefined}
+        onEdit={canWrite ? handleEdit : undefined}
+        onDelete={canWrite ? handleDelete : undefined}
+        canCreate={canWrite}
+        onCopy={canWrite ? setCopySource : undefined}
       />
 
       {copySource && (

@@ -162,6 +162,8 @@ export type Device = {
    * with a live lease can read back as `online`. Use `isInMaintenance`.
    */
   maintenanceUntil?: string | null;
+  /** Why the device was put into maintenance (`GET /devices/:id` only). */
+  maintenanceReason?: string | null;
   tags: string[];
   /**
    * Custom field values (#6594), agent rows only — keyed by fieldKey, same
@@ -248,6 +250,8 @@ export type Device = {
    */
   remoteAccessProviders?: RemoteToolOption[];
   remoteAccessDefaultProviderId?: string | null;
+  /** The detail endpoint says that no default tool is set up (`hasNoDefaultTool`). */
+  noDefaultRemoteTool?: boolean;
   /**
    * Server-detected asymmetry: timestamp at which the API stopped
    * receiving main-agent heartbeats while the watchdog is still

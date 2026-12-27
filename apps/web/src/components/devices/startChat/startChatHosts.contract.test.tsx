@@ -24,7 +24,10 @@ vi.mock('@/stores/auth', async importOriginal => ({
   ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn(),
 }));
 vi.mock('../DeviceFilterToolbar', () => ({ DeviceFilterToolbar: () => null }));
-vi.mock('../../remote/ConnectDesktopButton', () => ({ default: () => null }));
+vi.mock('../../remote/ConnectDesktopButton', () => ({
+  // At phone width it draws the page's menu around its own item.
+  default: ({ renderMenu }: { renderMenu?: (item: object) => unknown }) => renderMenu?.({ label: 'Connect Desktop', start: vi.fn() }) ?? null,
+}));
 
 const device: Device = {
   id: '00000000-0000-4000-8000-000000000001', hostname: 'desk', status: 'online',
@@ -49,8 +52,8 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Host = 'card' | 'desktop' | 'compact' | 'phone' | 'list';
-const MENU_HOSTS = ['card', 'desktop', 'compact', 'phone'] as const;
+type Host = 'card' | 'desktop' | 'phone' | 'list';
+const MENU_HOSTS = ['card', 'desktop', 'phone'] as const;
 const listMenu = 'devices-list-v2-menu-agent:' + device.id;
 
 function renderHost(host: Host, d: Device = device) {
@@ -65,7 +68,7 @@ function renderHost(host: Host, d: Device = device) {
     render(<DeviceListView context={{ scope: 'all' }} handlers={{ 'run-script': vi.fn() }} messagingEnabled={false} />);
     return;
   }
-  render(host === 'card' ? <DeviceCard device={d} /> : <DeviceActions device={d} compact={host === 'compact'} />);
+  render(host === 'card' ? <DeviceCard device={d} /> : <DeviceActions device={d} />);
 }
 
 /** Lets any request a menu started on open come back before the item is read. */
@@ -80,8 +83,7 @@ async function openMenu(host: Host) {
     await settle();
     return { menuTrigger, chat: screen.queryByTestId('devices-list-v2-action-start-chat-agent:' + device.id) };
   }
-  const menuTrigger = screen.getByTestId(host === 'card' ? trigger
-    : host === 'phone' ? 'device-actions-sheet-trigger' : 'device-actions-menu');
+  const menuTrigger = screen.getByTestId(host === 'card' ? trigger : 'device-actions-menu');
   fireEvent.click(menuTrigger);
   await settle();
   return { menuTrigger, chat: screen.queryByTestId(item) };
@@ -117,7 +119,7 @@ it.each([...MENU_HOSTS, 'list'] as const)('%s: a refusal is stated in the dialog
 });
 
 // The server's answer for an offline device: it accepts the request (it waits for the device), or refuses it.
-it.each(['desktop', 'compact', 'phone'] as const)('%s record page: Start chat on an offline device opens and says why', async host => {
+it.each(['desktop', 'phone'] as const)('%s record page: Start chat on an offline device opens and says why', async host => {
   renderHost(host, { ...device, status: 'offline' });
   get.mockResolvedValue({ available: false, reason: 'agent_unsupported', recipients: [] });
   const refused = await openMenu(host);

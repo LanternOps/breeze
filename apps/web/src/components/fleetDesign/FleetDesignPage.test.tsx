@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLEET_DESIGNER_ENABLE_ERROR_CODES, type FleetDesignOutcome } from '@breeze/shared';
 import en from '../../locales/en/fleetDesign.json';
@@ -36,6 +36,7 @@ const rollbackMock = vi.fn();
 const fileAsDocumentMock = vi.fn();
 const getDesignerSetupMock = vi.fn();
 const enableDesignerMock = vi.fn();
+const drawerHarness = vi.hoisted(() => ({ onApplied: () => {} }));
 
 vi.mock('@/lib/api/fleetDesign', () => ({
   getDesignerSetup: (...args: unknown[]) => getDesignerSetupMock(...args),
@@ -51,7 +52,10 @@ vi.mock('@/lib/api/fleetDesign', () => ({
 // The drawer has its own full test suite (ApplyDrawer.test.tsx) — stub it here
 // so this page's tests exercise only list/select/viewer wiring.
 vi.mock('./ApplyDrawer', () => ({
-  default: ({ open }: { open: boolean }) => (open ? <div data-testid="apply-drawer-stub" /> : null),
+  default: ({ open, onApplied }: { open: boolean; onApplied: () => void }) => {
+    drawerHarness.onApplied = onApplied;
+    return open ? <div data-testid="apply-drawer-stub" /> : null;
+  },
 }));
 
 const OUTCOME: FleetDesignOutcome = {
@@ -364,5 +368,122 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(screen.queryByTestId('fleet-design-running-row')).not.toBeInTheDocument());
     // The list is reloaded once the run lands, on top of the initial mount load.
     await waitFor(() => expect(listDesignsMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  describe('another organization is chosen', () => {
+    const chooseOrg2 = () => fireEvent.change(screen.getByTestId('fleet-design-org-select'), { target: { value: 'org-2' } });
+
+    it('takes the designs of the previous one away, also when the read fails, and Retry reads again', async () => {
+      window.location.hash = '#run-1';
+      render(<FleetDesignPage />);
+      expect(await screen.findByTestId('fleet-design-list-row-run-1')).toBeInTheDocument();
+      expect(await screen.findByTestId('fleet-design-section-found')).toBeInTheDocument();
+
+      let fail = (_: Error) => {};
+      listDesignsMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+      chooseOrg2();
+      await waitFor(() => expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('fleet-design-section-found')).toBeNull());
+      expect(window.location.hash).toBe('');
+
+      await act(async () => fail(new Error('down')));
+      expect(await screen.findByTestId('fleet-design-list-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull();
+
+      listDesignsMock.mockResolvedValue([{ ...LIST_ITEM, reportRunId: 'run-2', orgId: 'org-2' }]);
+      fireEvent.click(screen.getByTestId('fleet-design-list-error-retry'));
+      expect(await screen.findByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+    });
+
+    it('ignores a Start of the previous one that is answered late', async () => {
+      let started = (_: unknown) => {};
+      startDesignRunMock.mockImplementationOnce(() => new Promise((resolve) => { started = resolve; }));
+      listDesignsMock.mockImplementation(async (orgId: string) =>
+        orgId === 'org-2' ? [{ ...LIST_ITEM, reportRunId: 'run-2', orgId }] : [LIST_ITEM]);
+      render(<FleetDesignPage />);
+      await screen.findByTestId('fleet-design-list-row-run-1');
+      fireEvent.click(screen.getByTestId('fleet-design-start-button'));
+      chooseOrg2();
+      await screen.findByTestId('fleet-design-list-row-run-2');
+      await act(async () => started({ ok: true, status: 202, json: async () => ({ runId: 'agent-run-1' }) }));
+      expect(screen.getByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-running-row')).toBeNull();
+    });
+
+    it('drops an answer for the previous one that comes late', async () => {
+      let answerFirst = (_: unknown) => {};
+      listDesignsMock.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }));
+      listDesignsMock.mockResolvedValue([{ ...LIST_ITEM, reportRunId: 'run-2', orgId: 'org-2' }]);
+      render(<FleetDesignPage />);
+      chooseOrg2();
+      expect(await screen.findByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      await act(async () => answerFirst([LIST_ITEM]));
+      expect(screen.getByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull();
+    });
+  });
+
+  describe('an answer for a design that is no longer open', () => {
+    const chooseOrg2 = () => fireEvent.change(screen.getByTestId('fleet-design-org-select'), { target: { value: 'org-2' } });
+    const REFUSED = { rolledBack: [], refused: [{ itemRef: 'functions:x', reason: 'changed since' }] };
+    beforeEach(() => {
+      listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+      listDesignsMock.mockImplementation(async (orgId: string) =>
+        orgId === 'org-2' ? [{ ...LIST_ITEM, reportRunId: 'run-2', orgId }] : [LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
+      window.location.hash = '#run-1';
+    });
+
+    async function startRollback() {
+      let answer = (_: unknown) => {};
+      rollbackMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+      render(<FleetDesignPage />);
+      fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+      return () => act(async () => answer({ ok: true, status: 200, json: async () => REFUSED }));
+    }
+
+    it('a rollback answered after an organization switch does not draw the former design', async () => {
+      const answer = await startRollback();
+      chooseOrg2();
+      await screen.findByTestId('fleet-design-list-row-run-2');
+      getDesignMock.mockClear();
+      await answer();
+      expect(getDesignMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('fleet-design-section-found')).toBeNull();
+
+      // Nor does its result wait for the next design that is opened.
+      fireEvent.click(screen.getByTestId('fleet-design-list-row-run-2'));
+      await screen.findByTestId('fleet-design-section-found');
+      expect(screen.queryByTestId('fleet-design-rollback-refused')).toBeNull();
+    });
+
+    it('a rollback answered after another design was opened says nothing under that one', async () => {
+      const answer = await startRollback();
+      fireEvent.click(screen.getByTestId('fleet-design-list-row-run-3'));
+      await waitFor(() => expect(getDesignMock).toHaveBeenLastCalledWith('run-3'));
+      await answer();
+      expect(getDesignMock).toHaveBeenLastCalledWith('run-3');
+      expect(screen.queryByTestId('fleet-design-rollback-refused')).toBeNull();
+    });
+
+    it('an apply answered after an organization switch does not draw the former design', async () => {
+      render(<FleetDesignPage />);
+      await screen.findByTestId('fleet-design-section-found');
+      const { onApplied } = drawerHarness;
+      chooseOrg2();
+      await screen.findByTestId('fleet-design-list-row-run-2');
+      getDesignMock.mockClear();
+      await act(async () => onApplied());
+      expect(getDesignMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('fleet-design-section-found')).toBeNull();
+      expect(screen.getByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+    });
+  });
+
+  it.each([true, false])('says when the design was made from cut evidence (%s)', async (evidenceTruncated) => {
+    getDesignMock.mockResolvedValue({ ...DETAIL, summary: { fleetDesign: { outcome: OUTCOME, evidenceTruncated } } });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    expect(await screen.findByTestId('fleet-design-section-found')).toBeInTheDocument();
+    expect(screen.queryAllByTestId('fleet-design-evidence-truncated')).toHaveLength(evidenceTruncated ? 1 : 0);
   });
 });

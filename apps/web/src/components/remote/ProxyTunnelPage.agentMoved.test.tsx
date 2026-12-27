@@ -9,7 +9,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // poll reads. The page opens a new tunnel by itself on the schedule of
 // apps/web/src/lib/agentMoved.ts. Every other ending keeps its overlay.
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);

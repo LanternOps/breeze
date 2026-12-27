@@ -12,6 +12,8 @@ mod first_use_prompt;
 mod known_servers;
 #[cfg(any(target_os = "linux", test))]
 mod linux_desktop_entry;
+#[cfg(target_os = "linux")]
+mod linux_fullscreen;
 #[cfg(any(target_os = "linux", test))]
 mod linux_webkit_env;
 mod linux_webrtc;
@@ -19,7 +21,9 @@ mod screenshot;
 mod session_end;
 mod session_menu;
 mod update_diagnostics;
+mod window_front;
 use update_diagnostics::{classify_update_error, UpdateFailStage, UpdateStep, UPDATER_LOG_FILE};
+use window_front::bring_to_front;
 
 const MAX_DEEP_LINK_BYTES: usize = 4096;
 const MAX_SESSION_WINDOWS: usize = 16;
@@ -260,6 +264,7 @@ fn register_url_scheme() -> Result<(), String> {
         &|launcher: &str| escape_desktop_exec(launcher).map(|q| desktop_entry_contents(&q)),
         &is_executable_file,
     );
+    let entry_written = matches!(action, linux_desktop_entry::EntryAction::Write(_));
     match action {
         linux_desktop_entry::EntryAction::Write(reason) => {
             let why = reason.describe();
@@ -289,15 +294,12 @@ fn register_url_scheme() -> Result<(), String> {
         ),
     }
 
-    // Re-assert the association on every launch unless it already points at us.
-    // Matching file content proves only that the launcher path is current — it
-    // says nothing about whether xdg ever *accepted* the association. If
-    // `xdg-mime` failed the first time (xdg-utils absent, mimeapps.list
-    // unwritable, association later clobbered by another installer), the entry
-    // would sit on disk looking perfectly correct while `breeze://` stayed
-    // unclaimed. Gating this on content alone would then never retry: #2614
-    // forever, with no way out short of deleting the file by hand.
-    if !scheme_association_is_ours(plan.entry_name) {
+    // Checked on every launch, not only after a write: the entry on disk says
+    // nothing about whether the association was ever written. If `xdg-mime`
+    // failed the first time (xdg-utils absent, mimeapps.list unwritable,
+    // association later clobbered by another installer), only a later launch can
+    // repair it (#2614).
+    if entry_written || !scheme_association_is_ours(plan.entry_name) {
         run_best_effort("update-desktop-database", &[plan.dir.as_os_str()]);
         run_best_effort(
             "xdg-mime",
@@ -307,6 +309,13 @@ fn register_url_scheme() -> Result<(), String> {
                 std::ffi::OsStr::new(BREEZE_SCHEME_MIME),
             ],
         );
+        // `xdg-mime` exits with 0 also when it could not write the file.
+        if !scheme_association_is_ours(plan.entry_name) {
+            eprintln!(
+                "breeze:// links are not registered: no mimeapps.list names {} as the default",
+                plan.entry_name
+            );
+        }
     }
     Ok(())
 }
@@ -318,20 +327,19 @@ fn is_executable_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// True only when xdg already resolves the scheme to our entry.
+/// Whether the user's `mimeapps.list` already names our entry as the default.
 ///
-/// "Can't tell" — query failed, xdg-utils missing — deliberately returns false.
-/// Re-running registration costs two fast spawns; wrongly assuming success is
-/// the unrecoverable state described above.
+/// Read from the files, not asked of `xdg-mime query default`: that also finds
+/// an entry nobody registered, by searching the applications directory, so it
+/// said yes right after the entry was first written (#15169).
 #[cfg(target_os = "linux")]
 fn scheme_association_is_ours(entry_name: &str) -> bool {
-    std::process::Command::new("xdg-mime")
-        .args(["query", "default", BREEZE_SCHEME_MIME])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == entry_name)
-        .unwrap_or(false)
+    let files = linux_desktop_entry::mimeapps_files(
+        std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+    );
+    linux_desktop_entry::default_is_ours(files.iter().map(std::fs::read), entry_name)
 }
 
 /// Best-effort because minimal desktops genuinely ship neither tool, and a
@@ -1098,7 +1106,7 @@ fn focus_any_session_window(app: &tauri::AppHandle) {
     for i in (1..=n).rev() {
         let label = format!("session-{}", i);
         if let Some(window) = app.get_webview_window(&label) {
-            let _ = window.set_focus();
+            let _ = bring_to_front(&window);
             return;
         }
     }
@@ -1121,8 +1129,8 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
 
     // Check device-id dedup first: if a window is already viewing this device,
     // focus it and discard the new deep link entirely.
-    // Clone the label and drop the lock BEFORE calling set_focus(); on macOS
-    // set_focus pumps the AppKit run loop and can re-enter Tauri command
+    // Clone the label and drop the lock BEFORE calling bring_to_front(); on macOS
+    // its set_focus pumps the AppKit run loop and can re-enter Tauri command
     // handlers that also need this lock.
     if let Some(device_id) = extract_device_id(&url) {
         let existing_label = {
@@ -1132,7 +1140,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }; // lock released here
         if let Some(label) = existing_label {
             if let Some(window) = app.get_webview_window(&label) {
-                if let Err(err) = window.set_focus() {
+                if let Err(err) = bring_to_front(&window) {
                     eprintln!("Failed to focus existing device window {}: {}", label, err);
                 }
                 end_discarded_session(app, &url, &label);
@@ -1150,7 +1158,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
     }); // lock released here
     if let Some(label) = pending_label {
         if let Some(window) = app.get_webview_window(&label) {
-            if let Err(err) = window.set_focus() {
+            if let Err(err) = bring_to_front(&window) {
                 eprintln!("Failed to focus pending session window {}: {}", label, err);
             }
             end_discarded_session(app, &url, &label);
@@ -1167,7 +1175,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }; // lock released here
         if let Some(label) = existing_label {
             if let Some(window) = app.get_webview_window(&label) {
-                if let Err(err) = window.set_focus() {
+                if let Err(err) = bring_to_front(&window) {
                     eprintln!("Failed to focus existing session window {}: {}", label, err);
                 }
             }
@@ -1281,6 +1289,8 @@ fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
             // agent accepts nothing else (#9557).
             #[cfg(target_os = "linux")]
             linux_webrtc::enable(&_window);
+            #[cfg(target_os = "linux")]
+            linux_fullscreen::watch(&_window);
 
             // A real session took over — retire the anchor window. Hidden, not
             // closed: it is still the process anchor. Failure is cosmetic (the
@@ -1320,7 +1330,7 @@ fn show_idle_window(app: &tauri::AppHandle) {
                 return;
             }
             // Window managers routinely refuse focus steals; purely cosmetic.
-            let _ = main.set_focus();
+            let _ = bring_to_front(&main);
         }
         None => {
             eprintln!("No 'main' window to show — exiting rather than running invisibly");
@@ -1362,7 +1372,7 @@ fn request_quit(app: &tauri::AppHandle) {
     match target {
         Some(window) => {
             let _ = window.show();
-            let _ = window.set_focus();
+            let _ = bring_to_front(window);
             QUIT_PROMPT_SHOWN.store(false, std::sync::atomic::Ordering::SeqCst);
             if let Err(err) = app.emit_to(window.label(), "quit-requested", sessions) {
                 // Nobody can answer the prompt; do what Cmd+Q always did.
@@ -1786,6 +1796,8 @@ pub fn run() {
             save_screenshot,
             quit_prompt_shown,
             confirm_quit,
+            #[cfg(target_os = "linux")]
+            linux_fullscreen::is_window_fullscreen,
         ]);
 
     // macOS: an app menu without the Cmd+W/H/M key equivalents, so those

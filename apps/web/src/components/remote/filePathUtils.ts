@@ -1,3 +1,5 @@
+import { foldDeviceFileName, trimWindowsNames } from '@breeze/shared';
+
 export type PathBreadcrumb = {
   readonly label: string;
   readonly path: string;
@@ -102,8 +104,24 @@ export function getParentPath(path: string): string {
   return trimmed.slice(0, lastSep);
 }
 
+/**
+ * The last part of a path the device sent: the name of the file or folder.
+ * Empty for a root, which has none. In a Windows path both separators count; in
+ * any other path a backslash is a character like the rest.
+ */
+export function getPathBaseName(path: string): string {
+  if (isPathRoot(path)) return '';
+  const windows = isWindowsPath(path);
+  const separator = windows ? '\\' : '/';
+  const normalized = windows ? normalizeWindowsPath(path) : normalizePosixPath(path);
+  const trimmed = stripTrailingSeparators(normalized, separator);
+  return trimmed.slice(trimmed.lastIndexOf(separator) + 1);
+}
+
 export function joinRemotePath(basePath: string, name: string): string {
-  if (!name || name === '.' || name === '..' || /[/\\]/.test(name) || name.includes('\0')) {
+  // In a POSIX name a backslash is a character like the rest.
+  const separators = isWindowsPath(basePath) ? /[/\\]/ : /\//;
+  if (!name || name === '.' || name === '..' || separators.test(name) || name.includes('\0')) {
     throw new Error(`Invalid path segment: ${JSON.stringify(name)}`);
   }
 
@@ -150,8 +168,8 @@ export function validateFolderName(
   if (name === '.' || name === '..' || /[\u0000-\u001f/\\]/.test(name)) return 'invalid';
   if (windows && (/[<>:"|?*]|[. ]$/.test(name) || isReservedWindowsName(name))) return 'invalid';
 
-  const ignoreCase = windows || osType === 'macos' || osType === 'darwin';
-  const comparable = (value: string) => (ignoreCase ? value.toLowerCase() : value);
+  // Windows tells `Straße` and `strasse` apart, so only the case counts there.
+  const comparable = windows ? (value: string) => value.toLowerCase() : nameComparer(parentPath, osType);
   const taken = existingNames.some((existing) => comparable(existing) === comparable(name));
   return taken ? 'exists' : null;
 }
@@ -206,4 +224,49 @@ export function getInitialFilePath(os: DeviceOs): string {
       return '/';
     }
   }
+}
+
+/** The form in which two names, or two paths, are equal when the device may find one item under both. */
+export function nameComparer(path: string, osType?: string): (value: string) => string {
+  // Windows drops dots and spaces at the end of a name when it opens the file.
+  if (isWindowsPath(path)) return (value) => foldDeviceFileName(trimWindowsNames(value));
+  return osType === 'macos' || osType === 'darwin' ? foldDeviceFileName : (value) => value;
+}
+
+/**
+ * The form in which two names are equal only when they surely are one: for what
+ * is left out without a question. A macOS volume can tell the case apart.
+ */
+export function surelyOneName(path: string, osType?: string): (value: string) => string {
+  if (isWindowsPath(path)) return (value) => value.toLowerCase();
+  return osType === 'macos' || osType === 'darwin' ? (value) => value.normalize('NFC') : (value) => value;
+}
+
+/** A path in the form of `nameComparer`, without a separator at its end but for a POSIX root. */
+function comparablePath(path: string, osType?: string): string {
+  const plain = isWindowsPath(path)
+    ? stripTrailingSeparators(normalizeWindowsPath(path), '\\')
+    : stripTrailingSeparators(normalizePosixPath(path), '/');
+  return nameComparer(path, osType)(plain);
+}
+
+export function isSameRemoteFolder(a: string, b: string, osType?: string): boolean {
+  return comparablePath(a, osType) === comparablePath(b, osType);
+}
+
+/** Whether `path` is `folder` or lies inside it. */
+export function isInsideRemoteFolder(path: string, folder: string, osType?: string): boolean {
+  const inner = comparablePath(path, osType);
+  const outer = comparablePath(folder, osType);
+  const separator = isWindowsPath(folder) ? '\\' : '/';
+  return inner === outer || inner.startsWith(outer.endsWith(separator) ? outer : `${outer}${separator}`);
+}
+
+/**
+ * Whether `path`, sent into `folder`, would replace a folder that it lies in:
+ * `/x/foo/foo` into `/x`. The copy would write over what it still has to read.
+ */
+export function wouldReplaceParent(path: string, folder: string, osType?: string): boolean {
+  const target = `${folder}${isWindowsPath(folder) ? '\\' : '/'}${getPathBaseName(path)}`;
+  return !isSameRemoteFolder(path, target, osType) && isInsideRemoteFolder(path, target, osType);
 }

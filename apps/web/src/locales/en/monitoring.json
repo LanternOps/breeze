@@ -17,6 +17,7 @@
     "description": "Watch a condition, respond on the device, notify, and escalate when it keeps happening.",
     "new": "New monitor",
     "empty": "No monitors yet.",
+    "emptyDescription": "Create a monitor to watch a condition on your devices and raise an alert when it is met.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -43,14 +44,40 @@
       "codeValidationFailed": "The saved settings are no longer valid",
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
-      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too."
+      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
+      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_other": "Disable {{formatted}} monitors?",
+      "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
+      "attached_one": "{{formatted}} of them is attached to policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies.",
+      "disableTitle": "Disable {{formatted}} monitors?",
+      "attached": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies."
     },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
       "description": "Attach the built-in monitors to a policy."
-    }
+    },
+    "attachedOne_one": "It is attached to {{formatted}} policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies.",
+    "readOnly": "You do not have permission to change monitors.",
+    "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
+  },
+  "monitorFilters": {
+    "searchScope": "Search monitors by name, kind, severity, deployment or owner",
+    "disabled": "Disabled",
+    "notHere": "The Monitors list cannot be filtered by this",
+    "ownerNotKnown": "Organization not known",
+    "leftEnabled": "{{name}} is now enabled and no longer matches the filter",
+    "leftDisabled": "{{name}} is now disabled and no longer matches the filter",
+    "noOrgNames": "Organization names are not available, so the search does not find a monitor by its organization.",
+    "attachesHidden_one": "Attaches {{formatted}} monitor, hidden by the filter.",
+    "attachesHidden_other": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesHidden": "Attaches {{formatted}} monitors, all hidden by the filter.",
+    "attachesSomeHidden_one": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden_other": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter.",
+    "attachesSomeHidden": "Attaches {{total}} monitors, {{formatted}} of them hidden by the filter."
   },
   "lifecycle": {
     "autoResolveOn": "On",
@@ -87,7 +114,8 @@
     "errors": {
       "load": "Could not load the lifecycle defaults.",
       "save": "Could not save the lifecycle defaults."
-    }
+    },
+    "readOnlyOrg": "You do not have permission to change these defaults."
   },
   "editor": {
     "attachedToPolicy": "Monitor created and attached to the policy",
@@ -257,6 +285,7 @@
       "scriptsFailed": "The scripts could not be loaded.",
       "softwareFailed": "The software titles could not be loaded.",
       "aiAgentsFailed": "The AI agents could not be loaded.",
+      "testDevicesFailed": "The devices could not be loaded.",
       "truncated": "Only the first {{shown}} entries are listed.",
       "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
@@ -294,6 +323,9 @@
     "level": "Level",
     "sourcePattern": "Source matches",
     "messagePattern": "Message matches",
+    "eventIds": "Windows event IDs",
+    "eventIdsHint": "Optional. Comma-separated, for example 4625, 4740. Only Windows events with these IDs are counted; leave empty to count every event.",
+    "eventIdsInvalid": "Enter whole numbers from 0 to 65535, separated by commas.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Within (minutes)",
     "serviceName": "Service name",
@@ -320,6 +352,7 @@
     "intervalMinutes": "Run every (minutes)",
     "timeoutSeconds": "Timeout (seconds)",
     "breachOnNonZeroExit": "Breach on non-zero exit code",
+    "scriptDurationHint": "Optional. Alerts only once the script has kept failing this long, from its first to its latest failing run. A duration shorter than the run interval means two failures in a row.",
     "checkType": "Check type",
     "target": "Target",
     "port": "Port",
@@ -429,6 +462,7 @@
     "detachConfirm": "Detach from {{policy}}?",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
+      "loadSites": "Couldn't load sites.",
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
@@ -544,8 +578,11 @@
       "title": "No activity yet",
       "body": "This monitor hasn't evaluated any device yet."
     },
+    "loadFailed": "The activity of this monitor could not be loaded.",
     "episodes": {
       "title": "Episodes",
+      "empty": "No episodes on this device yet.",
+      "loadFailed": "The episodes of this device could not be loaded.",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
@@ -580,7 +617,7 @@
       "title": "Policies with legacy rules",
       "loading": "Loading policies…",
       "empty": "No policy carries inline alert rules, watches or alert-triggered automations.",
-      "error": "Couldn't load the policies with legacy rules. Refresh to try again."
+      "error": "The policies with legacy rules could not be loaded."
     },
     "title": "Needs conversion",
     "description": "Inline alert rules, service/process watches and alert-triggered automations on this policy have not been converted to monitors yet. Converting retires the source row in place; nothing is deleted.",
@@ -640,6 +677,7 @@
       "undo": "Undo",
       "more": "Load more",
       "empty": "No conversion history.",
+      "loadFailed": "The conversion history could not be loaded.",
       "system": "System",
       "unknownUser": "Unknown user",
       "reverted": "Reverted",
@@ -840,7 +878,8 @@
       "days_many": "~{{count}} days",
       "capped": "180+ days",
       "basis": "{{from}} % to {{to}} % over {{days}} days",
-      "learning": "Needs at least 7 days of readings"
+      "learning": "Needs at least 7 days of readings",
+      "historyTooLong": "The supply history is too long to read"
     },
     "actions": {
       "setUp": "Set up monitoring",
@@ -850,7 +889,8 @@
     "empty": {
       "noPrinters": "No printers found yet",
       "noPrintersHint": "Run a network discovery to find printers",
-      "noMatch": "No printers match these filters"
+      "noMatch": "No printers match these filters",
+      "runsOutUnknown": "It is not known which printers run out in 14 days"
     },
     "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
     "error": "Could not load printers",
@@ -858,7 +898,8 @@
       "forbidden": "You don't have access to printers in this scope."
     },
     "export": {
-      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest."
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest.",
+      "noEstimates": "This export is without run-out estimates: the supply history is too long to read."
     },
     "usage": {
       "period": {
@@ -924,6 +965,7 @@
       "partial": "Partial period",
       "replaced": "Supplies replaced",
       "notes": "Counter notes"
-    }
+    },
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone. Pick an organization or a site to see the estimates."
   }
 }

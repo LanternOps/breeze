@@ -92,6 +92,14 @@ it.each([
   expect(updates).not.toHaveBeenCalledWith(expect.objectContaining({closedAt: expect.anything()}));
 });
 
+it.each(['on', 'off'])('checks the exact protected parent even without a joined job (flag %s)', async flag => {
+  const {candidateQuery} = await pin(false, flag, 0, false);
+  expect(candidateQuery?.sql).toContain('expires_at');
+  expect(candidateQuery?.sql).toContain('protectedSeriesId');
+  expect(candidateQuery?.sql).toMatch(/closed_at"? is null/i);
+  expect(candidateQuery?.params).toContain('org');
+});
+
 for (const flag of ['on', 'off']) for (const hasBase of [true, false]) {
   it.each([null, 0, 1, 2, 3])(`selects the wire format with flag ${flag}, base ${hasBase}, capability %s`, async capability => {
     const {result} = await pin(true, flag, capability, false, hasBase);

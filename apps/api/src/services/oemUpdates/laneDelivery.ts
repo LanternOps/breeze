@@ -262,6 +262,14 @@ export async function getVendorManagedClassesForDevices(
   return new Map(Array.from(deliveries, ([deviceId, delivery]) => [deviceId, delivery.classes]));
 }
 
+/** `getVendorLaneDelivery` for many devices, with the same fixed query count per chunk. */
+export async function getVendorLaneDeliveries(
+  deviceIds: readonly string[],
+  options: { now?: Date } = {},
+): Promise<Map<string, VendorLaneDelivery>> {
+  return loadDeliveries(deviceIds, options.now ?? new Date());
+}
+
 export async function getVendorLaneDelivery(
   deviceId: string,
   options: { now?: Date } = {},

@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('DeviceGroupFormDialog site conditions', () => {
   it("an org group form lists the owner organization's sites by name for a Site condition", async () => {
     serve();
-    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
       initialFilter={siteRule('equals', '')} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
 
@@ -62,7 +62,7 @@ describe('DeviceGroupFormDialog site conditions', () => {
 
   it('a partner-wide form keeps Site as typed ids', async () => {
     serve();
-    render(<DeviceGroupFormDialog open mode="create" partnerOnly devices={[]}
+    render(<DeviceGroupFormDialog open mode="create" partnerOnly
       initialFilter={siteRule('equals', '')} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
 
@@ -72,7 +72,7 @@ describe('DeviceGroupFormDialog site conditions', () => {
 
   it("shows the server's empty-exclusion message when the save is refused", async () => {
     serve(() => response({ error: 'Choose at least one site to exclude' }, 400));
-    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
       initialFilter={siteRule('notIn', ['site-1'])} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     await screen.findByText('Head office');
@@ -85,7 +85,7 @@ describe('DeviceGroupFormDialog site conditions', () => {
   it('keeps typed ids when the site list cannot be read', async () => {
     mockFetch.mockImplementation(async (url) => String(url).startsWith('/orgs/sites')
       ? response({ error: 'no' }, 403) : response({ data: [], total: 0 }));
-    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
       initialFilter={siteRule('equals', 'site-1')} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     await waitFor(() => expect(mockFetch.mock.calls.some(([u]) => String(u).startsWith('/orgs/sites'))).toBe(true));
@@ -99,7 +99,7 @@ describe('DeviceGroupFormDialog site conditions', () => {
       if (u.startsWith('/orgs/sites')) return response({ data: u.includes('page=1') ? page(100) : [{ id: 'last', name: 'Last site' }] });
       return response({ data: [], total: 0 });
     });
-    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1"
       initialFilter={siteRule('equals', '')} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     expect(await screen.findByRole('option', { name: 'Last site' })).toBeInTheDocument();

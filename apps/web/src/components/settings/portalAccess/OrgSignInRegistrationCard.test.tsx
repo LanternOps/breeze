@@ -90,6 +90,23 @@ describe('OrgSignInRegistrationCard', () => {
     expect(within(row).getByTestId('org-sign-in-domains-link').getAttribute('href')).toBe('#domains');
   });
 
+  it('keeps a choice made while the save runs', async () => {
+    mockRoutes();
+    const onSaving = vi.fn();
+    const onSave = vi.fn();
+    render(<OrgSignInRegistrationCard orgId={ORG} onDirty={vi.fn()} onSaving={onSaving} onSave={onSave} />);
+    const allowed = await screen.findByTestId('portal-access-policy-password-allowed');
+    fireEvent.click(allowed);
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('portal-access-policy-password-sso_only'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(screen.getByTestId('org-sign-in-card-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('org-sign-in-card-save'));
+    await waitFor(() => expect(patchCalls()).toHaveLength(2));
+    expect(JSON.parse(String((patchCalls()[1]![1] as RequestInit).body))).toEqual({ passwordMode: 'sso_only' });
+  });
+
   it('the card hides the Domains row without a toast when customer-domains returns 403', async () => {
     mockRoutes({ domains: () => json({ error: 'forbidden', code: 'ACCESS_DENIED' }, 403) });
     renderCard();

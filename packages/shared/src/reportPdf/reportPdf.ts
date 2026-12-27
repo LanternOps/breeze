@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { autoTable, type CellHookData } from 'jspdf-autotable';
-import type { PostureControls, PostureProduct, PostureSummary } from '../types/postureReport';
+import type { PostureControls, PosturePrivilegedAccess, PostureProduct, PostureSummary } from '../types/postureReport';
 import type { ExecutiveSummary } from '../types/executiveSummaryReport';
 import type { HardwareLifecycleSummary } from '../types/hardwareLifecycleReport';
 import { renderHardwareLifecycleReport } from './hardwareLifecyclePdf';
@@ -1044,6 +1044,20 @@ function newPostureContinuationPage(flow: PostureFlow): void {
   flow.chromePending = true;
 }
 
+/** Counted per device; a snapshot from before the count has only the organization's on or off. */
+function uacInterceptionMetric(p: PosturePrivilegedAccess): Metric {
+  const label = 'UAC interception';
+  if (p.uacInterceptionWindowsDevices === undefined) {
+    return { label, value: p.uacInterceptionEnabled ? 'Enabled' : 'Disabled', status: p.uacInterceptionEnabled ? 'good' : 'warn' };
+  }
+  if (p.uacInterceptionWindowsDevices === 0) return { label, value: 'No Windows devices', status: 'neutral' };
+  return {
+    label,
+    value: `${p.uacInterceptionDevices ?? 0} of ${p.uacInterceptionWindowsDevices} Windows devices`,
+    status: p.uacInterceptionEnabled ? 'good' : 'warn',
+  };
+}
+
 function renderPostureCover(
   doc: jsPDF,
   summary: PostureSummary,
@@ -1114,7 +1128,7 @@ function renderPostureCover(
 
   y = drawSectionHeading(doc, 'Privileged access (PAM)', y + 2.5);
   const pamMetrics: Metric[] = [
-    { label: 'UAC interception', value: p.uacInterceptionEnabled ? 'Enabled' : 'Disabled', status: p.uacInterceptionEnabled ? 'good' : 'warn' },
+    uacInterceptionMetric(p),
     { label: 'Active PAM rules', value: String(p.activePamRules ?? 0), status: (p.activePamRules ?? 0) > 0 ? 'good' : 'neutral' },
     {
       // Legacy snapshots predate windowDays; fall back to the undated label.
@@ -1206,7 +1220,13 @@ function buildRecommendations(summary: PostureSummary, agg: PostureAggregates): 
     recs.push({ severity: 'warn', text: `Set a minimum password length and account lockout on remaining devices (currently ${c.passwordComplexityPct}% meet the policy).` });
   }
   if (p.uacInterceptionEnabled === false) {
-    recs.push({ severity: 'warn', text: 'Enable UAC interception so admin elevations are governed and auditable.' });
+    const on = p.uacInterceptionDevices ?? 0;
+    recs.push({
+      severity: 'warn',
+      text: on > 0
+        ? `Enable UAC interception on the remaining Windows devices (currently ${on} of ${p.uacInterceptionWindowsDevices}) so admin elevations are governed and auditable.`
+        : 'Enable UAC interception so admin elevations are governed and auditable.',
+    });
   }
   // A device with no protection evidence is not assessed, not a failure — but
   // it still needs a next step, or the gap stays invisible.

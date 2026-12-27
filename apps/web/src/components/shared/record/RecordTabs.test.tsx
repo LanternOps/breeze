@@ -132,6 +132,19 @@ describe('record tabs', () => {
     expect(window.location.hash).toBe('#details&devices.filters=abc&devices.page=2');
   });
 
+  it('a selection with a "=" keeps its tab, and an unknown tab with one is rewritten', () => {
+    at('#devices/view=all&devices.page=2');
+    const view = render(page());
+    expect(panel()).toBe('devices');
+    expect(window.location.hash).toBe('#devices/view=all&devices.page=2');
+    act(() => ctx.openTab('details'));
+    expect(window.location.hash).toBe('#details&devices.page=2');
+    view.unmount();
+    at('#nope/view=all&x=1');
+    render(page());
+    expect(window.location.hash).toBe('#overview&x=1');
+  });
+
   it('a tab change reads the live hash, which a list rewrites without an event', () => {
     at('#devices');
     render(page());
@@ -273,6 +286,17 @@ describe('the hash of a record tab', () => {
     expect(recordTabInHash('#ext:probe:main&x=1', ['overview', 'ext:probe:main'])).toBe('ext:probe:main');
     expect(recordTabInHash('#ext%3Aprobe%3Amain', ['ext:probe:main'])).toBe('ext:probe:main');
     expect(recordTabInHash('#&devices.page=2', ['devices'])).toBeUndefined();
+  });
+
+  it('reads the tab up to the first "/" or "&": a selection may hold a "="', () => {
+    const ids = ['overview', 'scripts'];
+    expect(recordTabInHash('#scripts/view=all', ids)).toBe('scripts');
+    expect(recordTabInHash('#scripts/view=all&scripts.page=2', ids)).toBe('scripts');
+    expect(recordTabInHash('#scripts=1', ids)).toBeUndefined();
+    expect(recordTabInHash('#from=a/b', ids)).toBeUndefined();
+    expect(recordTabInHash('#x&scripts', ids)).toBeUndefined();
+    expect(withRecordTab('#scripts/view=all&scripts.page=2', 'overview')).toBe('#overview&scripts.page=2');
+    expect(withRecordTab('#from=a/b', 'overview')).toBe('#overview&from=a/b');
   });
 
   it('writes the tab first, with or without one there before', () => {

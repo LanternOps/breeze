@@ -293,7 +293,7 @@ Users restricted to specific sites can still list and view deployments whose dev
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/deployments` | List deployments. Supports `?status=`, `?type=`, `?limit=`, `?offset=`. |
+| `GET` | `/deployments` | List deployments. Supports `?status=`, `?type=`, `?orgId=`, `?limit=`, `?offset=`. With `?counts=status` the answer also holds `byStatus`, the number of matching deployments in each status across every page. |
 | `POST` | `/deployments` | Create a new deployment in `draft` status. |
 | `GET` | `/deployments/:id` | Get a deployment including real-time `progress` object. |
 | `PUT` | `/deployments/:id` | Update a deployment. Only allowed when status is `draft`. |

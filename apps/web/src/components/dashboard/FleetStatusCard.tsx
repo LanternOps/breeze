@@ -1,3 +1,4 @@
+import { isInMaintenance } from '../../lib/maintenanceResource';
 import { CheckCircle2, WifiOff } from 'lucide-react';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { useTranslation } from 'react-i18next';
@@ -55,7 +56,9 @@ export default function FleetStatusCard({
   const other = Math.max(stats.total - stats.online - (stats.byStatus.offline ?? 0), 0);
   const offlineExact = stats.byStatus.offline ?? 0;
 
-  const offlineDevices = [...(offline.data ?? [])]
+  // The Offline count leaves out a device in maintenance; so do these rows.
+  const offlineDevices = (offline.data ?? [])
+    .filter((device) => !isInMaintenance(device))
     .sort((a, b) => {
       const aTime = a.lastSeen || a.lastHeartbeat || '';
       const bTime = b.lastSeen || b.lastHeartbeat || '';

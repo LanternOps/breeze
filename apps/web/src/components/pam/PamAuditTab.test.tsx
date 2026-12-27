@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ElevationRequest } from './types';
@@ -12,6 +12,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(),
 }));
+
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -290,5 +293,107 @@ describe('PamAuditTab device cell', () => {
     expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
     expect(screen.getByText('WS-CHARLIE')).toHaveAttribute('title', 'WS-CHARLIE');
     expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
+  });
+});
+
+describe('PamAuditTab date range (F2)', () => {
+  const tz = process.env.TZ;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // West of UTC: midnight UTC is still the evening of the day before.
+    process.env.TZ = 'America/New_York';
+  });
+  afterEach(() => {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  });
+
+  it('covers the whole of both chosen days, in the user\'s own time', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({ success: true, requests: [], pagination: { page: 1, limit: 50, total: 0 } }),
+    );
+    render(<PamAuditTab liveTick={0} />);
+    fireEvent.change(await screen.findByTestId('pam-audit-filter-from'), { target: { value: '2026-06-10' } });
+    fireEvent.change(screen.getByTestId('pam-audit-filter-to'), { target: { value: '2026-06-10' } });
+    await waitFor(() => {
+      const last = new URL(String(fetchWithAuthMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
+      expect(last.get('from')).toBe('2026-06-10T04:00:00.000Z');
+      expect(last.get('to')).toBe('2026-06-11T03:59:59.999Z');
+    });
+  });
+});
+
+describe('PamAuditTab export limit (F3)', () => {
+  let download = '';
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    download = '';
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      download = this.download;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+  });
+
+  function serve(total: number) {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      const params = new URL(url, 'http://x').searchParams;
+      const [page, limit] = [Number(params.get('page')), Number(params.get('limit'))];
+      const count = Math.max(0, Math.min(limit, total - (page - 1) * limit));
+      return makeJsonResponse({
+        success: true,
+        requests: Array.from({ length: count }, (_, i) => ({ ...decided, id: `r-${page}-${i}` })),
+        pagination: { page, limit, total },
+      });
+    });
+  }
+
+  it('says before and after that only the newest 1,000 of the matching rows are in the file', async () => {
+    serve(1234);
+    render(<PamAuditTab liveTick={0} />);
+    expect(await screen.findByTestId('pam-audit-export-limit')).toHaveTextContent(
+      'An export holds the newest 1,000 of these 1,234 requests. Narrow the filters to export the rest.',
+    );
+    fireEvent.click(screen.getByTestId('pam-audit-export-btn'));
+    await waitFor(() => expect(download).toMatch(/^pam-audit-\d{4}-\d{2}-\d{2}-newest-1000\.csv$/));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: 'Exported 1,000 of 1,234 requests. The older ones are not in the file.',
+    });
+  });
+
+  it("names the file after the person's own day, like the filters", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    // 9 March in the evening there, already 10 March in UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T02:00:00Z') });
+    try {
+      serve(1);
+      render(<PamAuditTab liveTick={0} />);
+      await screen.findByTestId('pam-audit-row-r-1-0');
+      fireEvent.click(screen.getByTestId('pam-audit-export-btn'));
+      await waitFor(() => expect(download).toBe('pam-audit-2026-03-09.csv'));
+    } finally {
+      vi.useRealTimers();
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
+  it('says nothing about a limit when every matching row fits', async () => {
+    serve(1000);
+    render(<PamAuditTab liveTick={0} />);
+    await screen.findByTestId('pam-audit-row-r-1-0');
+    expect(screen.queryByTestId('pam-audit-export-limit')).toBeNull();
+    fireEvent.click(screen.getByTestId('pam-audit-export-btn'));
+    await waitFor(() => expect(download).toMatch(/^pam-audit-\d{4}-\d{2}-\d{2}\.csv$/));
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

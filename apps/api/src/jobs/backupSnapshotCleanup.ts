@@ -17,6 +17,7 @@
 import * as dbModule from '../db';
 import { backupSnapshots } from '../db/schema';
 import { cleanupExpiredSnapshots, sweepUnreferencedBackupObjects } from './backupRetention';
+import { recordBackupGcUnrecorded } from '../services/backupMetrics';
 import { captureException } from '../services/sentry';
 
 const { db } = dbModule;
@@ -65,6 +66,8 @@ export type BackupSnapshotCleanupResult = {
   // D18 W02: abandoned orphan-manifest prefixes reclaimed this run
   // (best-effort observability metric, no DB row to confirm against).
   gcOrphansSwept: number;
+  /** Null: the sweep did not look at every storage. */
+  gcUnrecordedKept: number | null;
   // D18 W02: identities that ran today's (pre-D18) algorithm only this run
   // (legacy helper and/or unresolved NULL-storage_identity rows).
   gcDeferredIdentities: number;
@@ -163,6 +166,7 @@ export async function processCleanupExpiredSnapshots(
   let gcBlockedIdentities = 0;
   let gcRetiredSwept = 0;
   let gcOrphansSwept = 0;
+  let gcUnrecordedKept: number | null = null;
   let gcDeferredIdentities = 0;
   let gcUnreachableIdentities = 0;
   // A sweep that throws keeps the previous place, so the next run retries it.
@@ -178,9 +182,11 @@ export async function processCleanupExpiredSnapshots(
     gcBlockedIdentities = gcResult.blockedIdentities;
     gcRetiredSwept = gcResult.retiredSwept;
     gcOrphansSwept = gcResult.orphansSwept;
+    gcUnrecordedKept = gcResult.unrecordedKept;
     gcDeferredIdentities = gcResult.deferredIdentities;
     gcUnreachableIdentities = gcResult.unreachableIdentities;
     gcCursor = gcResult.resumeCursor ?? null;
+    if (gcUnrecordedKept !== null) recordBackupGcUnrecorded(gcUnrecordedKept);
   } catch (err) {
     console.error('[BackupWorker] Backup object GC sweep failed — retention run still succeeded:', err);
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -219,7 +225,7 @@ export async function processCleanupExpiredSnapshots(
   return {
     deleted, skipped, prunedByMaxVersions, failed,
     gcDeleted, gcSkippedIdentities, gcBlockedIdentities,
-    gcRetiredSwept, gcOrphansSwept, gcDeferredIdentities, gcUnreachableIdentities,
+    gcRetiredSwept, gcOrphansSwept, gcUnrecordedKept, gcDeferredIdentities, gcUnreachableIdentities,
     ...(retentionDeferredOrgs > 0 ? { retentionDeferredOrgs } : {}),
   };
 }

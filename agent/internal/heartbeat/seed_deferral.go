@@ -9,10 +9,19 @@ import (
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
+// Only explicit slices have a publication deadline during maintenance.
+func (cmd Command) needsSeedDrain() bool {
+	if cmd.Type != tools.CmdBackupRun || cmd.Payload["seed"] == nil {
+		return false
+	}
+	block, _ := cmd.Payload["seed"].(map[string]any)
+	return block["autoSlice"] != true
+}
+
 // Keep the upgrade watchdog's process-wide lock intact. Its timeout releases
 // only the seed admission hold, since the upgrade may never return.
 func (h *Heartbeat) seedDeferral(cmd Command) *tools.CommandResult {
-	if cmd.Type != tools.CmdBackupRun || cmd.Payload["seed"] == nil {
+	if !cmd.needsSeedDrain() {
 		return nil
 	}
 	var reason string

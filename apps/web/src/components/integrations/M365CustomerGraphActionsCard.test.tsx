@@ -33,6 +33,7 @@ vi.mock("../../lib/authScope", () => ({
     orgId: state.jwtOrgId,
     partnerId: null,
   })),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: state.jwtScope, orgId: state.jwtOrgId, partnerId: null } }),
 }));
 
 vi.mock("../../lib/permissions", () => ({

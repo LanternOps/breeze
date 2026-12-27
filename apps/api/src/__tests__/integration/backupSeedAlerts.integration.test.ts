@@ -162,3 +162,37 @@ it('skips pauses before limiting the failure streak and keeps real failures on e
   ].map((row, i) => ({...row, completedAt: at(28 + i)})));
   expect(await evaluate(14)).toMatchObject({passed: false, actualValue: 13});
 });
+
+// The date means the same as without a series: a part never counts, a complete
+// backup of any selection of the device does. A stuck series has its own alert.
+it.each([
+  ['reports the RPO breach when only parts were saved since the last complete backup', false],
+  ['counts a complete backup of another selection during a later series', true],
+])('%s', async (_name, otherSelectionCompletes) => {
+  const {admin, series, orgId, deviceId} = await createSeedFixture();
+  const {backupSnapshots} = await import('../../db/schema');
+  const key = {orgId, deviceId, configId: series!.configId, storageIdentity: series!.storageIdentity};
+  const time = new Date(Date.now() - 3 * 86_400_000);
+  const [job] = await admin.insert(backupJobs).values({...key, status: 'completed', completedAt: time}).returning();
+  await admin.insert(backupSnapshots).values({...key, jobId: job!.id, snapshotId: 'previous', timestamp: time});
+  await admin.insert(backupJobs).values([
+    {...key, status: 'checkpointed', seedSeriesId: series!.id, seedOrdinal: 1, baseSnapshotId: 'previous'},
+    ...(otherSelectionCompletes ? [{...key, status: 'completed' as const, backupMode: 'system_image' as const, completedAt: new Date()}] : []),
+  ]);
+  const publish = vi.spyOn(getEventBus(), 'publish').mockResolvedValue(series!.id);
+  try {
+    await withSystemDbAccessContext(checkCompliance);
+    const breach = (await admin.select().from(backupSlaEvents)).find(e => e.eventType === 'rpo_breach');
+    const published = ['backup.sla_breach', orgId, expect.objectContaining({deviceId, eventType: 'rpo_breach'}),
+      'backup-sla-worker', expect.anything()] as const;
+    if (otherSelectionCompletes) {
+      expect(breach).toBeUndefined();
+      expect(publish).not.toHaveBeenCalledWith(...published);
+    } else {
+      expect(breach).toMatchObject({details: {lastBackupAt: time.toISOString()}, notificationHeld: false, resolvedAt: null});
+      expect(publish).toHaveBeenCalledWith(...published);
+    }
+  } finally {
+    publish.mockRestore();
+  }
+});

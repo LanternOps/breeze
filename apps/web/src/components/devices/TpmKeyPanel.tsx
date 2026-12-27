@@ -4,10 +4,15 @@ import { AlertTriangle, KeyRound } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
 import { ActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { readBody } from '../shared/states/useRead';
 import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
 
@@ -76,7 +81,7 @@ export default function TpmKeyPanel({ deviceId, timezone }: { deviceId: string; 
   }, []);
 
   const [view, setView] = useState<TpmBaselineView | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [loading, setLoading] = useState(true);
   const [stepUp, setStepUp] = useState(false);
   const [tier, setTier] = useState<ReauthTier | null>(null);
@@ -90,12 +95,15 @@ export default function TpmKeyPanel({ deviceId, timezone }: { deviceId: string; 
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}/tpm-baseline`);
       if (!live.current) return;
-      const parsed = res.ok ? parseTpmBaselineView(await res.json()) : null;
+      const parsed = parseTpmBaselineView(await readBody(res));
       if (!live.current) return;
+      if (!parsed) throw new Error('Unexpected TPM baseline response');
       setView(parsed);
-      setLoadError(parsed === null);
-    } catch {
-      if (live.current) setLoadError(true);
+      setLoadError(null);
+    } catch (err) {
+      if (!live.current) return;
+      setView(null);
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       if (live.current) setLoading(false);
     }
@@ -145,7 +153,7 @@ export default function TpmKeyPanel({ deviceId, timezone }: { deviceId: string; 
             reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
           });
         } catch (err) {
-          if (live.current) setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('tpmKeyPanel.genericError'));
+          if (live.current) setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('tpmKeyPanel.genericError')));
           return;
         }
         if (!live.current) return;
@@ -224,7 +232,7 @@ export default function TpmKeyPanel({ deviceId, timezone }: { deviceId: string; 
         <p className="text-sm text-muted-foreground" data-testid="tpm-key-loading">{t('tpmKeyPanel.loading')}</p>
       )}
       {!loading && loadError && (
-        <p className="text-sm text-muted-foreground" data-testid="tpm-key-load-error">{t('tpmKeyPanel.loadError')}</p>
+        <LoadErrorState error={loadError} onRetry={() => void load()} title={t('tpmKeyPanel.loadError')} size="sm" testId="tpm-key-load-error" />
       )}
 
       {view && (
@@ -264,6 +272,7 @@ export default function TpmKeyPanel({ deviceId, timezone }: { deviceId: string; 
                       maxLength={6}
                       value={code}
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                      onKeyDown={submitOnEnter(canAccept, () => void review('accept'))}
                       disabled={busy !== null}
                       className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                     />

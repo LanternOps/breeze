@@ -91,7 +91,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     const onDisconnect = () => {};
     const onError = () => {};
     const render = () => act(async () => {
-      root.render(<DesktopViewer params={PARAMS} host={host} onDisconnect={onDisconnect} onError={onError} />);
+      root.render(<DesktopViewer connection={{ kind: 'deepLink', params: PARAMS }} host={host} onDisconnect={onDisconnect} onError={onError} />);
     });
     await render();
     await render();
@@ -119,7 +119,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     const { host, track, calls } = fakeHost();
     const params = { ...PARAMS, sessionId: 's2' }; // the exchange is deduped per session
     await act(async () => {
-      root.render(<DesktopViewer params={params} host={host} onDisconnect={() => {}} onError={() => {}} />);
+      root.render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={host} onDisconnect={() => {}} onError={() => {}} />);
     });
     expect(calls).toEqual([
       ['setTitle', 'PC-1'],
@@ -151,7 +151,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     const fake = fakeHost();
     const params = { ...PARAMS, sessionId };
     await act(async () => {
-      root.render(<DesktopViewer params={params} host={fake.host} onDisconnect={() => {}} onError={() => {}} />);
+      root.render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={fake.host} onDisconnect={() => {}} onError={() => {}} />);
     });
     expect(fake.calls).toContainEqual(['registerSession', sessionId]);
     fake.calls.length = 0;
@@ -210,7 +210,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     const { host, calls } = fakeHost();
     const params: ConnectionParams = { mode: 'vnc', tunnelId: 't1', code: 'c', apiUrl: PARAMS.apiUrl, deviceId: 'd1' };
     await act(async () => {
-      root.render(<DesktopViewer params={params} host={host} onDisconnect={() => {}} onError={() => {}} />);
+      root.render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={host} onDisconnect={() => {}} onError={() => {}} />);
     });
     await vi.waitFor(() => expect(calls).toEqual([['registerDevice', 'd1', 'vnc']]));
   });

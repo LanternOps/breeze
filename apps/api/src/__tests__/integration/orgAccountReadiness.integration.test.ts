@@ -281,7 +281,7 @@ describe('GET /orgs/account-readiness', () => {
         amountPaid: '0.00',
       });
       await db.insert(invoices).values([
-        invoice('sent', '2020-01-01'), // overdue
+        invoice('sent', '2020-01-01'), // past due, not flagged overdue by the sweep yet
         invoice('overdue', '2020-02-01'), // overdue
         invoice('partially_paid', '2099-01-01'), // outstanding, not yet due
         invoice('paid', '2020-01-01'), // terminal
@@ -342,7 +342,7 @@ describe('GET /orgs/account-readiness', () => {
         billingRoleContact: true,
         billingAddress: true,
         pendingInvitations: 1,
-        overdueInvoices: 2,
+        overdueInvoices: 1,
         activeContracts: NO_EXTRAS.activeContracts,
       },
       tickets: { open: 3, awaitingCustomer: 1, slaBreached: 1 },

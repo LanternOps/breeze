@@ -125,6 +125,8 @@ func TestForwardWaitExceedsHelperRunBudget(t *testing.T) {
 		{tools.CmdVMRestoreFromBackup, vmRestoreFromBackupForwardWait, backupipc.VMRestoreFromBackupRunBudget},
 		{tools.CmdVMInstantBoot, vmInstantBootForwardWait, backupipc.VMInstantBootRunBudget},
 		{tools.CmdBareMetalRebuild, bareMetalRebuildForwardWait, backupipc.BareMetalRebuildRunBudget},
+		// No budget of its own: an hour, and what the report of the result can take.
+		{tools.CmdBMRRecover, bmrRecoverForwardWait, time.Hour + backupipc.BMRReportBudget},
 	}
 	for _, tt := range tests {
 		t.Run(tt.cmdType, func(t *testing.T) {

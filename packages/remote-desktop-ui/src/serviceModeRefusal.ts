@@ -1,3 +1,5 @@
+import type { ViewerStrings } from './strings/types';
+
 /**
  * An agent running as a service (Windows Session 0 / headless) always refuses
  * the WebSocket-relay desktop path: `serviceUnavailable()` in
@@ -17,16 +19,6 @@ export function isServiceModeRefusal(message: string | null | undefined): boolea
  * whether THIS viewer could do WebRTC: when it can't, that is the actionable
  * cause; when it can, the refusal is unexpected and we shouldn't blame the viewer.
  */
-export function serviceModeRefusalMessage(webrtcUsable: boolean): string {
-  if (!webrtcUsable) {
-    return (
-      'This device needs WebRTC for remote desktop (it runs as a service), but ' +
-      'this viewer build does not support WebRTC. Connect from a viewer or ' +
-      'browser that supports WebRTC instead.'
-    );
-  }
-  return (
-    'This device needs WebRTC for remote desktop (it runs as a service), and ' +
-    'the WebSocket fallback is not available for it. Retry the connection.'
-  );
+export function serviceModeRefusalMessage(webrtcUsable: boolean, strings: ViewerStrings): string {
+  return webrtcUsable ? strings.serviceModeNeedsWebRTC : strings.serviceModeViewerUnsupported;
 }

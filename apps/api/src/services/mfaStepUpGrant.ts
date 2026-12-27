@@ -214,7 +214,14 @@ export type StepUpOperation =
   // kind of credential AND its target (recoveryCredentialMintResourceDigest),
   // so a grant for one never mints another. Spent immediately before the
   // credential is created.
-  | 'recovery_credential_mint';
+  | 'recovery_credential_mint'
+  // Moving a partner team member into one of the partner's organizations
+  // (#12683, spec 2026-11-28 D2/D6): it ends a partner identity, signs the
+  // person out everywhere and revokes their human API keys, and no single call
+  // undoes it. Bound by resourceDigest to the exact { userId, orgId, roleId,
+  // siteIds } the operator confirmed (userMoveOrgResourceDigest), so a grant
+  // can never move another person, or into another org, role or site set.
+  | 'user_move_org';
 
 export interface StepUpGrant {
   id: string;
@@ -428,6 +435,31 @@ export function moveOrgResourceDigest(input: {
     deviceId: canonicalId(input.deviceId),
     targetOrgId: canonicalId(input.targetOrgId),
     targetSiteId: canonicalId(input.targetSiteId),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Canonical digest for a member move into an organization (#12683 spec D2).
+ * Ids are canonicalized; `siteIds` is de-duplicated and sorted, and `null`
+ * (or absent) means every site of the org, so the mint route and the move
+ * route hash the same bytes for the same intent in any order or case.
+ */
+export function userMoveOrgResourceDigest(input: {
+  userId: string;
+  orgId: string;
+  roleId: string;
+  siteIds?: readonly string[] | null;
+}): `sha256:${string}` {
+  const siteIds = input.siteIds == null
+    ? null
+    : [...new Set(canonicalIds(input.siteIds))].sort();
+  const canonical = JSON.stringify({
+    kind: 'user_move_org',
+    orgId: canonicalId(input.orgId),
+    roleId: canonicalId(input.roleId),
+    siteIds,
+    userId: canonicalId(input.userId),
   });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }

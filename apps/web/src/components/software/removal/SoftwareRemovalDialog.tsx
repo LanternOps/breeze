@@ -43,8 +43,16 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
 import { removalProgressHash } from '../softwareDeviceList';
+import { keepRemovingState, showKeepRemovingOn } from './keepRemovingResult';
 import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
+
+/** The refusal with the titles it is about, as the server listed them. */
+function withTitles(message: string, body: unknown): string {
+  const titles = (body as { titles?: unknown } | null | undefined)?.titles;
+  const names = Array.isArray(titles) ? titles.flatMap((title) => (typeof title?.name === 'string' ? [title.name] : [])) : [];
+  return names.length > 0 ? `${message} (${names.join(', ')})` : message;
+}
 
 /** What the dialog needs of a selected device row. */
 export interface RemovalRowFacts {
@@ -217,10 +225,10 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
             }),
           }),
         errorFallback: t('policies:software.removal.failed'),
-        friendly: (code) => {
+        friendly: (code, _message, data) => {
           switch (code) {
             case 'ARM_REMOVE_EXECUTE_DENIED': return t('errors:ARM_REMOVE_EXECUTE_DENIED');
-            case 'KEEP_REMOVING_WOULD_ARM_LIST': return t('errors:KEEP_REMOVING_WOULD_ARM_LIST');
+            case 'KEEP_REMOVING_WOULD_ARM_LIST': return withTitles(t('errors:KEEP_REMOVING_WOULD_ARM_LIST'), data);
             case 'KEEP_REMOVING_APPROVED': return t('errors:KEEP_REMOVING_APPROVED');
             case 'SOFTWARE_POLICY_CHANGED': return t('policies:software.removal.keepRemovingListChanged');
             default: return undefined;
@@ -248,6 +256,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
         ].filter(Boolean);
         showToast({ type: notQueued > 0 ? 'warning' : 'success', message: parts.join(' '), action: showDevices });
       }
+      if (keepPosted && result?.keepRemoving) showKeepRemovingOn([name], result.keepRemoving);
       onQueued?.(result);
       onClose();
     } catch (err) {
@@ -284,7 +293,11 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
   } else if (count === 0) {
     message = (
       <span data-testid="software-removal-empty">
-        {selection ? t('policies:software.removal.nothingSelected') : t('policies:software.removal.nothingToRemove')}
+        {selection
+          ? t('policies:software.removal.nothingSelected')
+          : (plan?.skipped.length ?? 0) > 0
+            ? t('policies:software.removal.allSkipped')
+            : t('policies:software.removal.nothingToRemove')}
       </span>
     );
   } else message = t('policies:software.removal.message', { count });
@@ -411,7 +424,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
           {keepOffered && keepOrg && keepCoverage && (
             <div className="space-y-1">
               {keepOn ? (
-                <p data-testid="software-removal-keep-on">{t('policies:software.titleRemoval.keepRemovingOn')}</p>
+                <p data-testid="software-removal-keep-on">{keepRemovingState(summary!)}</p>
               ) : (
                 <label className="flex items-start gap-2">
                   <input

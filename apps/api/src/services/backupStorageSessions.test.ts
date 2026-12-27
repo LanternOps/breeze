@@ -366,6 +366,50 @@ describe('brokered read delivery', () => {
     },
   );
 
+  it('refuses the private checkpoint at delivery before looking up the session source', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot({
+      coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, metadata: {privateSeedCheckpoint: true},
+    })]);
+    await expect(deliverBrokeredReadCommand({...restorePayload(), selectedPaths: ['/file']}, ctx(), deps))
+      .rejects.toThrow('Choose a complete backup');
+    expect(deps.recordDispatch).toHaveBeenCalledWith('backup_restore', 'refused', 'private_checkpoint');
+    expect(deps.store.findSnapshots).toHaveBeenCalledTimes(1);
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('checks private visibility again when issuing the read session', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot()])
+      .mockResolvedValueOnce([makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+        metadata: { privateSeedCheckpoint: true } })]);
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx(), deps)).rejects.toThrow('complete backup');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('does not extend a read session for a private checkpoint', async () => {
+    const state = makeState();
+    const { deps, row } = await mintSession(state);
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+      metadata: { privateSeedCheckpoint: true } })];
+    expect(await renewStorageSession(row, deps)).toMatchObject({status: 410, error: expect.stringContaining('complete backup')});
+    expect(deps.store.extendLease).not.toHaveBeenCalled();
+  });
+
+  it('refuses a listed-file restore and stops an existing read session on a private checkpoint', async () => {
+    const state = makeState();
+    const { deps, row } = await mintSession(state);
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+      metadata: { privateSeedCheckpoint: true } })];
+    await expect(deliverBrokeredReadCommand({ ...restorePayload(), selectedPaths: ['/file'] }, ctx(), deps))
+      .rejects.toThrow('complete backup');
+    expect(await resolveStorageSessionObjects(row, [`snapshots/${SNAP}/manifest.json`], deps))
+      .toMatchObject({ status: 410, error: expect.stringContaining('complete backup') });
+    expect(deps.store.revokeSession).toHaveBeenCalled();
+  });
+
   it('rechecks dropped checkpoints at delivery of a listed-file restore', async () => {
     const state = makeState();
     state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, seedDroppedAt: NOW })];

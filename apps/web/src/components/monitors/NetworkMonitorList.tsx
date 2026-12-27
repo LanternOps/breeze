@@ -22,9 +22,9 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
 import { showToast } from '../shared/Toast';
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
 import { useTranslation } from 'react-i18next';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type NetworkMonitor = {
   id: string;
@@ -98,13 +98,15 @@ type NetworkMonitorListProps = {
   onClearSite?: () => void;
 };
 
+const NO_MONITORS: NetworkMonitor[] = [];
+
 export default function NetworkMonitorList({ assetId, siteId, onClearSite }: NetworkMonitorListProps) {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId } = useOrgStore();
-  const [monitors, setMonitors] = useState<NetworkMonitor[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The rows of the last read that answered, and the question it answered. Null until one did.
+  const [loaded, setLoaded] = useState<{ query: string; rows: NetworkMonitor[] } | null>(null);
+  const monitors = loaded?.rows ?? NO_MONITORS;
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [detailMonitorId, setDetailMonitorId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string>('');
@@ -116,38 +118,39 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
   }, [assetId]);
 
   // The site can be dropped while a read for it is in flight: only the newest
-  // read may answer, and rows read for one site never stand in for another's.
+  // read may answer, and rows read for one organization or site never stand in for another's.
   const readSeq = useRef(0);
-  const rowsSite = useRef(siteId);
+  const rowsScope = useRef(`${currentOrgId}|${siteId}`);
 
   const fetchMonitors = useCallback(async () => {
     const seq = ++readSeq.current;
-    if (rowsSite.current !== siteId) {
-      rowsSite.current = siteId;
-      setMonitors([]);
+    const rowsFor = `${currentOrgId}|${siteId}`;
+    if (rowsScope.current !== rowsFor) {
+      rowsScope.current = rowsFor;
+      setLoaded(null);
     }
+    setLoadError(null);
+    const params = new URLSearchParams();
+    if (filterAssetId) params.set('assetId', filterAssetId);
+    else if (currentOrgId) params.set('orgId', currentOrgId);
+    if (siteId) params.set('siteId', siteId);
+    if (filterType) params.set('monitorType', filterType);
+    if (filterStatus) params.set('status', filterStatus);
+    const qs = params.toString();
     try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
-      if (filterAssetId) params.set('assetId', filterAssetId);
-      else if (currentOrgId) params.set('orgId', currentOrgId);
-      if (siteId) params.set('siteId', siteId);
-      if (filterType) params.set('monitorType', filterType);
-      if (filterStatus) params.set('status', filterStatus);
-      const qs = params.toString();
       const response = await fetchWithAuth(`/monitors${qs ? `?${qs}` : ''}`);
-      if (!response.ok) throw new Error(stableT('longTail.monitors.NetworkMonitorList.errors.fetchMonitors'));
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (seq !== readSeq.current) return;
-      setMonitors(data.data ?? []);
+      if (!response.ok) throw loadErrorFromStatus(response.status, data);
+      if (!Array.isArray(data?.data)) throw new Error('No list in the answer of /monitors');
+      setLoaded({ query: qs, rows: data.data });
     } catch (err) {
       if (seq !== readSeq.current) return;
-      setError(err instanceof Error ? err.message : stableT('longTail.monitors.NetworkMonitorList.errors.generic'));
-    } finally {
-      if (seq === readSeq.current) setLoading(false);
+      setLoadError(loadErrorFromThrown(err));
+      // A failed refresh keeps its rows; the rows of another filter do not answer this one.
+      setLoaded((prev) => (prev?.query === qs ? prev : null));
     }
-  }, [filterAssetId, currentOrgId, siteId, filterType, filterStatus, stableT]);
+  }, [filterAssetId, currentOrgId, siteId, filterType, filterStatus]);
   // A refresh after an action reads the list as it is by then, not as it was when the action started.
   const refetchMonitors = useRef(fetchMonitors);
   refetchMonitors.current = fetchMonitors;
@@ -185,12 +188,6 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
       {currentOrgId && !filterAssetId && !siteId && (
         <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={refreshAfterAction} />
       )}
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {filterAssetId && (
         <div className="flex items-center justify-between rounded-md border bg-muted/20 px-4 py-2 text-sm">
           <span className="text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.assetFilter')}</span>
@@ -249,6 +246,16 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
         </div>
       </div>
 
+      <StateRegion label={t('longTail.monitors.NetworkMonitorList.regionLabel')} className="space-y-4">
+      {loadError && (
+        <LoadErrorState
+          error={loadError}
+          onRetry={() => void fetchMonitors()}
+          title={t('longTail.monitors.NetworkMonitorList.errors.fetchMonitors')}
+          testId="network-monitors-load-error"
+        />
+      )}
+      {(loaded || !loadError) && (
       <div className="overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -265,13 +272,12 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
             </tr>
           </thead>
           <tbody className="divide-y">
-            {loading && monitors.length === 0 ? (
+            {!loaded ? (
               <tr>
                 <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.loading')}</td>
               </tr>
             ) : monitors.length === 0 && siteId ? (
-              // Under a site filter an empty list is about the site, and only once a read answered.
-              !error && (
+              // Under a site filter an empty list is about the site.
                 <tr>
                   <td colSpan={9}>
                     <EmptyState
@@ -290,7 +296,6 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
                     />
                   </td>
                 </tr>
-              )
             ) : monitors.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">
@@ -382,6 +387,8 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
           </tbody>
         </table>
       </div>
+      )}
+      </StateRegion>
 
       {detailMonitorId && (
         <MonitorDetailModal

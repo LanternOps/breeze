@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
 import { zValidator } from '../lib/validation';
 import { z } from "zod";
-import { and, eq, sql, desc, inArray, lt, gt, isNull, isNotNull, or, asc, getTableColumns } from "drizzle-orm";
+import { and, eq, sql, desc, inArray, lt, gt, isNull, isNotNull, or, asc, count, getTableColumns, type SQL } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { db, withSystemDbAccessContext, withDbTransaction } from "../db";
 import { enrollmentKeys, organizations } from "../db/schema";
@@ -54,7 +54,7 @@ import {
   issueBootstrapTokenForKey,
   BootstrapTokenIssuanceError,
 } from "../services/installerBootstrapTokenIssuance";
-import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES } from "@breeze/shared";
+import { MAX_BOOTSTRAP_TOKEN_TTL_MINUTES, type ResolvedEnrollmentDefaults } from "@breeze/shared";
 import { clampBootstrapTokenTtlMinutes } from "../services/installerBootstrapToken";
 import {
   assertTtlWithinCap,
@@ -256,6 +256,20 @@ function getPagination(query: { page?: string; limit?: string }) {
     Math.max(1, Number.parseInt(query.limit ?? "50", 10) || 50),
   );
   return { page, limit, offset: (page - 1) * limit };
+}
+
+/**
+ * How long a key lives when the caller names no end: the configured default,
+ * else the deployment's own, still bound by the partner cap.
+ */
+function defaultKeyTtlMinutes(
+  defaults: Pick<ResolvedEnrollmentDefaults, "ttlConfigured" | "ttlMinutes" | "maxTtlMinutes"> | null,
+): number {
+  if (defaults?.ttlConfigured) return defaults.ttlMinutes;
+  return Math.min(
+    DEFAULT_ENROLLMENT_KEY_TTL_MINUTES,
+    defaults?.maxTtlMinutes ?? DEFAULT_ENROLLMENT_KEY_TTL_MINUTES,
+  );
 }
 
 async function ensureOrgAccess(
@@ -1438,9 +1452,6 @@ enrollmentKeyRoutes.post(
     const resolvedDefaults = needsDefaults
       ? await getEnrollmentDefaultsForOrg(orgId)
       : null;
-    const configuredTtlMinutes = resolvedDefaults?.ttlConfigured
-      ? resolvedDefaults.ttlMinutes
-      : undefined;
     const configuredDeviceCount = resolvedDefaults?.deviceCountConfigured
       ? resolvedDefaults.deviceCount
       : undefined;
@@ -1452,12 +1463,7 @@ enrollmentKeyRoutes.post(
         ? new Date(data.expiresAt)
         : new Date(
             Date.now() +
-              (configuredTtlMinutes ??
-                // Deployment fallback is still bound by the partner cap.
-                Math.min(
-                  DEFAULT_ENROLLMENT_KEY_TTL_MINUTES,
-                  resolvedDefaults?.maxTtlMinutes ?? DEFAULT_ENROLLMENT_KEY_TTL_MINUTES,
-                )) * 60 * 1000,
+              defaultKeyTtlMinutes(resolvedDefaults) * 60 * 1000,
           );
     const maxUsage = data.maxUsage ?? configuredDeviceCount ?? 1;
 
@@ -1655,6 +1661,128 @@ enrollmentKeyRoutes.post(
   },
 );
 
+const purgeExpiredQuerySchema = z.object({
+  /** Exactly this organization. Absent: every organization the caller reaches. */
+  orgId: z.string().guid().optional(),
+  /**
+   * Only keys that had expired by then. The preview below returns the moment it
+   * counted at, so the deletion takes the keys the question named and not one
+   * that expired while the dialog was open. A moment ahead counts as now.
+   */
+  expiredBefore: z.string().datetime({ offset: true }).optional()
+    .transform((v) => new Date(Math.min(Date.now(), v ? new Date(v).getTime() : Infinity))),
+});
+
+type PurgeExpiredScope =
+  | { ok: false; status: 403; error: string }
+  /** `where: null` means nothing is in reach. */
+  | { ok: true; where: SQL | undefined | null };
+
+/** The keys "Delete expired" takes, shared by its preview and the deletion. */
+async function purgeExpiredScope(
+  auth: AuthContext,
+  query: z.infer<typeof purgeExpiredQuerySchema>,
+): Promise<PurgeExpiredScope> {
+  const conditions: ReturnType<typeof eq>[] = [];
+
+  // One organization, on top of whatever the caller's own scope allows below.
+  if (query.orgId) {
+    if (!(await ensureOrgAccess(query.orgId, auth))) {
+      return { ok: false, status: 403, error: "Access to this organization denied" };
+    }
+    conditions.push(eq(enrollmentKeys.orgId, query.orgId));
+  }
+
+  if (auth.scope === "organization") {
+    if (!auth.orgId) {
+      return { ok: false, status: 403, error: "Organization context required" };
+    }
+    conditions.push(eq(enrollmentKeys.orgId, auth.orgId));
+    // An organization site's destructive bulk action must not reach keys
+    // outside the request's explicit site ceiling. Null-site keys are not
+    // visible to a restricted caller.
+    if (auth.allowedSiteIds !== undefined) {
+      conditions.push(
+        (auth.allowedSiteIds.length === 0
+          ? sql`false`
+          : inArray(enrollmentKeys.siteId, auth.allowedSiteIds)) as ReturnType<typeof eq>,
+      );
+    }
+  } else if (auth.scope === "partner") {
+    const orgIds = auth.accessibleOrgIds ?? [];
+    if (orgIds.length === 0) {
+      return { ok: true, where: null };
+    }
+    if (!query.orgId) {
+      conditions.push(
+        inArray(enrollmentKeys.orgId, orgIds) as ReturnType<typeof eq>,
+      );
+    }
+  }
+  // scope === "system": no org restriction — purge across all orgs.
+
+  // The FIRST CONJUNCT of the condition the list route builds for
+  // ?expired=true. expiresAt IS NULL never satisfies `lt`, so never-expiring
+  // keys are never touched. The list route pairs it with the same live-token
+  // exemption used below, so "Hide expired" and "Delete expired" now agree
+  // about which keys are dead (#3191) — with one deliberate asymmetry,
+  // documented at that filter: the list route's exemption counts only
+  // CAPACITY tokens, because it must match the badge, which is derived from
+  // the same capacity-only aggregate. This delete path counts tokens of every
+  // kind — a per-download token is still a working installer somebody
+  // downloaded, and a legacy-unknown one is merely a token whose provenance
+  // was never recorded (#3034). That leaves the residual disagreement pinned
+  // in the SAFE direction — the list may call a per-download-only key dead
+  // while this route spares it (visible symptom: "Delete expired" reporting a
+  // lower deletedCount than the operator expected), never the reverse, which
+  // would be data loss.
+  conditions.push(
+    lt(enrollmentKeys.expiresAt, query.expiredBefore) as ReturnType<typeof eq>,
+  );
+
+  // #2832: exempt any key still backing a live, unexhausted installer
+  // bootstrap token — see the route's header comment above and the shared
+  // guard's docblock. Without this, "Delete expired" cascades away
+  // 30-day/1-year installer links whose 60-minute parent key aged out.
+  conditions.push(
+    hasNoLiveUnexhaustedBootstrapToken() as ReturnType<typeof eq>,
+  );
+
+  return { ok: true, where: and(...conditions) };
+}
+
+// What POST /purge-expired would delete with the same query, per organization.
+enrollmentKeyRoutes.get(
+  "/purge-expired",
+  requireScope("organization", "partner", "system"),
+  requirePermission(
+    PERMISSIONS.ORGS_WRITE.resource,
+    PERMISSIONS.ORGS_WRITE.action,
+  ),
+  zValidator("query", purgeExpiredQuerySchema),
+  async (c) => {
+    const query = c.req.valid("query");
+    const scope = await purgeExpiredScope(c.get("auth"), query);
+    if (!scope.ok) return c.json({ error: scope.error }, scope.status);
+
+    const rows = scope.where === null
+      ? []
+      : await db
+        .select({ orgId: enrollmentKeys.orgId, name: organizations.name, count: count() })
+        .from(enrollmentKeys)
+        .innerJoin(organizations, eq(organizations.id, enrollmentKeys.orgId))
+        .where(scope.where)
+        .groupBy(enrollmentKeys.orgId, organizations.name)
+        .orderBy(organizations.name);
+
+    return c.json({
+      total: rows.reduce((sum, row) => sum + row.count, 0),
+      expiredBefore: query.expiredBefore.toISOString(),
+      organizations: rows,
+    });
+  },
+);
+
 // POST /enrollment-keys/purge-expired - Bulk hard-delete all expired
 // enrollment keys visible to the caller (org/partner/system scoped, same as
 // the GET / list route). Keys with expiresAt IS NULL are never matched by
@@ -1689,67 +1817,18 @@ enrollmentKeyRoutes.post(
   ),
   userRateLimit("enroll-write", 10, 60),
   requireMfa(),
+  zValidator("query", purgeExpiredQuerySchema),
   async (c) => {
     const auth = c.get("auth");
 
-    const conditions: ReturnType<typeof eq>[] = [];
-
-    if (auth.scope === "organization") {
-      if (!auth.orgId) {
-        return c.json({ error: "Organization context required" }, 403);
-      }
-      conditions.push(eq(enrollmentKeys.orgId, auth.orgId));
-      // An organization site's destructive bulk action must not reach keys
-      // outside the request's explicit site ceiling. Null-site keys are not
-      // visible to a restricted caller.
-      if (auth.allowedSiteIds !== undefined) {
-        conditions.push(
-          (auth.allowedSiteIds.length === 0
-            ? sql`false`
-            : inArray(enrollmentKeys.siteId, auth.allowedSiteIds)) as ReturnType<typeof eq>,
-        );
-      }
-    } else if (auth.scope === "partner") {
-      const orgIds = auth.accessibleOrgIds ?? [];
-      if (orgIds.length === 0) {
-        return c.json({ success: true, deletedCount: 0 });
-      }
-      conditions.push(
-        inArray(enrollmentKeys.orgId, orgIds) as ReturnType<typeof eq>,
-      );
-    }
-    // scope === "system": no org restriction — purge across all orgs.
-
-    // The FIRST CONJUNCT of the condition the list route builds for
-    // ?expired=true. expiresAt IS NULL never satisfies `lt`, so never-expiring
-    // keys are never touched. The list route pairs it with the same live-token
-    // exemption used below, so "Hide expired" and "Delete expired" now agree
-    // about which keys are dead (#3191) — with one deliberate asymmetry,
-    // documented at that filter: the list route's exemption counts only
-    // CAPACITY tokens, because it must match the badge, which is derived from
-    // the same capacity-only aggregate. This delete path counts tokens of every
-    // kind — a per-download token is still a working installer somebody
-    // downloaded, and a legacy-unknown one is merely a token whose provenance
-    // was never recorded (#3034). That leaves the residual disagreement pinned
-    // in the SAFE direction — the list may call a per-download-only key dead
-    // while this route spares it (visible symptom: "Delete expired" reporting a
-    // lower deletedCount than the operator expected), never the reverse, which
-    // would be data loss.
-    conditions.push(
-      lt(enrollmentKeys.expiresAt, new Date()) as ReturnType<typeof eq>,
-    );
-
-    // #2832: exempt any key still backing a live, unexhausted installer
-    // bootstrap token — see the route's header comment above and the shared
-    // guard's docblock. Without this, "Delete expired" cascades away
-    // 30-day/1-year installer links whose 60-minute parent key aged out.
-    conditions.push(
-      hasNoLiveUnexhaustedBootstrapToken() as ReturnType<typeof eq>,
-    );
+    const query = c.req.valid("query");
+    const scope = await purgeExpiredScope(auth, query);
+    if (!scope.ok) return c.json({ error: scope.error }, scope.status);
+    if (scope.where === null) return c.json({ success: true, deletedCount: 0 });
 
     const deletedRows = await db
       .delete(enrollmentKeys)
-      .where(and(...conditions))
+      .where(scope.where)
       .returning({ id: enrollmentKeys.id });
     const deletedCount = deletedRows.length;
 
@@ -1758,7 +1837,7 @@ enrollmentKeyRoutes.post(
     // helper, which requires a single event.orgId (mirrors the direct-call
     // pattern already used for enrollment_key.installer_build_failed above).
     createAuditLogAsync({
-      orgId: auth.scope === "organization" ? auth.orgId : null,
+      orgId: query.orgId ?? (auth.scope === "organization" ? auth.orgId : null),
       actorId: auth.user.id,
       actorEmail: auth.user.email,
       action: "enrollment_key.purge_expired",
@@ -1866,8 +1945,9 @@ enrollmentKeyRoutes.post(
     // leaving this uncapped would let a caller bound by a short cap create a
     // key at the cap and immediately rotate it past it — a complete bypass
     // of the ceiling. An omitted expiresAt falls back to the existing key's
-    // own (already-validated) expiresAt below, which is not a newly-chosen
-    // value, so there's nothing to check in that case.
+    // own (already-validated) expiresAt below, or, when that has passed, to the
+    // default, which is already held to the cap. Neither is a value the caller
+    // chose, so there's nothing to check in that case.
     const impliedTtlMinutes = data.expiresAt !== undefined
       ? Math.ceil((new Date(data.expiresAt).getTime() - Date.now()) / 60_000)
       : undefined;
@@ -1876,9 +1956,13 @@ enrollmentKeyRoutes.post(
 
     const rawKey = generateEnrollmentKey();
     const keyHash = hashEnrollmentKey(rawKey);
+    // A key that has already expired gets the end date a new key gets: keeping
+    // its own would hand out a key no device can enroll with.
     const expiresAt = data.expiresAt
       ? new Date(data.expiresAt)
-      : existingKey.expiresAt;
+      : existingKey.expiresAt && existingKey.expiresAt.getTime() <= Date.now()
+        ? new Date(Date.now() + defaultKeyTtlMinutes(await getEnrollmentDefaultsForOrg(existingKey.orgId)) * 60_000)
+        : existingKey.expiresAt;
     const maxUsage =
       data.maxUsage !== undefined ? data.maxUsage : existingKey.maxUsage;
 

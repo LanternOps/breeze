@@ -59,15 +59,17 @@ export interface TicketStats {
 export interface PatchCompliance {
   summary: { total: number; pending: number; installed: number; failed: number; missing: number; skipped: number };
   /** Item percentage (installed over installed + pending). Not shown on the dashboard. */
-  compliancePercent: number;
+  compliancePercent: number | null;
   totalDevices: number;
   compliantDevices: number;
   /**
-   * #9791 C: round(compliantDevices / totalDevices * 100), 0 for an empty
-   * fleet. The figure the KPI, the card headline and /patches all show.
+   * #9791 C: compliantDevices over the devices that sent a patch scan, null
+   * when none did. The figure the KPI, the card headline and /patches all show.
    * Optional only so a web build ahead of its API still renders.
    */
-  devicePercent?: number;
+  devicePercent?: number | null;
+  /** Devices that never sent a patch scan: outside the percentage, neither compliant nor in need. */
+  notScannedDevices?: number;
   /** #9791 C: devices with an outstanding patch whose latest install failed. */
   failedDevices?: number;
   criticalSummary: { total: number; patched: number; pending: number };
@@ -83,7 +85,8 @@ export interface SecurityOverview {
   atRiskDevices: number;
   unprotectedDevices: number;
   activeThreats: number;
-  securityScore: number;
+  /** Null when no device was measured. */
+  securityScore: number | null;
   trend: Array<{ timestamp: string; score: number }>;
 }
 
@@ -106,6 +109,7 @@ export interface OfflineDevice {
   hostname?: string | null;
   lastSeen?: string | null;
   lastHeartbeat?: string | null;
+  maintenanceUntil?: string | null;
 }
 
 /** GET /audit-logs/logs rows (fields the activity table uses) */

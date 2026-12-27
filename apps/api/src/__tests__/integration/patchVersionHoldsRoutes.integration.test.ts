@@ -149,4 +149,24 @@ describe('/patches/held-versions', () => {
     });
     expect(stored[0]!.releasedAt).toBeInstanceOf(Date);
   });
+
+  runDb('a hold limited to one organization is listed to those who reach it, and holding it by hand opens it', async () => {
+    const { partner, org, packageId } = await seed();
+    const sibling = await createOrganization({ partnerId: partner.id });
+    await getTestDb().insert(patchVersionHolds).values({
+      partnerId: partner.id, source: 'winget', packageId, version: '2.0.0-rc1', origin: 'auto', reasonCode: 'removes_app',
+      damagedDevices: 1, expiresAt: new Date(Date.now() + 86_400_000), limitedToOrgId: org.id,
+    });
+    const wide = await caller({ partnerId: partner.id });
+    const own = await caller({ partnerId: partner.id, orgId: org.id });
+    const other = await caller({ partnerId: partner.id, orgId: sibling.id });
+    const nowhere = await caller({ partnerId: partner.id, orgAccess: 'selected' });
+    expect((await listHeld(wide))[0]).toMatchObject({ packageId, limitedToOrg: { id: org.id, name: org.name } });
+    expect((await listHeld(own))[0]).toMatchObject({ packageId, limitedToOrg: { id: org.id } });
+    expect(await listHeld(other)).toEqual([]);
+    expect(await listHeld(nowhere)).toEqual([]);
+
+    expect((await wide.post('/held-versions', { provider: 'winget', packageId, version: '2.0.0-rc1', state: 'held' })).status).toBe(200);
+    expect((await listHeld(other))[0]).toMatchObject({ packageId, origin: 'manual', expiresAt: null, limitedToOrg: null });
+  });
 });
