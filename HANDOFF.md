@@ -1,6 +1,6 @@
 # Handoff: correct the start and end of a time entry on the timesheet
 
-- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075` after round 1, `fd800882a6` after round 2, `b6240454c0` after round 3). Not merged; no issue closed.
+- **PR:** #15320, https://github.com/LanternOps/breeze/pull/15320 (branch `feat/timesheet-edit-times`, base `main`, tip `f3f2dd5075` after round 1, `fd800882a6` after round 2, `b6240454c0` after round 3, `ed4f10f1ca` after round 4). Not merged; no issue closed.
 - **Premise:** holds. `PATCH /time-entries/:id` accepts `startedAt` and `endedAt`; the inline edit did not send them.
 
 ## Answers the brief asks for
@@ -117,3 +117,42 @@ The points of the independent review of `fd800882a6`. All of them hold in the co
 `origin/main` had not moved. Refused calls: none.
 
 **Not verified:** nothing was seen in a browser; the new message was not read by native speakers in the 7 translations; the full API and web suites and the integration suites are left to CI, which was not awaited; no second reviewer read this round.
+
+## Round 4: the removed approval is said
+
+Commit: `ed4f10f1ca`. The point holds in the code: every edit clears the approval by the service's own rule, and a page that has not read the approval yet showed only "Entry updated". The rule is unchanged.
+
+| Point | What changed |
+|---|---|
+| Answer of the update | `updateTimeEntry` adds `approvalReset: true`, only when the entry was approved before; otherwise the field is absent. `PATCH /time-entries/:id` passes it on in `data`. |
+| Timesheet | The message after a save adds "Its approval was removed, so it has to be approved again.", also after the messages that name another day or week, and also when only the description was changed. New key `toasts.approvalRemoved` in 8 locales. |
+| Refusal of round 3 | Stays: once the page has read the approval, new times are refused in the form. |
+| Docs | One sentence in the timesheet section. |
+| Pull request's text | The point "Approved while the form was open" now says who is refused and whose change is saved, and the new field is named. |
+
+**Other places that update an entry**
+
+- Web: none. The ticket's time list reads, adds and deletes entries, and does not edit them.
+- Mobile app, `apps/mobile/src/screens/time/TimesheetScreen.tsx` (`applyEdit`): shows a plain "Time entry updated". It shares no code with the web here, so it was left. The answer it gets now has the field.
+- AI assistant, `update_time_entry`: gives the model the whole answer, so the field is in it without a change.
+
+**Red first:** 4 of 5 new tests (1 API, 3 web), because the field and the sentence were missing. The fifth pins that the field is absent for an entry that was not approved.
+
+**Checks on `ed4f10f1ca`**
+
+| Check | Result |
+|---|---|
+| web: `src/components/time`, `src/lib/timerActions`, `src/components/tickets`, `src/lib/__tests__`, `src/lib/i18n`, `src/locales` | 170 files, 3619 passed, 1 todo |
+| API: `npx vitest run timeEntr aiToolsTicketing contract` | 309 files, 10254 passed, 3 skipped |
+| ESLint API and web, typecheck web and docs | passed (in `pre-pr`) |
+| Type check API, source half | passed |
+| Type check API, tests half | not completed here (out of memory). The 14 test files that use `updateTimeEntry` passed on their own, and the CI job "Type Check" passed on this commit |
+| `pnpm pre-pr` | 59 passed, 1 failed: the API type check, killed for lack of memory, not for a type error |
+
+`origin/main` had not moved.
+
+**Not verified**
+
+- The new message was not seen in a browser, and its 7 translations were not read by native speakers.
+- If no answer came to a save that removed an approval, the page says that the result is not known; the next save then finds no approval to remove and does not mention it.
+- No test against a real database was added for the new field.
