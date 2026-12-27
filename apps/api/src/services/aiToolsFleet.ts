@@ -398,7 +398,8 @@ function orgWhere(auth: AuthContext, orgIdCol: ReturnType<typeof sql.raw> | any)
 }
 
 // Deployments have no siteId column — gate site-restricted callers via
-// their member devices (mirrors routes/deployments.ts:760-766). Control
+// their member devices (mirrors deniedDeploymentIdsForSiteScope in
+// routes/deployments.ts). Control
 // actions affect ALL member devices, so deny if the deployment includes
 // ANY out-of-site device (fail closed). Unrestricted callers: always false.
 // Batched form: ONE membership query for any number of deployments, so
@@ -1005,7 +1006,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
   }
 
   // ============================================
-  // 1. manage_deployments — Staged rollout control
+  // 1. manage_deployments — Generic deployment records
   // ============================================
 
   registerTool({

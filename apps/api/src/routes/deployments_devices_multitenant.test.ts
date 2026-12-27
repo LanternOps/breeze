@@ -17,7 +17,6 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/deploymentEngine', () => ({
-  initializeDeployment: vi.fn().mockResolvedValue({ success: true, deviceCount: 5 }),
   getDeploymentProgress: vi.fn().mockResolvedValue({
     total: 5,
     pending: 3,
@@ -27,9 +26,7 @@ vi.mock('../services/deploymentEngine', () => ({
     skipped: 0
   }),
   pauseDeployment: vi.fn().mockResolvedValue(undefined),
-  resumeDeployment: vi.fn().mockResolvedValue(undefined),
-  cancelDeployment: vi.fn().mockResolvedValue(undefined),
-  incrementRetryCount: vi.fn().mockResolvedValue({ canRetry: true, retryCount: 1 })
+  cancelDeployment: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../db', () => ({
@@ -103,7 +100,6 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { initializeDeployment, getDeploymentProgress, pauseDeployment, cancelDeployment, incrementRetryCount } from '../services/deploymentEngine';
 
 function makeDeployment(overrides: Record<string, unknown> = {}) {
   return {

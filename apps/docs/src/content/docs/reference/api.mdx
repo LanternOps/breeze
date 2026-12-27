@@ -964,7 +964,7 @@ Device-scoped management commands exposed as REST endpoints.
 | `DELETE` | `/deployments/:id` | Delete deployment (`draft` only) |
 | `POST` | `/deployments/:id/initialize` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
 | `POST` | `/deployments/:id/start` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
-| `POST` | `/deployments/:id/pause` | Pause deployment |
+| `POST` | `/deployments/:id/pause` | Only for records started in an earlier version; does not change the status |
 | `POST` | `/deployments/:id/resume` | Not available: answers `501` with `code: 'DEPLOYMENT_SENDING_NOT_AVAILABLE'` |
 | `POST` | `/deployments/:id/cancel` | Cancel deployment |
 | `GET` | `/deployments/:id/devices` | List deployment devices |

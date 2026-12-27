@@ -27,8 +27,7 @@ vi.mock('../services/deploymentEngine', () => ({
   }),
   pauseDeployment: vi.fn().mockResolvedValue(undefined),
   resumeDeployment: vi.fn().mockResolvedValue(undefined),
-  cancelDeployment: vi.fn().mockResolvedValue(undefined),
-  incrementRetryCount: vi.fn().mockResolvedValue({ canRetry: true, retryCount: 1 })
+  cancelDeployment: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../db', () => ({
@@ -99,7 +98,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { initializeDeployment, getDeploymentProgress, pauseDeployment, resumeDeployment, cancelDeployment, incrementRetryCount } from '../services/deploymentEngine';
+import { initializeDeployment, pauseDeployment, resumeDeployment, cancelDeployment } from '../services/deploymentEngine';
 
 function makeDeployment(overrides: Record<string, unknown> = {}) {
   return {

@@ -107,7 +107,7 @@ Deployments pin the version's install settings when they are created. After you 
 
 ## Generic Deployments API
 
-The `/deployments` API stores a deployment record: a name, a type, a payload, a target and rollout settings. **Nothing sends that work to a device.** A record you create stays in `draft`.
+The `/deployments` API stores a deployment record: a name, a type, a payload, a target and rollout settings. **Nothing sends that work to a device.** A record you create is a `draft` and cannot be started.
 
 These calls answer `501` and change nothing:
 
@@ -138,7 +138,7 @@ The API checks and stores `rolloutConfig` (batches, failure thresholds, maintena
 | `DELETE` | `/deployments/:id` | Delete a deployment. Only allowed when status is `draft`. |
 | `POST` | `/deployments/:id/initialize` | Not available. Answers `501`. |
 | `POST` | `/deployments/:id/start` | Not available. Answers `501`. |
-| `POST` | `/deployments/:id/pause` | For records from an earlier version. Accepted only when status is `downloading` or `installing`. |
+| `POST` | `/deployments/:id/pause` | Accepted only when status is `downloading` or `installing`, which only records started in an earlier version have. It does not change the status. |
 | `POST` | `/deployments/:id/resume` | Not available. Answers `501`. |
 | `POST` | `/deployments/:id/cancel` | Cancel a deployment and mark its `pending` device records `skipped`. Not allowed when status is `draft`, `completed` or `cancelled`. |
 | `GET` | `/deployments/:id/devices` | List per-device records. Supports `?status=`, `?batchNumber=`, `?limit=`, `?offset=`. |
