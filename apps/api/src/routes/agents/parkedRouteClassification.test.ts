@@ -65,6 +65,7 @@ const EXPECTED: Record<string, Classification> = {
   // #8971: a parked device runs no PAM flow, so it has nothing to withdraw.
   'POST /:id/elevation-requests/:requestId/withdraw': 'deny',
   'PUT /:id/security/status': 'deny',
+  'PUT /:id/security/detections': 'deny',
   'PUT /:id/management/posture': 'deny',
   'PUT /:id/security/recovery-keys': 'deny',
   // #6263 W03a: a parked device runs no scans, so it fetches no rule bundles.

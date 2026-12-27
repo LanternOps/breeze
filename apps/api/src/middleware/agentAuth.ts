@@ -456,6 +456,7 @@ const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['security', 'status'],
+  ['security', 'detections'],
   ['management', 'posture'],
   ['patches', 'pending'],
   ['patches', 'installed'],

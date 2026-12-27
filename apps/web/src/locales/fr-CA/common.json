@@ -2639,6 +2639,7 @@
         "disconnectedIntegration": "Intégration déconnectée",
         "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
         "promoteFromEdr": "Promouvoir du point de vue EDR",
+        "viewThreat": "Voir la menace",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
         "genericEdrProvider": "Fournisseur EDR",

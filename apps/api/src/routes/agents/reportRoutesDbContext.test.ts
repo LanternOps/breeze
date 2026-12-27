@@ -108,6 +108,13 @@ vi.mock('../../services/callerVerification/loginObservation', async (importOrigi
   ...(await importOriginal<typeof import('../../services/callerVerification/loginObservation')>()),
   observeSessionPrincipal: vi.fn(async () => record('observeSessionPrincipal')),
 }));
+vi.mock('../../services/defenderDetections', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/defenderDetections')>()),
+  upsertDefenderDetections: vi.fn(async () => {
+    record('upsertDefenderDetections');
+    return 1;
+  }),
+}));
 vi.mock('../../services/inventoryChildSync', () => ({
   syncDeviceDisks: vi.fn(async () => record('syncDeviceDisks')),
   syncDeviceNetwork: vi.fn(async () => record('syncDeviceNetwork')),
@@ -213,6 +220,12 @@ const CASES: Case[] = [
     body: { provider: 'windows_defender', threatCount: 0 },
     inside: ['upsertSecurityStatusForDevice'],
     // The first report for a device changes provider: an audit row.
+    outside: ['writeAuditEvent'],
+  },
+  {
+    action: 'security/detections', method: 'PUT',
+    body: { detections: [{ detectionId: '{D1}', threatName: 'Trojan:Win32/Test', statusId: 3 }] },
+    inside: ['upsertDefenderDetections'],
     outside: ['writeAuditEvent'],
   },
   {

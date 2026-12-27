@@ -97,12 +97,13 @@ Choose **Report** to read the summary, what was learned, the number of actions a
 
 ## Unified Incident Feed
 
-The Incidents view shows a single feed that mixes two kinds of rows:
+The Incidents view shows a single feed that mixes these kinds of rows:
 
 - **Tracked incidents** — full incident records created and managed inside Breeze, following the lifecycle described above.
 - **EDR findings** — raw detections surfaced read-only from a connected EDR provider (Huntress or SentinelOne). These aren't Breeze incidents yet — they're detections your EDR reported that haven't been brought into Breeze's incident workflow.
+- **Microsoft Defender detections** — what Defender Antivirus found on your Windows devices, with no EDR integration needed. See [Microsoft Defender detections](#microsoft-defender-detections).
 
-Both row types are sorted together by severity and detection time. Each EDR finding shows which provider it came from and **links out to the originating console** — clicking a Huntress finding opens that detection in Huntress; clicking a SentinelOne finding opens it in the SentinelOne console.
+All rows are sorted together by severity and detection time. Each EDR finding shows which provider it came from and **links out to the originating console** — clicking a Huntress finding opens that detection in Huntress; clicking a SentinelOne finding opens it in the SentinelOne console.
 
 ### Promoting a finding to a tracked incident
 
@@ -110,13 +111,24 @@ Findings are read-only until you decide one is worth tracking. Finding rows in t
 
 Promoting the same finding a second time is blocked — Breeze returns a conflict ("This finding has already been promoted to an incident") instead of creating a duplicate. If you see this, look for the existing tracked incident in the feed rather than retrying.
 
+### Microsoft Defender detections
+
+On Windows devices with Microsoft Defender Antivirus, the agent reads Defender's own detection list every 15 minutes and sends it when it changed. Each detection is one row, with Defender's severity and its current state: detected, quarantined, removed, allowed or failed. A blocked or cleaned threat shows as removed. When Defender changes the state, the same row is updated.
+
+- **View threat** opens the detection in **Security → IOC scans → Threats**, with the file path.
+- Defender keeps its own history for a limited time, so the first report can include older detections. Rows that Breeze already has stay when Defender drops them.
+- These rows cannot be promoted to a tracked incident yet, and a detection does not raise an alert.
+- They count in the device's security score and in user risk, like threats from Breeze's own scans.
+- This is Defender on the device itself, not the Microsoft Defender for Endpoint cloud service.
+- The device needs an agent version that includes this feature.
+
 ### Who sees what
 
 - **Tracked incidents** are visible to anyone with permission to view alerts.
 - **EDR findings** additionally require permission to view devices, because a finding exposes the device that triggered it. A user with alerts access but not device access sees only tracked incidents — no Huntress or SentinelOne rows. This is expected: it's normal for two users to see different row counts in the same feed.
 - EDR findings are also scoped to sites. If your account is restricted to specific sites, you'll only see findings for devices in sites you have access to. Findings that aren't tied to a specific device remain visible regardless of site restrictions.
 
-You can filter the feed by row type or provider (`?kind=tracked`, `?kind=finding`, `?source=huntress`, `?source=s1`) via `GET /incidents/feed`.
+You can filter the feed by row type or provider (`?kind=tracked`, `?kind=finding`, `?source=huntress`, `?source=s1`, `?source=windows_defender`) via `GET /incidents/feed`.
 
 ---
 

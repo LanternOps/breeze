@@ -49,7 +49,7 @@ export const listIncidentFeedSchema = z.object({
   kind: z.enum(['tracked', 'finding']).optional(),
   // Legacy literals plus every EDR-framework provider key (#8166): one feed leg
   // per framework provider row, keyed by `edr_detections.provider`.
-  source: z.enum(['breeze', 'huntress', 's1', ...EDR_PROVIDER_KEYS]).optional(),
+  source: z.enum(['breeze', 'huntress', 's1', 'windows_defender', ...EDR_PROVIDER_KEYS]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });

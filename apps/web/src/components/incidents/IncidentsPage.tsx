@@ -16,6 +16,7 @@ import { NoMatchState, ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { useListPaging } from '../security/useListPaging';
 import { useListRead } from '../security/useListRead';
+import { encodeScansHash } from '../security/scansHash';
 import { MissingValue } from '../shared/states/MissingValue';
 import { IncidentDeviceLink } from './IncidentDeviceLink';
 import { useDeviceNames } from './useDeviceNames';
@@ -63,12 +64,14 @@ const sourceLabels: Record<string, string> = {
   breeze: 'Breeze',
   huntress: 'Huntress',
   s1: 'SentinelOne',
+  windows_defender: 'Microsoft Defender',
 };
 
 const sourceBadge: Record<string, string> = {
   breeze: 'bg-gray-100 text-gray-800 dark:bg-gray-700/40 dark:text-gray-200',
   huntress: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300',
   s1: 'bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-300',
+  windows_defender: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-300',
 };
 
 const fallbackSourceBadge = 'bg-slate-100 text-slate-800 dark:bg-slate-700/40 dark:text-slate-200';
@@ -285,6 +288,14 @@ export default function IncidentsPage() {
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {t('longTail.incidents.IncidentsPage.viewInSource', { source: sourceLabel(row.source) })}
+                              </a>
+                            ) : row.source === 'windows_defender' ? (
+                              <a
+                                href={`/security/scans${encodeScansHash({ tab: 'threats', group: null, threat: row.sourceId })}`}
+                                className="text-xs text-primary hover:underline"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {t('longTail.incidents.IncidentsPage.viewThreat')}
                               </a>
                             ) : (
                               <a

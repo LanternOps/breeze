@@ -670,6 +670,8 @@ type Heartbeat struct {
 	lastInventoryUpdate time.Time
 	lastEventLogUpdate  time.Time
 	lastSecurityUpdate  time.Time
+	lastDefenderUpdate  time.Time
+	defenderUpload      defenderUploadState
 	lastRecoveryKeysFP  string
 	// lastRecoveryKeysCollect is when the security tick last read the
 	// recovery protectors; see recoveryKeyCollectInterval.
@@ -3132,6 +3134,10 @@ func (h *Heartbeat) Start() {
 			if shouldSendSessions {
 				h.lastSessionUpdate = now
 			}
+			shouldSendDefender := now.Sub(h.lastDefenderUpdate) > defenderDetectionsInterval
+			if shouldSendDefender {
+				h.lastDefenderUpdate = now
+			}
 			shouldSendPosture := now.Sub(h.lastPostureUpdate) > 15*time.Minute
 			if shouldSendPosture {
 				h.lastPostureUpdate = now
@@ -3221,6 +3227,9 @@ func (h *Heartbeat) Start() {
 			if shouldSendSecurity {
 				go h.sendSecurityStatus(false)
 				go h.sendRecoveryKeys()
+			}
+			if shouldSendDefender {
+				go h.sendDefenderDetections()
 			}
 			if shouldSendSessions {
 				go h.sendSessionInventory()

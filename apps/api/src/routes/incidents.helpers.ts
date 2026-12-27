@@ -4,7 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db';
-import { incidents, devices, huntressIncidents, s1Threats, edrDetections, type IncidentTimelineEntry } from '../db/schema';
+import { incidents, devices, huntressIncidents, s1Threats, edrDetections, securityThreats, type IncidentTimelineEntry } from '../db/schema';
 import { isEdrProviderKey, type EdrProviderKey } from '../services/edrProviders/providerKeys';
 import { edrSitePredicate } from '../services/edrProviders/readScope';
 import { activeIntegrationIdsByVendor } from '../services/securityIntegrationDisconnect';
@@ -170,11 +170,11 @@ export function timelineAuthor(auth: AuthContext): { userId: string; userName: s
   return { userId: auth.user.id, userName: auth.user.name };
 }
 
-export type IncidentFeedSource = 'breeze' | 'huntress' | 's1' | EdrProviderKey;
+export type IncidentFeedSource = 'breeze' | 'huntress' | 's1' | 'windows_defender' | EdrProviderKey;
 
 export type IncidentFeedRow = {
   kind: 'tracked' | 'finding';
-  /** 'breeze' | 'huntress' | 's1', or an EDR-framework provider key (#8166). */
+  /** 'breeze' | 'huntress' | 's1' | 'windows_defender' (#3695), or an EDR-framework provider key (#8166). */
   source: IncidentFeedSource;
   sourceId: string;
   title: string;
@@ -232,13 +232,18 @@ function edrFrameworkSeverityRank(): SQL<number> {
     WHEN 'low' THEN 4 WHEN 'info' THEN 4 ELSE 3 END`;
 }
 
+function threatSeverityRank(): SQL<number> {
+  return sql<number>`CASE ${securityThreats.severity}
+    WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'low' THEN 4 ELSE 3 END`;
+}
+
 // Native p1..p4 enum -> same rank space.
 function nativeSeverityRank(): SQL<number> {
   return sql<number>`CASE ${incidents.severity}
     WHEN 'p1' THEN 1 WHEN 'p2' THEN 2 WHEN 'p4' THEN 4 ELSE 3 END`;
 }
 
-export type FeedLegKey = 'tracked' | 'huntress' | 's1' | 'edr';
+export type FeedLegKey = 'tracked' | 'huntress' | 's1' | 'edr' | 'defender';
 export type FeedLeg = { key: FeedLegKey; include: boolean; query: any };
 
 /**
@@ -313,6 +318,7 @@ export function buildIncidentFeedQueries(
   const orgHuntress = resolveOrgFilter(auth, params.orgId, huntressIncidents.orgId);
   const orgS1 = resolveOrgFilter(auth, params.orgId, s1Threats.orgId);
   const orgEdr = resolveOrgFilter(auth, params.orgId, edrDetections.orgId);
+  const orgDefender = resolveOrgFilter(auth, params.orgId, securityThreats.orgId);
   if (orgIncidents.error) {
     throw new FeedScopeError(orgIncidents.error.status, orgIncidents.error.message);
   }
@@ -447,6 +453,32 @@ export function buildIncidentFeedQueries(
       )
     );
 
+  // Local Microsoft Defender detections (#3695). `details` is agent-reported,
+  // so it is not projected.
+  const defenderQ = db
+    .select({
+      kind: sql<string>`'finding'`.as('kind'),
+      source: sql<string>`'windows_defender'`.as('source'),
+      sourceId: sql<string>`${securityThreats.id}::text`.as('sourceId'),
+      title: sql<string>`${securityThreats.threatName}`.as('title'),
+      rank: threatSeverityRank().as('rank'),
+      edrStatus: sql<string | null>`${securityThreats.status}::text`.as('edrStatus'),
+      status: sql<string | null>`null::text`.as('status'),
+      deviceId: sql<string | null>`${securityThreats.deviceId}::text`.as('deviceId'),
+      detectedAt: sql<Date>`${securityThreats.detectedAt}`.as('detectedAt'),
+      trackedIncidentId: sql<string | null>`null::text`.as('trackedIncidentId'),
+      details: sql<unknown>`null::jsonb`.as('details'),
+      integrationId: sql<string | null>`null::uuid`.as('integrationId'),
+    })
+    .from(securityThreats)
+    .where(
+      and(
+        orgDefender.condition,
+        eq(securityThreats.provider, 'windows_defender'),
+        siteDevicePredicate(securityThreats.deviceId),
+      )
+    );
+
   // Determine which legs to include based on filters. The raw EDR finding legs
   // require `devices:read`; a caller with only `alerts:read` (hasDevicesRead ===
   // false) gets native tracked incidents only. Fail-closed: only include EDR
@@ -459,12 +491,14 @@ export function buildIncidentFeedQueries(
   const includeHuntress = findingLegsAllowed && params.kind !== 'tracked' && (params.source === undefined || params.source === 'huntress');
   const includeS1 = findingLegsAllowed && params.kind !== 'tracked' && (params.source === undefined || params.source === 's1');
   const includeEdrLeg = findingLegsAllowed && params.kind !== 'tracked' && (params.source === undefined || isEdrSource);
-  if (!includeTracked && !includeHuntress && !includeS1 && !includeEdrLeg) return null;
+  const includeDefender = findingLegsAllowed && params.kind !== 'tracked' && (params.source === undefined || params.source === 'windows_defender');
+  if (!includeTracked && !includeHuntress && !includeS1 && !includeEdrLeg && !includeDefender) return null;
   const baseQ: any = foldLegs([
     { key: 'tracked', include: includeTracked, query: trackedQ },
     { key: 'huntress', include: includeHuntress, query: huntressQ },
     { key: 's1', include: includeS1, query: s1Q },
     { key: 'edr', include: includeEdrLeg, query: edrQ },
+    { key: 'defender', include: includeDefender, query: defenderQ },
   ]);
   const sub = baseQ.as('feed');
 

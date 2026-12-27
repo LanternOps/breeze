@@ -109,6 +109,8 @@ export const AGENT_RESERVED_INGEST_ENDPOINTS = [
  */
 export const AGENT_EXCLUDED_INGEST_ENDPOINTS = [
   'security/status',
+  // Every 15 minutes, and only when Defender's list changed; a refused upload is sent again on the next pass.
+  'security/detections',
   'security/recovery-keys',
   'sessions',
 ] as const;

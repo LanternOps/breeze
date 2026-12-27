@@ -73,6 +73,7 @@ export const AGENT_ROUTE_ADMISSION_CLASSES: Readonly<Record<string, RouteClass>>
   'GET /:id/config': 'standard',
   'PUT /:id/monitoring-results': 'standard',
   'PUT /:id/security/status': 'standard',
+  'PUT /:id/security/detections': 'standard',
   'PUT /:id/management/posture': 'standard',
   'PUT /:id/security/recovery-keys': 'standard',
   // YARA bundle fetch (#6263 W03a): once per rule-set version (the agent caches
