@@ -8,6 +8,61 @@
 
 A ticket you may not open now says so.
 
+## Round 2
+
+The review of `43cb33f9cc`: all nine points held in the code and are fixed.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1 Back lands on an earlier ticket | `useTicketQueueHash.ts`: when another ticket opens, the page goes back over the tab entries and then replaces that entry. Writes made meanwhile wait and are applied in order. Tests with real history: `j`, Next, a row, a merge, several tickets in a row, a tab or Esc pressed before the browser has gone back | yes; "Esc pressed before the browser has gone back" passed before and guards the new code |
+| 2 Late delete or merge | The workbench always reports the id, for a merge the source's too; `TicketsPage.tsx` moves only when that ticket is in focus | yes |
+| 3 Very many tab changes | Goes back only when that many entries can exist (`navigation.currentEntry.index`, else `history.length`); otherwise closes or replaces in place. If the browser does not go back at all, the same after about a second | yes |
+| 4 Ticket opened by link | Closing goes over its tab entries first, by the same path | yes |
+| 5 Resolve or pending that lands late | No warning while the request runs; the success message names the ticket; after a refusal on screen the form counts as unsaved again | yes; the last part passed before and is a guard |
+| 6 Late failure messages | `ticketActionContext.ts` gives the workbench, its cards and dialogs a `runAction` that names the ticket once it is off screen ("Ticket T-1: …", 8 locales); new option `toastText` in `lib/runAction.ts` | yes |
+| 7 `useTicketAiAssist.ts` | Late answers and busy flags belong to their own ticket or draft | yes |
+| 8 Subject on a phone | Option `heading.compact` in the shared header, set by the ticket only | yes |
+| 9 Tests | Internal note after 403 and Retry; composer and draft over a live width change; organization and requester each on its own line | they guard what was right already; the width test only failed because the mock could not fire `change` |
+
+In point 6, a source test checks that each card uses the ticket's action. The behaviour itself is tested for the status forms, priority, assign, delete, reply, a refused file and Assign to me; not card by card.
+
+### Second local review
+
+Review run: in-session reviewer subagent. No high finding.
+
+| Finding | Result |
+|---|---|
+| After giving up on going back, the old count of entries stayed | fixed, test seen red |
+| Esc twice, or Esc and then `j`, could go back too far | fixed: a second press is dropped. Esc then `j` was seen red; Esc twice did not fail in the test environment and is a guard |
+| A busy page could give up just before the browser's step arrived | fixed: it counts looks and not time. No test of its own |
+| "Result not known" messages, the checklist, time entries and timer, refused files and the hour block notice did not name the ticket | fixed, tests seen red for the refused file and by source check for the cards |
+| A ticket resolved while closed and opened again said so twice (message and offer) | fixed; its test fails with the fix taken out |
+| Text typed in the search box in the instant after a ticket opened by link is closed from Details can be lost | not changed: only while the browser goes back |
+| A link clicked, or the page left, in that same instant | not changed: not seen, suspected by reading |
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Web suites named in the brief, plus `src/components/time` and the tests of the changed helpers, in two shards | 273 files, 5218 passed, 1 todo |
+| `vitest run contract` (API) | 287 files, 9511 passed, 3 skipped |
+| `eslint src` (web) | clean |
+| `astro check` | 0 errors, 0 warnings |
+| `pnpm pre-pr`, complete, after the last code change | 57 passed, 0 failed, 0 skipped |
+
+Chromium, mocked API, 375 px: Details, Next, Back is the board; Esc from Details; Esc twice; Esc then `j`; a ticket opened by link, Details, Esc, Back stays on the board; 61 tab changes (the browser keeps 50 entries), then Esc closes; the subject is 16 px.
+
+### Not verified
+
+- Firefox and Safari. Where the browser does not tell the position in the history, the length is used.
+- A real API, the Playwright specs, the full unit suites and the integration suites, as in round 1.
+
+### For the owner
+
+- After the browser has gone back, its Forward button can still lead to the tabs of the earlier ticket. A page cannot remove those entries without adding one.
+- Still without the ticket's name when late: the caller check, the AI run card and the device panel. They are shared with other pages.
+- On main already, not changed: "Create invoice" that succeeds after the person moved to another ticket still opens the invoice (`TicketInvoiceAction.tsx`).
+
 ## Before and after
 
 | | Before | Now |
@@ -43,13 +98,13 @@ Review run: in-session reviewer subagent. No high finding, four medium.
 | A late answer for A took B off the screen when B was not in the list | fixed, test seen red |
 | A late merge or delete of A moved the page while B was open | fixed, two tests seen red |
 | No test for the pending form, for Esc after Details and `j`, for a reload on Details | tests added |
-| Back after Details and `j` shows the earlier ticket first | not changed, see the decisions |
+| Back after Details and `j` shows the earlier ticket first | fixed in round 2, point 1 |
 | The subject is one line from 768 px up | the shared header's rule, stated in the PR |
 | Retry in the notice that fails again changes nothing on screen | not changed: the same as `RecordPage` |
-| A suggestion answered for A can clear the suggestion card of B until B is read again (`useTicketAiAssist.ts`) | on main already, not changed |
-| A resolve of A that lands with B open gives no toast (`TicketsPage.tsx`, `resolveToastFor`) | on main already, not changed |
+| A suggestion answered for A can clear the suggestion card of B until B is read again (`useTicketAiAssist.ts`) | fixed in round 2, point 7 |
+| A resolve of A that lands with B open gives no toast (`TicketsPage.tsx`, `resolveToastFor`) | fixed in round 2, point 5 |
 
-## Checks
+## Checks (round 1; round 2 has its own table)
 
 | Check | Result |
 |---|---|
@@ -87,13 +142,14 @@ None.
 
 1. `RecordTabs` unmounts the hidden panel, so the ticket uses `OverflowTabs` directly to keep the draft. Alternative: a "keep mounted" option in `RecordTabs`.
 2. A reload that the person or the page starts and that is answered 403 or 404 replaces the ticket; a silent background read never does. The draft is kept per ticket.
-3. After Details and then `j`, the browser's Back shows the earlier ticket's conversation before the board. Esc and the Back button go straight to the board.
+3. Decided by the owner in round 2: Back never walks through the tickets seen. See "Round 2", point 1.
 4. Any failure other than 403 and 404 offers Retry, also a 400, as the brief says.
 5. An unknown value of `tab=` is ignored and goes at the next write of the address.
 
 ## For the next wave
 
 - The guard wants `<RecordHeader` in the record's root file. A record with its own controls passes a spec: see `ticketHeader()` in `TicketFocusHeader.tsx`.
-- `stepsToBoard()` in `useTicketQueueHash.ts` counts the tab changes since the ticket was opened. Anything else that pushes an entry inside a ticket must count too.
+- `stepsToBoard()` in `useTicketQueueHash.ts` counts the tab changes since the ticket was opened. Anything else that pushes an entry inside a ticket must count too. Going back is asynchronous: write the address only through `writeHash`, which waits for it.
+- A card in the ticket uses `useTicketAction()` in place of `runAction`, and `useTicketMessageText()` for a toast of its own (`ticketActionContext.ts`).
 - `currentTicketIdRef` in `TicketWorkbench.tsx` is null once the view is gone. A new action there checks it before it moves the page or closes a form.
 - `ticketRecordTestHelpers.tsx` has the ticket and the two window widths for tests.
