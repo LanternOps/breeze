@@ -18,6 +18,7 @@ import {
 } from '@breeze/shared';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { replaceUrl } from '../../../lib/replaceUrl';
 import { parseListHash } from '../../shared/list/useListHashState';
 import { readDrawerHash, SOFTWARE_APP_DEVICES_HASH_PREFIX } from '../softwareDeviceList';
 import { titleRowId, type SoftwareTitleRow } from '../titles/types';
@@ -27,6 +28,7 @@ import {
   TitleRemovalNotice,
   TitleRemovalSiteContext,
   TitleRemovalStatus,
+  TitleRowsCurrentContext,
   useTitleRemovalPolling,
 } from './TitleRemovalStatus';
 
@@ -439,6 +441,33 @@ describe('TitleRemovalStatus', () => {
       expect(knownTitleRemovalSummary(ORG, row())).toBeDefined();
       warn.mockRestore();
     });
+  });
+
+  it('the question of Stop removal goes away when the list shows another set of titles', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    fireEvent.click(await screen.findByTestId('software-title-removal-stop'));
+    expect(screen.getByTestId('software-title-removal-stop-dialog')).toBeInTheDocument();
+    act(() => replaceUrl('/software#inventory&sort=name.asc'));
+    expect(screen.getByTestId('software-title-removal-stop-dialog')).toBeInTheDocument();
+    act(() => replaceUrl('/software#inventory&sort=name.asc&q=zoo'));
+    expect(screen.queryByTestId('software-title-removal-stop-dialog')).toBeNull();
+  });
+
+  it('Stop removal waits while the rows on screen are not those of the filter', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 2 } }) });
+    const at = (current: boolean) => (
+      <TitleRowsCurrentContext.Provider value={current}><TitleRemovalStatus row={row()} /></TitleRowsCurrentContext.Provider>
+    );
+    const view = render(at(false));
+    const stop = await screen.findByTestId('software-title-removal-stop');
+    expect(stop).toHaveAttribute('aria-disabled', 'true');
+    expect(stop).toHaveAttribute('title', 'Not available until the list has loaded.');
+    fireEvent.click(stop);
+    expect(screen.queryByTestId('software-title-removal-stop-dialog')).toBeNull();
+    view.rerender(at(true));
+    fireEvent.click(screen.getByTestId('software-title-removal-stop'));
+    expect(screen.getByTestId('software-title-removal-stop-dialog')).toBeInTheDocument();
   });
 
   it("Stop removal asks first, then stops the row's active runs and reads the line again", async () => {

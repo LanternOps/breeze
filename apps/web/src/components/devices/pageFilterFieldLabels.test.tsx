@@ -26,6 +26,7 @@ import { patchFilterFields } from '../patches/patchDeviceList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { postureFilterFields } from './fleetPostureList';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
+import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
@@ -62,6 +63,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
+  softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };
 
 /** Hooks that give a filter bar its fields, as a preset's does; each is checked by its own test below. */
