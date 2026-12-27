@@ -34,6 +34,16 @@ export function deriveRestoreStatus(
   return 'completed';
 }
 
+/**
+ * A file restore that went through its whole list and left some files out. The
+ * helper sends it as a failed command. One that was stopped or lost its storage
+ * session on the way is `partial` in the body too, but carries the reason in
+ * `error`; it has to be run again and stays failed.
+ */
+function ranToPartialEnd(commandType: string, body: Record<string, unknown>): boolean {
+  return commandType === 'backup_restore' && body.status === 'partial' && !body.error && !body.code;
+}
+
 export function isMutableRestoreStatus(status: string | null | undefined): boolean {
   return status === 'pending' || status === 'running';
 }
@@ -355,7 +365,7 @@ export async function updateRestoreJobFromResult(
   const updated = await db
     .update(restoreJobs)
     .set({
-      status: deriveRestoreStatus(result.status, restoreData.status),
+      status: ranToPartialEnd(commandType, restoreData) ? 'partial' : deriveRestoreStatus(result.status, restoreData.status),
       completedAt: new Date(),
       // A missing body carries no new totals. Preserve file restore progress.
       ...(commandType === 'backup_restore' ? counts : { restoredSize: null, restoredFiles: null, ...counts }),

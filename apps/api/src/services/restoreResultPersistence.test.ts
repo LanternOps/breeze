@@ -463,6 +463,34 @@ describe('deriveRestoreStatus', () => {
   });
 });
 
+// The helper answers a restore that is not complete with a FAILED command, and
+// says in the body how it ended.
+describe('a file restore the helper calls partial', () => {
+  const partial = { status: 'partial', filesRestored: 37, filesFailed: 5, warnings: ['5 files were left out'] };
+  const reply = (result: Record<string, unknown>) => ({
+    status: 'failed' as const, stderr: 'restore completed partially', error: 'restore completed partially', result,
+  });
+  const persistedStatus = async (commandType: string, result: Record<string, unknown>) => {
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'r' }]) }) });
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'r', status: 'running', targetConfig: {} }, commandType, reply(result));
+    return (set.mock.calls[0]?.[0] as { status: string }).status;
+  };
+
+  it('is stored as partial when it ran to its end', async () => {
+    expect(await persistedStatus('backup_restore', partial)).toBe('partial');
+  });
+
+  it.each([
+    ['was stopped', 'backup_restore', { ...partial, error: 'operation cancelled: context canceled' }],
+    ['lost its storage session', 'backup_restore', { ...partial, code: 'storage_session_lost', error: 'restore stopped' }],
+    ['restored nothing', 'backup_restore', { ...partial, status: 'failed', filesRestored: 0 }],
+    ['is a restore of another kind', 'bmr_recover', partial],
+  ])('stays failed when it %s', async (_name, commandType, result) => {
+    expect(await persistedStatus(commandType, result)).toBe('failed');
+  });
+});
+
 it.each(['backup command failed: session closed while waiting for response', 'backup helper exited unexpectedly'])('explains an interrupted restore (%s)', error => {
   expect(buildRestoreResultMetadata('backup_restore', { status: 'failed', error }, {})).toMatchObject({
     error: 'The session with the backup helper ended early. Run the restore again.',
