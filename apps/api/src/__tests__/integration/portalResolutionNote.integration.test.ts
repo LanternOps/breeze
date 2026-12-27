@@ -142,6 +142,18 @@ describe('the resolution note in the customer portal (real RLS)', () => {
     expect(await s.note(survivor)).toBe('Note of the survivor');
   }, T);
 
+  runDb('a requester whose ticket was merged in reads the survivor\'s visible note, never a hidden one', async () => {
+    const s = await seed();
+    const [source, survivor] = [await s.ticket(), await s.ticket()];
+    const second = await requester(s.org.id);
+    await getTestDb().execute(sql`UPDATE tickets SET submitted_by = ${second.id}::uuid WHERE id = ${source}::uuid`);
+    await withDbAccessContext(s.ctx, () => mergeTickets({ sourceTicketId: source, intoTicketId: survivor, notifyRequester: false }, s.actor));
+    await s.status(survivor, { status: 'resolved' }, { resolutionNote: NOTE });
+    expect((await s.read(survivor, second.token)).body.ticket.resolutionNote).toBe(NOTE);
+    await getTestDb().execute(sql`UPDATE tickets SET resolution_note_portal_visible = false WHERE id = ${survivor}::uuid`);
+    expect((await s.read(survivor, second.token)).body.ticket.resolutionNote).toBeNull();
+  }, T);
+
   runDb('a colleague and another organization cannot read the ticket, the list carries no note, the detail keys are exact', async () => {
     const s = await seed();
     const id = await s.ticket();
