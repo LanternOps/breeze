@@ -4247,14 +4247,22 @@ jobs:
   # concurrency logic under test is platform-independent. Windows-only
   # concurrency is covered by the agent's own windows race jobs.
   test-agent-race:
-    name: Test Agent (race)
+    name: Test Agent (race, shard ${{ matrix.shard }}/2)
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
-    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
-    # macOS runners vary ~2×), and the 45-min budget refused both retries.
-    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # Two shards, so that a whole-shard retry fits (#15190): as one job the run
+    # had grown to 27-35 min, more than half of the 60-min retry budget.
+    strategy:
+      fail-fast: false # A red shard must not hide the result of the other.
+      matrix:
+        # `first`: slow packages to start first, so that they overlap the rest.
+        include:
+          - shard: 1
+            first: ./internal/heartbeat ./internal/backup
+          - shard: 2
+            first: ./internal/yarascan/...
+    # Room for a whole-shard retry (W1, #10744); macOS runners vary ~2×.
     # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
     timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
@@ -4299,19 +4307,38 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # Start the two slow yarascan packages early so they overlap other tests.
-      # Go runs each package once per attempt, even when both patterns match.
-      - name: go test -race ./...
+      # Shard 1 takes what matches SHARD_1 (about half of the test time), shard 2
+      # takes everything else, so a new package is always in exactly one of them.
+      - name: Choose the packages of this shard
+        working-directory: agent
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+          SHARD: ${{ matrix.shard }}
+          SHARD_1: '/(internal/backup|internal/heartbeat|cmd/breeze-backup)(/|$)'
+        run: |
+          all="$(go list ./...)"
+          case "${SHARD}" in
+            1) packages="$(grep -E "${SHARD_1}" <<< "${all}")" ;;
+            2) packages="$(grep -vE "${SHARD_1}" <<< "${all}")" ;;
+          esac
+          echo "${packages}"
+          # go test without a package would test the current directory only.
+          [ -n "${packages}" ]
+          echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
+
+      # Go runs each package once per attempt, even when it is named twice.
+      - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: flake-report-agent-race
+          name: flake-report-agent-race-${{ matrix.shard }}
           path: flake-report-*.json
           if-no-files-found: ignore
           retention-days: 14
