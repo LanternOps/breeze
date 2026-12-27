@@ -30,6 +30,8 @@ export type ListStateOverrides = Partial<
 export interface ListStatesProps {
   state: ListViewState;
   columnCount: number;
+  /** What the list holds, in the plural (`NoMatchState`). */
+  object: string;
   overrides?: ListStateOverrides;
   onRetry?(): void;
   onClearFilters?(): void;
@@ -40,6 +42,7 @@ export interface ListStatesProps {
 export function ListStates({
   state,
   columnCount,
+  object,
   overrides,
   onRetry,
   onClearFilters,
@@ -63,6 +66,7 @@ export function ListStates({
         <>
           {overrides?.noMatch ?? (
             <NoMatchState
+              object={object}
               onClearFilters={onClearFilters}
               testId={`${testId}-no-match`}
               clearTestId={`${testId}-clear-filters`}

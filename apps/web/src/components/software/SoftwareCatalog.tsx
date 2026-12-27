@@ -810,7 +810,7 @@ export default function SoftwareCatalog() {
       ) : library.data.total === 0 ? (
         <div className="rounded-lg border bg-card">
           {Object.keys(filters).length > 0 ? (
-            <NoMatchState onClearFilters={clearFilters} testId="software-library-no-match" />
+            <NoMatchState object={i18n.t('common:stateParts.objects.packages')} onClearFilters={clearFilters} testId="software-library-no-match" />
           ) : (
             <EmptyState
               icon={<Package className="h-8 w-8" aria-hidden="true" />}

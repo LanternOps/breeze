@@ -344,7 +344,8 @@
       "prefix": "„{{value}}“: Die Präfixlänge muss 0–32 betragen",
       "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich.",
       "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf",
-      "communityRequired": "Ohne Community erfassen diese Einstellungen keine SNMP-Daten. Geben Sie eine ein (viele Geräte verwenden „public“) oder schalten Sie die SNMP-Methode aus."
+      "communityRequired": "Ohne Community erfassen diese Einstellungen keine SNMP-Daten. Geben Sie eine ein (viele Geräte verwenden „public“) oder schalten Sie die SNMP-Methode aus.",
+      "dayOfMonthRequired": "Geben Sie einen Tag von 1 bis 28 ein."
     },
     "actions": {
       "saveProfile": "Profil speichern"
@@ -594,7 +595,8 @@
       "resetFilters": "Filter zurücksetzen",
       "clearFilters": "Filter löschen",
       "loadMore": "Mehr laden",
-      "loadingMore": "Weitere werden geladen..."
+      "loadingMore": "Weitere werden geladen...",
+      "showAcknowledged": "Auch bestätigte anzeigen"
     },
     "columns": {
       "detected": "Erkannt",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Netzwerkänderungsereignisse werden durch Erkennungsprofile erstellt. Erstellen Sie ein Profil und aktivieren Sie die Benachrichtigung, um neue, geänderte oder verschwundene Geräte aufzuzeichnen.",
       "noProfilesTitle": "Richten Sie ein Netzwerkerkennungsprofil ein, um mit der Verfolgung von Änderungen zu beginnen.",
       "profileAlertingDisabled": "Discovery-Scans auf „{{profile}}“ zeichnen Änderungen erst auf, wenn die Benachrichtigung für dieses Profil aktiviert ist.",
-      "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen."
+      "enableAlertingSuffix": "in den Profileinstellungen (Registerkarte „Profile“), um mit der Verfolgung von Netzwerkänderungen zu beginnen.",
+      "noneUnacknowledged": "Keine unbestätigten Änderungsereignisse."
     },
     "errors": {
       "acknowledgeEvent": "Ereignis konnte nicht bestätigt werden",

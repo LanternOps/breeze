@@ -32,7 +32,7 @@ describe('SiteList', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
 
     expect(screen.queryByText('No sites yet')).toBeNull();
-    expect(screen.getByTestId('sites-no-match')).toHaveTextContent('No results match');
+    expect(screen.getByTestId('sites-no-match')).toHaveTextContent('No sites match');
     expect(screen.getByTestId('sites-card-no-match')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('sites-no-match-clear-filters'));

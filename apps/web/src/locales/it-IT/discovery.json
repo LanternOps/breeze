@@ -344,7 +344,8 @@
       "prefix": "\"{{value}}\": la lunghezza del prefisso deve essere compresa tra 0 e 32",
       "subnetRequired": "È necessaria almeno una subnet o un indirizzo IP.",
       "subnetTooLarge": "\"{{value}}\": la subnet è troppo grande. L’agente ignora le subnet con più di {{limit}} indirizzi (più grandi di una /16); suddividila in intervalli più piccoli",
-      "communityRequired": "Senza una community, queste impostazioni non raccolgono dati SNMP. Inseriscine una (molti dispositivi usano \"public\") oppure disattiva il metodo SNMP."
+      "communityRequired": "Senza una community, queste impostazioni non raccolgono dati SNMP. Inseriscine una (molti dispositivi usano \"public\") oppure disattiva il metodo SNMP.",
+      "dayOfMonthRequired": "Inserisci un giorno da 1 a 28."
     },
     "actions": {
       "saveProfile": "Salva profilo"
@@ -594,7 +595,8 @@
       "resetFilters": "Reimposta filtri",
       "clearFilters": "Cancella filtri",
       "loadMore": "Carica altri",
-      "loadingMore": "Caricamento di altri..."
+      "loadingMore": "Caricamento di altri...",
+      "showAcknowledged": "Mostra anche quelli confermati"
     },
     "columns": {
       "detected": "Rilevato",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Gli eventi di modifica della rete vengono creati dai profili di rilevamento. Crea un profilo e abilita gli avvisi per registrare dispositivi nuovi, modificati o scomparsi.",
       "noProfilesTitle": "Configura un profilo di rilevamento della rete per iniziare a monitorare le modifiche.",
       "profileAlertingDisabled": "Le scansioni di rilevamento per “{{profile}}” non registreranno le modifiche finché gli avvisi non verranno abilitati nel profilo.",
-      "enableAlertingSuffix": "nelle impostazioni del profilo (scheda Profili) per iniziare a monitorare le modifiche della rete."
+      "enableAlertingSuffix": "nelle impostazioni del profilo (scheda Profili) per iniziare a monitorare le modifiche della rete.",
+      "noneUnacknowledged": "Nessun evento di modifica non confermato."
     },
     "errors": {
       "acknowledgeEvent": "Impossibile confermare l'evento",

@@ -4,7 +4,7 @@ import { listTicketsQuerySchema } from '@breeze/shared';
 import { fieldLookup } from '../shared/filter/fieldLookup';
 import { mayOffer, withCondition } from '../shared/filter/filterGroup';
 import { ticketFilterFields } from './ticketFilterCatalog';
-import { normalizeTicketFilter, ticketFilterSupports, ticketListQuery, ticketTypeOf } from './ticketFilterQuery';
+import { normalizeTicketFilter, ticketFilterSupports, ticketListQuery } from './ticketFilterQuery';
 import type { LiveTab } from './ticketsPageHash';
 
 const CATEGORY = '11111111-1111-4111-8111-111111111111';
@@ -121,17 +121,3 @@ describe('normalizeTicketFilter', () => {
   });
 });
 
-describe('ticketTypeOf', () => {
-  it('names the one type a filter leaves', () => {
-    expect(ticketTypeOf(all(is('priority', 'high'), is('type', 'problem')))).toBe('problem');
-    expect(ticketTypeOf(all({ field: 'type', operator: 'in', value: ['change'] } as FilterCondition))).toBe('change');
-  });
-  it('names none for several types, an OR, another field or no filter', () => {
-    expect(ticketTypeOf(all({ field: 'type', operator: 'in', value: ['change', 'problem'] } as FilterCondition))).toBeNull();
-    expect(ticketTypeOf({ operator: 'OR', conditions: [is('type', 'change'), is('priority', 'high')] })).toBeNull();
-    expect(ticketTypeOf(all(is('type', 'incident'), is('type', 'change')))).toBeNull();
-    expect(ticketTypeOf(all(is('type', 'epic')))).toBeNull();
-    expect(ticketTypeOf(all(is('priority', 'high')))).toBeNull();
-    expect(ticketTypeOf(null)).toBeNull();
-  });
-});
